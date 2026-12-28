@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync34, readFileSync as readFileSync39, realpathSync as realpathSync7 } from "fs";
-import { basename as basename21, dirname as dirname13, join as join38 } from "path";
+import { existsSync as existsSync35, readFileSync as readFileSync40, realpathSync as realpathSync7 } from "fs";
+import { basename as basename21, dirname as dirname13, join as join39 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread, workerData as workerData2 } from "worker_threads";
 
@@ -13823,8 +13823,8 @@ async function fontFaces(root, text, fonts) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync20, readFileSync as readFileSync26, renameSync as renameSync9, writeFileSync as writeFileSync16 } from "fs";
-import { basename as basename11, join as join18, relative as relative3, sep as sep2 } from "path";
+import { existsSync as existsSync24, readFileSync as readFileSync30, renameSync as renameSync12, writeFileSync as writeFileSync18 } from "fs";
+import { basename as basename12, join as join23, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync as readdirSync3, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync as writeFileSync2 } from "fs";
@@ -20013,11 +20013,81 @@ function checkBlocks(blocks, where) {
   });
 }
 
-// src/forge/archive.ts
-import { createHash as createHash4 } from "crypto";
-import { existsSync as existsSync13, mkdirSync as mkdirSync5, readdirSync as readdirSync9, readFileSync as readFileSync11, renameSync as renameSync6, rmSync as rmSync5, statSync as statSync7, writeFileSync as writeFileSync9 } from "fs";
-import { basename as basename7, dirname as dirname3, join as join10 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "util";
+// src/forge/audience.ts
+var isRaw = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var meet = (a, b) => a === null ? b : b === null ? a : a.filter((x) => b.includes(x));
+var readersOf = (v) => Array.isArray(v) && v.length ? v : null;
+var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7684\u7528\u4E0D\u5E26\u8BB2\u7A3F\u7684\u5BF9\u5916\u7248";
+var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
+var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
+var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
+var CLIENT = "external";
+var heldToo = (a, b) => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
+var everyLayer = (held) => ({ ...held, marked: [...held.marked, ...held.undrawn] });
+var versionList = (versions) => [...versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+function oursInside(versions, { marked, parked, hidden }) {
+  const what = [marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "", parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "", hidden ? "\u9690\u85CF\u7684\u9875" : ""].filter(Boolean);
+  return what.length ? `\u8FD9\u4E00\u4EFD\u5E26\u7740${what.join("\u3001")}\uFF0C\u4E0D\u8981\u53D1\u7ED9${versions.has(CLIENT) ? "\u5BA2\u6237" : "\u522B\u4EBA"}` : null;
+}
+var readerNames = (versions, who) => who.flatMap((a) => {
+  const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
+  return names.length ? names : [a];
+}).join("\u3001");
+var readerWords = (versions, who) => who ? `\u53EA\u7ED9${readerNames(versions, who)}\u770B` : "\u90FD\u80FD\u770B";
+function spots(list, within) {
+  if (!Array.isArray(list))
+    return [];
+  return list.flatMap((b) => {
+    if (!isRaw(b))
+      return [];
+    const own = readersOf(b.for), both = meet(within, own);
+    return [{ id: b.id, within, own }, ...spots(b.group, both?.length ? both : own)];
+  });
+}
+var spotsIn = (page, lang) => spots(isRaw(page[lang]) ? page[lang].blocks : undefined, readersOf(page.for));
+var buried = ({ within, own }) => own !== null && meet(within, own).length === 0;
+var unseen = (page, langs) => new Set(langs.flatMap((lang) => spotsIn(page, lang).filter(buried).map((spot) => JSON.stringify([lang, spot.id]))));
+function seenByNone(page, langs, audiences) {
+  const left = (node, who) => who.filter((a) => readersOf(node.for)?.includes(a) ?? true);
+  const hidden = (list, who) => Array.isArray(list) ? list.filter(isRaw).flatMap((b) => {
+    const rest = left(b, who);
+    return [...rest.length ? [] : [b.id], ...hidden(b.group, rest)];
+  }) : [];
+  const who = left(page, audiences);
+  return langs.flatMap((lang) => isRaw(page[lang]) ? hidden(page[lang].blocks, who).map((id) => [lang, id]) : []);
+}
+function putReaders(node, who) {
+  if (who)
+    node.for = [...who];
+  else
+    delete node.for;
+}
+function eachBlock(list, id, run) {
+  if (Array.isArray(list)) {
+    for (const b of list)
+      if (isRaw(b))
+        b.id === id ? run(b) : eachBlock(b.group, id, run);
+  }
+}
+function whyNotFor({ page, langs, id, who, versions, place, langName }) {
+  const there = langs.filter((lang) => isRaw(page[lang]));
+  const missing = id === null ? undefined : there.find((lang) => !spotsIn(page, lang).some((spot) => spot.id === id));
+  if (missing !== undefined)
+    return `${langName(missing)}\u9875\u5BF9\u4E0D\u4E0A\u8FD9\u4E00\u5757\uFF0C\u4E24\u79CD\u8BED\u8A00\u8981\u4E00\u8D77\u6807\uFF0C\u5199\u4E00\u6761\u6279\u6CE8\u8BA9 AI \u6807`;
+  const after = structuredClone(page), before = unseen(page, there);
+  if (id === null)
+    putReaders(after, who);
+  else
+    for (const lang of there)
+      eachBlock(after[lang].blocks, id, (block) => putReaders(block, who));
+  const lost = there.flatMap((lang) => spotsIn(after, lang).filter((spot) => buried(spot) && !before.has(JSON.stringify([lang, spot.id]))));
+  const mine = lost.find((spot) => spot.id === id);
+  if (mine)
+    return `\u5916\u9762\u4E00\u5C42\u5DF2\u7ECF${readerWords(versions, mine.within)}\uFF0C\u91CC\u9762\u4E0D\u80FD\u518D\u6807\u7ED9\u53E6\u4E00\u7C7B\u4EBA\uFF0C\u6807\u4E86\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`;
+  if (!lost.length)
+    return null;
+  return `${id === null ? `${place}\u91CC\u9762` : "\u91CC\u9762"}\u5DF2\u7ECF\u6709\u53EA\u7ED9\u522B\u7684\u7C7B\u4EBA\u770B\u7684\u5185\u5BB9\uFF0C${id === null ? "\u6574\u9875" : "\u5916\u9762"}\u4E0D\u80FD\u518D\u53EA\u7ED9${readerNames(versions, who)}\uFF0C\u6807\u4E86\u90A3\u6BB5\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`;
+}
 
 // src/forge/deck.ts
 import { randomInt } from "crypto";
@@ -20029,11 +20099,11 @@ var LISTS = new Set(["blocks", "notes"]);
 var OPEN_DEPTH = 3;
 var pad = (depth) => "  ".repeat(depth);
 var key = (k) => JSON.stringify(k);
-var isRaw = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRaw2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function inline(v) {
   if (Array.isArray(v))
     return `[${v.map(inline).join(", ")}]`;
-  if (isRaw(v))
+  if (isRaw2(v))
     return `{${Object.entries(v).map(([k, x]) => `${key(k)}: ${inline(x)}`).join(", ")}}`;
   return JSON.stringify(v);
 }
@@ -20047,7 +20117,7 @@ ${items.map((i) => pad(depth + 1) + i).join(`,
 ${pad(depth)}${close}`;
 }
 function block(b, depth) {
-  if (!isRaw(b) || !Array.isArray(b.group))
+  if (!isRaw2(b) || !Array.isArray(b.group))
     return inline(b);
   return `{${Object.entries(b).map(([k, x]) => `${key(k)}: ${k === "group" ? list3(x, depth) : inline(x)}`).join(", ")}}`;
 }
@@ -20057,7 +20127,7 @@ function list3(items, depth) {
 function node(v, depth, name, parent2, grand = "") {
   if (Array.isArray(v) && (LISTS.has(name) || parent2 === "master" || grand === "layouts"))
     return list3(v, depth);
-  if (isRaw(v) && depth < OPEN_DEPTH)
+  if (isRaw2(v) && depth < OPEN_DEPTH)
     return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name, parent2)}`), depth, "{}");
   return inline(v);
 }
@@ -20141,7 +20211,7 @@ function joined(text, n, parts, roomy) {
 function pairs(old, next) {
   if (old.length === next.length)
     return next.map((_, j) => j);
-  const match = (a, b) => same(a, b) || isRaw(a) && isRaw(b) && typeof a.id === "string" && a.id === b.id;
+  const match = (a, b) => same(a, b) || isRaw2(a) && isRaw2(b) && typeof a.id === "string" && a.id === b.id;
   let p = 0, s = 0;
   while (p < old.length && p < next.length && match(old[p], next[p]))
     p++;
@@ -20163,7 +20233,7 @@ function keysIn(names, next) {
     out.splice(out.indexOf(names.slice(0, names.indexOf(k)).findLast((n) => out.includes(n)) ?? "") + 1, 0, k);
   return out;
 }
-var reshaped = (a, b) => isRaw(a) && isRaw(b) && !same(Object.keys(a).sort(), Object.keys(b).sort());
+var reshaped = (a, b) => isRaw2(a) && isRaw2(b) && !same(Object.keys(a).sort(), Object.keys(b).sort());
 function emit(text, n, old, next, like, path = []) {
   if (same(old, next))
     return text.slice(n.start, n.end);
@@ -20172,7 +20242,7 @@ function emit(text, n, old, next, like, path = []) {
     const kept = pairs(old, next), whole = old.length < 2 || kept.every((from) => from < 0) ? like(next) : undefined;
     return whole ?? joined(text, n, kept.map((from, j) => from < 0 ? { from: -1, fresh: (sep) => fresh(next[j], sep, like) } : { from, text: (reshaped(old[from], next[j]) ? like(next[j]) : undefined) ?? emit(text, n.items[from], old[from], next[j], like, path) }), true);
   }
-  if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
+  if (isRaw2(old) && isRaw2(next) && names && new Set(names).size === names.length) {
     const keys = keysIn(names, next);
     const roomy = path.length < 2 && text.includes(`
 `);
@@ -20203,7 +20273,7 @@ function likeIn(texts) {
       found.set(JSON.stringify(v), own);
     if (Array.isArray(v))
       n.items.forEach((item, k) => keep(text, item, v[k]));
-    else if (isRaw(v) && new Set(n.names).size === n.items.length)
+    else if (isRaw2(v) && new Set(n.names).size === n.items.length)
       n.items.forEach((item, k) => {
         const name = n.names[k], said = KEY.exec(text.slice(n.heads[k], item.start))[0];
         if (said !== key(name))
@@ -20334,6 +20404,15 @@ function usesIn(texts) {
     return text === undefined ? 1 : useIn(text, file);
   };
 }
+function inUse(texts, page) {
+  try {
+    return [usesIn(texts)(page)];
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return [];
+  }
+}
 function usesNow(root) {
   const known = new Map;
   return (page) => {
@@ -20404,7 +20483,7 @@ var ID_LENGTH = 6;
 var fail = (msg) => {
   throw new DeckError(msg);
 };
-function isRaw2(v) {
+function isRaw3(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 function readJson(root, label) {
@@ -20417,7 +20496,7 @@ function readJson(root, label) {
       throw e;
     return fail(`${label} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09`);
   }
-  return isRaw2(data) ? data : fail(`${label} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
+  return isRaw3(data) ? data : fail(`${label} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
 }
 function audience(v, where) {
   if (v === undefined || v === null)
@@ -20437,7 +20516,7 @@ function blockList(v, where) {
   if (!Array.isArray(v))
     return fail(`${where} \u8981\u5199\u6210\u5757\u7684\u5217\u8868 [\u2026]`);
   v.forEach((b, k) => {
-    if (!isRaw2(b))
+    if (!isRaw3(b))
       fail(`${where} \u7B2C ${k + 1} \u5757\u8981\u662F {\u2026}`);
     const block = b;
     audience(block.for, `${where} \u7B2C ${k + 1} \u5757`);
@@ -20520,7 +20599,7 @@ function expandSt(st, styles, where) {
 function expandTree(node, styles, where, id = null) {
   if (Array.isArray(node))
     return node.map((x) => expandTree(x, styles, where, id));
-  if (!isRaw2(node))
+  if (!isRaw3(node))
     return node;
   const own = typeof node.id === "string" ? node.id : id;
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === "st" && typeof v === "string" ? expandSt(v, styles, where(own)) : expandTree(v, styles, where, own)]));
@@ -20528,7 +20607,7 @@ function expandTree(node, styles, where, id = null) {
 function stylesIn(v) {
   if (v === undefined || v === null)
     return new Map;
-  if (!isRaw2(v))
+  if (!isRaw3(v))
     return fail(`${DECK_FILE} \u7684 styles \u8981\u5199\u6210 {"\u6837\u5F0F\u540D": "22pt, bold, #tx1"}`);
   return new Map(Object.entries(v).map(([name, st]) => {
     if (typeof st !== "string")
@@ -20555,7 +20634,7 @@ function notesIn(v, where) {
     return fail(`${where} \u7684 notes \u8981\u5199\u6210 [{"text": "\u2026"}]`);
   return v.map((n, k) => {
     const here = `${where} \u7684\u7B2C ${k + 1} \u6761\u8BB2\u7A3F`;
-    if (!isRaw2(n) || typeof n.text !== "string")
+    if (!isRaw3(n) || typeof n.text !== "string")
       return fail(`${here} \u8981\u5199\u6210 {"text": "\u2026"}`);
     return { text: n.text, for: audience(n.for, here) };
   });
@@ -20572,7 +20651,7 @@ function readPage2(root, file, langs, given) {
         fail(`${label} \u7F3A ${l}\uFF1A\u6BCF\u79CD\u8BED\u8A00\u90FD\u8981\u6709 {"blocks": [\u2026]}\uFF0C\u4E0D\u60F3\u653E\u7684\u9875\u5199 "hidden": true`);
       continue;
     }
-    if (!isRaw2(side))
+    if (!isRaw3(side))
       fail(`${label} \u7684 ${l} \u8981\u5199\u6210 {"blocks": [\u2026], "notes": [\u2026]}`);
     present.push([l, side]);
   }
@@ -20608,7 +20687,7 @@ function fillSides(page) {
   const label = `pages/${page.file}`;
   for (const l of page.sides.keys()) {
     const side = page.raw[l];
-    if (!isRaw2(side))
+    if (!isRaw3(side))
       continue;
     const title = side.title;
     if (title !== undefined && title !== null && typeof title !== "string")
@@ -20638,7 +20717,7 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles2(r
     fail(`${DECK_FILE} \u7684 schema \u8981\u5199 "${SCHEMA}"`);
   const langs = langsIn2(raw.langs);
   const theme = raw.theme ?? null;
-  if (theme !== null && !isRaw2(theme))
+  if (theme !== null && !isRaw3(theme))
     fail(`${DECK_FILE} \u7684 theme \u8981\u5199\u6210 {"colors": {\u2026}, "fonts": {\u2026}}`);
   const st = raw.st ?? null;
   if (st !== null && typeof st !== "string")
@@ -20646,11 +20725,11 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles2(r
   const guides = raw.guides ?? null;
   if (guides !== null && !Array.isArray(guides))
     fail(`${DECK_FILE} \u7684 guides \u8981\u5199\u6210 [{"orient": "v", "pos": 56}]`);
-  const masterRaw = isRaw2(raw.master) ? raw.master : (raw.master ?? null) === null ? null : fail(`${DECK_FILE} \u7684 master \u8981\u6309\u8BED\u8A00\u5199\uFF0C\u5982 {"zh": [\u2026], "en": [\u2026]}`);
-  const layoutsRaw = isRaw2(raw.layouts) ? raw.layouts : (raw.layouts ?? null) === null ? {} : fail(`${DECK_FILE} \u7684 layouts \u8981\u5199\u6210 {"\u7248\u5F0F\u540D": {"zh": [\u2026], "en": [\u2026]}}`);
+  const masterRaw = isRaw3(raw.master) ? raw.master : (raw.master ?? null) === null ? null : fail(`${DECK_FILE} \u7684 master \u8981\u6309\u8BED\u8A00\u5199\uFF0C\u5982 {"zh": [\u2026], "en": [\u2026]}`);
+  const layoutsRaw = isRaw3(raw.layouts) ? raw.layouts : (raw.layouts ?? null) === null ? {} : fail(`${DECK_FILE} \u7684 layouts \u8981\u5199\u6210 {"\u7248\u5F0F\u540D": {"zh": [\u2026], "en": [\u2026]}}`);
   const master = layerOf(masterRaw, `${DECK_FILE} \u7684 master`, langs, null);
   const layouts = new Map(Object.entries(layoutsRaw).map(([name, value]) => {
-    if (!isRaw2(value))
+    if (!isRaw3(value))
       fail(`${DECK_FILE} \u7684 layouts.${name} \u8981\u6309\u8BED\u8A00\u5199\uFF0C\u5982 {"zh": [\u2026], "en": [\u2026]}`);
     return [name, layerOf(value, `${DECK_FILE} \u7684 layouts.${name}`, langs, name)];
   }));
@@ -20729,7 +20808,7 @@ function colorMapIn(v, where) {
   if (v === undefined || v === null)
     return null;
   const known = (name) => SCHEME_COLORS.includes(name);
-  if (!isRaw2(v) || !Object.entries(v).every((pair) => pair.every(known)))
+  if (!isRaw3(v) || !Object.entries(v).every((pair) => pair.every(known)))
     return fail(`${where} \u7684 color_map \u8981\u5199\u54EA\u4E2A\u4E3B\u9898\u8272\u663E\u793A\u6210\u54EA\u4E2A\uFF0C\u5982 {"bg1": "tx1", "tx1": "bg1"}\u3002\u80FD\u5199\u7684\u540D\u5B57\uFF1A${SCHEME_COLORS.join("\u3001")}`);
   return v;
 }
@@ -20738,7 +20817,7 @@ function fromOf(v, where) {
     return null;
   if (typeof v === "string" && v)
     return v;
-  if (isRaw2(v) && typeof v.name === "string" && v.name && Number.isInteger(v.nth) && v.nth >= 1 && Object.keys(v).length === 2)
+  if (isRaw3(v) && typeof v.name === "string" && v.name && Number.isInteger(v.nth) && v.nth >= 1 && Object.keys(v).length === 2)
     return { name: v.name, nth: v.nth };
   return fail(`${where} \u7684 from \u662F\u5BFC\u5165\u65F6\u8BB0\u4E0B\u7684\u6A21\u677F\u7248\u5F0F\uFF0C\u5199\u6210\u6A21\u677F\u91CC\u7684\u7248\u5F0F\u540D\uFF0C\u5982 "Title Slide"\uFF1B\u540C\u540D\u7684\u7B2C 2 \u4E2A\u5199\u6210 {"name": "Title Slide", "nth": 2}`);
 }
@@ -21460,7 +21539,7 @@ var KINDS = { css: { example: "assets/web/sales.css", name: /\.css$/i, what: " C
 var PAIRS = [["\u82B1\u62EC\u53F7", [u.OpenCurly], u.CloseCurly], ["\u65B9\u62EC\u53F7", [u.OpenSquare], u.CloseSquare], ["\u5706\u62EC\u53F7", [u.OpenParen, u.Function], u.CloseParen]];
 var isKind = (key) => Object.hasOwn(KINDS, key);
 function effectsOf({ raw: { web } }) {
-  return isRaw2(web) ? Object.entries(web).flatMap(([key, path]) => isKind(key) && typeof path === "string" ? [[key, path]] : []) : [];
+  return isRaw3(web) ? Object.entries(web).flatMap(([key, path]) => isKind(key) && typeof path === "string" ? [[key, path]] : []) : [];
 }
 var effectFiles = (deck) => deck.pages.flatMap(effectsOf);
 function cssFault(text) {
@@ -21511,1400 +21590,19 @@ function faultsOf(shelf, key, value) {
 function effectFaults(shelf, { raw: { web } }) {
   if (web === undefined || web === null)
     return [];
-  if (!isRaw2(web))
+  if (!isRaw3(web))
     return [`\u8981\u5199\u6210 {"css": "${KINDS.css.example}", "js": "${KINDS.js.example}"}\uFF0C\u4E24\u6837\u90FD\u53EF\u4EE5\u4E0D\u5199`];
   return Object.entries(web).flatMap(([key, value]) => isKind(key) ? faultsOf(shelf, key, value) : [`\u91CC\u6CA1\u6709 ${key} \u8FD9\u4E00\u9879\uFF0C\u53EA\u80FD\u5199 css \u548C js`]);
 }
 
-// src/pptx/blocks/geometry.ts
-var CORNERS = ["lt", "rt", "rb", "lb"];
-var KAPPA = 4 / 3 * (Math.sqrt(2) - 1);
-var PATH_TOKEN = /[MLHVQCAZmlhvqcaz]|[-+]?(?:\p{Nd}+\.?\p{Nd}*|\.\p{Nd}+)(?:[eE][-+]?\p{Nd}+)?/gu;
-var ARITY = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, A: 7, Z: 0 };
-var SEGMENT_TAGS = { M: "a:moveTo", L: "a:lnTo", Q: "a:quadBezTo", C: "a:cubicBezTo" };
-function cornerAdjustment(radius, width, height) {
-  const shorter = height < width ? height : width;
-  if (shorter <= 0)
-    return 0;
-  const share = radius / shorter;
-  return roundInt((0.5 < share ? 0.5 : share) * 1e5);
-}
-function roundedCorners(node) {
-  const listed = node.rcorners;
-  if (!Array.isArray(listed))
-    return null;
-  const chosen = new Set(listed.filter((corner) => typeof corner === "string" && CORNERS.includes(corner)));
-  return chosen.size === CORNERS.length ? null : chosen;
-}
-function least(...values) {
-  return values.reduce((a, b) => b < a ? b : a);
-}
-function roundedRectSegments(width, height, given, corners) {
-  const capped = least(given, width / 2, height / 2);
-  const radius = 0 > capped ? 0 : capped;
-  const [lt, rt, rb, lb] = CORNERS.map((corner) => corners.has(corner) ? radius : 0);
-  const handle = radius * KAPPA;
-  const segments = [
-    ["M", [[lt, 0]]],
-    ["L", [[width - rt, 0]]]
-  ];
-  if (rt)
-    segments.push(["C", [[width - rt + handle, 0], [width, rt - handle], [width, rt]]]);
-  segments.push(["L", [[width, height - rb]]]);
-  if (rb)
-    segments.push(["C", [[width, height - rb + handle], [width - rb + handle, height], [width - rb, height]]]);
-  segments.push(["L", [[lb, height]]]);
-  if (lb)
-    segments.push(["C", [[lb - handle, height], [0, height - lb + handle], [0, height - lb]]]);
-  segments.push(["L", [[0, lt]]]);
-  if (lt)
-    segments.push(["C", [[0, lt - handle], [lt - handle, 0], [lt, 0]]]);
-  segments.push(["Z", []]);
-  return segments;
-}
-function customGeometry(doc, segments, width, height, filled = true) {
-  const geometry = make(doc, "a:custGeom");
-  for (const tag of ["a:avLst", "a:gdLst", "a:ahLst", "a:cxnLst"])
-    sub(geometry, tag);
-  sub(geometry, "a:rect", { l: "0", t: "0", r: "r", b: "b" });
-  const path = sub(sub(geometry, "a:pathLst"), "a:path", { w: Math.max(emu(width), 1), h: Math.max(emu(height), 1) });
-  if (!filled)
-    path.setAttribute("fill", "none");
-  for (const [command, points] of segments) {
-    if (command === "Z") {
-      sub(path, "a:close");
-      continue;
-    }
-    const holder = sub(path, SEGMENT_TAGS[command]);
-    for (const [x, y] of points)
-      sub(holder, "a:pt", { x: emu(x), y: emu(y) });
-  }
-  return geometry;
-}
-function parseSvgPath(data) {
-  const tokens = [...data.matchAll(PATH_TOKEN)].map((match) => match[0]);
-  const segments = [];
-  let current = [0, 0];
-  let start = [0, 0];
-  let command = "";
-  let index = 0;
-  while (index < tokens.length) {
-    if (/^[A-Za-z]$/.test(tokens[index])) {
-      command = tokens[index];
-      index += 1;
-    } else if (!command) {
-      throw new ValueError("path data must start with a command");
-    }
-    const upper = command.toUpperCase();
-    const relative = command !== upper;
-    const arity = ARITY[upper];
-    if (upper === "Z") {
-      segments.push(["Z", []]);
-      current = start;
-      command = "";
-      continue;
-    }
-    const values = tokens.slice(index, index + arity).map((token) => toFloat(token));
-    if (values.length < arity)
-      throw new ValueError(`path command ${repr(command)} is missing coordinates`);
-    index += arity;
-    const [baseX, baseY] = relative ? current : [0, 0];
-    const target = upper === "H" ? [baseX + values[0], current[1]] : upper === "V" ? [current[0], baseY + values[0]] : [baseX + values.at(-2), baseY + values.at(-1)];
-    if (upper === "M") {
-      segments.push(["M", [target]]);
-      start = target;
-      command = relative ? "l" : "L";
-    } else if (upper === "L" || upper === "H" || upper === "V") {
-      segments.push(["L", [target]]);
-    } else if (upper === "Q") {
-      segments.push(["Q", [[baseX + values[0], baseY + values[1]], target]]);
-    } else if (upper === "C") {
-      segments.push(["C", [[baseX + values[0], baseY + values[1]], [baseX + values[2], baseY + values[3]], target]]);
-    } else {
-      segments.push(...arcToCubics(current, values, target));
-    }
-    current = target;
-  }
-  return segments;
-}
-function square(value) {
-  const result = value ** 2;
-  if (!Number.isFinite(result) && Number.isFinite(value))
-    throw new OverflowError("(34, 'Result too large')");
-  return result;
-}
-function divide(numerator, denominator) {
-  if (denominator === 0)
-    throw new ZeroDivisionError("float division by zero");
-  return numerator / denominator;
-}
-function trig(fn, angle) {
-  if (angle === Infinity || angle === -Infinity)
-    throw new ValueError("math domain error");
-  return fn(angle);
-}
-function ceil(value) {
-  if (Number.isNaN(value))
-    throw new ValueError("cannot convert float NaN to integer");
-  if (!Number.isFinite(value))
-    throw new OverflowError("cannot convert float infinity to integer");
-  return Math.ceil(value);
-}
-function arcToCubics(start, values, end) {
-  let radiusX = Math.abs(values[0]);
-  let radiusY = Math.abs(values[1]);
-  const rotation = values[2] * (Math.PI / 180);
-  const largeArc = values[3] !== 0;
-  const sweep = values[4] !== 0;
-  if (start[0] === end[0] && start[1] === end[1])
-    return [];
-  if (radiusX === 0 || radiusY === 0)
-    return [["L", [end]]];
-  const cosR = trig(Math.cos, rotation);
-  const sinR = trig(Math.sin, rotation);
-  const halfX = (start[0] - end[0]) / 2;
-  const halfY = (start[1] - end[1]) / 2;
-  const x1 = cosR * halfX + sinR * halfY;
-  const y1 = -sinR * halfX + cosR * halfY;
-  const scale = divide(x1 * x1, radiusX * radiusX) + divide(y1 * y1, radiusY * radiusY);
-  if (scale > 1) {
-    radiusX = radiusX * Math.sqrt(scale);
-    radiusY = radiusY * Math.sqrt(scale);
-  }
-  const numerator = square(radiusX) * square(radiusY) - square(radiusX) * square(y1) - square(radiusY) * square(x1);
-  const denominator = square(radiusX) * square(y1) + square(radiusY) * square(x1);
-  const ratio = divide(numerator, denominator);
-  const factor = Math.sqrt(0 > ratio ? 0 : ratio) * (largeArc === sweep ? -1 : 1);
-  const centreX1 = divide(factor * radiusX * y1, radiusY);
-  const centreY1 = divide(-factor * radiusY * x1, radiusX);
-  const centreX = cosR * centreX1 - sinR * centreY1 + (start[0] + end[0]) / 2;
-  const centreY = sinR * centreX1 + cosR * centreY1 + (start[1] + end[1]) / 2;
-  const angle1 = Math.atan2(divide(y1 - centreY1, radiusY), divide(x1 - centreX1, radiusX));
-  const angle2 = Math.atan2(divide(-y1 - centreY1, radiusY), divide(-x1 - centreX1, radiusX));
-  let delta = angle2 - angle1;
-  if (sweep && delta < 0)
-    delta += 2 * Math.PI;
-  else if (!sweep && delta > 0)
-    delta -= 2 * Math.PI;
-  const onEllipse = (angle) => {
-    const x = radiusX * trig(Math.cos, angle);
-    const y = radiusY * trig(Math.sin, angle);
-    return [centreX + cosR * x - sinR * y, centreY + sinR * x + cosR * y];
-  };
-  const tangent = (angle) => {
-    const x = -radiusX * trig(Math.sin, angle);
-    const y = radiusY * trig(Math.cos, angle);
-    return [cosR * x - sinR * y, sinR * x + cosR * y];
-  };
-  const pieces = Math.max(ceil(Math.abs(delta) / (Math.PI / 2) - 0.000000001), 1);
-  const step = delta / pieces;
-  const handle = 4 / 3 * trig(Math.tan, step / 4);
-  const segments = [];
-  for (let piece = 0;piece < pieces; piece += 1) {
-    const fromAngle = angle1 + piece * step;
-    const toAngle = angle1 + (piece + 1) * step;
-    const from = onEllipse(fromAngle);
-    const to = onEllipse(toAngle);
-    const fromTangent = tangent(fromAngle);
-    const toTangent = tangent(toAngle);
-    const control1 = [from[0] + handle * fromTangent[0], from[1] + handle * fromTangent[1]];
-    const control2 = [to[0] - handle * toTangent[0], to[1] - handle * toTangent[1]];
-    segments.push(["C", [control1, control2, piece === pieces - 1 ? end : to]]);
-  }
-  return segments;
-}
-
-// src/pptx/color.ts
-class ColorError extends ValueError {
-  name = "ColorError";
-}
-var HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
-var SCHEME2 = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
-var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
-var CENTER = [50, 50];
-function isGradient(paint) {
-  return "stops" in paint;
-}
-function isScheme(color) {
-  return "scheme" in color;
-}
-function rgbOf(color, scheme) {
-  return isScheme(color) ? scheme[color.scheme] ?? "000000" : color.rgb;
-}
-function parseColor(value) {
-  const text = strip(value);
-  if (text.toLowerCase() === "none")
-    return null;
-  const named = SCHEME2.exec(text);
-  if (named)
-    return { scheme: named[2], alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
-  if (!HEX.test(text))
-    throw new ColorError(`invalid colour ${repr(value)}`);
-  const digits = text.slice(1).toUpperCase();
-  return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
-}
-function parsePaint(value) {
-  const at = value.indexOf("@");
-  const stopsText = at < 0 ? value : value.slice(0, at);
-  const spec = at < 0 ? "" : value.slice(at + 1);
-  const parts = stopsText.split(",").map(strip).filter((part) => part);
-  if (parts.length === 1 && !spec)
-    return parseColor(parts[0]);
-  const stops = parts.map(gradientStop);
-  if (stops.length < 2)
-    throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
-  return gradient(stops, strip(spec), value);
-}
-function gradientStop(text) {
-  const color = parseColor(text);
-  if (color === null)
-    throw new ColorError("`none` cannot be used as a gradient stop");
-  return color;
-}
-function gradient(stops, spec, source) {
-  if (!spec)
-    return { stops, kind: "linear", angle: 0, center: CENTER };
-  const kind = PATH_KINDS[spec[0].toLowerCase()];
-  try {
-    if (kind === undefined)
-      return { stops, kind: "linear", angle: toFloat(spec), center: CENTER };
-    const numbers = spec.slice(1).split(",").map(toFloat);
-    if (numbers.length !== 2)
-      throw new ValueError("expected two numbers");
-    return { stops, kind, angle: 0, center: [numbers[0], numbers[1]] };
-  } catch (error) {
-    if (error instanceof ValueError)
-      throw new ColorError(`invalid gradient direction in ${repr(source)}`);
-    throw error;
-  }
-}
-function colorElement(doc, color, opacity = 1) {
-  const element = isScheme(color) ? make(doc, "a:schemeClr", { val: color.scheme }) : make(doc, "a:srgbClr", { val: color.rgb });
-  const alpha = color.alpha * opacity;
-  if (alpha < 1)
-    sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 1e5) });
-  return element;
-}
-function fillElement(doc, paint, opacity = 1) {
-  if (paint === null)
-    return make(doc, "a:noFill");
-  if (!isGradient(paint)) {
-    const solid = make(doc, "a:solidFill");
-    solid.appendChild(colorElement(doc, paint, opacity));
-    return solid;
-  }
-  const gradient = make(doc, "a:gradFill");
-  const stopList = sub(gradient, "a:gsLst");
-  const last = paint.stops.length - 1;
-  paint.stops.forEach((stop, index) => sub(stopList, "a:gs", { pos: roundInt(index / last * 1e5) }).appendChild(colorElement(doc, stop, opacity)));
-  if (paint.kind === "linear") {
-    sub(gradient, "a:lin", { ang: roundInt(mod(paint.angle, 360) * 60000), scaled: "0" });
-    return gradient;
-  }
-  const [cx, cy] = paint.center;
-  sub(sub(gradient, "a:path", { path: paint.kind }), "a:fillToRect", {
-    l: roundInt(cx * 1000),
-    t: roundInt(cy * 1000),
-    r: roundInt((100 - cx) * 1000),
-    b: roundInt((100 - cy) * 1000)
-  });
-  return gradient;
-}
-
-// src/forge/web/paint.ts
-var SCALE = 2;
-var GRADIENT_STEPS = 16;
-function num(value) {
-  return String(Math.round(value * 1000) / 1000);
-}
-function px(pt) {
-  return `${num(pt * SCALE)}px`;
-}
-function escapeHtml(text) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-var fileMark = (key, path) => `data-${key}="${escapeHtml(path)}"`;
-function colorCss(color, opacity = 1) {
-  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
-  if (isScheme(color))
-    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
-  if (alpha >= 1)
-    return `#${color.rgb}`;
-  const [r, g, b] = channels(color.rgb);
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function gradientCss(gradient, scheme, opacity = 1) {
-  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
-  if (gradient.kind === "linear")
-    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
-  const [cx, cy] = gradient.center;
-  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
-  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
-}
-function rgba(hex, alpha) {
-  const [r, g, b] = channels(hex.slice(1));
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function paintCss(paint, scheme, opacity = 1) {
-  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
-}
-function channels(rgb) {
-  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
-}
-function hsv([r, g, b]) {
-  const [red, green, blue] = [r / 255, g / 255, b / 255];
-  const high = Math.max(red, green, blue);
-  const spread = high - Math.min(red, green, blue);
-  if (spread === 0)
-    return [Number.NaN, 0, high];
-  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
-  return [mod(hue * 60, 360), spread / high, high];
-}
-function rgb([hue, saturation, value]) {
-  const chroma = value * saturation;
-  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
-  const second = chroma * (1 - Math.abs(sector % 2 - 1));
-  const table = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
-  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
-  const offset = value - chroma;
-  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-function mix(a, b, t) {
-  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
-  const turn = mod(to - from + 180, 360) - 180;
-  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-function gradientStops(gradient, scheme, opacity = 1) {
-  const stops = gradient.stops.map((stop) => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
-  const last = stops.length - 1;
-  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
-    const at = index / GRADIENT_STEPS;
-    const from = Math.min(Math.floor(at), last - 1);
-    const t = at - from;
-    const [a, b] = [stops[from], stops[from + 1]];
-    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
-  });
-}
-// src/forge/web/preset-geometry.json
-var preset_geometry_default = {
-  accentBorderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
-  accentBorderCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
-  accentBorderCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
-  accentCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
-  accentCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
-  accentCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
-  actionButtonBackPrevious: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "darken", stroke: false, d: "M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "none", d: "M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonBeginning: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 8", "g15 */ g13 1 4", "g16 +- g11 g14 0", "g17 +- g11 g15 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g11 g9 L g11 g10 L g16 g10 Z" }, { fill: "darken", stroke: false, d: "M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g11 g9 L g11 g10 L g16 g10 Z" }, { fill: "none", d: "M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g16 g10 L g11 g10 L g11 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonBlank: { av: [], gd: [], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }] },
-  actionButtonDocument: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "dx1 */ ss 9 32", "g11 +- hc 0 dx1", "g12 +- hc dx1 0", "g13 */ ss 3 16", "g14 +- g12 0 g13", "g15 +- g9 g13 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g9 L g14 g9 L g12 g15 L g12 g10 L g11 g10 Z" }, { fill: "darkenLess", stroke: false, d: "M g11 g9 L g14 g9 L g14 g15 L g12 g15 L g12 g10 L g11 g10 Z" }, { fill: "darken", stroke: false, d: "M g14 g9 L g14 g15 L g12 g15 Z" }, { fill: "none", d: "M g11 g9 L g14 g9 L g12 g15 L g12 g10 L g11 g10 Z M g12 g15 L g14 g15 L g14 g9" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonEnd: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 3 4", "g15 */ g13 7 8", "g16 +- g11 g14 0", "g17 +- g11 g15 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g16 vc L g11 g9 L g11 g10 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "darken", stroke: false, d: "M g16 vc L g11 g9 L g11 g10 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "none", d: "M g16 vc L g11 g10 L g11 g9 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonForwardNext: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g12 vc L g11 g9 L g11 g10 Z" }, { fill: "darken", stroke: false, d: "M g12 vc L g11 g9 L g11 g10 Z" }, { fill: "none", d: "M g12 vc L g11 g10 L g11 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonHelp: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g11 +- hc 0 dx2", "g13 */ ss 3 4", "g14 */ g13 1 7", "g15 */ g13 3 14", "g16 */ g13 2 7", "g19 */ g13 3 7", "g20 */ g13 4 7", "g21 */ g13 17 28", "g23 */ g13 21 28", "g24 */ g13 11 14", "g27 +- g9 g16 0", "g29 +- g9 g21 0", "g30 +- g9 g23 0", "g31 +- g9 g24 0", "g33 +- g11 g15 0", "g36 +- g11 g19 0", "g37 +- g11 g20 0", "g41 */ g13 1 14", "g42 */ g13 3 28"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "darken", stroke: false, d: "M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "none", d: "M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonHome: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 16", "g15 */ g13 1 8", "g16 */ g13 3 16", "g17 */ g13 5 16", "g18 */ g13 7 16", "g19 */ g13 9 16", "g20 */ g13 11 16", "g21 */ g13 3 4", "g22 */ g13 13 16", "g23 */ g13 7 8", "g24 +- g9 g14 0", "g25 +- g9 g16 0", "g26 +- g9 g17 0", "g27 +- g9 g21 0", "g28 +- g11 g15 0", "g29 +- g11 g18 0", "g30 +- g11 g19 0", "g31 +- g11 g20 0", "g32 +- g11 g22 0", "g33 +- g11 g23 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M hc g9 L g11 vc L g28 vc L g28 g10 L g33 g10 L g33 vc L g12 vc L g32 g26 L g32 g24 L g31 g24 L g31 g25 Z" }, { fill: "darkenLess", stroke: false, d: "M g32 g26 L g32 g24 L g31 g24 L g31 g25 Z M g28 vc L g28 g10 L g29 g10 L g29 g27 L g30 g27 L g30 g10 L g33 g10 L g33 vc Z" }, { fill: "darken", stroke: false, d: "M hc g9 L g11 vc L g12 vc Z M g29 g27 L g30 g27 L g30 g10 L g29 g10 Z" }, { fill: "none", d: "M hc g9 L g31 g25 L g31 g24 L g32 g24 L g32 g26 L g12 vc L g33 vc L g33 g10 L g28 g10 L g28 vc L g11 vc Z M g31 g25 L g32 g26 M g33 vc L g28 vc M g29 g10 L g29 g27 L g30 g27 L g30 g10" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonInformation: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g11 +- hc 0 dx2", "g13 */ ss 3 4", "g14 */ g13 1 32", "g17 */ g13 5 16", "g18 */ g13 3 8", "g19 */ g13 13 32", "g20 */ g13 19 32", "g22 */ g13 11 16", "g23 */ g13 13 16", "g24 */ g13 7 8", "g25 +- g9 g14 0", "g28 +- g9 g17 0", "g29 +- g9 g18 0", "g30 +- g9 g23 0", "g31 +- g9 g24 0", "g32 +- g11 g17 0", "g34 +- g11 g19 0", "g35 +- g11 g20 0", "g37 +- g11 g22 0", "g38 */ g13 3 32"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M hc g9 A dx2 dx2 3cd4 21600000 Z" }, { fill: "darken", stroke: false, d: "M hc g9 A dx2 dx2 3cd4 21600000 Z M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g32 g29 L g34 g29 L g34 g30 L g32 g30 L g32 g31 L g37 g31 L g37 g30 L g35 g30 L g35 g28 Z" }, { fill: "lighten", stroke: false, d: "M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g35 g28 L g35 g30 L g37 g30 L g37 g31 L g32 g31 L g32 g30 L g34 g30 L g34 g29 L g32 g29 Z" }, { fill: "none", d: "M hc g9 A dx2 dx2 3cd4 21600000 Z M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g35 g28 L g35 g30 L g37 g30 L g37 g31 L g32 g31 L g32 g30 L g34 g30 L g34 g29 L g32 g29 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonMovie: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1455 21600", "g15 */ g13 1905 21600", "g16 */ g13 2325 21600", "g17 */ g13 16155 21600", "g18 */ g13 17010 21600", "g19 */ g13 19335 21600", "g20 */ g13 19725 21600", "g21 */ g13 20595 21600", "g22 */ g13 5280 21600", "g23 */ g13 5730 21600", "g24 */ g13 6630 21600", "g25 */ g13 7492 21600", "g26 */ g13 9067 21600", "g27 */ g13 9555 21600", "g28 */ g13 13342 21600", "g29 */ g13 14580 21600", "g30 */ g13 15592 21600", "g31 +- g11 g14 0", "g32 +- g11 g15 0", "g33 +- g11 g16 0", "g34 +- g11 g17 0", "g35 +- g11 g18 0", "g36 +- g11 g19 0", "g37 +- g11 g20 0", "g38 +- g11 g21 0", "g39 +- g9 g22 0", "g40 +- g9 g23 0", "g41 +- g9 g24 0", "g42 +- g9 g25 0", "g43 +- g9 g26 0", "g44 +- g9 g27 0", "g45 +- g9 g28 0", "g46 +- g9 g29 0", "g47 +- g9 g30 0", "g48 +- g9 g31 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g39 L g11 g44 L g31 g44 L g32 g43 L g33 g43 L g33 g47 L g35 g47 L g35 g45 L g36 g45 L g38 g46 L g12 g46 L g12 g41 L g38 g41 L g37 g42 L g35 g42 L g35 g41 L g34 g40 L g32 g40 L g31 g39 Z" }, { fill: "darken", stroke: false, d: "M g11 g39 L g11 g44 L g31 g44 L g32 g43 L g33 g43 L g33 g47 L g35 g47 L g35 g45 L g36 g45 L g38 g46 L g12 g46 L g12 g41 L g38 g41 L g37 g42 L g35 g42 L g35 g41 L g34 g40 L g32 g40 L g31 g39 Z" }, { fill: "none", d: "M g11 g39 L g31 g39 L g32 g40 L g34 g40 L g35 g41 L g35 g42 L g37 g42 L g38 g41 L g12 g41 L g12 g46 L g38 g46 L g36 g45 L g35 g45 L g35 g47 L g33 g47 L g33 g43 L g32 g43 L g31 g44 L g11 g44 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonReturn: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 7 8", "g15 */ g13 3 4", "g16 */ g13 5 8", "g17 */ g13 3 8", "g18 */ g13 1 4", "g19 +- g9 g15 0", "g20 +- g9 g16 0", "g21 +- g9 g18 0", "g22 +- g11 g14 0", "g23 +- g11 g15 0", "g24 +- g11 g16 0", "g25 +- g11 g17 0", "g26 +- g11 g18 0", "g27 */ g13 1 8"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g12 g21 L g23 g9 L hc g21 L g24 g21 L g24 g20 A g27 g27 0 cd4 L g25 g19 A g27 g27 cd4 cd4 L g26 g21 L g11 g21 L g11 g20 A g17 g17 cd2 -5400000 L hc g10 A g17 g17 cd4 -5400000 L g22 g21 Z" }, { fill: "darken", stroke: false, d: "M g12 g21 L g23 g9 L hc g21 L g24 g21 L g24 g20 A g27 g27 0 cd4 L g25 g19 A g27 g27 cd4 cd4 L g26 g21 L g11 g21 L g11 g20 A g17 g17 cd2 -5400000 L hc g10 A g17 g17 cd4 -5400000 L g22 g21 Z" }, { fill: "none", d: "M g12 g21 L g22 g21 L g22 g20 A g17 g17 0 cd4 L g25 g10 A g17 g17 cd4 cd4 L g11 g21 L g26 g21 L g26 g20 A g27 g27 cd2 -5400000 L hc g19 A g27 g27 cd4 -5400000 L g24 g21 L hc g21 L g23 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  actionButtonSound: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 8", "g15 */ g13 5 16", "g16 */ g13 5 8", "g17 */ g13 11 16", "g18 */ g13 3 4", "g19 */ g13 7 8", "g20 +- g9 g14 0", "g21 +- g9 g15 0", "g22 +- g9 g17 0", "g23 +- g9 g19 0", "g24 +- g11 g15 0", "g25 +- g11 g16 0", "g26 +- g11 g18 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g21 L g11 g22 L g24 g22 L g25 g10 L g25 g9 L g24 g21 Z" }, { fill: "darken", stroke: false, d: "M g11 g21 L g11 g22 L g24 g22 L g25 g10 L g25 g9 L g24 g21 Z" }, { fill: "none", d: "M g11 g21 L g24 g21 L g25 g9 L g25 g10 L g24 g22 L g11 g22 Z M g26 g21 L g12 g20 M g26 vc L g12 vc M g26 g22 L g12 g23" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
-  arc: { av: ["adj1 val 16200000", "adj2 val 0"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw11 +- enAng 0 stAng", "sw12 +- sw11 21600000 0", "swAng ?: sw11 sw11 sw12", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "sw0 +- 21600000 0 stAng", "da1 +- swAng 0 sw0", "g1 max x1 x2", "ir ?: da1 r g1", "sw1 +- cd4 0 stAng", "sw2 +- 27000000 0 stAng", "sw3 ?: sw1 sw1 sw2", "da2 +- swAng 0 sw3", "g5 max y1 y2", "ib ?: da2 b g5", "sw4 +- cd2 0 stAng", "sw5 +- 32400000 0 stAng", "sw6 ?: sw4 sw4 sw5", "da3 +- swAng 0 sw6", "g9 min x1 x2", "il ?: da3 l g9", "sw7 +- 3cd4 0 stAng", "sw8 +- 37800000 0 stAng", "sw9 ?: sw7 sw7 sw8", "da4 +- swAng 0 sw9", "g13 min y1 y2", "it ?: da4 t g13", "cang1 +- stAng 0 cd4", "cang2 +- enAng cd4 0", "cang3 +/ cang1 cang2 2"], rect: "il it ir ib", paths: [{ stroke: false, d: "M x1 y1 A wd2 hd2 stAng swAng L hc vc Z" }, { fill: "none", d: "M x1 y1 A wd2 hd2 stAng swAng" }] },
-  bentArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 43750"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "a3 pin 0 adj3 50000", "th */ ss a1 100000", "aw2 */ ss a2 100000", "th2 */ th 1 2", "dh2 +- aw2 0 th2", "ah */ ss a3 100000", "bw +- r 0 ah", "bh +- b 0 dh2", "bs min bw bh", "maxAdj4 */ 100000 bs ss", "a4 pin 0 adj4 maxAdj4", "bd */ ss a4 100000", "bd3 +- bd 0 th", "bd2 max bd3 0", "x3 +- th bd2 0", "x4 +- r 0 ah", "y3 +- dh2 th 0", "y4 +- y3 dh2 0", "y5 +- dh2 bd 0", "y6 +- y3 bd2 0"], rect: "l t r b", paths: [{ d: "M l b L l y5 A bd bd cd2 cd4 L x4 dh2 L x4 t L r aw2 L x4 y4 L x4 y3 L x3 y3 A bd2 bd2 3cd4 -5400000 L th b Z" }] },
-  bentUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "a3 pin 0 adj3 50000", "y1 */ ss a3 100000", "dx1 */ ss a2 50000", "x1 +- r 0 dx1", "dx3 */ ss a2 100000", "x3 +- r 0 dx3", "dx2 */ ss a1 200000", "x2 +- x3 0 dx2", "x4 +- x3 dx2 0", "dy2 */ ss a1 100000", "y2 +- b 0 dy2", "x0 */ x4 1 2", "y3 +/ y2 b 2", "y15 +/ y1 b 2"], rect: "l y2 x4 b", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L x3 t L r y1 L x4 y1 L x4 b L l b Z" }] },
-  bevel: { av: ["adj val 12500"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1"], rect: "x1 x1 x2 y2", paths: [{ stroke: false, d: "M x1 x1 L x2 x1 L x2 y2 L x1 y2 Z" }, { fill: "lightenLess", stroke: false, d: "M l t L r t L x2 x1 L x1 x1 Z" }, { fill: "darkenLess", stroke: false, d: "M l b L x1 y2 L x2 y2 L r b Z" }, { fill: "lighten", stroke: false, d: "M l t L x1 x1 L x1 y2 L l b Z" }, { fill: "darken", stroke: false, d: "M r t L r b L x2 y2 L x2 x1 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z M x1 x1 L x2 x1 L x2 y2 L x1 y2 Z M l t L x1 x1 M l b L x1 y2 M r t L x2 x1 M r b L x2 y2" }] },
-  blockArc: { av: ["adj1 val 10800000", "adj2 val 0", "adj3 val 25000"], gd: ["stAng pin 0 adj1 21599999", "istAng pin 0 adj2 21599999", "a3 pin 0 adj3 50000", "sw11 +- istAng 0 stAng", "sw12 +- sw11 21600000 0", "swAng ?: sw11 sw11 sw12", "iswAng +- 0 0 swAng", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "wt3 sin wd2 istAng", "ht3 cos hd2 istAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "dx3 cat2 wd2 ht3 wt3", "dy3 sat2 hd2 ht3 wt3", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x3 +- hc dx3 0", "y3 +- vc dy3 0", "dr */ ss a3 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "wt2 sin iwd2 istAng", "ht2 cos ihd2 istAng", "wt4 sin iwd2 stAng", "ht4 cos ihd2 stAng", "dx2 cat2 iwd2 ht2 wt2", "dy2 sat2 ihd2 ht2 wt2", "dx4 cat2 iwd2 ht4 wt4", "dy4 sat2 ihd2 ht4 wt4", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "x4 +- hc dx4 0", "y4 +- vc dy4 0", "sw0 +- 21600000 0 stAng", "da1 +- swAng 0 sw0", "g1 max x1 x2", "g2 max x3 x4", "g3 max g1 g2", "ir ?: da1 r g3", "sw1 +- cd4 0 stAng", "sw2 +- 27000000 0 stAng", "sw3 ?: sw1 sw1 sw2", "da2 +- swAng 0 sw3", "g5 max y1 y2", "g6 max y3 y4", "g7 max g5 g6", "ib ?: da2 b g7", "sw4 +- cd2 0 stAng", "sw5 +- 32400000 0 stAng", "sw6 ?: sw4 sw4 sw5", "da3 +- swAng 0 sw6", "g9 min x1 x2", "g10 min x3 x4", "g11 min g9 g10", "il ?: da3 l g11", "sw7 +- 3cd4 0 stAng", "sw8 +- 37800000 0 stAng", "sw9 ?: sw7 sw7 sw8", "da4 +- swAng 0 sw9", "g13 min y1 y2", "g14 min y3 y4", "g15 min g13 g14", "it ?: da4 t g15", "x5 +/ x1 x4 2", "y5 +/ y1 y4 2", "x6 +/ x3 x2 2", "y6 +/ y3 y2 2", "cang1 +- stAng 0 cd4", "cang2 +- istAng cd4 0", "cang3 +/ cang1 cang2 2"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng L x2 y2 A iwd2 ihd2 istAng iswAng Z" }] },
-  borderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
-  borderCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
-  borderCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
-  bracePair: { av: ["adj val 8333"], gd: ["a pin 0 adj 25000", "x1 */ ss a 100000", "x2 */ ss a 50000", "x3 +- r 0 x2", "x4 +- r 0 x1", "y2 +- vc 0 x1", "y3 +- vc x1 0", "y4 +- b 0 x1", "it */ x1 29289 100000", "il +- x1 it 0", "ir +- r 0 il", "ib +- b 0 it"], rect: "il il ir ib", paths: [{ stroke: false, d: "M x2 b A x1 x1 cd4 cd4 L x1 y3 A x1 x1 0 -5400000 A x1 x1 cd4 -5400000 L x1 x1 A x1 x1 cd2 cd4 L x3 t A x1 x1 3cd4 cd4 L x4 y2 A x1 x1 cd2 -5400000 A x1 x1 3cd4 -5400000 L x4 y4 A x1 x1 0 cd4 Z" }, { fill: "none", d: "M x2 b A x1 x1 cd4 cd4 L x1 y3 A x1 x1 0 -5400000 A x1 x1 cd4 -5400000 L x1 x1 A x1 x1 cd2 cd4 M x3 t A x1 x1 3cd4 cd4 L x4 y2 A x1 x1 cd2 -5400000 A x1 x1 3cd4 -5400000 L x4 y4 A x1 x1 0 cd4" }] },
-  bracketPair: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ stroke: false, d: "M l x1 A x1 x1 cd2 cd4 L x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4 L x1 b A x1 x1 cd4 cd4 Z" }, { fill: "none", d: "M x1 b A x1 x1 cd4 cd4 L l x1 A x1 x1 cd2 cd4 M x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4" }] },
-  callout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
-  callout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
-  callout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
-  can: { av: ["adj val 25000"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 200000", "y2 +- y1 y1 0", "y3 +- b 0 y1"], rect: "l y2 r y3", paths: [{ stroke: false, d: "M l y1 A wd2 y1 cd2 -10800000 L r y3 A wd2 y1 0 cd2 Z" }, { fill: "lighten", stroke: false, d: "M l y1 A wd2 y1 cd2 cd2 A wd2 y1 0 cd2 Z" }, { fill: "none", d: "M r y1 A wd2 y1 0 cd2 A wd2 y1 cd2 cd2 L r y3 A wd2 y1 0 cd2 L l y1" }] },
-  chartPlus: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 5 0 L 5 10 M 0 5 L 10 5" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
-  chartStar: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 0 0 L 10 10 M 0 10 L 10 0 M 5 0 L 5 10" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
-  chartX: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 0 0 L 10 10 M 0 10 L 10 0" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
-  chevron: { av: ["adj val 50000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 100000", "x2 +- r 0 x1", "x3 */ x2 1 2", "dx +- x2 0 x1", "il ?: dx x1 l", "ir ?: dx x2 r"], rect: "il t ir b", paths: [{ d: "M l t L x2 t L r vc L x2 b L l b L x1 vc Z" }] },
-  chord: { av: ["adj1 val 2700000", "adj2 val 16200000"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw1 +- enAng 0 stAng", "sw2 +- sw1 21600000 0", "swAng ?: sw1 sw1 sw2", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "x3 +/ x1 x2 2", "y3 +/ y1 y2 2", "midAng0 */ swAng 1 2", "midAng +- stAng midAng0 cd2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng Z" }] },
-  circularArrow: { av: ["adj1 val 12500", "adj2 val 1142319", "adj3 val 20457681", "adj4 val 10800000", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "maxAng abs u21", "aAng pin 0 adj2 maxAng", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "wtE sin rw1 stAng", "htE cos rh1 stAng", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng ?: ist0 ist0 ist1", "isw1 +- stAng 0 istAng", "isw2 +- isw1 0 21600000", "iswAng ?: isw1 isw2 isw1", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "sw0 +- en2 0 stAng", "sw1 +- sw0 21600000 0", "swAng ?: sw0 sw0 sw1", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "aI +- stAng 0 cd4", "aA +- ptAng cd4 0", "aB +- ptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xE yE A rw1 rh1 stAng swAng L xGp yGp L xA yA L xBp yBp L xC yC A rw2 rh2 istAng iswAng Z" }] },
-  cloud: { av: [], gd: ["il */ w 2977 21600", "it */ h 3262 21600", "ir */ w 17087 21600", "ib */ h 17337 21600", "g27 */ w 67 21600", "g28 */ h 21577 21600", "g29 */ w 21582 21600", "g30 */ h 1235 21600"], rect: "il it ir ib", paths: [{ w: 43200, h: 43200, d: "M 3900 14370 A 6753 9190 -11429249 7426832 A 5333 7267 -8646143 5396714 A 4365 5945 -8748475 5983381 A 4857 6595 -7859164 7034504 A 5333 7273 -4722533 6541615 A 6775 9220 -2776035 7816140 A 5785 7867 37501 6842000 A 6752 9215 1347096 6910353 A 7720 10543 3974558 4542661 A 4360 5918 -16496525 8804134 A 4345 5945 -14809710 9151131 Z" }, { w: 43200, h: 43200, fill: "none", d: "M 4693 26177 A 4345 5945 5204520 1585770 M 6928 34899 A 4360 5918 4416628 686848 M 16478 39090 A 6752 9215 8257449 844866 M 28827 34751 A 6752 9215 387196 959901 M 34129 22954 A 5785 7867 -4217541 4255042 M 41798 15354 A 5333 7273 1819082 1665090 M 38324 5426 A 4857 6595 -824660 891534 M 29078 3952 A 4857 6595 -8950887 1091722 M 22141 4720 A 4365 5945 -9809656 1061181 M 14000 5192 A 6753 9190 -4002417 739161 M 4127 15789 A 6753 9190 9459261 711490" }] },
-  cloudCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "ht cat2 hd2 dxPos dyPos", "wt sat2 wd2 dxPos dyPos", "g2 cat2 wd2 ht wt", "g3 sat2 hd2 ht wt", "g4 +- hc g2 0", "g5 +- vc g3 0", "g6 +- g4 0 xPos", "g7 +- g5 0 yPos", "g8 mod g6 g7 0", "g9 */ ss 6600 21600", "g10 +- g8 0 g9", "g11 */ g10 1 3", "g12 */ ss 1800 21600", "g13 +- g11 g12 0", "g14 */ g13 g6 g8", "g15 */ g13 g7 g8", "g16 +- g14 xPos 0", "g17 +- g15 yPos 0", "g18 */ ss 4800 21600", "g19 */ g11 2 1", "g20 +- g18 g19 0", "g21 */ g20 g6 g8", "g22 */ g20 g7 g8", "g23 +- g21 xPos 0", "g24 +- g22 yPos 0", "g25 */ ss 1200 21600", "g26 */ ss 600 21600", "x23 +- xPos g26 0", "x24 +- g16 g25 0", "x25 +- g23 g12 0", "il */ w 2977 21600", "it */ h 3262 21600", "ir */ w 17087 21600", "ib */ h 17337 21600", "g27 */ w 67 21600", "g28 */ h 21577 21600", "g29 */ w 21582 21600", "g30 */ h 1235 21600", "pang at2 dxPos dyPos"], rect: "il it ir ib", paths: [{ w: 43200, h: 43200, d: "M 3900 14370 A 6753 9190 -11429249 7426832 A 5333 7267 -8646143 5396714 A 4365 5945 -8748475 5983381 A 4857 6595 -7859164 7034504 A 5333 7273 -4722533 6541615 A 6775 9220 -2776035 7816140 A 5785 7867 37501 6842000 A 6752 9215 1347096 6910353 A 7720 10543 3974558 4542661 A 4360 5918 -16496525 8804134 A 4345 5945 -14809710 9151131 Z" }, { d: "M x23 yPos A g26 g26 0 21600000 Z" }, { d: "M x24 g17 A g25 g25 0 21600000 Z" }, { d: "M x25 g24 A g12 g12 0 21600000 Z" }, { w: 43200, h: 43200, fill: "none", d: "M 4693 26177 A 4345 5945 5204520 1585770 M 6928 34899 A 4360 5918 4416628 686848 M 16478 39090 A 6752 9215 8257449 844866 M 28827 34751 A 6752 9215 387196 959901 M 34129 22954 A 5785 7867 -4217541 4255042 M 41798 15354 A 5333 7273 1819082 1665090 M 38324 5426 A 4857 6595 -824660 891534 M 29078 3952 A 4857 6595 -8950887 1091722 M 22141 4720 A 4365 5945 -9809656 1061181 M 14000 5192 A 6753 9190 -4002417 739161 M 4127 15789 A 6753 9190 9459261 711490" }] },
-  corner: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj1 */ 100000 h ss", "maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 maxAdj1", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "dy1 */ ss a1 100000", "y1 +- b 0 dy1", "cx1 */ x1 1 2", "cy1 +/ y1 b 2", "d +- w 0 h", "it ?: d y1 t", "ir ?: d r x1"], rect: "l it ir b", paths: [{ d: "M l t L x1 t L x1 y1 L r y1 L r b L l b Z" }] },
-  cornerTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t L l dx Z" }, { d: "M l y1 L dx b L l b Z" }, { d: "M x1 t L r t L r dx Z" }, { d: "M r y1 L r b L x1 b Z" }] },
-  cube: { av: ["adj val 25000"], gd: ["a pin 0 adj 100000", "y1 */ ss a 100000", "y4 +- b 0 y1", "y2 */ y4 1 2", "y3 +/ y1 b 2", "x4 +- r 0 y1", "x2 */ x4 1 2", "x3 +/ y1 r 2"], rect: "l y1 x4 b", paths: [{ stroke: false, d: "M l y1 L x4 y1 L x4 b L l b Z" }, { fill: "darkenLess", stroke: false, d: "M x4 y1 L r t L r y4 L x4 b Z" }, { fill: "lightenLess", stroke: false, d: "M l y1 L y1 t L r t L x4 y1 Z" }, { fill: "none", d: "M l y1 L y1 t L r t L r y4 L x4 b L l b Z M l y1 L x4 y1 L r t M x4 y1 L x4 b" }] },
-  curvedDownArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 100000", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "wR +- wd2 0 q1", "q7 */ wR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idy */ q11 h q7", "maxAdj3 */ 100000 idy ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss adj3 100000", "x3 +- wR th 0", "q2 */ h h 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dx */ q5 wR h", "x5 +- wR dx 0", "x7 +- x3 dx 0", "q6 +- aw 0 th", "dh */ q6 1 2", "x4 +- x5 0 dh", "x8 +- x7 dh 0", "aw2 */ aw 1 2", "x6 +- r 0 aw2", "y1 +- b 0 ah", "swAng at2 ah dx", "mswAng +- 0 0 swAng", "iy +- b 0 idy", "ix +/ wR x3 2", "q12 */ th 1 2", "dang2 at2 idy q12", "stAng +- 3cd4 swAng 0", "stAng2 +- 3cd4 0 dang2", "swAng2 +- dang2 0 cd4", "swAng3 +- cd4 dang2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M x6 b L x4 y1 L x5 y1 A wR h stAng mswAng L x3 t A wR h 3cd4 swAng L x8 y1 Z" }, { fill: "darkenLess", stroke: false, d: "M ix iy A wR h stAng2 swAng2 L l b A wR h cd2 swAng3 Z" }, { fill: "none", d: "M ix iy A wR h stAng2 swAng2 L l b A wR h cd2 cd4 L x3 t A wR h 3cd4 swAng L x8 y1 L x6 b L x4 y1 L x5 y1 A wR h stAng mswAng" }] },
-  curvedLeftArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 a2", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "hR +- hd2 0 q1", "q7 */ hR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idx */ q11 w q7", "maxAdj3 */ 100000 idx ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss a3 100000", "y3 +- hR th 0", "q2 */ w w 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dy */ q5 hR w", "y5 +- hR dy 0", "y7 +- y3 dy 0", "q6 +- aw 0 th", "dh */ q6 1 2", "y4 +- y5 0 dh", "y8 +- y7 dh 0", "aw2 */ aw 1 2", "y6 +- b 0 aw2", "x1 +- l ah 0", "swAng at2 ah dy", "mswAng +- 0 0 swAng", "ix +- l idx 0", "iy +/ hR y3 2", "q12 */ th 1 2", "dang2 at2 idx q12", "swAng2 +- dang2 0 swAng", "swAng3 +- swAng dang2 0", "stAng3 +- 0 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M l y6 L x1 y4 L x1 y5 A w hR swAng swAng2 A w hR stAng3 swAng3 L x1 y8 Z" }, { fill: "darkenLess", stroke: false, d: "M r y3 A w hR 0 -5400000 L l t A w hR 3cd4 cd4 Z" }, { fill: "none", d: "M r y3 A w hR 0 -5400000 L l t A w hR 3cd4 cd4 L r y3 A w hR 0 swAng L x1 y8 L l y6 L x1 y4 L x1 y5 A w hR swAng swAng2" }] },
-  curvedRightArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 a2", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "hR +- hd2 0 q1", "q7 */ hR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idx */ q11 w q7", "maxAdj3 */ 100000 idx ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss a3 100000", "y3 +- hR th 0", "q2 */ w w 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dy */ q5 hR w", "y5 +- hR dy 0", "y7 +- y3 dy 0", "q6 +- aw 0 th", "dh */ q6 1 2", "y4 +- y5 0 dh", "y8 +- y7 dh 0", "aw2 */ aw 1 2", "y6 +- b 0 aw2", "x1 +- r 0 ah", "swAng at2 ah dy", "stAng +- cd2 0 swAng", "mswAng +- 0 0 swAng", "ix +- r 0 idx", "iy +/ hR y3 2", "q12 */ th 1 2", "dang2 at2 idx q12", "swAng2 +- dang2 0 cd4", "swAng3 +- cd4 dang2 0", "stAng3 +- cd2 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M l hR A w hR cd2 mswAng L x1 y4 L r y6 L x1 y8 L x1 y7 A w hR stAng swAng Z" }, { fill: "darkenLess", stroke: false, d: "M r th A w hR 3cd4 swAng2 A w hR stAng3 swAng3 Z" }, { fill: "none", d: "M l hR A w hR cd2 mswAng L x1 y4 L r y6 L x1 y8 L x1 y7 A w hR stAng swAng L l hR A w hR cd2 cd4 L r th A w hR 3cd4 swAng2" }] },
-  curvedUpArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 100000", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "wR +- wd2 0 q1", "q7 */ wR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idy */ q11 h q7", "maxAdj3 */ 100000 idy ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss adj3 100000", "x3 +- wR th 0", "q2 */ h h 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dx */ q5 wR h", "x5 +- wR dx 0", "x7 +- x3 dx 0", "q6 +- aw 0 th", "dh */ q6 1 2", "x4 +- x5 0 dh", "x8 +- x7 dh 0", "aw2 */ aw 1 2", "x6 +- r 0 aw2", "y1 +- t ah 0", "swAng at2 ah dx", "mswAng +- 0 0 swAng", "iy +- t idy 0", "ix +/ wR x3 2", "q12 */ th 1 2", "dang2 at2 idy q12", "swAng2 +- dang2 0 swAng", "mswAng2 +- 0 0 swAng2", "stAng3 +- cd4 0 swAng", "swAng3 +- swAng dang2 0", "stAng2 +- cd4 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M x6 t L x8 y1 L x7 y1 A wR h stAng3 swAng3 A wR h stAng2 swAng2 L x4 y1 Z" }, { fill: "darkenLess", stroke: false, d: "M wR b A wR h cd4 cd4 L th t A wR h cd2 -5400000 Z" }, { fill: "none", d: "M ix iy A wR h stAng2 swAng2 L x4 y1 L x6 t L x8 y1 L x7 y1 A wR h stAng3 swAng L wR b A wR h cd4 cd4 L th t A wR h cd2 -5400000" }] },
-  decagon: { av: ["vf val 105146"], gd: ["shd2 */ hd2 vf 100000", "dx1 cos wd2 2160000", "dx2 cos wd2 4320000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy1 sin shd2 4320000", "dy2 sin shd2 2160000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0"], rect: "x1 y2 x4 y3", paths: [{ d: "M l vc L x1 y2 L x2 y1 L x3 y1 L x4 y2 L r vc L x4 y3 L x3 y4 L x2 y4 L x1 y3 Z" }] },
-  diagStripe: { av: ["adj val 50000"], gd: ["a pin 0 adj 100000", "x2 */ w a 100000", "x1 */ x2 1 2", "x3 +/ x2 r 2", "y2 */ h a 100000", "y1 */ y2 1 2", "y3 +/ y2 b 2"], rect: "l t x3 y3", paths: [{ d: "M l y2 L x2 t L r t L l b Z" }] },
-  diamond: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ d: "M l vc L hc t L r vc L hc b Z" }] },
-  dodecagon: { av: [], gd: ["x1 */ w 2894 21600", "x2 */ w 7906 21600", "x3 */ w 13694 21600", "x4 */ w 18706 21600", "y1 */ h 2894 21600", "y2 */ h 7906 21600", "y3 */ h 13694 21600", "y4 */ h 18706 21600"], rect: "x1 y1 x4 y4", paths: [{ d: "M l y2 L x1 y1 L x2 t L x3 t L x4 y1 L r y2 L r y3 L x4 y4 L x3 b L x2 b L x1 y4 L l y3 Z" }] },
-  donut: { av: ["adj val 25000"], gd: ["a pin 0 adj 50000", "dr */ ss a 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z M dr vc A iwd2 ihd2 cd2 -5400000 A iwd2 ihd2 cd4 -5400000 A iwd2 ihd2 0 -5400000 A iwd2 ihd2 3cd4 -5400000 Z" }] },
-  doubleWave: { av: ["adj1 val 6250", "adj2 val 0"], gd: ["a1 pin 0 adj1 12500", "a2 pin -10000 adj2 10000", "y1 */ h a1 100000", "dy2 */ y1 10 3", "y2 +- y1 0 dy2", "y3 +- y1 dy2 0", "y4 +- b 0 y1", "y5 +- y4 0 dy2", "y6 +- y4 dy2 0", "dx1 */ w a2 100000", "of2 */ w a2 50000", "x1 abs dx1", "dx2 ?: of2 0 of2", "x2 +- l 0 dx2", "dx8 ?: of2 of2 0", "x8 +- r 0 dx8", "dx3 +/ dx2 x8 6", "x3 +- x2 dx3 0", "dx4 +/ dx2 x8 3", "x4 +- x2 dx4 0", "x5 +/ x2 x8 2", "x6 +- x5 dx3 0", "x7 +/ x6 x8 2", "x9 +- l dx8 0", "x15 +- r dx2 0", "x10 +- x9 dx3 0", "x11 +- x9 dx4 0", "x12 +/ x9 x15 2", "x13 +- x12 dx3 0", "x14 +/ x13 x15 2", "x16 +- r 0 x1", "xAdj +- hc dx1 0", "il max x2 x9", "ir min x8 x15", "it */ h a1 50000", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M x2 y1 C x3 y2 x4 y3 x5 y1 C x6 y2 x7 y3 x8 y1 L x15 y4 C x14 y6 x13 y5 x12 y4 C x11 y6 x10 y5 x9 y4 Z" }] },
-  downArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dy1 */ ss a2 100000", "y1 +- b 0 dy1", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy2 */ x1 dy1 wd2", "y2 +- y1 dy2 0"], rect: "x1 t x2 y2", paths: [{ d: "M l y1 L x1 y1 L x1 t L x2 t L x2 y1 L r y1 L hc b Z" }] },
-  downArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss h", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy3 */ ss a3 100000", "y3 +- b 0 dy3", "y2 */ h a4 100000", "y1 */ y2 1 2"], rect: "l t r y2", paths: [{ d: "M l t L r t L r y2 L x3 y2 L x3 y3 L x4 y3 L hc b L x1 y3 L x2 y3 L x2 y2 L l y2 Z" }] },
-  ellipse: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
-  ellipseRibbon: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 12500"], gd: ["a1 pin 0 adj1 100000", "a2 pin 25000 adj2 75000", "q10 +- 100000 0 a1", "q11 */ q10 1 2", "q12 +- a1 0 q11", "minAdj3 max 0 q12", "a3 pin minAdj3 adj3 a1", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x3 +- x2 wd8 0", "x4 +- r 0 x3", "x5 +- r 0 x2", "x6 +- r 0 wd8", "dy1 */ h a3 100000", "f1 */ 4 dy1 w", "q1 */ x3 x3 w", "q2 +- x3 0 q1", "y1 */ f1 q2 1", "cx1 */ x3 1 2", "cy1 */ f1 cx1 1", "cx2 +- r 0 cx1", "q1 */ h a1 100000", "dy3 +- q1 0 dy1", "q3 */ x2 x2 w", "q4 +- x2 0 q3", "q5 */ f1 q4 1", "y3 +- q5 dy3 0", "q6 +- dy1 dy3 y3", "q7 +- q6 dy1 0", "cy3 +- q7 dy3 0", "rh +- b 0 q1", "q8 */ dy1 14 16", "y2 +/ q8 rh 2", "y5 +- q5 rh 0", "y6 +- y3 rh 0", "cx4 */ x2 1 2", "q9 */ f1 cx4 1", "cy4 +- q9 rh 0", "cx5 +- r 0 cx4", "cy6 +- cy3 rh 0", "y7 +- y1 dy3 0", "cy7 +- q1 q1 y7", "y8 +- b 0 dy1"], rect: "x2 q1 x5 y6", paths: [{ stroke: false, d: "M l t Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r t L x6 y2 L r rh Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l rh L wd8 y2 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y7 L x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 L x4 y7 Q hc cy7 x3 y7 Z" }, { fill: "none", d: "M l t Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r t L x6 y2 L r rh Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l rh L wd8 y2 Z M x2 y5 L x2 y3 M x5 y3 L x5 y5 M x3 y1 L x3 y7 M x4 y7 L x4 y1" }] },
-  ellipseRibbon2: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 12500"], gd: ["a1 pin 0 adj1 100000", "a2 pin 25000 adj2 75000", "q10 +- 100000 0 a1", "q11 */ q10 1 2", "q12 +- a1 0 q11", "minAdj3 max 0 q12", "a3 pin minAdj3 adj3 a1", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x3 +- x2 wd8 0", "x4 +- r 0 x3", "x5 +- r 0 x2", "x6 +- r 0 wd8", "dy1 */ h a3 100000", "f1 */ 4 dy1 w", "q1 */ x3 x3 w", "q2 +- x3 0 q1", "u1 */ f1 q2 1", "y1 +- b 0 u1", "cx1 */ x3 1 2", "cu1 */ f1 cx1 1", "cy1 +- b 0 cu1", "cx2 +- r 0 cx1", "q1 */ h a1 100000", "dy3 +- q1 0 dy1", "q3 */ x2 x2 w", "q4 +- x2 0 q3", "q5 */ f1 q4 1", "u3 +- q5 dy3 0", "y3 +- b 0 u3", "q6 +- dy1 dy3 u3", "q7 +- q6 dy1 0", "cu3 +- q7 dy3 0", "cy3 +- b 0 cu3", "rh +- b 0 q1", "q8 */ dy1 14 16", "u2 +/ q8 rh 2", "y2 +- b 0 u2", "u5 +- q5 rh 0", "y5 +- b 0 u5", "u6 +- u3 rh 0", "y6 +- b 0 u6", "cx4 */ x2 1 2", "q9 */ f1 cx4 1", "cu4 +- q9 rh 0", "cy4 +- b 0 cu4", "cx5 +- r 0 cx4", "cu6 +- cu3 rh 0", "cy6 +- b 0 cu6", "u7 +- u1 dy3 0", "y7 +- b 0 u7", "cu7 +- q1 q1 u7", "cy7 +- b 0 cu7"], rect: "x2 y6 x5 rh", paths: [{ stroke: false, d: "M l b Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r b L x6 y2 L r q1 Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l q1 L wd8 y2 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y7 L x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 L x4 y7 Q hc cy7 x3 y7 Z" }, { fill: "none", d: "M l b L wd8 y2 L l q1 Q cx4 cy4 x2 y5 L x2 y6 Q hc cy6 x5 y6 L x5 y5 Q cx5 cy4 r q1 L x6 y2 L r b Q cx2 cy1 x4 y1 L x5 y3 Q hc cy3 x2 y3 L x3 y1 Q cx1 cy1 l b Z M x2 y3 L x2 y5 M x5 y5 L x5 y3 M x3 y7 L x3 y1 M x4 y1 L x4 y7" }] },
-  flowChartAlternateProcess: { av: [], gd: ["x2 +- r 0 ssd6", "y2 +- b 0 ssd6", "il */ ssd6 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l ssd6 A ssd6 ssd6 cd2 cd4 L x2 t A ssd6 ssd6 3cd4 cd4 L r y2 A ssd6 ssd6 0 cd4 L ssd6 b A ssd6 ssd6 cd4 cd4 Z" }] },
-  flowChartCollate: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, d: "M 0 0 L 2 0 L 1 1 L 2 2 L 0 2 L 1 1 Z" }] },
-  flowChartConnector: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
-  flowChartDecision: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }] },
-  flowChartDelay: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "l it ir ib", paths: [{ d: "M l t L hc t A wd2 hd2 3cd4 cd2 L l b Z" }] },
-  flowChartDisplay: { av: [], gd: ["x2 */ w 5 6"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, d: "M 0 3 L 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 Z" }] },
-  flowChartDocument: { av: [], gd: ["y1 */ h 17322 21600", "y2 */ h 20172 21600"], rect: "l t r y1", paths: [{ w: 21600, h: 21600, d: "M 0 0 L 21600 0 L 21600 17322 C 10800 17322 10800 23922 0 20172 Z" }] },
-  flowChartExtract: { av: [], gd: ["x2 */ w 3 4"], rect: "wd4 vc x2 b", paths: [{ w: 2, h: 2, d: "M 0 2 L 1 0 L 2 2 Z" }] },
-  flowChartInputOutput: { av: [], gd: ["x3 */ w 2 5", "x4 */ w 3 5", "x5 */ w 4 5", "x6 */ w 9 10"], rect: "wd5 t x5 b", paths: [{ w: 5, h: 5, d: "M 0 5 L 1 0 L 5 0 L 4 5 Z" }] },
-  flowChartInternalStorage: { av: [], gd: [], rect: "wd8 hd8 r b", paths: [{ w: 1, h: 1, stroke: false, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }, { w: 8, h: 8, fill: "none", d: "M 1 0 L 1 8 M 0 1 L 8 1" }, { w: 1, h: 1, fill: "none", d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
-  flowChartMagneticDisk: { av: [], gd: ["y3 */ h 5 6"], rect: "l hd3 r y3", paths: [{ w: 6, h: 6, stroke: false, d: "M 0 1 A 3 1 cd2 cd2 L 6 5 A 3 1 0 cd2 Z" }, { w: 6, h: 6, fill: "none", d: "M 6 1 A 3 1 0 cd2" }, { w: 6, h: 6, fill: "none", d: "M 0 1 A 3 1 cd2 cd2 L 6 5 A 3 1 0 cd2 Z" }] },
-  flowChartMagneticDrum: { av: [], gd: ["x2 */ w 2 3"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, stroke: false, d: "M 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 A 1 3 cd4 cd2 Z" }, { w: 6, h: 6, fill: "none", d: "M 5 6 A 1 3 cd4 cd2" }, { w: 6, h: 6, fill: "none", d: "M 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 A 1 3 cd4 cd2 Z" }] },
-  flowChartMagneticTape: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0", "ang1 at2 w h"], rect: "il it ir ib", paths: [{ d: "M hc b A wd2 hd2 cd4 cd4 A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 ang1 L r ib L r b Z" }] },
-  flowChartManualInput: { av: [], gd: [], rect: "l hd5 r b", paths: [{ w: 5, h: 5, d: "M 0 1 L 5 0 L 5 5 L 0 5 Z" }] },
-  flowChartManualOperation: { av: [], gd: ["x3 */ w 4 5", "x4 */ w 9 10"], rect: "wd5 t x3 b", paths: [{ w: 5, h: 5, d: "M 0 0 L 5 0 L 4 5 L 1 5 Z" }] },
-  flowChartMerge: { av: [], gd: ["x2 */ w 3 4"], rect: "wd4 t x2 vc", paths: [{ w: 2, h: 2, d: "M 0 0 L 2 0 L 1 2 Z" }] },
-  flowChartMultidocument: { av: [], gd: ["y2 */ h 3675 21600", "y8 */ h 20782 21600", "x3 */ w 9298 21600", "x4 */ w 12286 21600", "x5 */ w 18595 21600"], rect: "l y2 x5 y8", paths: [{ w: 21600, h: 21600, stroke: false, d: "M 0 20782 C 9298 23542 9298 18022 18595 18022 L 18595 3675 L 0 3675 Z M 1532 3675 L 1532 1815 L 20000 1815 L 20000 16252 C 19298 16252 18595 16352 18595 16352 L 18595 3675 Z M 2972 1815 L 2972 0 L 21600 0 L 21600 14392 C 20800 14392 20000 14467 20000 14467 L 20000 1815 Z" }, { w: 21600, h: 21600, fill: "none", d: "M 0 3675 L 18595 3675 L 18595 18022 C 9298 18022 9298 23542 0 20782 Z M 1532 3675 L 1532 1815 L 20000 1815 L 20000 16252 C 19298 16252 18595 16352 18595 16352 M 2972 1815 L 2972 0 L 21600 0 L 21600 14392 C 20800 14392 20000 14467 20000 14467" }, { w: 21600, h: 21600, fill: "none", stroke: false, d: "M 0 20782 C 9298 23542 9298 18022 18595 18022 L 18595 16352 C 18595 16352 19298 16252 20000 16252 L 20000 14467 C 20000 14467 20800 14392 21600 14392 L 21600 0 L 2972 0 L 2972 1815 L 1532 1815 L 1532 3675 L 0 3675 Z" }] },
-  flowChartOfflineStorage: { av: [], gd: ["x4 */ w 3 4"], rect: "wd4 t x4 vc", paths: [{ w: 2, h: 2, stroke: false, d: "M 0 0 L 2 0 L 1 2 Z" }, { w: 5, h: 5, fill: "none", d: "M 2 4 L 3 4" }, { w: 2, h: 2, fill: "none", d: "M 0 0 L 2 0 L 1 2 Z" }] },
-  flowChartOffpageConnector: { av: [], gd: ["y1 */ h 4 5"], rect: "l t r y1", paths: [{ w: 10, h: 10, d: "M 0 0 L 10 0 L 10 8 L 5 10 L 0 8 Z" }] },
-  flowChartOnlineStorage: { av: [], gd: ["x2 */ w 5 6"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, d: "M 1 0 L 6 0 A 1 3 3cd4 -10800000 L 1 6 A 1 3 cd4 cd2 Z" }] },
-  flowChartOr: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }, { fill: "none", d: "M hc t L hc b M l vc L r vc" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
-  flowChartPredefinedProcess: { av: [], gd: ["x2 */ w 7 8"], rect: "wd8 t x2 b", paths: [{ w: 1, h: 1, stroke: false, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }, { w: 8, h: 8, fill: "none", d: "M 1 0 L 1 8 M 7 0 L 7 8" }, { w: 1, h: 1, fill: "none", d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
-  flowChartPreparation: { av: [], gd: ["x2 */ w 4 5"], rect: "wd5 t x2 b", paths: [{ w: 10, h: 10, d: "M 0 5 L 2 0 L 8 0 L 10 5 L 8 10 L 2 10 Z" }] },
-  flowChartProcess: { av: [], gd: [], rect: "l t r b", paths: [{ w: 1, h: 1, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
-  flowChartPunchedCard: { av: [], gd: [], rect: "l hd5 r b", paths: [{ w: 5, h: 5, d: "M 0 1 L 1 0 L 5 0 L 5 5 L 0 5 Z" }] },
-  flowChartPunchedTape: { av: [], gd: ["y2 */ h 9 10", "ib */ h 4 5"], rect: "l hd5 r ib", paths: [{ w: 20, h: 20, d: "M 0 2 A 5 2 cd2 -10800000 A 5 2 cd2 cd2 L 20 18 A 5 2 0 -10800000 A 5 2 0 cd2 Z" }] },
-  flowChartSort: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, stroke: false, d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }, { w: 2, h: 2, fill: "none", d: "M 0 1 L 2 1" }, { w: 2, h: 2, fill: "none", d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }] },
-  flowChartSummingJunction: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }, { fill: "none", d: "M il it L ir ib M ir it L il ib" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
-  flowChartTerminator: { av: [], gd: ["il */ w 1018 21600", "ir */ w 20582 21600", "it */ h 3163 21600", "ib */ h 18437 21600"], rect: "il it ir ib", paths: [{ w: 21600, h: 21600, d: "M 3475 0 L 18125 0 A 3475 10800 3cd4 cd2 L 3475 21600 A 3475 10800 cd4 cd2 Z" }] },
-  foldedCorner: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dy2 */ ss a 100000", "dy1 */ dy2 1 5", "x1 +- r 0 dy2", "x2 +- x1 dy1 0", "y2 +- b 0 dy2", "y1 +- y2 dy1 0"], rect: "l t r y2", paths: [{ stroke: false, d: "M l t L r t L r y2 L x1 b L l b Z" }, { fill: "darkenLess", stroke: false, d: "M x1 b L x2 y1 L r y2 Z" }, { fill: "none", d: "M x1 b L x2 y1 L r y2 L x1 b L l b L l t L r t L r y2" }] },
-  frame: { av: ["adj1 val 12500"], gd: ["a1 pin 0 adj1 50000", "x1 */ ss a1 100000", "x4 +- r 0 x1", "y4 +- b 0 x1"], rect: "x1 x1 x4 y4", paths: [{ d: "M l t L r t L r b L l b Z M x1 x1 L x1 y4 L x4 y4 L x4 x1 Z" }] },
-  funnel: { av: [], gd: ["d */ ss 1 20", "rw2 +- wd2 0 d", "rh2 +- hd4 0 d", "t1 cos wd2 480000", "t2 sin hd4 480000", "da at2 t1 t2", "2da */ da 2 1", "stAng1 +- cd2 0 da", "swAng1 +- cd2 2da 0", "swAng3 +- cd2 0 2da", "rw3 */ wd2 1 4", "rh3 */ hd4 1 4", "ct1 cos hd4 stAng1", "st1 sin wd2 stAng1", "m1 mod ct1 st1 0", "n1 */ wd2 hd4 m1", "dx1 cos n1 stAng1", "dy1 sin n1 stAng1", "x1 +- hc dx1 0", "y1 +- hd4 dy1 0", "ct3 cos rh3 da", "st3 sin rw3 da", "m3 mod ct3 st3 0", "n3 */ rw3 rh3 m3", "dx3 cos n3 da", "dy3 sin n3 da", "x3 +- hc dx3 0", "vc3 +- b 0 rh3", "y2 +- vc3 dy3 0", "x2 +- wd2 0 rw2", "cd */ cd2 2 1"], rect: "l t r b", paths: [{ d: "M x1 y1 A wd2 hd4 stAng1 swAng1 L x3 y2 A rw3 rh3 da swAng3 Z M x2 hd4 A rw2 rh2 cd2 -21600000 Z" }] },
-  gear6: { av: ["adj1 val 15000", "adj2 val 3526"], gd: ["a1 pin 0 adj1 20000", "a2 pin 0 adj2 5358", "th */ ss a1 100000", "lFD */ ss a2 100000", "th2 */ th 1 2", "l2 */ lFD 1 2", "l3 +- th2 l2 0", "rh +- hd2 0 th", "rw +- wd2 0 th", "dr +- rw 0 rh", "maxr ?: dr rh rw", "ha at2 maxr l3", "aA1 +- 19800000 0 ha", "aD1 +- 19800000 ha 0", "ta11 cos rw aA1", "ta12 sin rh aA1", "bA1 at2 ta11 ta12", "cta1 cos rh bA1", "sta1 sin rw bA1", "ma1 mod cta1 sta1 0", "na1 */ rw rh ma1", "dxa1 cos na1 bA1", "dya1 sin na1 bA1", "xA1 +- hc dxa1 0", "yA1 +- vc dya1 0", "td11 cos rw aD1", "td12 sin rh aD1", "bD1 at2 td11 td12", "ctd1 cos rh bD1", "std1 sin rw bD1", "md1 mod ctd1 std1 0", "nd1 */ rw rh md1", "dxd1 cos nd1 bD1", "dyd1 sin nd1 bD1", "xD1 +- hc dxd1 0", "yD1 +- vc dyd1 0", "xAD1 +- xA1 0 xD1", "yAD1 +- yA1 0 yD1", "lAD1 mod xAD1 yAD1 0", "a1 at2 yAD1 xAD1", "dxF1 sin lFD a1", "dyF1 cos lFD a1", "xF1 +- xD1 dxF1 0", "yF1 +- yD1 dyF1 0", "xE1 +- xA1 0 dxF1", "yE1 +- yA1 0 dyF1", "yC1t sin th a1", "xC1t cos th a1", "yC1 +- yF1 yC1t 0", "xC1 +- xF1 0 xC1t", "yB1 +- yE1 yC1t 0", "xB1 +- xE1 0 xC1t", "aD6 +- 3cd4 ha 0", "td61 cos rw aD6", "td62 sin rh aD6", "bD6 at2 td61 td62", "ctd6 cos rh bD6", "std6 sin rw bD6", "md6 mod ctd6 std6 0", "nd6 */ rw rh md6", "dxd6 cos nd6 bD6", "dyd6 sin nd6 bD6", "xD6 +- hc dxd6 0", "yD6 +- vc dyd6 0", "xA6 +- hc 0 dxd6", "xF6 +- xD6 0 lFD", "xE6 +- xA6 lFD 0", "yC6 +- yD6 0 th", "swAng1 +- bA1 0 bD6", "aA2 +- 1800000 0 ha", "aD2 +- 1800000 ha 0", "ta21 cos rw aA2", "ta22 sin rh aA2", "bA2 at2 ta21 ta22", "yA2 +- h 0 yD1", "td21 cos rw aD2", "td22 sin rh aD2", "bD2 at2 td21 td22", "yD2 +- h 0 yA1", "yC2 +- h 0 yB1", "yB2 +- h 0 yC1", "xB2 val xC1", "swAng2 +- bA2 0 bD1", "aD3 +- cd4 ha 0", "td31 cos rw aD3", "td32 sin rh aD3", "bD3 at2 td31 td32", "yD3 +- h 0 yD6", "yB3 +- h 0 yC6", "aD4 +- 9000000 ha 0", "td41 cos rw aD4", "td42 sin rh aD4", "bD4 at2 td41 td42", "xD4 +- w 0 xD1", "xC4 +- w 0 xC1", "xB4 +- w 0 xB1", "aD5 +- 12600000 ha 0", "td51 cos rw aD5", "td52 sin rh aD5", "bD5 at2 td51 td52", "xD5 +- w 0 xA1", "xC5 +- w 0 xB1", "xB5 +- w 0 xC1", "xCxn1 +/ xB1 xC1 2", "yCxn1 +/ yB1 yC1 2", "yCxn2 +- b 0 yCxn1", "xCxn4 +/ r 0 xCxn1"], rect: "xD5 yA1 xA1 yD2", paths: [{ d: "M xA1 yA1 L xB1 yB1 L xC1 yC1 L xD1 yD1 A rw rh bD1 swAng2 L xC1 yB2 L xB1 yC2 L xA1 yD2 A rw rh bD2 swAng1 L xF6 yB3 L xE6 yB3 L xA6 yD3 A rw rh bD3 swAng1 L xB4 yC2 L xC4 yB2 L xD4 yA2 A rw rh bD4 swAng2 L xB5 yC1 L xC5 yB1 L xD5 yA1 A rw rh bD5 swAng1 L xE6 yC6 L xF6 yC6 L xD6 yD6 A rw rh bD6 swAng1 Z" }] },
-  gear9: { av: ["adj1 val 10000", "adj2 val 1763"], gd: ["a1 pin 0 adj1 20000", "a2 pin 0 adj2 2679", "th */ ss a1 100000", "lFD */ ss a2 100000", "th2 */ th 1 2", "l2 */ lFD 1 2", "l3 +- th2 l2 0", "rh +- hd2 0 th", "rw +- wd2 0 th", "dr +- rw 0 rh", "maxr ?: dr rh rw", "ha at2 maxr l3", "aA1 +- 18600000 0 ha", "aD1 +- 18600000 ha 0", "ta11 cos rw aA1", "ta12 sin rh aA1", "bA1 at2 ta11 ta12", "cta1 cos rh bA1", "sta1 sin rw bA1", "ma1 mod cta1 sta1 0", "na1 */ rw rh ma1", "dxa1 cos na1 bA1", "dya1 sin na1 bA1", "xA1 +- hc dxa1 0", "yA1 +- vc dya1 0", "td11 cos rw aD1", "td12 sin rh aD1", "bD1 at2 td11 td12", "ctd1 cos rh bD1", "std1 sin rw bD1", "md1 mod ctd1 std1 0", "nd1 */ rw rh md1", "dxd1 cos nd1 bD1", "dyd1 sin nd1 bD1", "xD1 +- hc dxd1 0", "yD1 +- vc dyd1 0", "xAD1 +- xA1 0 xD1", "yAD1 +- yA1 0 yD1", "lAD1 mod xAD1 yAD1 0", "a1 at2 yAD1 xAD1", "dxF1 sin lFD a1", "dyF1 cos lFD a1", "xF1 +- xD1 dxF1 0", "yF1 +- yD1 dyF1 0", "xE1 +- xA1 0 dxF1", "yE1 +- yA1 0 dyF1", "yC1t sin th a1", "xC1t cos th a1", "yC1 +- yF1 yC1t 0", "xC1 +- xF1 0 xC1t", "yB1 +- yE1 yC1t 0", "xB1 +- xE1 0 xC1t", "aA2 +- 21000000 0 ha", "aD2 +- 21000000 ha 0", "ta21 cos rw aA2", "ta22 sin rh aA2", "bA2 at2 ta21 ta22", "cta2 cos rh bA2", "sta2 sin rw bA2", "ma2 mod cta2 sta2 0", "na2 */ rw rh ma2", "dxa2 cos na2 bA2", "dya2 sin na2 bA2", "xA2 +- hc dxa2 0", "yA2 +- vc dya2 0", "td21 cos rw aD2", "td22 sin rh aD2", "bD2 at2 td21 td22", "ctd2 cos rh bD2", "std2 sin rw bD2", "md2 mod ctd2 std2 0", "nd2 */ rw rh md2", "dxd2 cos nd2 bD2", "dyd2 sin nd2 bD2", "xD2 +- hc dxd2 0", "yD2 +- vc dyd2 0", "xAD2 +- xA2 0 xD2", "yAD2 +- yA2 0 yD2", "lAD2 mod xAD2 yAD2 0", "a2 at2 yAD2 xAD2", "dxF2 sin lFD a2", "dyF2 cos lFD a2", "xF2 +- xD2 dxF2 0", "yF2 +- yD2 dyF2 0", "xE2 +- xA2 0 dxF2", "yE2 +- yA2 0 dyF2", "yC2t sin th a2", "xC2t cos th a2", "yC2 +- yF2 yC2t 0", "xC2 +- xF2 0 xC2t", "yB2 +- yE2 yC2t 0", "xB2 +- xE2 0 xC2t", "swAng1 +- bA2 0 bD1", "aA3 +- 1800000 0 ha", "aD3 +- 1800000 ha 0", "ta31 cos rw aA3", "ta32 sin rh aA3", "bA3 at2 ta31 ta32", "cta3 cos rh bA3", "sta3 sin rw bA3", "ma3 mod cta3 sta3 0", "na3 */ rw rh ma3", "dxa3 cos na3 bA3", "dya3 sin na3 bA3", "xA3 +- hc dxa3 0", "yA3 +- vc dya3 0", "td31 cos rw aD3", "td32 sin rh aD3", "bD3 at2 td31 td32", "ctd3 cos rh bD3", "std3 sin rw bD3", "md3 mod ctd3 std3 0", "nd3 */ rw rh md3", "dxd3 cos nd3 bD3", "dyd3 sin nd3 bD3", "xD3 +- hc dxd3 0", "yD3 +- vc dyd3 0", "xAD3 +- xA3 0 xD3", "yAD3 +- yA3 0 yD3", "lAD3 mod xAD3 yAD3 0", "a3 at2 yAD3 xAD3", "dxF3 sin lFD a3", "dyF3 cos lFD a3", "xF3 +- xD3 dxF3 0", "yF3 +- yD3 dyF3 0", "xE3 +- xA3 0 dxF3", "yE3 +- yA3 0 dyF3", "yC3t sin th a3", "xC3t cos th a3", "yC3 +- yF3 yC3t 0", "xC3 +- xF3 0 xC3t", "yB3 +- yE3 yC3t 0", "xB3 +- xE3 0 xC3t", "swAng2 +- bA3 0 bD2", "aA4 +- 4200000 0 ha", "aD4 +- 4200000 ha 0", "ta41 cos rw aA4", "ta42 sin rh aA4", "bA4 at2 ta41 ta42", "cta4 cos rh bA4", "sta4 sin rw bA4", "ma4 mod cta4 sta4 0", "na4 */ rw rh ma4", "dxa4 cos na4 bA4", "dya4 sin na4 bA4", "xA4 +- hc dxa4 0", "yA4 +- vc dya4 0", "td41 cos rw aD4", "td42 sin rh aD4", "bD4 at2 td41 td42", "ctd4 cos rh bD4", "std4 sin rw bD4", "md4 mod ctd4 std4 0", "nd4 */ rw rh md4", "dxd4 cos nd4 bD4", "dyd4 sin nd4 bD4", "xD4 +- hc dxd4 0", "yD4 +- vc dyd4 0", "xAD4 +- xA4 0 xD4", "yAD4 +- yA4 0 yD4", "lAD4 mod xAD4 yAD4 0", "a4 at2 yAD4 xAD4", "dxF4 sin lFD a4", "dyF4 cos lFD a4", "xF4 +- xD4 dxF4 0", "yF4 +- yD4 dyF4 0", "xE4 +- xA4 0 dxF4", "yE4 +- yA4 0 dyF4", "yC4t sin th a4", "xC4t cos th a4", "yC4 +- yF4 yC4t 0", "xC4 +- xF4 0 xC4t", "yB4 +- yE4 yC4t 0", "xB4 +- xE4 0 xC4t", "swAng3 +- bA4 0 bD3", "aA5 +- 6600000 0 ha", "aD5 +- 6600000 ha 0", "ta51 cos rw aA5", "ta52 sin rh aA5", "bA5 at2 ta51 ta52", "td51 cos rw aD5", "td52 sin rh aD5", "bD5 at2 td51 td52", "xD5 +- w 0 xA4", "xC5 +- w 0 xB4", "xB5 +- w 0 xC4", "swAng4 +- bA5 0 bD4", "aD6 +- 9000000 ha 0", "td61 cos rw aD6", "td62 sin rh aD6", "bD6 at2 td61 td62", "xD6 +- w 0 xA3", "xC6 +- w 0 xB3", "xB6 +- w 0 xC3", "aD7 +- 11400000 ha 0", "td71 cos rw aD7", "td72 sin rh aD7", "bD7 at2 td71 td72", "xD7 +- w 0 xA2", "xC7 +- w 0 xB2", "xB7 +- w 0 xC2", "aD8 +- 13800000 ha 0", "td81 cos rw aD8", "td82 sin rh aD8", "bD8 at2 td81 td82", "xA8 +- w 0 xD1", "xD8 +- w 0 xA1", "xC8 +- w 0 xB1", "xB8 +- w 0 xC1", "aA9 +- 3cd4 0 ha", "aD9 +- 3cd4 ha 0", "td91 cos rw aD9", "td92 sin rh aD9", "bD9 at2 td91 td92", "ctd9 cos rh bD9", "std9 sin rw bD9", "md9 mod ctd9 std9 0", "nd9 */ rw rh md9", "dxd9 cos nd9 bD9", "dyd9 sin nd9 bD9", "xD9 +- hc dxd9 0", "yD9 +- vc dyd9 0", "ta91 cos rw aA9", "ta92 sin rh aA9", "bA9 at2 ta91 ta92", "xA9 +- hc 0 dxd9", "xF9 +- xD9 0 lFD", "xE9 +- xA9 lFD 0", "yC9 +- yD9 0 th", "swAng5 +- bA9 0 bD8", "xCxn1 +/ xB1 xC1 2", "yCxn1 +/ yB1 yC1 2", "xCxn2 +/ xB2 xC2 2", "yCxn2 +/ yB2 yC2 2", "xCxn3 +/ xB3 xC3 2", "yCxn3 +/ yB3 yC3 2", "xCxn4 +/ xB4 xC4 2", "yCxn4 +/ yB4 yC4 2", "xCxn5 +/ r 0 xCxn4", "xCxn6 +/ r 0 xCxn3", "xCxn7 +/ r 0 xCxn2", "xCxn8 +/ r 0 xCxn1"], rect: "xA8 yD1 xD1 yD3", paths: [{ d: "M xA1 yA1 L xB1 yB1 L xC1 yC1 L xD1 yD1 A rw rh bD1 swAng1 L xB2 yB2 L xC2 yC2 L xD2 yD2 A rw rh bD2 swAng2 L xB3 yB3 L xC3 yC3 L xD3 yD3 A rw rh bD3 swAng3 L xB4 yB4 L xC4 yC4 L xD4 yD4 A rw rh bD4 swAng4 L xB5 yC4 L xC5 yB4 L xD5 yA4 A rw rh bD5 swAng3 L xB6 yC3 L xC6 yB3 L xD6 yA3 A rw rh bD6 swAng2 L xB7 yC2 L xC7 yB2 L xD7 yA2 A rw rh bD7 swAng1 L xB8 yC1 L xC8 yB1 L xD8 yA1 A rw rh bD8 swAng5 L xE9 yC9 L xF9 yC9 L xD9 yD9 A rw rh bD9 swAng5 Z" }] },
-  halfFrame: { av: ["adj1 val 33333", "adj2 val 33333"], gd: ["maxAdj2 */ 100000 w ss", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "g1 */ h x1 w", "g2 +- h 0 g1", "maxAdj1 */ 100000 g2 ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "dx2 */ y1 w h", "x2 +- r 0 dx2", "dy2 */ x1 h w", "y2 +- b 0 dy2", "cx1 */ x1 1 2", "cy1 +/ y2 b 2", "cx2 +/ x2 r 2", "cy2 */ y1 1 2"], rect: "l t r b", paths: [{ d: "M l t L r t L x2 y1 L x1 y1 L x1 y2 L l b Z" }] },
-  heart: { av: [], gd: ["dx1 */ w 49 48", "dx2 */ w 10 48", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- t 0 hd3", "il */ w 1 6", "ir */ w 5 6", "ib */ h 2 3"], rect: "il hd4 ir ib", paths: [{ d: "M hc hd4 C x3 y1 x4 hd4 hc b C x1 hd4 x2 y1 hc hd4 Z" }] },
-  heptagon: { av: ["hf val 102572", "vf val 105210"], gd: ["swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 */ swd2 97493 100000", "dx2 */ swd2 78183 100000", "dx3 */ swd2 43388 100000", "dy1 */ shd2 62349 100000", "dy2 */ shd2 22252 100000", "dy3 */ shd2 90097 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc dy2 0", "y3 +- svc dy3 0", "ib +- b 0 y1"], rect: "x2 y1 x5 ib", paths: [{ d: "M x1 y2 L x2 y1 L hc t L x5 y1 L x6 y2 L x4 y3 L x3 y3 Z" }] },
-  hexagon: { av: ["adj val 25000", "vf val 115470"], gd: ["maxAdj */ 50000 w ss", "a pin 0 adj maxAdj", "shd2 */ hd2 vf 100000", "x1 */ ss a 100000", "x2 +- r 0 x1", "dy1 sin shd2 3600000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "q1 */ maxAdj -1 2", "q2 +- a q1 0", "q3 ?: q2 4 2", "q4 ?: q2 3 2", "q5 ?: q2 q1 0", "q6 +/ a q5 q1", "q7 */ q6 q4 -1", "q8 +- q3 q7 0", "il */ w q8 24", "it */ h q8 24", "ir +- r 0 il", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M l vc L x1 y1 L x2 y1 L r vc L x2 y2 L x1 y2 Z" }] },
-  homePlate: { av: ["adj val 50000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "ir +/ x1 r 2", "x2 */ x1 1 2"], rect: "l t ir b", paths: [{ d: "M l t L x1 t L r vc L x1 b L l b Z" }] },
-  horizontalScroll: { av: ["adj val 12500"], gd: ["a pin 0 adj 25000", "ch */ ss a 100000", "ch2 */ ch 1 2", "ch4 */ ch 1 4", "y3 +- ch ch2 0", "y4 +- ch ch 0", "y6 +- b 0 ch", "y7 +- b 0 ch2", "y5 +- y6 0 ch2", "x3 +- r 0 ch", "x4 +- r 0 ch2"], rect: "ch ch x4 y6", paths: [{ stroke: false, d: "M r ch2 A ch2 ch2 0 cd4 L x4 ch2 A ch4 ch4 0 cd2 L x3 ch L ch2 ch A ch2 ch2 3cd4 -5400000 L l y7 A ch2 ch2 cd2 -10800000 L ch y6 L x4 y6 A ch2 ch2 cd4 -5400000 Z M ch2 y4 A ch2 ch2 cd4 -5400000 A ch4 ch4 0 -10800000 Z" }, { fill: "darkenLess", stroke: false, d: "M ch2 y4 A ch2 ch2 cd4 -5400000 A ch4 ch4 0 -10800000 Z M x4 ch A ch2 ch2 cd4 -16200000 A ch4 ch4 cd2 -10800000 Z" }, { fill: "none", d: "M l y3 A ch2 ch2 cd2 cd4 L x3 ch L x3 ch2 A ch2 ch2 cd2 cd2 L r y5 A ch2 ch2 0 cd4 L ch y6 L ch y7 A ch2 ch2 0 cd2 Z M x3 ch L x4 ch A ch2 ch2 cd4 -5400000 M x4 ch L x4 ch2 A ch4 ch4 0 cd2 M ch2 y4 L ch2 y3 A ch4 ch4 cd2 cd2 A ch2 ch2 0 cd2 M ch y3 L ch y6" }] },
-  irregularSeal1: { av: [], gd: ["x5 */ w 4627 21600", "x12 */ w 8485 21600", "x21 */ w 16702 21600", "x24 */ w 14522 21600", "y3 */ h 6320 21600", "y6 */ h 8615 21600", "y9 */ h 13937 21600", "y18 */ h 13290 21600"], rect: "x5 y3 x21 y9", paths: [{ w: 21600, h: 21600, d: "M 10800 5800 L 14522 0 L 14155 5325 L 18380 4457 L 16702 7315 L 21097 8137 L 17607 10475 L 21600 13290 L 16837 12942 L 18145 18095 L 14020 14457 L 13247 19737 L 10532 14935 L 8485 21600 L 7715 15627 L 4762 17617 L 5667 13937 L 135 14587 L 3722 11775 L 0 8615 L 4627 7617 L 370 2295 L 7312 6320 L 8352 2295 Z" }] },
-  irregularSeal2: { av: [], gd: ["x2 */ w 9722 21600", "x5 */ w 5372 21600", "x16 */ w 11612 21600", "x19 */ w 14640 21600", "y2 */ h 1887 21600", "y3 */ h 6382 21600", "y8 */ h 12877 21600", "y14 */ h 19712 21600", "y16 */ h 18842 21600", "y17 */ h 15935 21600", "y24 */ h 6645 21600"], rect: "x5 y3 x19 y17", paths: [{ w: 21600, h: 21600, d: "M 11462 4342 L 14790 0 L 14525 5777 L 18007 3172 L 16380 6532 L 21600 6645 L 16985 9402 L 18270 11290 L 16380 12310 L 18877 15632 L 14640 14350 L 14942 17370 L 12180 15935 L 11612 18842 L 9872 17370 L 8700 19712 L 7527 18125 L 4917 21600 L 4805 18240 L 1285 17825 L 3330 15370 L 0 12877 L 3935 11592 L 1172 8270 L 5372 7817 L 4502 3625 L 8550 6382 L 9722 1887 Z" }] },
-  leftArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx2 */ ss a2 100000", "x2 +- l dx2 0", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx1 */ y1 dx2 hd2", "x1 +- x2 0 dx1"], rect: "x1 y1 r y2", paths: [{ d: "M l vc L x2 t L x2 y1 L r y1 L r y2 L x2 y2 L x2 b Z" }] },
-  leftArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss w", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "x1 */ ss a3 100000", "dx2 */ w a4 100000", "x2 +- r 0 dx2", "x3 +/ x2 r 2"], rect: "x2 t r b", paths: [{ d: "M l vc L x1 y1 L x1 y2 L x2 y2 L x2 t L r t L r b L x2 b L x2 y3 L x1 y3 L x1 y4 Z" }] },
-  leftBrace: { av: ["adj1 val 8333", "adj2 val 50000"], gd: ["a2 pin 0 adj2 100000", "q1 +- 100000 0 a2", "q2 min q1 a2", "q3 */ q2 1 2", "maxAdj1 */ q3 h ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "y3 */ h a2 100000", "y4 +- y3 y1 0", "dx1 cos wd2 2700000", "dy1 sin y1 2700000", "il +- r 0 dx1", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "il it r ib", paths: [{ stroke: false, d: "M r b A wd2 y1 cd4 cd4 L hc y4 A wd2 y1 0 -5400000 A wd2 y1 cd4 -5400000 L hc y1 A wd2 y1 cd2 cd4 Z" }, { fill: "none", d: "M r b A wd2 y1 cd4 cd4 L hc y4 A wd2 y1 0 -5400000 A wd2 y1 cd4 -5400000 L hc y1 A wd2 y1 cd2 cd4" }] },
-  leftBracket: { av: ["adj val 8333"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 100000", "y2 +- b 0 y1", "dx1 cos w 2700000", "dy1 sin y1 2700000", "il +- r 0 dx1", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "il it r ib", paths: [{ stroke: false, d: "M r b A w y1 cd4 cd4 L l y1 A w y1 cd2 cd4 Z" }, { fill: "none", d: "M r b A w y1 cd4 cd4 L l y1 A w y1 cd2 cd4" }] },
-  leftCircularArrow: { av: ["adj1 val 12500", "adj2 val -1142319", "adj3 val 1142319", "adj4 val 10800000", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "u22 abs u21", "minAng */ u22 -1 1", "u23 abs adj2", "a2 */ u23 -1 1", "aAng pin minAng a2 0", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "wtE sin rw1 stAng", "htE cos rh1 stAng", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "wtD sin rw2 stAng", "htD cos rh2 stAng", "dxD cat2 rw2 htD wtD", "dyD sat2 rh2 htD wtD", "xD +- hc dxD 0", "yD +- vc dyD 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng0 ?: ist0 ist0 ist1", "isw1 +- stAng 0 istAng0", "isw2 +- isw1 21600000 0", "iswAng0 ?: isw1 isw1 isw2", "istAng +- istAng0 iswAng0 0", "iswAng +- 0 0 iswAng0", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "sw0 +- en2 0 stAng", "sw1 +- sw0 0 21600000", "swAng ?: sw0 sw1 sw0", "stAng0 +- stAng swAng 0", "swAng0 +- 0 0 swAng", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "aI +- stAng cd4 0", "aA +- ptAng 0 cd4", "aB +- ptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xE yE L xD yD A rw2 rh2 istAng iswAng L xBp yBp L xA yA L xGp yGp L xF yF A rw1 rh1 stAng0 swAng0 Z" }] },
-  leftRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 50000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "x2 */ ss a2 100000", "x3 +- r 0 x2", "dy */ h a1 200000", "y1 +- vc 0 dy", "y2 +- vc dy 0", "dx1 */ y1 x2 hd2", "x1 +- x2 0 dx1", "x4 +- x3 dx1 0"], rect: "x1 y1 x4 y2", paths: [{ d: "M l vc L x2 t L x2 y1 L x3 y1 L x3 t L r vc L x3 b L x3 y2 L x2 y2 L x2 b Z" }] },
-  leftRightArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 48123"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 50000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss wd2", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "x1 */ ss a3 100000", "x4 +- r 0 x1", "dx2 */ w a4 200000", "x2 +- hc 0 dx2", "x3 +- hc dx2 0"], rect: "x2 t x3 b", paths: [{ d: "M l vc L x1 y1 L x1 y2 L x2 y2 L x2 t L x3 t L x3 y2 L x4 y2 L x4 y1 L r vc L x4 y4 L x4 y3 L x3 y3 L x3 b L x2 b L x2 y3 L x1 y3 L x1 y4 Z" }] },
-  leftRightCircularArrow: { av: ["adj1 val 12500", "adj2 val 1142319", "adj3 val 20457681", "adj4 val 11942319", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "maxAng abs u21", "aAng pin 0 adj2 maxAng", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "lptAng +- stAng 0 aAng", "wtL sin rw3 lptAng", "htL cos rh3 lptAng", "dxL cat2 rw3 htL wtL", "dyL sat2 rh3 htL wtL", "xL +- hc dxL 0", "yL +- vc dyL 0", "dxK cos thh lptAng", "dyK sin thh lptAng", "xK +- xI dxK 0", "yK +- yI dyK 0", "dxJ cos thh lptAng", "dyJ sin thh lptAng", "xJ +- xI 0 dxJ 0", "yJ +- yI 0 dyJ 0", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "od0 +- en2 0 enAng", "od1 +- od0 21600000 0", "od2 ?: od0 od0 od1", "st0 +- stAng 0 od2", "st1 +- st0 21600000 0", "st2 ?: st0 st0 st1", "sw0 +- en2 0 st2", "sw1 +- sw0 21600000 0", "swAng ?: sw0 sw0 sw1", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng ?: ist0 ist0 ist1", "id0 +- istAng 0 enAng", "id1 +- id0 0 21600000", "id2 ?: id0 id1 id0", "ien0 +- stAng 0 id2", "ien1 +- ien0 0 21600000", "ien2 ?: ien1 ien1 ien0", "isw1 +- ien2 0 istAng", "isw2 +- isw1 0 21600000", "iswAng ?: isw1 isw2 isw1", "wtE sin rw1 st2", "htE cos rh1 st2", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "wtD sin rw2 ien2", "htD cos rh2 ien2", "dxD cat2 rw2 htD wtD", "dyD sat2 rh2 htD wtD", "xD +- hc dxD 0", "yD +- vc dyD 0", "xKp ?: p5 xE xK", "yKp ?: p5 yE yK", "xJp ?: p5 xD xJ", "yJp ?: p5 yD yJ", "aL +- lptAng 0 cd4", "aA +- ptAng cd4 0", "aB +- ptAng cd2 0", "aJ +- lptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xL yL L xKp yKp L xE yE A rw1 rh1 st2 swAng L xGp yGp L xA yA L xBp yBp L xC yC A rw2 rh2 istAng iswAng L xJp yJp Z" }] },
-  leftRightRibbon: { av: ["adj1 val 50000", "adj2 val 50000", "adj3 val 16667"], gd: ["a3 pin 0 adj3 33333", "maxAdj1 +- 100000 0 a3", "a1 pin 0 adj1 maxAdj1", "w1 +- wd2 0 wd32", "maxAdj2 */ 100000 w1 ss", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "x4 +- r 0 x1", "dy1 */ h a1 200000", "dy2 */ h a3 -200000", "ly1 +- vc dy2 dy1", "ry4 +- vc dy1 dy2", "ly2 +- ly1 dy1 0", "ry3 +- b 0 ly2", "ly4 */ ly2 2 1", "ry1 +- b 0 ly4", "ly3 +- ly4 0 ly1", "ry2 +- b 0 ly3", "hR */ a3 ss 400000", "x2 +- hc 0 wd32", "x3 +- hc wd32 0", "y1 +- ly1 hR 0", "y2 +- ry2 0 hR"], rect: "x1 ly1 x4 ry4", paths: [{ stroke: false, d: "M l ly2 L x1 t L x1 ly1 L hc ly1 A wd32 hR 3cd4 cd2 A wd32 hR 3cd4 -10800000 L x4 ry2 L x4 ry1 L r ry3 L x4 b L x4 ry4 L hc ry4 A wd32 hR cd4 cd4 L x2 ly3 L x1 ly3 L x1 ly4 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y1 A wd32 hR 0 cd4 A wd32 hR 3cd4 -10800000 L x3 ry2 Z" }, { fill: "none", d: "M l ly2 L x1 t L x1 ly1 L hc ly1 A wd32 hR 3cd4 cd2 A wd32 hR 3cd4 -10800000 L x4 ry2 L x4 ry1 L r ry3 L x4 b L x4 ry4 L hc ry4 A wd32 hR cd4 cd4 L x2 ly3 L x1 ly3 L x1 ly4 Z M x3 y1 L x3 ry2 M x2 y2 L x2 ly3" }] },
-  leftRightUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q1 +- 100000 0 maxAdj1", "maxAdj3 */ q1 1 2", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 100000", "x2 +- hc 0 dx2", "x5 +- hc dx2 0", "dx3 */ ss a1 200000", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x6 +- r 0 x1", "dy2 */ ss a2 50000", "y2 +- b 0 dy2", "y4 +- b 0 dx2", "y3 +- y4 0 dx3", "y5 +- y4 dx3 0", "il */ dx3 x1 dx2", "ir +- r 0 il"], rect: "il y3 ir y5", paths: [{ d: "M l y4 L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L hc t L x5 x1 L x4 x1 L x4 y3 L x6 y3 L x6 y2 L r y4 L x6 b L x6 y5 L x1 y5 L x1 b Z" }] },
-  leftUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 +- 100000 0 maxAdj1", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 50000", "x2 +- r 0 dx2", "y2 +- b 0 dx2", "dx4 */ ss a2 100000", "x4 +- r 0 dx4", "y4 +- b 0 dx4", "dx3 */ ss a1 200000", "x3 +- x4 0 dx3", "x5 +- x4 dx3 0", "y3 +- y4 0 dx3", "y5 +- y4 dx3 0", "il */ dx3 x1 dx4", "cx1 +/ x1 x5 2", "cy1 +/ x1 y5 2"], rect: "il y3 x4 y5", paths: [{ d: "M l y4 L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L x4 t L r x1 L x5 x1 L x5 y5 L x1 y5 L x1 b Z" }] },
-  lightningBolt: { av: [], gd: ["x1 */ w 5022 21600", "x3 */ w 8472 21600", "x4 */ w 8757 21600", "x5 */ w 10012 21600", "x8 */ w 12860 21600", "x9 */ w 13917 21600", "x11 */ w 16577 21600", "y1 */ h 3890 21600", "y2 */ h 6080 21600", "y4 */ h 7437 21600", "y6 */ h 9705 21600", "y7 */ h 12007 21600", "y10 */ h 14277 21600", "y11 */ h 14915 21600"], rect: "x4 y4 x9 y10", paths: [{ w: 21600, h: 21600, d: "M 8472 0 L 12860 6080 L 11050 6797 L 16577 12007 L 14767 12877 L 21600 21600 L 10012 14915 L 12222 13987 L 5022 9705 L 7602 8382 L 0 3890 Z" }] },
-  lineInv: { av: [], gd: [], paths: [{ d: "M l b L r t" }] },
-  mathDivide: { av: ["adj1 val 23520", "adj2 val 5880", "adj3 val 11760"], gd: ["a1 pin 1000 adj1 36745", "ma1 +- 0 0 a1", "ma3h +/ 73490 ma1 4", "ma3w */ 36745 w h", "maxAdj3 min ma3h ma3w", "a3 pin 1000 adj3 maxAdj3", "m4a3 */ -4 a3 1", "maxAdj2 +- 73490 m4a3 a1", "a2 pin 0 adj2 maxAdj2", "dy1 */ h a1 200000", "yg */ h a2 100000", "rad */ h a3 100000", "dx1 */ w 73490 200000", "y3 +- vc 0 dy1", "y4 +- vc dy1 0", "a +- yg rad 0", "y2 +- y3 0 a", "y1 +- y2 0 rad", "y5 +- b 0 y1", "x1 +- hc 0 dx1", "x3 +- hc dx1 0", "x2 +- hc 0 rad"], rect: "x1 y3 x3 y4", paths: [{ d: "M hc y1 A rad rad 3cd4 21600000 Z M hc y5 A rad rad cd4 21600000 Z M x1 y3 L x3 y3 L x3 y4 L x1 y4 Z" }] },
-  mathEqual: { av: ["adj1 val 23520", "adj2 val 11760"], gd: ["a1 pin 0 adj1 36745", "2a1 */ a1 2 1", "mAdj2 +- 100000 0 2a1", "a2 pin 0 adj2 mAdj2", "dy1 */ h a1 100000", "dy2 */ h a2 200000", "dx1 */ w 73490 200000", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "yC1 +/ y1 y2 2", "yC2 +/ y3 y4 2"], rect: "x1 y1 x2 y4", paths: [{ d: "M x1 y1 L x2 y1 L x2 y2 L x1 y2 Z M x1 y3 L x2 y3 L x2 y4 L x1 y4 Z" }] },
-  mathMinus: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 100000", "dy1 */ h a1 200000", "dx1 */ w 73490 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "x1 +- hc 0 dx1", "x2 +- hc dx1 0"], rect: "x1 y1 x2 y2", paths: [{ d: "M x1 y1 L x2 y1 L x2 y2 L x1 y2 Z" }] },
-  mathMultiply: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 51965", "th */ ss a1 100000", "a at2 w h", "sa sin 1 a", "ca cos 1 a", "ta tan 1 a", "dl mod w h 0", "rw */ dl 51965 100000", "lM +- dl 0 rw", "xM */ ca lM 2", "yM */ sa lM 2", "dxAM */ sa th 2", "dyAM */ ca th 2", "xA +- xM 0 dxAM", "yA +- yM dyAM 0", "xB +- xM dxAM 0", "yB +- yM 0 dyAM", "xBC +- hc 0 xB", "yBC */ xBC ta 1", "yC +- yBC yB 0", "xD +- r 0 xB", "xE +- r 0 xA", "yFE +- vc 0 yA", "xFE */ yFE 1 ta", "xF +- xE 0 xFE", "xL +- xA xFE 0", "yG +- b 0 yA", "yH +- b 0 yB", "yI +- b 0 yC", "xC2 +- r 0 xM", "yC3 +- b 0 yM"], rect: "xA yB xE yH", paths: [{ d: "M xA yA L xB yB L hc yC L xD yB L xE yA L xF vc L xE yG L xD yH L hc yI L xB yH L xA yG L xL vc Z" }] },
-  mathNotEqual: { av: ["adj1 val 23520", "adj2 val 6600000", "adj3 val 11760"], gd: ["a1 pin 0 adj1 50000", "crAng pin 4200000 adj2 6600000", "2a1 */ a1 2 1", "maxAdj3 +- 100000 0 2a1", "a3 pin 0 adj3 maxAdj3", "dy1 */ h a1 100000", "dy2 */ h a3 200000", "dx1 */ w 73490 200000", "x1 +- hc 0 dx1", "x8 +- hc dx1 0", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0", "cadj2 +- crAng 0 cd4", "xadj2 tan hd2 cadj2", "len mod xadj2 hd2 0", "bhw */ len dy1 hd2", "bhw2 */ bhw 1 2", "x7 +- hc xadj2 bhw2", "dx67 */ xadj2 y1 hd2", "x6 +- x7 0 dx67", "dx57 */ xadj2 y2 hd2", "x5 +- x7 0 dx57", "dx47 */ xadj2 y3 hd2", "x4 +- x7 0 dx47", "dx37 */ xadj2 y4 hd2", "x3 +- x7 0 dx37", "dx27 */ xadj2 2 1", "x2 +- x7 0 dx27", "rx7 +- x7 bhw 0", "rx6 +- x6 bhw 0", "rx5 +- x5 bhw 0", "rx4 +- x4 bhw 0", "rx3 +- x3 bhw 0", "rx2 +- x2 bhw 0", "dx7 */ dy1 hd2 len", "rxt +- x7 dx7 0", "lxt +- rx7 0 dx7", "rx ?: cadj2 rxt rx7", "lx ?: cadj2 x7 lxt", "dy3 */ dy1 xadj2 len", "dy4 +- 0 0 dy3", "ry ?: cadj2 dy3 t", "ly ?: cadj2 t dy4", "dlx +- w 0 rx", "drx +- w 0 lx", "dly +- h 0 ry", "dry +- h 0 ly", "xC1 +/ rx lx 2", "xC2 +/ drx dlx 2", "yC1 +/ ry ly 2", "yC2 +/ y1 y2 2", "yC3 +/ y3 y4 2", "yC4 +/ dry dly 2"], rect: "x1 y1 x8 y4", paths: [{ d: "M x1 y1 L x6 y1 L lx ly L rx ry L rx6 y1 L x8 y1 L x8 y2 L rx5 y2 L rx4 y3 L x8 y3 L x8 y4 L rx3 y4 L drx dry L dlx dly L x3 y4 L x1 y4 L x1 y3 L x4 y3 L x5 y2 L x1 y2 Z" }] },
-  mathPlus: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 73490", "dx1 */ w 73490 200000", "dy1 */ h 73490 200000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dx2", "y3 +- vc dx2 0", "y4 +- vc dy1 0"], rect: "x1 y2 x4 y3", paths: [{ d: "M x1 y2 L x2 y2 L x2 y1 L x3 y1 L x3 y2 L x4 y2 L x4 y3 L x3 y3 L x3 y4 L x2 y4 L x2 y3 L x1 y3 Z" }] },
-  moon: { av: ["adj val 50000"], gd: ["a pin 0 adj 87500", "g0 */ ss a 100000", "g0w */ g0 w ss", "g1 +- ss 0 g0", "g2 */ g0 g0 g1", "g3 */ ss ss g1", "g4 */ g3 2 1", "g5 +- g4 0 g2", "g6 +- g5 0 g0", "g6w */ g6 w ss", "g7 */ g5 1 2", "g8 +- g7 0 g0", "dy1 */ g8 hd2 ss", "g10h +- vc 0 dy1", "g11h +- vc dy1 0", "g12 */ g0 9598 32768", "g12w */ g12 w ss", "g13 +- ss 0 g12", "q1 */ ss ss 1", "q2 */ g13 g13 1", "q3 +- q1 0 q2", "q4 sqrt q3", "dy4 */ q4 hd2 ss", "g15h +- vc 0 dy4", "g16h +- vc dy4 0", "g17w +- g6w 0 g0w", "g18w */ g17w 1 2", "dx2p +- g0w g18w w", "dx2 */ dx2p -1 1", "dy2 */ hd2 -1 1", "stAng1 at2 dx2 dy2", "enAngp1 at2 dx2 hd2", "enAng1 +- enAngp1 0 21600000", "swAng1 +- enAng1 0 stAng1"], rect: "g12w g15h g0w g16h", paths: [{ d: "M r b A w hd2 cd4 cd2 A g18w dy1 stAng1 swAng1 Z" }] },
-  noSmoking: { av: ["adj val 18750"], gd: ["a pin 0 adj 50000", "dr */ ss a 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "ang at2 w h", "ct cos ihd2 ang", "st sin iwd2 ang", "m mod ct st 0", "n */ iwd2 ihd2 m", "drd2 */ dr 1 2", "dang at2 n drd2", "2dang */ dang 2 1", "swAng +- -10800000 2dang 0", "t3 at2 w h", "stAng1 +- t3 0 dang", "stAng2 +- stAng1 0 cd2", "ct1 cos ihd2 stAng1", "st1 sin iwd2 stAng1", "m1 mod ct1 st1 0", "n1 */ iwd2 ihd2 m1", "dx1 cos n1 stAng1", "dy1 sin n1 stAng1", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc 0 dx1", "y2 +- vc 0 dy1", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z M x1 y1 A iwd2 ihd2 stAng1 swAng Z M x2 y2 A iwd2 ihd2 stAng2 swAng Z" }] },
-  nonIsoscelesTrapezoid: { av: ["adj1 val 25000", "adj2 val 25000"], gd: ["maxAdj */ 50000 w ss", "a1 pin 0 adj1 maxAdj", "a2 pin 0 adj2 maxAdj", "x1 */ ss a1 200000", "x2 */ ss a1 100000", "dx3 */ ss a2 100000", "x3 +- r 0 dx3", "x4 +/ r x3 2", "il */ wd3 a1 maxAdj", "adjm max a1 a2", "it */ hd3 adjm maxAdj", "irt */ wd3 a2 maxAdj", "ir +- r 0 irt"], rect: "il it ir b", paths: [{ d: "M l b L x2 t L x3 t L r b Z" }] },
-  notchedRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx2 */ ss a2 100000", "x2 +- r 0 dx2", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "x1 */ dy1 dx2 hd2", "x3 +- r 0 x1"], rect: "x1 y1 x3 y2", paths: [{ d: "M l y1 L x2 y1 L x2 t L r vc L x2 b L x2 y2 L l y2 L x1 vc Z" }] },
-  octagon: { av: ["adj val 29289"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 1 2", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 L x1 t L x2 t L r x1 L r y2 L x2 b L x1 b L l y2 Z" }] },
-  parallelogram: { av: ["adj val 25000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 200000", "x2 */ ss a 100000", "x6 +- r 0 x1", "x5 +- r 0 x2", "x3 */ x5 1 2", "x4 +- r 0 x3", "il */ wd2 a maxAdj", "q1 */ 5 a maxAdj", "q2 +/ 1 q1 12", "il */ q2 w 1", "it */ q2 h 1", "ir +- r 0 il", "ib +- b 0 it", "q3 */ h hc x2", "y1 pin 0 q3 h", "y2 +- b 0 y1"], rect: "il it ir ib", paths: [{ d: "M l b L x2 t L r t L x5 b Z" }] },
-  pentagon: { av: ["hf val 105146", "vf val 110557"], gd: ["swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 cos swd2 1080000", "dx2 cos swd2 18360000", "dy1 sin shd2 1080000", "dy2 sin shd2 18360000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc 0 dy2", "it */ y1 dx2 dx1"], rect: "x2 it x3 y2", paths: [{ d: "M x1 y1 L hc t L x4 y1 L x3 y2 L x2 y2 Z" }] },
-  pie: { av: ["adj1 val 0", "adj2 val 16200000"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw1 +- enAng 0 stAng", "sw2 +- sw1 21600000 0", "swAng ?: sw1 sw1 sw2", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng L hc vc Z" }] },
-  pieWedge: { av: [], gd: ["g1 cos w 13500000", "g2 sin h 13500000", "x1 +- r g1 0", "y1 +- b g2 0"], rect: "x1 y1 r b", paths: [{ d: "M l b A w h cd2 cd4 L r b Z" }] },
-  plaque: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 70711 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 A x1 x1 cd4 -5400000 L x2 t A x1 x1 cd2 -5400000 L r y2 A x1 x1 3cd4 -5400000 L x1 b A x1 x1 0 -5400000 Z" }] },
-  plaqueTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t A dx dx 0 cd4 Z" }, { d: "M l y1 A dx dx 3cd4 cd4 L l b Z" }, { d: "M r t L r dx A dx dx cd4 cd4 Z" }, { d: "M x1 b A dx dx cd2 cd4 L r b Z" }] },
-  plus: { av: ["adj val 25000"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "d +- w 0 h", "il ?: d l x1", "ir ?: d r x2", "it ?: d x1 t", "ib ?: d y2 b"], rect: "il it ir ib", paths: [{ d: "M l x1 L x1 x1 L x1 t L x2 t L x2 x1 L r x1 L r y2 L x2 y2 L x2 b L x1 b L x1 y2 L l y2 Z" }] },
-  quadArrow: { av: ["adj1 val 22500", "adj2 val 22500", "adj3 val 22500"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q1 +- 100000 0 maxAdj1", "maxAdj3 */ q1 1 2", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 100000", "x2 +- hc 0 dx2", "x5 +- hc dx2 0", "dx3 */ ss a1 200000", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x6 +- r 0 x1", "y2 +- vc 0 dx2", "y5 +- vc dx2 0", "y3 +- vc 0 dx3", "y4 +- vc dx3 0", "y6 +- b 0 x1", "il */ dx3 x1 dx2", "ir +- r 0 il"], rect: "il y3 ir y4", paths: [{ d: "M l vc L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L hc t L x5 x1 L x4 x1 L x4 y3 L x6 y3 L x6 y2 L r vc L x6 y5 L x6 y4 L x4 y4 L x4 y6 L x5 y6 L hc b L x2 y6 L x3 y6 L x3 y4 L x1 y4 L x1 y5 Z" }] },
-  quadArrowCallout: { av: ["adj1 val 18515", "adj2 val 18515", "adj3 val 18515", "adj4 val 48123"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 +- 50000 0 a2", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 2 1", "maxAdj4 +- 100000 0 q2", "a4 pin a1 adj4 maxAdj4", "dx2 */ ss a2 100000", "dx3 */ ss a1 200000", "ah */ ss a3 100000", "dx1 */ w a4 200000", "dy1 */ h a4 200000", "x8 +- r 0 ah", "x2 +- hc 0 dx1", "x7 +- hc dx1 0", "x3 +- hc 0 dx2", "x6 +- hc dx2 0", "x4 +- hc 0 dx3", "x5 +- hc dx3 0", "y8 +- b 0 ah", "y2 +- vc 0 dy1", "y7 +- vc dy1 0", "y3 +- vc 0 dx2", "y6 +- vc dx2 0", "y4 +- vc 0 dx3", "y5 +- vc dx3 0"], rect: "x2 y2 x7 y7", paths: [{ d: "M l vc L ah y3 L ah y4 L x2 y4 L x2 y2 L x4 y2 L x4 ah L x3 ah L hc t L x6 ah L x5 ah L x5 y2 L x7 y2 L x7 y4 L x8 y4 L x8 y3 L r vc L x8 y6 L x8 y5 L x7 y5 L x7 y7 L x5 y7 L x5 y8 L x6 y8 L hc b L x3 y8 L x4 y8 L x4 y7 L x2 y7 L x2 y5 L ah y5 L ah y6 Z" }] },
-  rect: { av: [], gd: [], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }] },
-  ribbon: { av: ["adj1 val 16667", "adj2 val 50000"], gd: ["a1 pin 0 adj1 33333", "a2 pin 25000 adj2 75000", "x10 +- r 0 wd8", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x9 +- hc dx2 0", "x3 +- x2 wd32 0", "x8 +- x9 0 wd32", "x5 +- x2 wd8 0", "x6 +- x9 0 wd8", "x4 +- x5 0 wd32", "x7 +- x6 wd32 0", "y1 */ h a1 200000", "y2 */ h a1 100000", "y4 +- b 0 y2", "y3 */ y4 1 2", "hR */ h a1 400000", "y5 +- b 0 hR", "y6 +- y2 0 hR"], rect: "x2 y2 x9 b", paths: [{ stroke: false, d: "M l t L x4 t A wd32 hR 3cd4 cd2 L x3 y1 A wd32 hR 3cd4 -10800000 L x8 y2 A wd32 hR cd4 -10800000 L x7 y1 A wd32 hR cd4 cd2 L r t L x10 y3 L r y4 L x9 y4 L x9 y5 A wd32 hR 0 cd4 L x3 b A wd32 hR cd4 cd4 L x2 y4 L l y4 L wd8 y3 Z" }, { fill: "darkenLess", stroke: false, d: "M x5 hR A wd32 hR 0 cd4 L x3 y1 A wd32 hR 3cd4 -10800000 L x5 y2 Z M x6 hR A wd32 hR cd2 -5400000 L x8 y1 A wd32 hR 3cd4 cd2 L x6 y2 Z" }, { fill: "none", d: "M l t L x4 t A wd32 hR 3cd4 cd2 L x3 y1 A wd32 hR 3cd4 -10800000 L x8 y2 A wd32 hR cd4 -10800000 L x7 y1 A wd32 hR cd4 cd2 L r t L x10 y3 L r y4 L x9 y4 L x9 y5 A wd32 hR 0 cd4 L x3 b A wd32 hR cd4 cd4 L x2 y4 L l y4 L wd8 y3 Z M x5 hR L x5 y2 M x6 y2 L x6 hR M x2 y4 L x2 y6 M x9 y6 L x9 y4" }] },
-  ribbon2: { av: ["adj1 val 16667", "adj2 val 50000"], gd: ["a1 pin 0 adj1 33333", "a2 pin 25000 adj2 75000", "x10 +- r 0 wd8", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x9 +- hc dx2 0", "x3 +- x2 wd32 0", "x8 +- x9 0 wd32", "x5 +- x2 wd8 0", "x6 +- x9 0 wd8", "x4 +- x5 0 wd32", "x7 +- x6 wd32 0", "dy1 */ h a1 200000", "y1 +- b 0 dy1", "dy2 */ h a1 100000", "y2 +- b 0 dy2", "y4 +- t dy2 0", "y3 +/ y4 b 2", "hR */ h a1 400000", "y6 +- b 0 hR", "y7 +- y1 0 hR"], rect: "x2 t x9 y2", paths: [{ stroke: false, d: "M l b L x4 b A wd32 hR cd4 -10800000 L x3 y1 A wd32 hR cd4 cd2 L x8 y2 A wd32 hR 3cd4 cd2 L x7 y1 A wd32 hR 3cd4 -10800000 L r b L x10 y3 L r y4 L x9 y4 L x9 hR A wd32 hR 0 -5400000 L x3 t A wd32 hR 3cd4 -5400000 L x2 y4 L l y4 L wd8 y3 Z" }, { fill: "darkenLess", stroke: false, d: "M x5 y6 A wd32 hR 0 -5400000 L x3 y1 A wd32 hR cd4 cd2 L x5 y2 Z M x6 y6 A wd32 hR cd2 cd4 L x8 y1 A wd32 hR cd4 -10800000 L x6 y2 Z" }, { fill: "none", d: "M l b L wd8 y3 L l y4 L x2 y4 L x2 hR A wd32 hR cd2 cd4 L x8 t A wd32 hR 3cd4 cd4 L x9 y4 L x9 y4 L r y4 L x10 y3 L r b L x7 b A wd32 hR cd4 cd2 L x8 y1 A wd32 hR cd4 -10800000 L x3 y2 A wd32 hR 3cd4 -10800000 L x4 y1 A wd32 hR 3cd4 cd2 Z M x5 y2 L x5 y6 M x6 y6 L x6 y2 M x2 y7 L x2 y4 M x9 y4 L x9 y7" }] },
-  rightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx1 */ ss a2 100000", "x1 +- r 0 dx1", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx2 */ y1 dx1 hd2", "x2 +- x1 dx2 0"], rect: "l y1 x2 y2", paths: [{ d: "M l y1 L x1 y1 L x1 t L r vc L x1 b L x1 y2 L l y2 Z" }] },
-  rightArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss w", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "dx3 */ ss a3 100000", "x3 +- r 0 dx3", "x2 */ w a4 100000", "x1 */ x2 1 2"], rect: "l t x2 b", paths: [{ d: "M l t L x2 t L x2 y2 L x3 y2 L x3 y1 L r vc L x3 y4 L x3 y3 L x2 y3 L x2 b L l b Z" }] },
-  rightBrace: { av: ["adj1 val 8333", "adj2 val 50000"], gd: ["a2 pin 0 adj2 100000", "q1 +- 100000 0 a2", "q2 min q1 a2", "q3 */ q2 1 2", "maxAdj1 */ q3 h ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "y3 */ h a2 100000", "y2 +- y3 0 y1", "y4 +- b 0 y1", "dx1 cos wd2 2700000", "dy1 sin y1 2700000", "ir +- l dx1 0", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "l it ir ib", paths: [{ stroke: false, d: "M l t A wd2 y1 3cd4 cd4 L hc y2 A wd2 y1 cd2 -5400000 A wd2 y1 3cd4 -5400000 L hc y4 A wd2 y1 0 cd4 Z" }, { fill: "none", d: "M l t A wd2 y1 3cd4 cd4 L hc y2 A wd2 y1 cd2 -5400000 A wd2 y1 3cd4 -5400000 L hc y4 A wd2 y1 0 cd4" }] },
-  rightBracket: { av: ["adj val 8333"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 100000", "y2 +- b 0 y1", "dx1 cos w 2700000", "dy1 sin y1 2700000", "ir +- l dx1 0", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "l it ir ib", paths: [{ stroke: false, d: "M l t A w y1 3cd4 cd4 L r y2 A w y1 0 cd4 Z" }, { fill: "none", d: "M l t A w y1 3cd4 cd4 L r y2 A w y1 0 cd4" }] },
-  round1Rect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "idx */ dx1 29289 100000", "ir +- r 0 idx"], rect: "l t ir b", paths: [{ d: "M l t L x1 t A dx1 dx1 3cd4 cd4 L r b L l b Z" }] },
-  round2DiagRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "x1 */ ss a1 100000", "y1 +- b 0 x1", "a */ ss a2 100000", "x2 +- r 0 a", "y2 +- b 0 a", "dx1 */ x1 29289 100000", "dx2 */ a 29289 100000", "d +- dx1 0 dx2", "dx ?: d dx1 dx2", "ir +- r 0 dx", "ib +- b 0 dx"], rect: "dx dx ir ib", paths: [{ d: "M x1 t L x2 t A a a 3cd4 cd4 L r y1 A x1 x1 0 cd4 L a b A a a cd4 cd4 L l x1 A x1 x1 cd2 cd4 Z" }] },
-  round2SameRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "tx1 */ ss a1 100000", "tx2 +- r 0 tx1", "bx1 */ ss a2 100000", "bx2 +- r 0 bx1", "by1 +- b 0 bx1", "d +- tx1 0 bx1", "tdx */ tx1 29289 100000", "bdx */ bx1 29289 100000", "il ?: d tdx bdx", "ir +- r 0 il", "ib +- b 0 bdx"], rect: "il tdx ir ib", paths: [{ d: "M tx1 t L tx2 t A tx1 tx1 3cd4 cd4 L r by1 A bx1 bx1 0 cd4 L bx1 b A bx1 bx1 cd4 cd4 L l tx1 A tx1 tx1 cd2 cd4 Z" }] },
-  roundRect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 A x1 x1 cd2 cd4 L x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4 L x1 b A x1 x1 cd4 cd4 Z" }] },
-  rtTriangle: { av: [], gd: ["it */ h 7 12", "ir */ w 7 12", "ib */ h 11 12"], rect: "wd12 it ir ib", paths: [{ d: "M l b L l t L r b Z" }] },
-  smileyFace: { av: ["adj val 4653"], gd: ["a pin -4653 adj 4653", "x1 */ w 4969 21699", "x2 */ w 6215 21600", "x3 */ w 13135 21600", "x4 */ w 16640 21600", "y1 */ h 7570 21600", "y3 */ h 16515 21600", "dy2 */ h a 100000", "y2 +- y3 0 dy2", "y4 +- y3 dy2 0", "dy3 */ h a 50000", "y5 +- y4 dy3 0", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0", "wR */ w 1125 21600", "hR */ h 1125 21600"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 21600000 Z" }, { fill: "darkenLess", d: "M x2 y1 A wR hR cd2 21600000 M x3 y1 A wR hR cd2 21600000" }, { fill: "none", d: "M x1 y2 Q hc y5 x4 y2" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 21600000 Z" }] },
-  snip1Rect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "it */ dx1 1 2", "ir +/ x1 r 2"], rect: "l it ir b", paths: [{ d: "M l t L x1 t L r dx1 L r b L l b Z" }] },
-  snip2DiagRect: { av: ["adj1 val 0", "adj2 val 16667"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "lx1 */ ss a1 100000", "lx2 +- r 0 lx1", "ly1 +- b 0 lx1", "rx1 */ ss a2 100000", "rx2 +- r 0 rx1", "ry1 +- b 0 rx1", "d +- lx1 0 rx1", "dx ?: d lx1 rx1", "il */ dx 1 2", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M lx1 t L rx2 t L r rx1 L r ly1 L lx2 b L rx1 b L l ry1 L l lx1 Z" }] },
-  snip2SameRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "tx1 */ ss a1 100000", "tx2 +- r 0 tx1", "bx1 */ ss a2 100000", "bx2 +- r 0 bx1", "by1 +- b 0 bx1", "d +- tx1 0 bx1", "dx ?: d tx1 bx1", "il */ dx 1 2", "ir +- r 0 il", "it */ tx1 1 2", "ib +/ by1 b 2"], rect: "il it ir ib", paths: [{ d: "M tx1 t L tx2 t L r tx1 L r by1 L bx2 b L bx1 b L l by1 L l tx1 Z" }] },
-  snipRoundRect: { av: ["adj1 val 16667", "adj2 val 16667"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "x1 */ ss a1 100000", "dx2 */ ss a2 100000", "x2 +- r 0 dx2", "il */ x1 29289 100000", "ir +/ x2 r 2"], rect: "il il ir b", paths: [{ d: "M x1 t L x2 t L r dx2 L r b L l b L l x1 A x1 x1 cd2 cd4 Z" }] },
-  squareTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t L dx dx L l dx Z" }, { d: "M l y1 L dx y1 L dx b L l b Z" }, { d: "M x1 t L r t L r dx L x1 dx Z" }, { d: "M x1 y1 L r y1 L r b L x1 b Z" }] },
-  star10: { av: ["adj val 42533", "hf val 105146"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "dx1 */ swd2 95106 100000", "dx2 */ swd2 58779 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy1 */ hd2 80902 100000", "dy2 */ hd2 30902 100000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "iwd2 */ swd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 80902 100000", "sdx2 */ iwd2 30902 100000", "sdy1 */ ihd2 95106 100000", "sdy2 */ ihd2 58779 100000", "sx1 +- hc 0 iwd2", "sx2 +- hc 0 sdx1", "sx3 +- hc 0 sdx2", "sx4 +- hc sdx2 0", "sx5 +- hc sdx1 0", "sx6 +- hc iwd2 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc sdy2 0", "sy4 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx2 sy2 sx5 sy3", paths: [{ d: "M x1 y2 L sx2 sy2 L x2 y1 L sx3 sy1 L hc t L sx4 sy1 L x3 y1 L sx5 sy2 L x4 y2 L sx6 vc L x4 y3 L sx5 sy3 L x3 y4 L sx4 sy4 L hc b L sx3 sy4 L x2 y4 L sx2 sy3 L x1 y3 L sx1 vc Z" }] },
-  star12: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 1800000", "dy1 sin hd2 3600000", "x1 +- hc 0 dx1", "x3 */ w 3 4", "x4 +- hc dx1 0", "y1 +- vc 0 dy1", "y3 */ h 3 4", "y4 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 cos iwd2 900000", "sdx2 cos iwd2 2700000", "sdx3 cos iwd2 4500000", "sdy1 sin ihd2 4500000", "sdy2 sin ihd2 2700000", "sdy3 sin ihd2 900000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc sdx3 0", "sx5 +- hc sdx2 0", "sx6 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc sdy3 0", "sy5 +- vc sdy2 0", "sy6 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx2 sy2 sx5 sy5", paths: [{ d: "M l vc L sx1 sy3 L x1 hd4 L sx2 sy2 L wd4 y1 L sx3 sy1 L hc t L sx4 sy1 L x3 y1 L sx5 sy2 L x4 hd4 L sx6 sy3 L r vc L sx6 sy4 L x4 y3 L sx5 sy5 L x3 y4 L sx4 sy6 L hc b L sx3 sy6 L wd4 y4 L sx2 sy5 L x1 y3 L sx1 sy4 Z" }] },
-  star16: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 */ wd2 92388 100000", "dx2 */ wd2 70711 100000", "dx3 */ wd2 38268 100000", "dy1 */ hd2 92388 100000", "dy2 */ hd2 70711 100000", "dy3 */ hd2 38268 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc dy3 0", "y5 +- vc dy2 0", "y6 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 98079 100000", "sdx2 */ iwd2 83147 100000", "sdx3 */ iwd2 55557 100000", "sdx4 */ iwd2 19509 100000", "sdy1 */ ihd2 98079 100000", "sdy2 */ ihd2 83147 100000", "sdy3 */ ihd2 55557 100000", "sdy4 */ ihd2 19509 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc sdx4 0", "sx6 +- hc sdx3 0", "sx7 +- hc sdx2 0", "sx8 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc sdy4 0", "sy6 +- vc sdy3 0", "sy7 +- vc sdy2 0", "sy8 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy4 L x1 y3 L sx2 sy3 L x2 y2 L sx3 sy2 L x3 y1 L sx4 sy1 L hc t L sx5 sy1 L x4 y1 L sx6 sy2 L x5 y2 L sx7 sy3 L x6 y3 L sx8 sy4 L r vc L sx8 sy5 L x6 y4 L sx7 sy6 L x5 y5 L sx6 sy7 L x4 y6 L sx5 sy8 L hc b L sx4 sy8 L x3 y6 L sx3 sy7 L x2 y5 L sx2 sy6 L x1 y4 L sx1 sy5 Z" }] },
-  star24: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 900000", "dx2 cos wd2 1800000", "dx3 cos wd2 2700000", "dx4 val wd4", "dx5 cos wd2 4500000", "dy1 sin hd2 4500000", "dy2 sin hd2 3600000", "dy3 sin hd2 2700000", "dy4 val hd4", "dy5 sin hd2 900000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc 0 dx4", "x5 +- hc 0 dx5", "x6 +- hc dx5 0", "x7 +- hc dx4 0", "x8 +- hc dx3 0", "x9 +- hc dx2 0", "x10 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc 0 dy4", "y5 +- vc 0 dy5", "y6 +- vc dy5 0", "y7 +- vc dy4 0", "y8 +- vc dy3 0", "y9 +- vc dy2 0", "y10 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 99144 100000", "sdx2 */ iwd2 92388 100000", "sdx3 */ iwd2 79335 100000", "sdx4 */ iwd2 60876 100000", "sdx5 */ iwd2 38268 100000", "sdx6 */ iwd2 13053 100000", "sdy1 */ ihd2 99144 100000", "sdy2 */ ihd2 92388 100000", "sdy3 */ ihd2 79335 100000", "sdy4 */ ihd2 60876 100000", "sdy5 */ ihd2 38268 100000", "sdy6 */ ihd2 13053 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc 0 sdx5", "sx6 +- hc 0 sdx6", "sx7 +- hc sdx6 0", "sx8 +- hc sdx5 0", "sx9 +- hc sdx4 0", "sx10 +- hc sdx3 0", "sx11 +- hc sdx2 0", "sx12 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc 0 sdy5", "sy6 +- vc 0 sdy6", "sy7 +- vc sdy6 0", "sy8 +- vc sdy5 0", "sy9 +- vc sdy4 0", "sy10 +- vc sdy3 0", "sy11 +- vc sdy2 0", "sy12 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy6 L x1 y5 L sx2 sy5 L x2 y4 L sx3 sy4 L x3 y3 L sx4 sy3 L x4 y2 L sx5 sy2 L x5 y1 L sx6 sy1 L hc t L sx7 sy1 L x6 y1 L sx8 sy2 L x7 y2 L sx9 sy3 L x8 y3 L sx10 sy4 L x9 y4 L sx11 sy5 L x10 y5 L sx12 sy6 L r vc L sx12 sy7 L x10 y6 L sx11 sy8 L x9 y7 L sx10 sy9 L x8 y8 L sx9 sy10 L x7 y9 L sx8 sy11 L x6 y10 L sx7 sy12 L hc b L sx6 sy12 L x5 y10 L sx5 sy11 L x4 y9 L sx4 sy10 L x3 y8 L sx3 sy9 L x2 y7 L sx2 sy8 L x1 y6 L sx1 sy7 Z" }] },
-  star32: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 */ wd2 98079 100000", "dx2 */ wd2 92388 100000", "dx3 */ wd2 83147 100000", "dx4 cos wd2 2700000", "dx5 */ wd2 55557 100000", "dx6 */ wd2 38268 100000", "dx7 */ wd2 19509 100000", "dy1 */ hd2 98079 100000", "dy2 */ hd2 92388 100000", "dy3 */ hd2 83147 100000", "dy4 sin hd2 2700000", "dy5 */ hd2 55557 100000", "dy6 */ hd2 38268 100000", "dy7 */ hd2 19509 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc 0 dx4", "x5 +- hc 0 dx5", "x6 +- hc 0 dx6", "x7 +- hc 0 dx7", "x8 +- hc dx7 0", "x9 +- hc dx6 0", "x10 +- hc dx5 0", "x11 +- hc dx4 0", "x12 +- hc dx3 0", "x13 +- hc dx2 0", "x14 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc 0 dy4", "y5 +- vc 0 dy5", "y6 +- vc 0 dy6", "y7 +- vc 0 dy7", "y8 +- vc dy7 0", "y9 +- vc dy6 0", "y10 +- vc dy5 0", "y11 +- vc dy4 0", "y12 +- vc dy3 0", "y13 +- vc dy2 0", "y14 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 99518 100000", "sdx2 */ iwd2 95694 100000", "sdx3 */ iwd2 88192 100000", "sdx4 */ iwd2 77301 100000", "sdx5 */ iwd2 63439 100000", "sdx6 */ iwd2 47140 100000", "sdx7 */ iwd2 29028 100000", "sdx8 */ iwd2 9802 100000", "sdy1 */ ihd2 99518 100000", "sdy2 */ ihd2 95694 100000", "sdy3 */ ihd2 88192 100000", "sdy4 */ ihd2 77301 100000", "sdy5 */ ihd2 63439 100000", "sdy6 */ ihd2 47140 100000", "sdy7 */ ihd2 29028 100000", "sdy8 */ ihd2 9802 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc 0 sdx5", "sx6 +- hc 0 sdx6", "sx7 +- hc 0 sdx7", "sx8 +- hc 0 sdx8", "sx9 +- hc sdx8 0", "sx10 +- hc sdx7 0", "sx11 +- hc sdx6 0", "sx12 +- hc sdx5 0", "sx13 +- hc sdx4 0", "sx14 +- hc sdx3 0", "sx15 +- hc sdx2 0", "sx16 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc 0 sdy5", "sy6 +- vc 0 sdy6", "sy7 +- vc 0 sdy7", "sy8 +- vc 0 sdy8", "sy9 +- vc sdy8 0", "sy10 +- vc sdy7 0", "sy11 +- vc sdy6 0", "sy12 +- vc sdy5 0", "sy13 +- vc sdy4 0", "sy14 +- vc sdy3 0", "sy15 +- vc sdy2 0", "sy16 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy8 L x1 y7 L sx2 sy7 L x2 y6 L sx3 sy6 L x3 y5 L sx4 sy5 L x4 y4 L sx5 sy4 L x5 y3 L sx6 sy3 L x6 y2 L sx7 sy2 L x7 y1 L sx8 sy1 L hc t L sx9 sy1 L x8 y1 L sx10 sy2 L x9 y2 L sx11 sy3 L x10 y3 L sx12 sy4 L x11 y4 L sx13 sy5 L x12 y5 L sx14 sy6 L x13 y6 L sx15 sy7 L x14 y7 L sx16 sy8 L r vc L sx16 sy9 L x14 y8 L sx15 sy10 L x13 y9 L sx14 sy11 L x12 y10 L sx13 sy12 L x11 y11 L sx12 sy13 L x10 y12 L sx11 sy14 L x9 y13 L sx10 sy15 L x8 y14 L sx9 sy16 L hc b L sx8 sy16 L x7 y14 L sx7 sy15 L x6 y13 L sx6 sy14 L x5 y12 L sx5 sy13 L x4 y11 L sx4 sy12 L x3 y10 L sx3 sy11 L x2 y9 L sx2 sy10 L x1 y8 L sx1 sy9 Z" }] },
-  star4: { av: ["adj val 12500"], gd: ["a pin 0 adj 50000", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx cos iwd2 2700000", "sdy sin ihd2 2700000", "sx1 +- hc 0 sdx", "sx2 +- hc sdx 0", "sy1 +- vc 0 sdy", "sy2 +- vc sdy 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx2 sy2", paths: [{ d: "M l vc L sx1 sy1 L hc t L sx2 sy1 L r vc L sx2 sy2 L hc b L sx1 sy2 Z" }] },
-  star5: { av: ["adj val 19098", "hf val 105146", "vf val 110557"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 cos swd2 1080000", "dx2 cos swd2 18360000", "dy1 sin shd2 1080000", "dy2 sin shd2 18360000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc 0 dy2", "iwd2 */ swd2 a 50000", "ihd2 */ shd2 a 50000", "sdx1 cos iwd2 20520000", "sdx2 cos iwd2 3240000", "sdy1 sin ihd2 3240000", "sdy2 sin ihd2 20520000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc sdx1 0", "sy1 +- svc 0 sdy1", "sy2 +- svc 0 sdy2", "sy3 +- svc ihd2 0", "yAdj +- svc 0 ihd2"], rect: "sx1 sy1 sx4 sy3", paths: [{ d: "M x1 y1 L sx2 sy1 L hc t L sx3 sy1 L x4 y1 L sx4 sy2 L x3 y2 L hc sy3 L x2 y2 L sx1 sy2 Z" }] },
-  star6: { av: ["adj val 28868", "hf val 115470"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "dx1 cos swd2 1800000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "y2 +- vc hd4 0", "iwd2 */ swd2 a 50000", "ihd2 */ hd2 a 50000", "sdx2 */ iwd2 1 2", "sx1 +- hc 0 iwd2", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc iwd2 0", "sdy1 sin ihd2 3600000", "sy1 +- vc 0 sdy1", "sy2 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx4 sy2", paths: [{ d: "M x1 hd4 L sx2 sy1 L hc t L sx3 sy1 L x2 hd4 L sx4 vc L x2 y2 L sx3 sy2 L hc b L sx2 sy2 L x1 y2 L sx1 vc Z" }] },
-  star7: { av: ["adj val 34601", "hf val 102572", "vf val 105210"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 */ swd2 97493 100000", "dx2 */ swd2 78183 100000", "dx3 */ swd2 43388 100000", "dy1 */ shd2 62349 100000", "dy2 */ shd2 22252 100000", "dy3 */ shd2 90097 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc dy2 0", "y3 +- svc dy3 0", "iwd2 */ swd2 a 50000", "ihd2 */ shd2 a 50000", "sdx1 */ iwd2 97493 100000", "sdx2 */ iwd2 78183 100000", "sdx3 */ iwd2 43388 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc sdx3 0", "sx5 +- hc sdx2 0", "sx6 +- hc sdx1 0", "sdy1 */ ihd2 90097 100000", "sdy2 */ ihd2 22252 100000", "sdy3 */ ihd2 62349 100000", "sy1 +- svc 0 sdy1", "sy2 +- svc 0 sdy2", "sy3 +- svc sdy3 0", "sy4 +- svc ihd2 0", "yAdj +- svc 0 ihd2"], rect: "sx2 sy1 sx5 sy3", paths: [{ d: "M x1 y2 L sx1 sy2 L x2 y1 L sx3 sy1 L hc t L sx4 sy1 L x5 y1 L sx6 sy2 L x6 y2 L sx5 sy3 L x4 y3 L hc sy4 L x3 y3 L sx2 sy3 Z" }] },
-  star8: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 2700000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 sin hd2 2700000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 92388 100000", "sdx2 */ iwd2 38268 100000", "sdy1 */ ihd2 92388 100000", "sdy2 */ ihd2 38268 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc sdy2 0", "sy4 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx4 sy4", paths: [{ d: "M l vc L sx1 sy2 L x1 y1 L sx2 sy1 L hc t L sx3 sy1 L x2 y1 L sx4 sy2 L r vc L sx4 sy3 L x2 y2 L sx3 sy4 L hc b L sx2 sy4 L x1 y2 L sx1 sy3 Z" }] },
-  stripedRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 84375 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "x4 */ ss 5 32", "dx5 */ ss a2 100000", "x5 +- r 0 dx5", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx6 */ dy1 dx5 hd2", "x6 +- r 0 dx6"], rect: "x4 y1 x6 y2", paths: [{ d: "M l y1 L ssd32 y1 L ssd32 y2 L l y2 Z M ssd16 y1 L ssd8 y1 L ssd8 y2 L ssd16 y2 Z M x4 y1 L x5 y1 L x5 t L r vc L x5 b L x5 y2 L x4 y2 Z" }] },
-  sun: { av: ["adj val 25000"], gd: ["a pin 12500 adj 46875", "g0 +- 50000 0 a", "g1 */ g0 30274 32768", "g2 */ g0 12540 32768", "g3 +- g1 50000 0", "g4 +- g2 50000 0", "g5 +- 50000 0 g1", "g6 +- 50000 0 g2", "g7 */ g0 23170 32768", "g8 +- 50000 g7 0", "g9 +- 50000 0 g7", "g10 */ g5 3 4", "g11 */ g6 3 4", "g12 +- g10 3662 0", "g13 +- g11 3662 0", "g14 +- g11 12500 0", "g15 +- 100000 0 g10", "g16 +- 100000 0 g12", "g17 +- 100000 0 g13", "g18 +- 100000 0 g14", "ox1 */ w 18436 21600", "oy1 */ h 3163 21600", "ox2 */ w 3163 21600", "oy2 */ h 18436 21600", "x8 */ w g8 100000", "x9 */ w g9 100000", "x10 */ w g10 100000", "x12 */ w g12 100000", "x13 */ w g13 100000", "x14 */ w g14 100000", "x15 */ w g15 100000", "x16 */ w g16 100000", "x17 */ w g17 100000", "x18 */ w g18 100000", "x19 */ w a 100000", "wR */ w g0 100000", "hR */ h g0 100000", "y8 */ h g8 100000", "y9 */ h g9 100000", "y10 */ h g10 100000", "y12 */ h g12 100000", "y13 */ h g13 100000", "y14 */ h g14 100000", "y15 */ h g15 100000", "y16 */ h g16 100000", "y17 */ h g17 100000", "y18 */ h g18 100000"], rect: "x9 y9 x8 y8", paths: [{ d: "M r vc L x15 y18 L x15 y14 Z M ox1 oy1 L x16 y13 L x17 y12 Z M hc t L x18 y10 L x14 y10 Z M ox2 oy1 L x13 y12 L x12 y13 Z M l vc L x10 y14 L x10 y18 Z M ox2 oy2 L x12 y17 L x13 y16 Z M hc b L x14 y15 L x18 y15 Z M ox1 oy2 L x17 y16 L x16 y17 Z M x19 vc A wR hR cd2 21600000 Z" }] },
-  swooshArrow: { av: ["adj1 val 25000", "adj2 val 16667"], gd: ["a1 pin 1 adj1 75000", "maxAdj2 */ 70000 w ss", "a2 pin 0 adj2 maxAdj2", "ad1 */ h a1 100000", "ad2 */ ss a2 100000", "xB +- r 0 ad2", "yB +- t ssd8 0", "alfa */ cd4 1 14", "dx0 tan ssd8 alfa", "xC +- xB 0 dx0", "dx1 tan ad1 alfa", "yF +- yB ad1 0", "xF +- xB dx1 0", "xE +- xF dx0 0", "yE +- yF ssd8 0", "dy2 +- yE 0 t", "dy22 */ dy2 1 2", "dy3 */ h 1 20", "yD +- t dy22 dy3", "dy4 */ hd6 1 1", "yP1 +- hd6 dy4 0", "xP1 val wd6", "dy5 */ hd6 1 2", "yP2 +- yF dy5 0", "xP2 val wd4"], rect: "l t r b", paths: [{ d: "M l b Q xP1 yP1 xB yB L xC t L r yD L xE yE L xF yF Q xP2 yP2 l b Z" }] },
-  teardrop: { av: ["adj val 100000"], gd: ["a pin 0 adj 200000", "r2 sqrt 2", "tw */ wd2 r2 1", "th */ hd2 r2 1", "sw */ tw a 100000", "sh */ th a 100000", "dx1 cos sw 2700000", "dy1 sin sh 2700000", "x1 +- hc dx1 0", "y1 +- vc 0 dy1", "x2 +/ hc x1 2", "y2 +/ vc y1 2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 Q x2 t x1 y1 Q r y2 r vc A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
-  trapezoid: { av: ["adj val 25000"], gd: ["maxAdj */ 50000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 200000", "x2 */ ss a 100000", "x3 +- r 0 x2", "x4 +- r 0 x1", "il */ wd3 a maxAdj", "it */ hd3 a maxAdj", "ir +- r 0 il"], rect: "il it ir b", paths: [{ d: "M l b L x2 t L x3 t L r b Z" }] },
-  triangle: { av: ["adj val 50000"], gd: ["a pin 0 adj 100000", "x1 */ w a 200000", "x2 */ w a 100000", "x3 +- x1 wd2 0"], rect: "x1 vc x3 b", paths: [{ d: "M l b L x2 t L r b Z" }] },
-  upArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dy2 */ ss a2 100000", "y2 +- t dy2 0", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 */ x1 dy2 wd2", "y1 +- y2 0 dy1"], rect: "x1 y1 x2 b", paths: [{ d: "M l y2 L hc t L r y2 L x2 y2 L x2 b L x1 b L x1 y2 Z" }] },
-  upArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss h", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 */ ss a3 100000", "dy2 */ h a4 100000", "y2 +- b 0 dy2", "y3 +/ y2 b 2"], rect: "l y2 r b", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L hc t L x4 y1 L x3 y1 L x3 y2 L r y2 L r b L l b Z" }] },
-  upDownArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 50000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "y2 */ ss a2 100000", "y3 +- b 0 y2", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 */ x1 y2 wd2", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0"], rect: "x1 y1 x2 y4", paths: [{ d: "M l y2 L hc t L r y2 L x2 y2 L x2 y3 L r y3 L hc b L l y3 L x1 y3 L x1 y2 Z" }] },
-  upDownArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 48123"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 50000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss hd2", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 */ ss a3 100000", "y4 +- b 0 y1", "dy2 */ h a4 200000", "y2 +- vc 0 dy2", "y3 +- vc dy2 0"], rect: "l y2 r y3", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L hc t L x4 y1 L x3 y1 L x3 y2 L r y2 L r y3 L x3 y3 L x3 y4 L x4 y4 L hc b L x1 y4 L x2 y4 L x2 y3 L l y3 Z" }] },
-  uturnArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 43750", "adj5 val 75000"], gd: ["a2 pin 0 adj2 25000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q2 */ a1 ss h", "q3 +- 100000 0 q2", "maxAdj3 */ q3 h ss", "a3 pin 0 adj3 maxAdj3", "q1 +- a3 a1 0", "minAdj5 */ q1 ss h", "a5 pin minAdj5 adj5 100000", "th */ ss a1 100000", "aw2 */ ss a2 100000", "th2 */ th 1 2", "dh2 +- aw2 0 th2", "y5 */ h a5 100000", "ah */ ss a3 100000", "y4 +- y5 0 ah", "x9 +- r 0 dh2", "bw */ x9 1 2", "bs min bw y4", "maxAdj4 */ bs 100000 ss", "a4 pin 0 adj4 maxAdj4", "bd */ ss a4 100000", "bd3 +- bd 0 th", "bd2 max bd3 0", "x3 +- th bd2 0", "x8 +- r 0 aw2", "x6 +- x8 0 aw2", "x7 +- x6 dh2 0", "x4 +- x9 0 bd", "x5 +- x7 0 bd2", "cx +/ th x7 2"], rect: "l t r b", paths: [{ d: "M l b L l bd A bd bd cd2 cd4 L x4 t A bd bd 3cd4 cd4 L x9 y4 L r y4 L x8 y5 L x6 y4 L x7 y4 L x7 x3 A bd2 bd2 0 -5400000 L x3 th A bd2 bd2 3cd4 -5400000 L th b Z" }] },
-  verticalScroll: { av: ["adj val 12500"], gd: ["a pin 0 adj 25000", "ch */ ss a 100000", "ch2 */ ch 1 2", "ch4 */ ch 1 4", "x3 +- ch ch2 0", "x4 +- ch ch 0", "x6 +- r 0 ch", "x7 +- r 0 ch2", "x5 +- x6 0 ch2", "y3 +- b 0 ch", "y4 +- b 0 ch2"], rect: "ch ch x6 y4", paths: [{ stroke: false, d: "M ch2 b A ch2 ch2 cd4 -5400000 L ch2 y4 A ch4 ch4 cd4 -10800000 L ch y3 L ch ch2 A ch2 ch2 cd2 cd4 L x7 t A ch2 ch2 3cd4 cd2 L x6 ch L x6 y4 A ch2 ch2 0 cd4 Z M x4 ch2 A ch2 ch2 0 cd4 A ch4 ch4 cd4 cd2 Z" }, { fill: "darkenLess", stroke: false, d: "M x4 ch2 A ch2 ch2 0 cd4 A ch4 ch4 cd4 cd2 Z M ch y4 A ch2 ch2 0 3cd4 A ch4 ch4 3cd4 cd2 Z" }, { fill: "none", d: "M ch y3 L ch ch2 A ch2 ch2 cd2 cd4 L x7 t A ch2 ch2 3cd4 cd2 L x6 ch L x6 y4 A ch2 ch2 0 cd4 L ch2 b A ch2 ch2 cd4 cd2 Z M x3 t A ch2 ch2 3cd4 cd2 A ch4 ch4 cd4 cd2 L x4 ch2 M x6 ch L x3 ch M ch2 y3 A ch4 ch4 3cd4 cd2 L ch y4 M ch2 b A ch2 ch2 cd4 -5400000 L ch y3" }] },
-  wave: { av: ["adj1 val 12500", "adj2 val 0"], gd: ["a1 pin 0 adj1 20000", "a2 pin -10000 adj2 10000", "y1 */ h a1 100000", "dy2 */ y1 10 3", "y2 +- y1 0 dy2", "y3 +- y1 dy2 0", "y4 +- b 0 y1", "y5 +- y4 0 dy2", "y6 +- y4 dy2 0", "dx1 */ w a2 100000", "of2 */ w a2 50000", "x1 abs dx1", "dx2 ?: of2 0 of2", "x2 +- l 0 dx2", "dx5 ?: of2 of2 0", "x5 +- r 0 dx5", "dx3 +/ dx2 x5 3", "x3 +- x2 dx3 0", "x4 +/ x3 x5 2", "x6 +- l dx5 0", "x10 +- r dx2 0", "x7 +- x6 dx3 0", "x8 +/ x7 x10 2", "x9 +- r 0 x1", "xAdj +- hc dx1 0", "xAdj2 +- hc 0 dx1", "il max x2 x6", "ir min x5 x10", "it */ h a1 50000", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M x2 y1 C x3 y2 x4 y3 x5 y1 L x10 y4 C x8 y6 x7 y5 x6 y4 Z" }] },
-  wedgeEllipseCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "sdx */ dxPos h 1", "sdy */ dyPos w 1", "pang at2 sdx sdy", "stAng +- pang 660000 0", "enAng +- pang 0 660000", "dx1 cos wd2 stAng", "dy1 sin hd2 stAng", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "dx2 cos wd2 enAng", "dy2 sin hd2 enAng", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "stAng1 at2 dx1 dy1", "enAng1 at2 dx2 dy2", "swAng1 +- enAng1 0 stAng1", "swAng2 +- swAng1 21600000 0", "swAng ?: swAng1 swAng1 swAng2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xPos yPos L x1 y1 A wd2 hd2 stAng1 swAng Z" }] },
-  wedgeRectCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dx +- xPos 0 hc", "dy +- yPos 0 vc", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b"], rect: "l t r b", paths: [{ d: "M l t L x1 t L xt yt L x2 t L r t L r y1 L xr yr L r y2 L r b L x2 b L xb yb L x1 b L l b L l y2 L xl yl L l y1 Z" }] },
-  wedgeRoundRectCallout: { av: ["adj1 val -20833", "adj2 val 62500", "adj3 val 16667"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b", "u1 */ ss adj3 100000", "u2 +- r 0 u1", "v2 +- b 0 u1", "il */ u1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l u1 A u1 u1 cd2 cd4 L x1 t L xt yt L x2 t L u2 t A u1 u1 3cd4 cd4 L r y1 L xr yr L r y2 L r v2 A u1 u1 0 cd4 L x2 b L xb yb L x1 b L u1 b A u1 u1 cd4 cd4 L l y2 L xl yl L l y1 Z" }] }
-};
-
-// src/forge/web/preset-geometry.ts
-var DEFINITIONS = preset_geometry_default;
-var DEGREE = 60000;
-var TURN = 2 * Math.PI;
-var CONSTANTS = {
-  cd2: 10800000,
-  cd4: 5400000,
-  cd8: 2700000,
-  "3cd4": 16200000,
-  "3cd8": 8100000,
-  "5cd8": 13500000,
-  "7cd8": 18900000
-};
-var radians = (angle) => angle / DEGREE * Math.PI / 180;
-var angleOf = (y, x) => Math.atan2(y, x) * 180 / Math.PI * DEGREE;
-var FORMULAS = {
-  "*/": (x, y, z) => z ? x * y / z : 0,
-  "+-": (x, y, z) => x + y - z,
-  "+/": (x, y, z) => z ? (x + y) / z : 0,
-  "?:": (x, y, z) => x > 0 ? y : z,
-  abs: (x) => Math.abs(x),
-  at2: (x, y) => angleOf(y, x),
-  cat2: (x, y, z) => x * Math.cos(Math.atan2(z, y)),
-  cos: (x, y) => x * Math.cos(radians(y)),
-  max: (x, y) => Math.max(x, y),
-  min: (x, y) => Math.min(x, y),
-  mod: (x, y, z) => Math.sqrt(x * x + y * y + z * z),
-  pin: (x, y, z) => y < x ? x : y > z ? z : y,
-  sat2: (x, y, z) => x * Math.sin(Math.atan2(z, y)),
-  sin: (x, y) => x * Math.sin(radians(y)),
-  sqrt: (x) => Math.sqrt(x),
-  tan: (x, y) => x * Math.tan(radians(y)),
-  val: (x) => x
-};
-function builtins(w, h) {
-  const ss = Math.min(w, h);
-  const values = new Map(Object.entries(CONSTANTS));
-  for (const [key, value] of Object.entries({ w, h, ss, ls: Math.max(w, h), l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2 }))
-    values.set(key, value);
-  for (const n of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
-    values.set(`wd${n}`, w / n);
-    values.set(`hd${n}`, h / n);
-    values.set(`ssd${n}`, ss / n);
-  }
-  return values;
-}
-function evaluate2(definition, w, h) {
-  const values = builtins(w, h);
-  const read = (token) => {
-    const value = values.has(token) ? values.get(token) : Number(token);
-    if (Number.isNaN(value))
-      throw new Error(`unknown guide ${token}`);
-    return value;
-  };
-  for (const guide of [...definition.av, ...definition.gd]) {
-    const [name, op, ...args] = guide.split(" ");
-    const [x = 0, y = 0, z = 0] = args.map(read);
-    values.set(name, FORMULAS[op](x, y, z));
-  }
-  return read;
-}
-function parametric(angle, rx, ry) {
-  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
-  return t + TURN * Math.round((angle - t) / TURN);
-}
-function trace(path, read, w, h) {
-  const [sx, sy] = [path.w ? w / path.w : 1, path.h ? h / path.h : 1];
-  const tokens = path.d.split(" ");
-  const out = [];
-  let [x, y] = [0, 0];
-  let [startX, startY] = [0, 0];
-  const take = () => read(tokens.shift());
-  const pointText = () => {
-    [x, y] = [take() * sx, take() * sy];
-    return `${num(x)},${num(y)}`;
-  };
-  while (tokens.length) {
-    const op = tokens.shift();
-    if (op === "M") {
-      out.push(`M${pointText()}`);
-      [startX, startY] = [x, y];
-    } else if (op === "L")
-      out.push(`L${pointText()}`);
-    else if (op === "Q")
-      out.push(`Q${pointText()} ${pointText()}`);
-    else if (op === "C")
-      out.push(`C${pointText()} ${pointText()} ${pointText()}`);
-    else if (op === "Z") {
-      out.push("Z");
-      [x, y] = [startX, startY];
-    } else {
-      const [wR, hR] = [take(), take()];
-      const [rx, ry] = [wR * sx, hR * sy];
-      const [start, sweep] = [radians(take()), radians(take())];
-      const [from, to] = [parametric(start, wR, hR), parametric(start + sweep, wR, hR)];
-      const [cx, cy] = [x - rx * Math.cos(from), y - ry * Math.sin(from)];
-      const pieces = Math.max(1, Math.ceil(Math.abs(to - from) / (Math.PI / 2) - 0.000000001));
-      for (let k = 1;k <= pieces; k++) {
-        const t = from + (to - from) * k / pieces;
-        [x, y] = [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
-        out.push(`A${num(rx)},${num(ry)} 0 0 ${to > from ? 1 : 0} ${num(x)},${num(y)}`);
-      }
-    }
-  }
-  return out.join(" ");
-}
-function presetDrawing(name, w, h, adjust = {}) {
-  const definition = DEFINITIONS[name];
-  if (!definition)
-    return null;
-  return drawing({ ...definition, av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
-}
-function drawing(definition, w, h) {
-  const read = evaluate2(definition, w, h);
-  const layers = definition.paths.map((path) => ({
-    d: trace(path, read, w, h),
-    fill: path.fill === "none" ? null : path.fill ?? "norm",
-    stroke: path.stroke !== false
-  }));
-  if (definition.rect === undefined)
-    return { layers, insets: [0, 0, w, h], wrap: false };
-  const [l, t, r, b] = definition.rect.split(" ").map(read);
-  return { layers, insets: [l, t, w - r, h - b] };
-}
-
-// src/forge/web/geometry.ts
-var NONE = [0, 0, 0, 0];
-var ARC_DEFAULTS = { arc: [270, 0], pie: [0, 270], barc: [180, 0] };
-function segmentsPath(segments) {
-  return segments.map(([command, points]) => command === "Z" ? "Z" : command + points.map(([x, y]) => `${num(x)},${num(y)}`).join(" ")).join(" ");
-}
-function polygon(points) {
-  return `M${points.map(([x, y]) => `${num(x)},${num(y)}`).join(" L")} Z`;
-}
-function closed(d, insets = NONE) {
-  return { layers: [{ d, fill: "norm", stroke: true }], insets };
-}
-var SHADES = {
-  darken: ["#000000", 0.4],
-  darkenLess: ["#000000", 0.2],
-  lighten: ["#FFFFFF", 0.4],
-  lightenLess: ["#FFFFFF", 0.2]
-};
-function outlineSvg(outline, fill, stroke, opacity) {
-  const strokes = !stroke.includes(`stroke="none"`);
-  const filled = fill !== "none";
-  const [only, ...rest] = outline.layers;
-  if (only && !rest.length && only.fill === "norm" && only.stroke)
-    return `<path d="${only.d}" fill="${fill}"${stroke}/>`;
-  const fills = outline.layers.map(({ d, fill: shade }) => {
-    if (shade === null || !filled)
-      return "";
-    const tint = SHADES[shade];
-    const base = `<path d="${d}" fill="${fill}" stroke="none"/>`;
-    return tint ? `${base}<path d="${d}" fill="${tint[0]}" fill-opacity="${num(tint[1] * opacity)}" stroke="none"/>` : base;
-  });
-  const edges = outline.layers.map(({ d, stroke: edged }) => edged && strokes ? `<path d="${d}" fill="none"${stroke}/>` : "");
-  return [...fills, ...edges].join("");
-}
-function numberOf(block, key) {
-  const value = block[key];
-  return typeof value === "number" ? value : null;
-}
-function rectangle(w, h) {
-  return polygon([[0, 0], [w, 0], [w, h], [0, h]]);
-}
-function roundRect(w, h, radius) {
-  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
-  return `M${num(r)},0 H${num(w - r)} A${num(r)},${num(r)} 0 0 1 ${num(w)},${num(r)} V${num(h - r)} A${num(r)},${num(r)} 0 0 1 ${num(w - r)},${num(h)} H${num(r)} A${num(r)},${num(r)} 0 0 1 0,${num(h - r)} V${num(r)} A${num(r)},${num(r)} 0 0 1 ${num(r)},0 Z`;
-}
-function ellipse(w, h) {
-  const [rx, ry] = [w / 2, h / 2];
-  return `M0,${num(ry)} A${num(rx)},${num(ry)} 0 1 1 ${num(w)},${num(ry)} A${num(rx)},${num(ry)} 0 1 1 0,${num(ry)} Z`;
-}
-function onEllipse(w, h, degrees, rx = w / 2, ry = h / 2) {
-  const angle = degrees * Math.PI / 180;
-  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
-  return [w / 2 + rx * Math.cos(t), h / 2 + ry * Math.sin(t)];
-}
-function arcTo(w, h, from, sweep, rx = w / 2, ry = h / 2) {
-  const [x, y] = onEllipse(w, h, from + sweep, rx, ry);
-  const large = Math.abs(sweep) > 180 ? 1 : 0;
-  return `A${num(rx)},${num(ry)} 0 ${large} ${sweep > 0 ? 1 : 0} ${num(x)},${num(y)}`;
-}
-function arcs(kind, block, w, h) {
-  const start = numberOf(block, "start_angle");
-  const sweepGiven = numberOf(block, "sweep_angle");
-  const [from, to] = start !== null || sweepGiven !== null ? [mod(start ?? 270, 360), mod((start ?? 270) + (sweepGiven ?? 90), 360)] : ARC_DEFAULTS[kind];
-  const sweep = mod(to - from, 360) || 360;
-  const [sx, sy] = onEllipse(w, h, from);
-  const head = `M${num(sx)},${num(sy)} ${arcTo(w, h, from, sweep)}`;
-  if (kind === "arc")
-    return { layers: [{ d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false }, { d: head, fill: null, stroke: true }], insets: NONE };
-  if (kind === "pie")
-    return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
-  const thickness = Math.max(0, Math.min(1, numberOf(block, "thickness") ?? 0.5)) * 0.5 * Math.min(w, h);
-  const [irx, iry] = [Math.max(w / 2 - thickness, 0), Math.max(h / 2 - thickness, 0)];
-  const [ex, ey] = onEllipse(w, h, from + sweep, irx, iry);
-  return closed(`${head} L${num(ex)},${num(ey)} ${arcTo(w, h, from + sweep, -sweep, irx, iry)} Z`);
-}
-var ARROW_DIRECTIONS = ["right", "left", "up", "down"];
-function arrow(block, w, h) {
-  const given = str(block.direction ?? "right");
-  const direction = ARROW_DIRECTIONS.includes(given) ? given : "right";
-  const horizontal = direction === "right" || direction === "left";
-  const [length, across] = horizontal ? [w, h] : [h, w];
-  const shorter = Math.min(w, h);
-  const shaft = (numberOf(block, "shaft_width") ?? 0.5) * across;
-  const head = Math.min(numberOf(block, "head_length") !== null ? numberOf(block, "head_length") * length : 0.5 * shorter, length);
-  const [top, bottom] = [(across - shaft) / 2, (across + shaft) / 2];
-  const neck = length - head;
-  const local = [[0, top], [neck, top], [neck, 0], [length, across / 2], [neck, across], [neck, bottom], [0, bottom]];
-  const place = ([a, b]) => direction === "right" ? [a, b] : direction === "left" ? [w - a, b] : direction === "down" ? [b, a] : [b, h - a];
-  const into = head - top * head / (across / 2);
-  const sides = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
-  const insets = sides[direction];
-  return closed(polygon(local.map(place)), insets);
-}
-function insetsAll(value) {
-  return [value, value, value, value];
-}
-function ellipseOutline(w, h) {
-  const [dx, dy] = [w / 2 * (1 - Math.SQRT1_2), h / 2 * (1 - Math.SQRT1_2)];
-  return closed(ellipse(w, h), [dx, dy, dx, dy]);
-}
-function homePlate(w, h, tip) {
-  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h]]), [0, 0, tip / 2, 0]);
-}
-function chevron(w, h, tip) {
-  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h], [tip, h / 2]]), [tip, 0, tip, 0]);
-}
-function trapezoid(w, h, inset) {
-  return closed(polygon([[0, h], [inset, 0], [w - inset, 0], [w, h]]), [inset * (2 / 3), inset * (2 / 3) * (h / w), inset * (2 / 3), 0]);
-}
-function presetName(block) {
-  const text = str(block.preset ?? "");
-  return text.startsWith("ppt.") ? text.slice(4) : text;
-}
-function shapeOutline(kind, block, w, h) {
-  const ss = Math.min(w, h);
-  if (kind === "tbox")
-    return closed(rectangle(w, h));
-  if (kind === "rect") {
-    const radius = numberOf(block, "corner_radius") ?? 0;
-    if (radius <= 0)
-      return closed(rectangle(w, h));
-    const partial = roundedCorners(block);
-    if (partial !== null)
-      return closed(segmentsPath(roundedRectSegments(w, h, radius, partial)));
-    const r = Math.min(radius, ss / 2);
-    return closed(roundRect(w, h, r), insetsAll(r * 0.29289));
-  }
-  if (kind === "circle" || kind === "ellipse")
-    return ellipseOutline(w, h);
-  if (kind === "trapezoid") {
-    const ratio = numberOf(block, "top_ratio");
-    return trapezoid(w, h, ratio === null ? ss * 0.25 : (1 - ratio) * w / 2);
-  }
-  if (kind === "home_plate" || kind === "chevron") {
-    const depth = numberOf(block, "tip_depth");
-    const tip = depth === null ? ss * 0.5 : depth * w;
-    return kind === "home_plate" ? homePlate(w, h, tip) : chevron(w, h, tip);
-  }
-  if (kind === "arrow")
-    return arrow(block, w, h);
-  if (kind === "arc" || kind === "pie" || kind === "barc")
-    return arcs(kind, block, w, h);
-  if (kind === "preset")
-    return presetDrawing(presetName(block), w, h);
-  return null;
-}
-
-// src/forge/offpage.ts
-var TOUCH = 0.01;
-function turnedBox([left, top, width, height], degrees = 0) {
-  const angle = degrees * Math.PI / 180, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
-  const w = width * cos + height * sin, h = width * sin + height * cos;
-  return [left + (width - w) / 2, top + (height - h) / 2, w, h];
-}
-var awayOn = (at, side, page) => Math.max(at - page, -at - side);
-var away = ([left, top, width, height], [w, h]) => [awayOn(left, width, w), awayOn(top, height, h)];
-var onEdge = (at, side, page) => side <= TOUCH && awayOn(at, side, page) <= TOUCH;
-function offPage(box, page) {
-  return away(box, page).some((gap, axis) => gap >= -TOUCH && !onEdge(box[axis], box[axis + 2], page[axis]));
-}
-function tooFar(box, page) {
-  return away(box, page).some((gap, axis) => gap > page[axis] + TOUCH);
-}
-var TOO_FAR = "\u79BB\u9875\u9762\u592A\u8FDC\u4E86\uFF1A\u4E0A\u4E0B\u5DE6\u53F3\u5404\u4E00\u9875\u4EE5\u5185\u80FD\u653E\u4E1C\u897F\uFF0C\u5F80\u9875\u9762\u8FD9\u8FB9\u653E\u4E00\u70B9";
-
-// src/forge/frame.ts
-var SIDES = ["left", "top", "width", "height"];
-var round2 = (n) => Math.round(n * 100) / 100;
-var isRaw3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);
-var isFrame = (v) => Array.isArray(v) && v.length === 4 && v.every(isNum2) && v[2] >= 0 && v[3] >= 0;
-function boxOf(b) {
-  const box = Array.isArray(b.bbox) && b.bbox.length === 4 ? b.bbox : null;
-  const v = SIDES.map((k, i) => (k in b) ? b[k] : box ? box[i] : null);
-  return v.every(isNum2) ? v : null;
-}
-function hull(frames) {
-  if (!frames.length)
-    return null;
-  const l = Math.min(...frames.map((f) => f[0])), t = Math.min(...frames.map((f) => f[1]));
-  const r = Math.max(...frames.map((f) => f[0] + f[2])), b = Math.max(...frames.map((f) => f[1] + f[3]));
-  return [l, t, r - l, b - t];
-}
-function point(text) {
-  const parts = text.trim().split(",");
-  const p = parts.map(Number);
-  return parts.length === 2 && p.every(Number.isFinite) ? [p[0], p[1]] : null;
-}
-function lineEnds(v) {
-  if (typeof v !== "string" || !v.includes("->"))
-    return null;
-  const [a, b] = v.split("->").map(point);
-  return a && b ? [a, b] : null;
-}
-function polyline(v) {
-  if (typeof v !== "string")
-    return null;
-  const points = v.trim().split(/\s+/).map(point);
-  return points.length >= 2 && points.every((p) => p !== null) ? points : null;
-}
-function pathPoints(v) {
-  if (typeof v !== "string")
-    return null;
-  try {
-    return parseSvgPath(v).flatMap(([, ps]) => ps.map(([x, y]) => [x, y]));
-  } catch (e) {
-    if (e instanceof ValueError)
-      return null;
-    throw e;
-  }
-}
-var loose = (b) => Array.isArray(b.group) && !(truthy(b.local_coord ?? null) && boxOf(b));
-function frameOf(b) {
-  const box = boxOf(b);
-  if ("line" in b) {
-    const ends = lineEnds(b.line);
-    if (!ends)
-      return null;
-    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
-    const [[x1, y1], [x2, y2]] = ends;
-    return [ox + Math.min(x1, x2), oy + Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
-  }
-  if (loose(b))
-    return hull(b.group.filter(isRaw3).map(frameOf).filter((f) => f !== null));
-  if ("image" in b && isRaw3(b.clip))
-    return boxOf(b.clip) ?? box;
-  if (!box && (("lines" in b) || ("path" in b))) {
-    const points = "lines" in b ? polyline(b.lines) : pathPoints(b.path);
-    return points ? hull(points.map(([x, y]) => [x, y, 0, 0])) : null;
-  }
-  return box;
-}
-function reachOf(b) {
-  const box = loose(b) ? hull(b.group.filter(isRaw3).map(reachOf).filter((f) => f !== null)) : frameOf(b);
-  return box && turnedBox(box, isNum2(b.rot) ? b.rot : 0);
-}
-var asWritten = (p) => p;
-function turned([left, top, width, height], b) {
-  const angle = (isNum2(b.rot) ? b.rot : 0) * Math.PI / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-  const [cx, cy] = [left + width / 2, top + height / 2], [h, v] = [b.flip === "h" ? -1 : 1, b.flip === "v" ? -1 : 1];
-  return ([x, y]) => [cx + (x - cx) * h * cos - (y - cy) * v * sin, cy + (x - cx) * h * sin + (y - cy) * v * cos];
-}
-function within2(b, place) {
-  if (loose(b))
-    return place;
-  const box = boxOf(b), turn = turned(box, b);
-  return ([x, y]) => place(turn([box[0] + x, box[1] + y]));
-}
-function drawnAt(b, place) {
-  const frame = frameOf(b);
-  if (!frame)
-    return null;
-  const [l, t, w, h] = frame, turn = turned(frame, b);
-  return hull([[l, t], [l + w, t], [l, t + h], [l + w, t + h]].map(([x, y]) => [...place(turn([x, y])), 0, 0]));
-}
-var kidsOf = (b) => Array.isArray(b.group) ? b.group.filter(isRaw3) : [];
-function isOff(b, page, place) {
-  const kids = kidsOf(b);
-  if (kids.length) {
-    const said = kids.map((kid) => isOff(kid, page, within2(b, place))).filter((off) => off !== null);
-    return said.length ? said.every(Boolean) : null;
-  }
-  const box = drawnAt(b, place);
-  return box && offPage(box, page);
-}
-function onPage(b, page, off, place = asWritten) {
-  if (isOff(b, page, place))
-    return off(b);
-  const kids = kidsOf(b);
-  return [kids.length ? { ...b, group: kids.flatMap((kid) => onPage(kid, page, off, within2(b, place))) } : b];
-}
-function mapBox(f, m) {
-  const [x, y] = m.at([f[0], f[1]]);
-  return [round2(x), round2(y), sized(f[2], m.sx, m.x), sized(f[3], m.sy, m.y)];
-}
-var LEAST = 0.01;
-var sized = (side, by, { from, to }) => from === 0 && side === 0 ? round2(to) : side * by > 0 ? Math.max(LEAST, round2(side * by)) : 0;
-function stretched(points, m) {
-  const flat = (k, { from }) => from === 0 && points.every((p) => p[k] === points[0][k]);
-  const x = flat(0, m.x) ? m.x.to : 0, y = flat(1, m.y) ? m.y.to : 0, last = points.length - 1;
-  return points.map((p, k) => {
-    const [mx, my] = m.at(p), along = k / last;
-    return [mx + x * along, my + y * along];
-  });
-}
-function shared(sides, by, axis) {
-  return axis.from === 0 && sides.every((side) => side === 0) ? sides.map(() => round2(axis.to / sides.length)) : sides.map((side) => round2(side * by));
-}
-function boxKeys(b, f) {
-  const out = { bbox: f };
-  SIDES.forEach((k, i) => {
-    if (k in b)
-      out[k] = f[i];
-  });
-  return out;
-}
-var pt = ([x, y]) => `${round2(x)},${round2(y)}`;
-function scaled2(m) {
-  return { ...m, at: ([x, y]) => [x * m.sx, y * m.sy] };
-}
-function reshape(b, m) {
-  const box = boxOf(b);
-  if ("line" in b) {
-    const ends = lineEnds(b.line);
-    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
-    const moved = stretched(ends.map(([x, y]) => [ox + x, oy + y]), m);
-    const nb = box && mapBox(box, m);
-    const [nx, ny] = nb ? [nb[0], nb[1]] : [0, 0];
-    return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...nb ? boxKeys(b, nb) : {} };
-  }
-  if (loose(b))
-    return { group: b.group.map((c) => isRaw3(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
-  const out = box ? boxKeys(b, mapBox(box, m)) : {};
-  if (Array.isArray(b.group))
-    out.group = b.group.map((c) => isRaw3(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
-  if ("image" in b && isRaw3(b.clip) && boxOf(b.clip))
-    out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf(b.clip), m)) };
-  if (Array.isArray(b.col_widths) && b.col_widths.every(isNum2))
-    out.col_widths = shared(b.col_widths, m.sx, m.x);
-  if (Array.isArray(b.row_heights) && b.row_heights.every(isNum2))
-    out.row_heights = shared(b.row_heights, m.sy, m.y);
-  const points = "lines" in b ? polyline(b.lines) : ("path" in b) ? pathPoints(b.path) : null;
-  if (points) {
-    const origin = box ? null : mapBox(frameOf(b), m), [ox, oy] = origin ?? [0, 0];
-    const moved = stretched(points, origin ? m : scaled2(m)).map(([x, y]) => [round2(x - ox), round2(y - oy)]);
-    if ("lines" in b)
-      out.lines = moved.map(pt).join(" ");
-    else
-      out.path = segmentsPath(parseSvgPath(b.path).map(([c, ps]) => [c, ps.map(() => moved.shift())]));
-    if (origin)
-      Object.assign(out, boxKeys(b, origin));
-  }
-  return out;
-}
-function lineTo(b, [x1, y1, x2, y2]) {
-  const box = boxOf(b);
-  const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
-  return { line: `${pt([x1 - ox, y1 - oy])}->${pt([x2 - ox, y2 - oy])}` };
-}
-function reframe(b, from, to) {
-  const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
-  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy, x: { from: from[2], to: to[2] }, y: { from: from[3], to: to[3] } });
-}
-
-// src/forge/uses.ts
-var HOLDS = new Set(["html", "css", "js"]);
-var FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
-var ORIGINAL = "vector";
-function named2(node) {
-  if (Array.isArray(node))
-    return node.flatMap(named2);
-  if (!isRaw2(node))
-    return [];
-  return Object.entries(node).flatMap(([key, v]) => FILE_KEYS.has(key) && typeof v === "string" && v ? [[key, v]] : key === ORIGINAL && isRaw2(v) && typeof v.file === "string" && v.file ? [[ORIGINAL, v.file]] : named2(v));
-}
-function filesUsed(shelf, node) {
-  const all = named2(node).flatMap(([key, path]) => key === ORIGINAL && !(inAssets(path) && shelf.has(path)) ? [] : [path, ...HOLDS.has(key) && inAssets(path) ? pack(shelf, path).files : []]);
-  return [...new Map(all.map((path) => [folded(path), path]).reverse()).values()].reverse();
-}
-function blocksWith(deck, key) {
-  const within = (page, lang, list, where) => list.flatMap((block) => [...block[key] === undefined ? [] : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }], ...Array.isArray(block.group) ? within(page, lang, block.group, where) : []]);
-  return [
-    ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within("", lang, list, blockWhere(name, lang)))),
-    ...deck.pages.flatMap((page) => [...page.sides].flatMap(([lang, side]) => within(page.name, lang, side.blocks, blockWhere(`pages/${page.file}`, lang))))
-  ];
-}
-var webBlocks = (deck) => blocksWith(deck, "html");
-var chartBlocks = (deck) => blocksWith(deck, "chart");
-function sizeOf(block) {
-  const frame = frameOf(block);
-  return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
-}
-function posterFault(shelf, poster) {
-  return poster === undefined ? null : wrongFile(shelf, poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "\u56FE\u7247");
-}
-function blockFaults(shelf, block) {
-  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML \u6587\u4EF6");
-  const said = [html, posterFault(shelf, block.poster), sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"];
-  if (!html) {
-    const { text, wrong } = pack(shelf, block.html);
-    said.push(.../<[a-z!]/i.test(text) ? wrong : [`html \u5199\u7684 ${block.html} \u4E0D\u662F HTML \u6587\u4EF6`]);
-  }
-  return said.filter((why) => why !== null);
-}
-function faultsIn(shelf, deck) {
-  return [
-    ...webBlocks(deck).flatMap(({ page, where, block }) => blockFaults(shelf, block).map((why) => ({ page, where, why }))),
-    ...deck.pages.flatMap((page) => effectFaults(shelf, page).map((why) => ({ page: page.name, where: `pages/${page.file} \u7684 web`, why })))
-  ];
-}
-
-// src/forge/archive.ts
-var LINE = "refs/deck-archive/main";
-var SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
-var PART = { master: "\u6BCD\u7248", theme: "\u4E3B\u9898", styles: "\u4E3B\u9898", st: "\u4E3B\u9898", guides: "\u53C2\u8003\u7EBF" };
-var git3 = (root, args, how = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
-var parts = (bytes) => bytes.split("\x00").filter(Boolean);
-var isText = (path) => path === DECK_FILE || path === CONFIG_FILE || isPage(path) || isAside(path);
-var isForge = (path) => /^pages\/[^/]+\.forge$/.test(path);
-var isPage = (path) => isForge(path) && variantIn(path) === null;
-var isAside = (path) => isForge(path) && !isPage(path) || path.startsWith("pages/") && isRecord(path);
-function fed(root, args, stdin, index) {
-  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env, ...index ? { GIT_INDEX_FILE: index } : {} } });
-  if (r.exitCode !== 0)
-    throw new ArchiveError(`git ${args.join(" ")} \u5931\u8D25\uFF1A${r.stderr.toString().trim()}`);
-  return r.stdout;
-}
-var quoted = (path) => /[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path;
-var hashed = new Map;
-function stampOf(at) {
-  const st = existsSync13(at) ? statSync7(at, { bigint: true }) : null;
-  return st?.isFile() ? [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") : null;
-}
-function idsOf(root, paths) {
-  const files = paths.flatMap((path) => {
-    const at = join10(root, path), stamp = stampOf(at);
-    return stamp === null ? [] : [{ path, at, stamp }];
-  });
-  const fresh = files.filter((f) => hashed.get(f.at)?.stamp !== f.stamp);
-  const ids = fed(root, ["hash-object", "-w", "--no-filters", "--stdin-paths"], fresh.map((f) => quoted(f.path) + `
-`).join("")).toString().trim().split(`
-`);
-  fresh.forEach((f, k) => hashed.set(f.at, { stamp: f.stamp, id: ids[k] }));
-  return files.map((f) => [f.path, hashed.get(f.at).id]);
-}
-function treeNow(root) {
-  const why = whyUnavailable(root);
-  if (why)
-    throw new ArchiveError(why);
-  const index = join10(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
-  rmSync5(index, { force: true });
-  try {
-    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()).filter((path) => isText(path) || !linkedOut(root, path)));
-    fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}	${path}\x00`).join(""), index);
-    return git3(root, ["write-tree"], { index });
-  } finally {
-    rmSync5(index, { force: true });
-  }
-}
-var treeOf = (root, id) => git3(root, ["rev-parse", `${id}^{tree}`]);
-var newest2 = (root) => git3(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
-function keep2(root, tree, keptAt) {
-  const parent2 = newest2(root);
-  if (parent2 && treeOf(root, parent2) === tree)
-    return null;
-  const commit = git3(root, ["commit-tree", tree, ...parent2 ? ["-p", parent2] : [], "-m", keptAt]);
-  git3(root, ["update-ref", LINE, commit, ...parent2 ? [parent2] : []]);
-  return commit;
-}
-function movesIn(raw) {
-  const fields = parts(raw), out = [], blob = (sha) => /^0+$/.test(sha) ? null : sha;
-  for (let k = 0;k < fields.length; ) {
-    const [, , old, now, how] = fields[k++].trim().split(" ");
-    const was = fields[k++], path = how.startsWith("R") ? fields[k++] : was;
-    out.push({ was, path, old: blob(old), new: blob(now) });
-  }
-  return out;
-}
-function movesBetween(root, before, after, renames) {
-  return movesIn(gitBytes(root, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", renames, before, after]).toString());
-}
-var between = (root, before, after) => movesBetween(root, before, after, "--no-renames").map(({ path, old, new: id }) => ({ path, old, new: id }));
-function blobs(root, ids) {
-  const want = [...new Set(ids)], out = new Map;
-  if (!want.length)
-    return out;
-  const stdout = fed(root, ["cat-file", "--batch"], want.join(`
-`) + `
-`);
-  for (let at = 0;at < stdout.length; ) {
-    const end = stdout.indexOf(10, at), [id, type, size] = stdout.subarray(at, end).toString().split(" ");
-    if (type !== "blob")
-      throw new ArchiveError("\u8FD9\u4EFD\u7A3F\u5B50\u7684 git \u91CC\u5C11\u4E86\u4E1C\u897F\uFF0C\u8FD9\u4E00\u4EFD\u5B58\u6863\u7528\u4E0D\u4E86");
-    out.set(id, stdout.subarray(end + 1, end + 1 + Number(size)));
-    at = end + 2 + Number(size);
-  }
-  return out;
-}
-function rawIn(bytes) {
-  try {
-    const data = JSON.parse(bytes?.toString() ?? "");
-    return isRaw2(data) ? data : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return null;
-  }
-}
-function deckParts(before, after) {
-  const was = rawIn(before), now = rawIn(after);
-  if (!was || !now)
-    return [DECK_FILE];
-  const changed = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !isDeepStrictEqual2(a[key], b[key]));
-  const layouts = (raw) => isRaw2(raw.layouts) ? raw.layouts : {};
-  const out = changed(was, now).flatMap((key) => key === "layouts" ? changed(layouts(was), layouts(now)).map((name) => `\u7248\u5F0F\u300C${name}\u300D`) : [PART[key] ?? "\u8BBE\u7F6E"]);
-  return out.length ? [...new Set(out)] : ["\u6587\u4EF6\u7684\u6392\u6CD5"];
-}
-var known = new Map;
-var orders = new Map;
-function pagesIn(root, id) {
-  if (!orders.has(id))
-    orders.set(id, parts(git3(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"])).filter(isPage).sort(byCodePoint).map(pageName));
-  return orders.get(id);
-}
-function shuffled(was, now) {
-  const left = now.filter((name) => was.includes(name));
-  return was.filter((name) => now.includes(name)).some((name, k) => name !== left[k]);
-}
-function touched(root, steps) {
-  const key = (m) => `${m.old} ${m.new}`, decks = steps.flatMap((s) => s.moves).filter((m) => m.path === DECK_FILE && !known.has(key(m)));
-  const texts = blobs(root, decks.flatMap((m) => [m.old, m.new].filter((id) => id !== null)));
-  for (const m of decks)
-    known.set(key(m), deckParts(texts.get(m.old ?? ""), texts.get(m.new ?? "")));
-  return steps.map(({ was, now, moves }) => {
-    const pages = new Set, other = new Set;
-    const turned = moves.some((m) => isPage(m.path) && (m.was !== m.path || !m.old || !m.new));
-    for (const m of moves) {
-      if (m.old === m.new && isPage(m.path) && pageName(m.was) === pageName(m.path))
-        continue;
-      if (isPage(m.path))
-        [m.was, m.path].filter(isPage).forEach((path) => pages.add(pageName(path)));
-      else if (isAside(m.path))
-        other.add("\u6CA1\u5728\u7528\u7684\u65B9\u6848");
-      else if (m.path === DECK_FILE)
-        known.get(key(m)).forEach((part) => other.add(part));
-      else
-        other.add(m.path.startsWith("assets/") ? "\u56FE" : m.path === "deck.json" ? "\u8BBE\u7F6E" : m.path);
-    }
-    return { pages: [...pages], other: [...other], reordered: was !== "" && turned && shuffled(pagesIn(root, was), pagesIn(root, now)) };
-  });
-}
-var stamped = (seconds) => new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
-var keptOn = (root, id) => stamped(git3(root, ["log", "-1", "--format=%ct", id]));
-function filesTurned(root, now, moves) {
-  const turned = new Set(moves.filter((m) => m.old !== m.new || folded(m.was) !== folded(m.path)).flatMap((m) => [m.was, m.path]).map(folded)), shelf = onDisk(root);
-  return Object.fromEntries(Object.entries(textsIn(root, now)).filter(([file]) => isPage(file)).flatMap(([file, text]) => {
-    const files = filesUsed(shelf, rawIn(Buffer.from(text)) ?? undefined).filter((path) => turned.has(folded(path)));
-    return files.length ? [[pageName(file), files]] : [];
-  }));
-}
-function differs(root, id) {
-  const now = treeNow(root), moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
-  const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0], files = filesTurned(root, now, moves);
-  return { id, ts: keptOn(root, id), then: pagesIn(root, id), files, pages: [...new Set([...pages, ...Object.keys(files)])], ...rest };
-}
-function timeline2(root) {
-  if (!newest2(root))
-    return [];
-  const log = gitBytes(root, ["log", "--root", "-z", "--raw", "--no-abbrev", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", LINE]).toString();
-  const entries = log.split("\x01").slice(1).map((entry) => {
-    const cut = entry.indexOf("\x00"), [id, ts, parent2, kept_at] = (cut < 0 ? entry : entry.slice(0, cut)).trim().split("\t");
-    return { head: { id, ts: stamped(ts), kept_at, first: !parent2 }, was: parent2, now: id, moves: cut < 0 ? [] : movesIn(entry.slice(cut + 1)) };
-  });
-  const told = touched(root, entries);
-  return entries.map(({ head }, k) => ({ ...head, ...told[k] }));
-}
-function namesEver2(root) {
-  if (whyUnavailable(root) || !newest2(root))
-    return [];
-  const paths = parts(gitBytes(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"]).toString());
-  return [...new Set(paths.map((path) => path.trim()).filter(isPage).map(pageName))];
-}
-var filesIn = (root, tree) => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree]).toString()).map((line) => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]]));
-function textsIn(root, tree) {
-  const files = [...filesIn(root, tree)].filter(([path]) => isText(path)), bytes = blobs(root, files.map(([, id]) => id));
-  return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id).toString()]));
-}
-function layOut(root, id, into) {
-  const files = filesIn(root, onTheLine(root, id)), bytes = blobs(root, files.values());
-  for (const [path, blob] of files) {
-    mkdirSync5(dirname3(join10(into, path)), { recursive: true });
-    writeFileSync9(join10(into, path), bytes.get(blob));
-  }
-}
-var listed3 = (dir) => existsSync13(dir) ? readdirSync9(dir).map((name) => name.normalize()) : [];
-var there = (root, path) => path.normalize().split("/").every((name, k, all) => listed3(join10(root, ...all.slice(0, k))).includes(name));
-function movedOn(root, files) {
-  const idOf = (path) => {
-    if (!there(root, path))
-      return null;
-    const at = join10(root, path), known = hashed.get(at);
-    if (known && known.stamp === stampOf(at))
-      return known.id;
-    const bytes = readFileSync11(at);
-    return createHash4("sha1").update(`blob ${bytes.length}\x00`).update(bytes).digest("hex");
-  };
-  return files.find(({ path, old }) => idOf(path) !== old)?.path;
-}
-function openDir(root, dir) {
-  if (dir === ".")
-    return;
-  const at = join10(root, dir), up = dirname3(dir), name = basename7(dir).normalize();
-  openDir(root, up);
-  if (!existsSync13(at))
-    return mkdirSync5(at);
-  const beside = readdirSync9(join10(root, up)).filter((n) => n.normalize().toLowerCase() === name.toLowerCase());
-  if (!beside.some((n) => n.normalize() === name))
-    renameSync6(join10(root, up, beside[0]), at);
-}
-function newBytes(root, files) {
-  const wanted = files.flatMap((f) => f.new ?? []), bytes = blobs(root, wanted);
-  if (!wanted.every((id) => bytes.has(id)))
-    throw new ArchiveError("\u8FD9\u6761\u6539\u52A8\u8981\u7528\u7684\u5B58\u6863\u4E0D\u5728\u8FD9\u4EFD\u7A3F\u5B50\u7684 git \u91CC\u4E86");
-  return bytes;
-}
-function swappedIn(root, files) {
-  const bytes = newBytes(root, files);
-  return new Map(files.flatMap(({ path, new: id }) => id === null ? [] : [[path, { id, bytes: bytes.get(id) }]]));
-}
-function swapFiles(root, files) {
-  const bytes = newBytes(root, files), astray = files.find(({ path }) => strays(root, dirname3(path)));
-  if (astray)
-    throw new ArchiveError(`${astray.path} \u9000\u4E0D\u56DE\u53BB\uFF0C\u90A3\u91CC\u6709\u4E2A\u94FE\u63A5\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u5939\uFF0C\u518D\u9000\u4E00\u6B21`);
-  const late = movedOn(root, files);
-  if (late)
-    return late;
-  for (const { path, new: id } of files)
-    if (id === null)
-      rmSync5(join10(root, path), { force: true });
-  for (const { path, new: id } of files) {
-    if (id === null)
-      continue;
-    const tmp = join10(root, dirname3(path), `.${basename7(path)}.tmp`);
-    openDir(root, dirname3(path));
-    writeFileSync9(tmp, bytes.get(id));
-    renameSync6(tmp, join10(root, path));
-  }
-  return;
-}
-
-// src/forge/audience.ts
-var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var meet = (a, b) => a === null ? b : b === null ? a : a.filter((x) => b.includes(x));
-var readersOf = (v) => Array.isArray(v) && v.length ? v : null;
-var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7684\u7528\u4E0D\u5E26\u8BB2\u7A3F\u7684\u5BF9\u5916\u7248";
-var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
-var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
-var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
-var CLIENT = "external";
-var heldToo = (a, b) => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
-var everyLayer = (held) => ({ ...held, marked: [...held.marked, ...held.undrawn] });
-var versionList = (versions) => [...versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
-function oursInside(versions, { marked, parked, hidden }) {
-  const what = [marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "", parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "", hidden ? "\u9690\u85CF\u7684\u9875" : ""].filter(Boolean);
-  return what.length ? `\u8FD9\u4E00\u4EFD\u5E26\u7740${what.join("\u3001")}\uFF0C\u4E0D\u8981\u53D1\u7ED9${versions.has(CLIENT) ? "\u5BA2\u6237" : "\u522B\u4EBA"}` : null;
-}
-var readerNames = (versions, who) => who.flatMap((a) => {
-  const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
-  return names.length ? names : [a];
-}).join("\u3001");
-var readerWords = (versions, who) => who ? `\u53EA\u7ED9${readerNames(versions, who)}\u770B` : "\u90FD\u80FD\u770B";
-function spots(list, within) {
-  if (!Array.isArray(list))
-    return [];
-  return list.flatMap((b) => {
-    if (!isRaw4(b))
-      return [];
-    const own = readersOf(b.for), both = meet(within, own);
-    return [{ id: b.id, within, own }, ...spots(b.group, both?.length ? both : own)];
-  });
-}
-var spotsIn = (page, lang) => spots(isRaw4(page[lang]) ? page[lang].blocks : undefined, readersOf(page.for));
-var buried = ({ within, own }) => own !== null && meet(within, own).length === 0;
-var unseen = (page, langs) => new Set(langs.flatMap((lang) => spotsIn(page, lang).filter(buried).map((spot) => JSON.stringify([lang, spot.id]))));
-function seenByNone(page, langs, audiences) {
-  const left = (node, who) => who.filter((a) => readersOf(node.for)?.includes(a) ?? true);
-  const hidden = (list, who) => Array.isArray(list) ? list.filter(isRaw4).flatMap((b) => {
-    const rest = left(b, who);
-    return [...rest.length ? [] : [b.id], ...hidden(b.group, rest)];
-  }) : [];
-  const who = left(page, audiences);
-  return langs.flatMap((lang) => isRaw4(page[lang]) ? hidden(page[lang].blocks, who).map((id) => [lang, id]) : []);
-}
-function putReaders(node, who) {
-  if (who)
-    node.for = [...who];
-  else
-    delete node.for;
-}
-function eachBlock(list, id, run) {
-  if (Array.isArray(list)) {
-    for (const b of list)
-      if (isRaw4(b))
-        b.id === id ? run(b) : eachBlock(b.group, id, run);
-  }
-}
-function whyNotFor({ page, langs, id, who, versions, place, langName }) {
-  const there = langs.filter((lang) => isRaw4(page[lang]));
-  const missing = id === null ? undefined : there.find((lang) => !spotsIn(page, lang).some((spot) => spot.id === id));
-  if (missing !== undefined)
-    return `${langName(missing)}\u9875\u5BF9\u4E0D\u4E0A\u8FD9\u4E00\u5757\uFF0C\u4E24\u79CD\u8BED\u8A00\u8981\u4E00\u8D77\u6807\uFF0C\u5199\u4E00\u6761\u6279\u6CE8\u8BA9 AI \u6807`;
-  const after = structuredClone(page), before = unseen(page, there);
-  if (id === null)
-    putReaders(after, who);
-  else
-    for (const lang of there)
-      eachBlock(after[lang].blocks, id, (block) => putReaders(block, who));
-  const lost = there.flatMap((lang) => spotsIn(after, lang).filter((spot) => buried(spot) && !before.has(JSON.stringify([lang, spot.id]))));
-  const mine = lost.find((spot) => spot.id === id);
-  if (mine)
-    return `\u5916\u9762\u4E00\u5C42\u5DF2\u7ECF${readerWords(versions, mine.within)}\uFF0C\u91CC\u9762\u4E0D\u80FD\u518D\u6807\u7ED9\u53E6\u4E00\u7C7B\u4EBA\uFF0C\u6807\u4E86\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`;
-  if (!lost.length)
-    return null;
-  return `${id === null ? `${place}\u91CC\u9762` : "\u91CC\u9762"}\u5DF2\u7ECF\u6709\u53EA\u7ED9\u522B\u7684\u7C7B\u4EBA\u770B\u7684\u5185\u5BB9\uFF0C${id === null ? "\u6574\u9875" : "\u5916\u9762"}\u4E0D\u80FD\u518D\u53EA\u7ED9${readerNames(versions, who)}\uFF0C\u6807\u4E86\u90A3\u6BB5\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`;
-}
-
 // src/pptx/renderer.ts
-import { existsSync as existsSync14, mkdirSync as mkdirSync6, readFileSync as readFileSync16, realpathSync as realpathSync4, writeFileSync as writeFileSync10 } from "fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync4, writeFileSync as writeFileSync9 } from "fs";
 import { homedir as homedir4 } from "os";
-import { dirname as dirname4, isAbsolute as isAbsolute2, join as join13 } from "path";
+import { dirname as dirname3, isAbsolute as isAbsolute2, join as join12 } from "path";
 
 // src/pptx/animation.ts
 var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
-var SIDES2 = { top: 1, right: 2, bottom: 4, left: 8 };
+var SIDES = { top: 1, right: 2, bottom: 4, left: 8 };
 var EFFECT_MS = 500;
 var DIRECTED = new Set(["fly", "wipe"]);
 var WIPE_FILTER = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
@@ -22916,7 +21614,7 @@ var FLY_FROM = {
 };
 var ZOOM_SUBTYPE = 16;
 var AFTER_TIMING = ["mc:AlternateContent", "p:transition", "p:clrMapOvr", "p:cSld"];
-var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES2).map((side) => `${kind}-${side}`)] : [kind]);
+var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
 function readMotion(block, warn) {
   if (block.step === undefined)
     return null;
@@ -23015,7 +21713,7 @@ function writeTiming(slide, clicks, builds) {
     const list = sub(together, "p:childTnLst");
     effects.forEach((effect, index) => {
       const { kind, from } = effect.enter;
-      const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES2[from] : 0;
+      const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
       const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
       start(one, 0);
       behaviors(sub(one, "p:childTnLst"), effect, node);
@@ -23082,6 +21780,103 @@ function target(parent2, { spid, paragraph, bg }) {
     sub(shape, "p:bg");
   else if (paragraph !== null)
     sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
+}
+
+// src/pptx/color.ts
+class ColorError extends ValueError {
+  name = "ColorError";
+}
+var HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+var SCHEME2 = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
+var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
+var CENTER = [50, 50];
+function isGradient(paint) {
+  return "stops" in paint;
+}
+function isScheme(color) {
+  return "scheme" in color;
+}
+function rgbOf(color, scheme) {
+  return isScheme(color) ? scheme[color.scheme] ?? "000000" : color.rgb;
+}
+function parseColor(value) {
+  const text = strip(value);
+  if (text.toLowerCase() === "none")
+    return null;
+  const named = SCHEME2.exec(text);
+  if (named)
+    return { scheme: named[2], alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
+  if (!HEX.test(text))
+    throw new ColorError(`invalid colour ${repr(value)}`);
+  const digits = text.slice(1).toUpperCase();
+  return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
+}
+function parsePaint(value) {
+  const at = value.indexOf("@");
+  const stopsText = at < 0 ? value : value.slice(0, at);
+  const spec = at < 0 ? "" : value.slice(at + 1);
+  const parts = stopsText.split(",").map(strip).filter((part) => part);
+  if (parts.length === 1 && !spec)
+    return parseColor(parts[0]);
+  const stops = parts.map(gradientStop);
+  if (stops.length < 2)
+    throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
+  return gradient(stops, strip(spec), value);
+}
+function gradientStop(text) {
+  const color = parseColor(text);
+  if (color === null)
+    throw new ColorError("`none` cannot be used as a gradient stop");
+  return color;
+}
+function gradient(stops, spec, source) {
+  if (!spec)
+    return { stops, kind: "linear", angle: 0, center: CENTER };
+  const kind = PATH_KINDS[spec[0].toLowerCase()];
+  try {
+    if (kind === undefined)
+      return { stops, kind: "linear", angle: toFloat(spec), center: CENTER };
+    const numbers = spec.slice(1).split(",").map(toFloat);
+    if (numbers.length !== 2)
+      throw new ValueError("expected two numbers");
+    return { stops, kind, angle: 0, center: [numbers[0], numbers[1]] };
+  } catch (error) {
+    if (error instanceof ValueError)
+      throw new ColorError(`invalid gradient direction in ${repr(source)}`);
+    throw error;
+  }
+}
+function colorElement(doc, color, opacity = 1) {
+  const element = isScheme(color) ? make(doc, "a:schemeClr", { val: color.scheme }) : make(doc, "a:srgbClr", { val: color.rgb });
+  const alpha = color.alpha * opacity;
+  if (alpha < 1)
+    sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 1e5) });
+  return element;
+}
+function fillElement(doc, paint, opacity = 1) {
+  if (paint === null)
+    return make(doc, "a:noFill");
+  if (!isGradient(paint)) {
+    const solid = make(doc, "a:solidFill");
+    solid.appendChild(colorElement(doc, paint, opacity));
+    return solid;
+  }
+  const gradient = make(doc, "a:gradFill");
+  const stopList = sub(gradient, "a:gsLst");
+  const last = paint.stops.length - 1;
+  paint.stops.forEach((stop, index) => sub(stopList, "a:gs", { pos: roundInt(index / last * 1e5) }).appendChild(colorElement(doc, stop, opacity)));
+  if (paint.kind === "linear") {
+    sub(gradient, "a:lin", { ang: roundInt(mod(paint.angle, 360) * 60000), scaled: "0" });
+    return gradient;
+  }
+  const [cx, cy] = paint.center;
+  sub(sub(gradient, "a:path", { path: paint.kind }), "a:fillToRect", {
+    l: roundInt(cx * 1000),
+    t: roundInt(cy * 1000),
+    r: roundInt((100 - cx) * 1000),
+    b: roundInt((100 - cy) * 1000)
+  });
+  return gradient;
 }
 
 // src/pptx/style.ts
@@ -23201,12 +21996,12 @@ function record(ctx, bbox, hasText, id) {
 }
 
 // src/pptx/presentation.ts
-import { readFileSync as readFileSync12 } from "fs";
-import { join as join11 } from "path";
-var DEFAULTS = join11(import.meta.dir, "pptx-defaults");
-var DEFAULT_TEMPLATE = join11(DEFAULTS, "default.pptx");
+import { readFileSync as readFileSync11 } from "fs";
+import { join as join10 } from "path";
+var DEFAULTS = join10(import.meta.dir, "pptx-defaults");
+var DEFAULT_TEMPLATE = join10(DEFAULTS, "default.pptx");
 var DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"];
-var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join11(DEFAULTS, name))];
+var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join10(DEFAULTS, name))];
 var MAIN_TYPES = [
   CONTENT_TYPE.presentation,
   "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
@@ -23225,7 +22020,7 @@ var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  const doc = parseXml(readFileSync12(join11(DEFAULTS, name), "utf8"));
+  const doc = parseXml(readFileSync11(join10(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement);
   return doc;
 }
@@ -24470,6 +23265,204 @@ function runProperties(near, tag, style, lang, charSpacing) {
   return element;
 }
 
+// src/pptx/blocks/geometry.ts
+var CORNERS = ["lt", "rt", "rb", "lb"];
+var KAPPA = 4 / 3 * (Math.sqrt(2) - 1);
+var PATH_TOKEN = /[MLHVQCAZmlhvqcaz]|[-+]?(?:\p{Nd}+\.?\p{Nd}*|\.\p{Nd}+)(?:[eE][-+]?\p{Nd}+)?/gu;
+var ARITY = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, A: 7, Z: 0 };
+var SEGMENT_TAGS = { M: "a:moveTo", L: "a:lnTo", Q: "a:quadBezTo", C: "a:cubicBezTo" };
+function cornerAdjustment(radius, width, height) {
+  const shorter = height < width ? height : width;
+  if (shorter <= 0)
+    return 0;
+  const share = radius / shorter;
+  return roundInt((0.5 < share ? 0.5 : share) * 1e5);
+}
+function roundedCorners(node) {
+  const listed = node.rcorners;
+  if (!Array.isArray(listed))
+    return null;
+  const chosen = new Set(listed.filter((corner) => typeof corner === "string" && CORNERS.includes(corner)));
+  return chosen.size === CORNERS.length ? null : chosen;
+}
+function least(...values) {
+  return values.reduce((a, b) => b < a ? b : a);
+}
+function roundedRectSegments(width, height, given, corners) {
+  const capped = least(given, width / 2, height / 2);
+  const radius = 0 > capped ? 0 : capped;
+  const [lt, rt, rb, lb] = CORNERS.map((corner) => corners.has(corner) ? radius : 0);
+  const handle = radius * KAPPA;
+  const segments = [
+    ["M", [[lt, 0]]],
+    ["L", [[width - rt, 0]]]
+  ];
+  if (rt)
+    segments.push(["C", [[width - rt + handle, 0], [width, rt - handle], [width, rt]]]);
+  segments.push(["L", [[width, height - rb]]]);
+  if (rb)
+    segments.push(["C", [[width, height - rb + handle], [width - rb + handle, height], [width - rb, height]]]);
+  segments.push(["L", [[lb, height]]]);
+  if (lb)
+    segments.push(["C", [[lb - handle, height], [0, height - lb + handle], [0, height - lb]]]);
+  segments.push(["L", [[0, lt]]]);
+  if (lt)
+    segments.push(["C", [[0, lt - handle], [lt - handle, 0], [lt, 0]]]);
+  segments.push(["Z", []]);
+  return segments;
+}
+function customGeometry(doc, segments, width, height, filled = true) {
+  const geometry = make(doc, "a:custGeom");
+  for (const tag of ["a:avLst", "a:gdLst", "a:ahLst", "a:cxnLst"])
+    sub(geometry, tag);
+  sub(geometry, "a:rect", { l: "0", t: "0", r: "r", b: "b" });
+  const path = sub(sub(geometry, "a:pathLst"), "a:path", { w: Math.max(emu(width), 1), h: Math.max(emu(height), 1) });
+  if (!filled)
+    path.setAttribute("fill", "none");
+  for (const [command, points] of segments) {
+    if (command === "Z") {
+      sub(path, "a:close");
+      continue;
+    }
+    const holder = sub(path, SEGMENT_TAGS[command]);
+    for (const [x, y] of points)
+      sub(holder, "a:pt", { x: emu(x), y: emu(y) });
+  }
+  return geometry;
+}
+function parseSvgPath(data) {
+  const tokens = [...data.matchAll(PATH_TOKEN)].map((match) => match[0]);
+  const segments = [];
+  let current = [0, 0];
+  let start = [0, 0];
+  let command = "";
+  let index = 0;
+  while (index < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[index])) {
+      command = tokens[index];
+      index += 1;
+    } else if (!command) {
+      throw new ValueError("path data must start with a command");
+    }
+    const upper = command.toUpperCase();
+    const relative = command !== upper;
+    const arity = ARITY[upper];
+    if (upper === "Z") {
+      segments.push(["Z", []]);
+      current = start;
+      command = "";
+      continue;
+    }
+    const values = tokens.slice(index, index + arity).map((token) => toFloat(token));
+    if (values.length < arity)
+      throw new ValueError(`path command ${repr(command)} is missing coordinates`);
+    index += arity;
+    const [baseX, baseY] = relative ? current : [0, 0];
+    const target = upper === "H" ? [baseX + values[0], current[1]] : upper === "V" ? [current[0], baseY + values[0]] : [baseX + values.at(-2), baseY + values.at(-1)];
+    if (upper === "M") {
+      segments.push(["M", [target]]);
+      start = target;
+      command = relative ? "l" : "L";
+    } else if (upper === "L" || upper === "H" || upper === "V") {
+      segments.push(["L", [target]]);
+    } else if (upper === "Q") {
+      segments.push(["Q", [[baseX + values[0], baseY + values[1]], target]]);
+    } else if (upper === "C") {
+      segments.push(["C", [[baseX + values[0], baseY + values[1]], [baseX + values[2], baseY + values[3]], target]]);
+    } else {
+      segments.push(...arcToCubics(current, values, target));
+    }
+    current = target;
+  }
+  return segments;
+}
+function square(value) {
+  const result = value ** 2;
+  if (!Number.isFinite(result) && Number.isFinite(value))
+    throw new OverflowError("(34, 'Result too large')");
+  return result;
+}
+function divide(numerator, denominator) {
+  if (denominator === 0)
+    throw new ZeroDivisionError("float division by zero");
+  return numerator / denominator;
+}
+function trig(fn, angle) {
+  if (angle === Infinity || angle === -Infinity)
+    throw new ValueError("math domain error");
+  return fn(angle);
+}
+function ceil(value) {
+  if (Number.isNaN(value))
+    throw new ValueError("cannot convert float NaN to integer");
+  if (!Number.isFinite(value))
+    throw new OverflowError("cannot convert float infinity to integer");
+  return Math.ceil(value);
+}
+function arcToCubics(start, values, end) {
+  let radiusX = Math.abs(values[0]);
+  let radiusY = Math.abs(values[1]);
+  const rotation = values[2] * (Math.PI / 180);
+  const largeArc = values[3] !== 0;
+  const sweep = values[4] !== 0;
+  if (start[0] === end[0] && start[1] === end[1])
+    return [];
+  if (radiusX === 0 || radiusY === 0)
+    return [["L", [end]]];
+  const cosR = trig(Math.cos, rotation);
+  const sinR = trig(Math.sin, rotation);
+  const halfX = (start[0] - end[0]) / 2;
+  const halfY = (start[1] - end[1]) / 2;
+  const x1 = cosR * halfX + sinR * halfY;
+  const y1 = -sinR * halfX + cosR * halfY;
+  const scale = divide(x1 * x1, radiusX * radiusX) + divide(y1 * y1, radiusY * radiusY);
+  if (scale > 1) {
+    radiusX = radiusX * Math.sqrt(scale);
+    radiusY = radiusY * Math.sqrt(scale);
+  }
+  const numerator = square(radiusX) * square(radiusY) - square(radiusX) * square(y1) - square(radiusY) * square(x1);
+  const denominator = square(radiusX) * square(y1) + square(radiusY) * square(x1);
+  const ratio = divide(numerator, denominator);
+  const factor = Math.sqrt(0 > ratio ? 0 : ratio) * (largeArc === sweep ? -1 : 1);
+  const centreX1 = divide(factor * radiusX * y1, radiusY);
+  const centreY1 = divide(-factor * radiusY * x1, radiusX);
+  const centreX = cosR * centreX1 - sinR * centreY1 + (start[0] + end[0]) / 2;
+  const centreY = sinR * centreX1 + cosR * centreY1 + (start[1] + end[1]) / 2;
+  const angle1 = Math.atan2(divide(y1 - centreY1, radiusY), divide(x1 - centreX1, radiusX));
+  const angle2 = Math.atan2(divide(-y1 - centreY1, radiusY), divide(-x1 - centreX1, radiusX));
+  let delta = angle2 - angle1;
+  if (sweep && delta < 0)
+    delta += 2 * Math.PI;
+  else if (!sweep && delta > 0)
+    delta -= 2 * Math.PI;
+  const onEllipse = (angle) => {
+    const x = radiusX * trig(Math.cos, angle);
+    const y = radiusY * trig(Math.sin, angle);
+    return [centreX + cosR * x - sinR * y, centreY + sinR * x + cosR * y];
+  };
+  const tangent = (angle) => {
+    const x = -radiusX * trig(Math.sin, angle);
+    const y = radiusY * trig(Math.cos, angle);
+    return [cosR * x - sinR * y, sinR * x + cosR * y];
+  };
+  const pieces = Math.max(ceil(Math.abs(delta) / (Math.PI / 2) - 0.000000001), 1);
+  const step = delta / pieces;
+  const handle = 4 / 3 * trig(Math.tan, step / 4);
+  const segments = [];
+  for (let piece = 0;piece < pieces; piece += 1) {
+    const fromAngle = angle1 + piece * step;
+    const toAngle = angle1 + (piece + 1) * step;
+    const from = onEllipse(fromAngle);
+    const to = onEllipse(toAngle);
+    const fromTangent = tangent(fromAngle);
+    const toTangent = tangent(toAngle);
+    const control1 = [from[0] + handle * fromTangent[0], from[1] + handle * fromTangent[1]];
+    const control2 = [to[0] - handle * toTangent[0], to[1] - handle * toTangent[1]];
+    segments.push(["C", [control1, control2, piece === pieces - 1 ? end : to]]);
+  }
+  return segments;
+}
+
 // src/pptx/blocks/presets.ts
 var PRESETS = new Set([
   "accentBorderCallout1",
@@ -25279,8 +24272,8 @@ function renderGroup(shapes, block, ctx) {
 }
 
 // src/pptx/blocks/image.ts
-import { createHash as createHash5 } from "crypto";
-import { readFileSync as readFileSync14, statSync as statSync9 } from "fs";
+import { createHash as createHash4 } from "crypto";
+import { readFileSync as readFileSync13, statSync as statSync8 } from "fs";
 import { homedir as homedir3 } from "os";
 
 // src/pptx/image-file.ts
@@ -25664,10 +24657,10 @@ function scaledSize(info, width, height) {
 }
 
 // src/pptx/raster.ts
-import { readdirSync as readdirSync10, readFileSync as readFileSync13, realpathSync as realpathSync3, statSync as statSync8 } from "fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync12, realpathSync as realpathSync3, statSync as statSync7 } from "fs";
 import { homedir as homedir2 } from "os";
-import { join as join12 } from "path";
-var WASM = join12(import.meta.dir, "raster.wasm");
+import { join as join11 } from "path";
+var WASM = join11(import.meta.dir, "raster.wasm");
 var FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 var MAX_WIDTH = 2 ** 32 - 1;
 var TOO_LARGE = 2;
@@ -25680,10 +24673,10 @@ var fontFiles = null;
 function wasm() {
   if (loaded)
     return loaded;
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync13(WASM)), {
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync12(WASM)), {
     env: {
-      font_size: (id) => statSync8(fontFiles[id]).size,
-      font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync13(fontFiles[id]), pointer)
+      font_size: (id) => statSync7(fontFiles[id]).size,
+      font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync12(fontFiles[id]), pointer)
     }
   });
   loaded = instance.exports;
@@ -25701,14 +24694,14 @@ function output() {
 }
 function entries(dir) {
   try {
-    return readdirSync10(dir, { withFileTypes: true });
+    return readdirSync9(dir, { withFileTypes: true });
   } catch {
     return [];
   }
 }
 function collectFonts(dir, seen, found) {
   for (const entry of entries(dir)) {
-    const path = join12(dir, entry.name);
+    const path = join11(dir, entry.name);
     if (entry.isFile()) {
       if (FONT_FILE.test(entry.name))
         found.push(path);
@@ -25724,7 +24717,7 @@ function collectFonts(dir, seen, found) {
       if (seen.has(real))
         continue;
       seen.add(real);
-      const kind = statSync8(real, { throwIfNoEntry: false });
+      const kind = statSync7(real, { throwIfNoEntry: false });
       if (kind?.isFile() && FONT_FILE.test(real))
         found.push(real);
       else if (kind?.isDirectory())
@@ -25735,10 +24728,10 @@ function collectFonts(dir, seen, found) {
 function systemFontDirs() {
   if (process.platform === "darwin") {
     const assets = "/System/Library/AssetsV2";
-    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join12(assets, entry.name));
-    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join12(homedir2(), "Library", "Fonts")];
+    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join11(assets, entry.name));
+    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join11(homedir2(), "Library", "Fonts")];
   }
-  return ["/usr/share/fonts", "/usr/local/share/fonts", join12(homedir2(), ".fonts"), join12(homedir2(), ".local", "share", "fonts")];
+  return ["/usr/share/fonts", "/usr/local/share/fonts", join11(homedir2(), ".fonts"), join11(homedir2(), ".local", "share", "fonts")];
 }
 function loadFonts() {
   if (fontFiles)
@@ -25749,7 +24742,7 @@ function loadFonts() {
     collectFonts(dir, seen, found);
   fontFiles = found;
   const exports = wasm();
-  found.forEach((path, id) => exports.add_font(id, ...put(readFileSync13(path))));
+  found.forEach((path, id) => exports.add_font(id, ...put(readFileSync12(path))));
 }
 function svgToPng(markup, width) {
   if (width > MAX_WIDTH)
@@ -25851,7 +24844,7 @@ function imagePart({ presentation: { pkg }, part }, blob, original, source, ctx)
 }
 function originalOf(block, picture, places) {
   const { file, of } = isObject(block.vector) ? block.vector : {};
-  if (typeof of !== "string" || !MARK.test(of) || !createHash5("sha256").update(picture).digest("hex").startsWith(of))
+  if (typeof of !== "string" || !MARK.test(of) || !createHash4("sha256").update(picture).digest("hex").startsWith(of))
     return null;
   if (typeof file !== "string" || !file)
     return { lost: "missing", file: "" };
@@ -25904,7 +24897,7 @@ function expandUser2(text) {
 }
 function isFile2(path) {
   try {
-    return statSync9(path).isFile();
+    return statSync8(path).isFile();
   } catch (error) {
     if (IGNORED_STAT_ERRORS.has(error.code ?? ""))
       return false;
@@ -25924,7 +24917,7 @@ function leadsOut(source, ctx) {
 }
 function readBytes(path) {
   try {
-    return readFileSync14(path);
+    return readFileSync13(path);
   } catch (error) {
     throw osError(error, path);
   }
@@ -26055,7 +25048,7 @@ function renderLine(shapes, block, ctx) {
   finish(connector, block, "line", drawn, ctx);
 }
 function renderLines(shapes, block, ctx) {
-  const points = splitWhitespace(str(block.lines)).map(point2);
+  const points = splitWhitespace(str(block.lines)).map(point);
   if (points.length < 2) {
     warn(ctx, "lines needs at least two points; skipped");
     return;
@@ -26094,7 +25087,7 @@ function extent(segments) {
   const points = segments.flatMap(([, group]) => group);
   return [0, 0, most(points.map(([x]) => x)), most(points.map(([, y]) => y))];
 }
-function point2(text) {
+function point(text) {
   const parts = text.split(",");
   if (parts.length > 2)
     throw new ValueError("too many values to unpack (expected 2)");
@@ -26107,7 +25100,7 @@ function linePoints(value) {
   const at = text.indexOf("->");
   if (at < 0)
     throw new ValueError(`invalid line ${repr(value)}; expected 'x1,y1->x2,y2'`);
-  return [point2(text.slice(0, at)), point2(text.slice(at + 2))];
+  return [point(text.slice(0, at)), point(text.slice(at + 2))];
 }
 
 // src/pptx/table-style.ts
@@ -26150,7 +25143,7 @@ function lineAt(regions, side, cell) {
 }
 
 // src/pptx/blocks/table.ts
-var SIDES3 = [
+var SIDES2 = [
   ["left", "a:lnL"],
   ["right", "a:lnR"],
   ["top", "a:lnT"],
@@ -26263,7 +25256,7 @@ function cellContext(ctx, regions, own, path) {
 }
 function bordersOf(ctx, regions, own, span) {
   const shared = paint(ctx, "stroke") ?? DEFAULT_BORDER, recoloured = own.some((node) => typeof node.stroke === "string");
-  const borders = SIDES3.map(([side]) => {
+  const borders = SIDES2.map(([side]) => {
     const written = own.map((node) => node[`bw_${side}`]).findLast(isNumber);
     if (written !== undefined)
       return [side, [Number(written), shared]];
@@ -26347,7 +25340,7 @@ function writeCell(cell, borders) {
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
   properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES3) {
+  for (const [side, tag] of SIDES2) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0)
@@ -26467,9 +25460,9 @@ function slideViewOf(view) {
 }
 
 // src/pptx/sections.ts
-import { createHash as createHash6 } from "crypto";
+import { createHash as createHash5 } from "crypto";
 var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
-var guidOf = (seed) => `{${createHash6("sha256").update(seed).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5").toUpperCase()}}`;
+var guidOf = (seed) => `{${createHash5("sha256").update(seed).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5").toUpperCase()}}`;
 var slideIds = (presentation) => findAll(presentation.slideIdList(), "p:sldId").map((entry) => entry.getAttribute("id"));
 function writeSections(presentation, sections) {
   const extensions = find(presentation.root, "p:extLst") ?? sub(presentation.root, "p:extLst");
@@ -26609,11 +25602,11 @@ function morphTransition(slide) {
   return alternate;
 }
 var morphClasses = () => ({ image: "picture", html: "picture", line: "line", table: "table", chart: "chart", group: "group" });
-var named3 = (shape) => elements(elements(shape)[0])[0];
+var named2 = (shape) => elements(elements(shape)[0])[0];
 var DRAWN_AS = { pic: "image", cxnSp: "line", grpSp: "group" };
 var isChart = (frame) => [...walk(frame)].some((node) => node.getAttribute("uri")?.endsWith("/chart"));
 function keyOf2(shape) {
-  const kind = shape.localName === "graphicFrame" ? isChart(shape) ? "chart" : "table" : DRAWN_AS[shape.localName], label = named3(shape).getAttribute("name");
+  const kind = shape.localName === "graphicFrame" ? isChart(shape) ? "chart" : "table" : DRAWN_AS[shape.localName], label = named2(shape).getAttribute("name");
   return [morphClasses()[kind ?? ""] ?? "shape", label, ...kind === "chart" ? [find(shape, "p:xfrm").toString()] : []].join(" ");
 }
 function nameMorphs(scenes) {
@@ -26632,8 +25625,8 @@ function nameMorphs(scenes) {
       return;
     const now = new Map;
     for (const shape of scene.shapes) {
-      const key = keyOf2(shape), name = (scene.late.has(shape) ? undefined : before.get(key)?.shift()) ?? fresh(named3(shape).getAttribute("name"));
-      named3(shape).setAttribute("name", name);
+      const key = keyOf2(shape), name = (scene.late.has(shape) ? undefined : before.get(key)?.shift()) ?? fresh(named2(shape).getAttribute("name"));
+      named2(shape).setAttribute("name", name);
       now.set(key, [...now.get(key) ?? [], name]);
     }
     before = now;
@@ -26641,7 +25634,7 @@ function nameMorphs(scenes) {
 }
 
 // src/pptx/masters.ts
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "util";
 
 // src/pptx/timing.ts
 var EFFECTS = new Set(["clickEffect", "withEffect", "afterEffect"]);
@@ -26852,13 +25845,13 @@ function shapeOf(node) {
 }
 
 // src/pptx/template.ts
-import { readFileSync as readFileSync15 } from "fs";
+import { readFileSync as readFileSync14 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
 function openTemplate(path, convert) {
   let presentation;
   try {
-    presentation = Presentation.open(readFileSync15(path), path, convert);
+    presentation = Presentation.open(readFileSync14(path), path, convert);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -27063,7 +26056,7 @@ function swapOn(presentation, layout) {
   return swapIn(presentation.pkg.xml(layout).documentElement, mapOf(presentation, layout));
 }
 function writeMap(presentation, layout, map) {
-  if (isDeepStrictEqual3(swapOn(presentation, layout)?.map ?? {}, map))
+  if (isDeepStrictEqual2(swapOn(presentation, layout)?.map ?? {}, map))
     return;
   const usual = mapOf(presentation, layout);
   mapColors(presentation, layout, "a:overrideClrMapping", Object.fromEntries(SCHEME_COLORS.map((name) => [name, slotOf(usual, map[name] ?? name)])));
@@ -27253,7 +26246,7 @@ var WRITE_PROBLEMS = {
   ENOSPC: "\u78C1\u76D8\u6EE1\u4E86"
 };
 function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null) {
-  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync14(path));
+  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync13(path));
   if (missing)
     throw new ForgeError(`${missing} \u4E0D\u5728\uFF0C\u91CD\u88C5\u6280\u80FD`);
   const warnings = [];
@@ -27271,7 +26264,7 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
     }
     document2 = { ...document2, width, height };
   } else {
-    presentation = Presentation.open(readFileSync16(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    presentation = Presentation.open(readFileSync15(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
     keepShell(presentation);
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
@@ -27343,8 +26336,8 @@ function scheme(presentation, theme) {
 }
 function write2(output, bytes) {
   try {
-    mkdirSync6(dirname4(output), { recursive: true });
-    writeFileSync10(output, bytes);
+    mkdirSync5(dirname3(output), { recursive: true });
+    writeFileSync9(output, bytes);
   } catch (error) {
     const { code } = error;
     if (code === undefined)
@@ -27354,7 +26347,7 @@ function write2(output, bytes) {
 }
 function templatePath(value, baseDir) {
   const path = value.replace(/^~(?=\/|$)/, homedir4());
-  return isAbsolute2(path) ? path : join13(baseDir, path);
+  return isAbsolute2(path) ? path : join12(baseDir, path);
 }
 function prepareTemplate(presentation) {
   find(presentation.root, "p:sldSz").removeAttribute("type");
@@ -27428,10 +26421,10 @@ var TRANSITIONS2 = ["fade", "push", "morph"];
 var MOTION = ["step", "enter", "build"];
 var TEXT_SHAPES = new Set(["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 var quote3 = (v) => v === undefined ? "\u6CA1\u5199" : JSON.stringify(v);
-var named4 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
+var named3 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
 function transitionOf(deck, page) {
   const own = page.raw.transition ?? deck.raw.transition;
-  return named4(own) ? own : null;
+  return named3(own) ? own : null;
 }
 function still2(block) {
   const { step: _, enter: __, build: ___, ...rest } = block;
@@ -27480,7 +26473,7 @@ function nested(blocks, where, why) {
 function motionProblems(deck) {
   const out = [];
   const transition = (v, where) => {
-    if (v !== undefined && v !== "none" && !named4(v))
+    if (v !== undefined && v !== "none" && !named3(v))
       out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS2, "none"].join("\u3001")}`);
   };
   transition(deck.raw.transition, DECK_FILE);
@@ -27513,6 +26506,730 @@ function motionProblems(deck) {
     }
   }
   return out;
+}
+
+// src/forge/web/paint.ts
+var SCALE = 2;
+var GRADIENT_STEPS = 16;
+function num(value) {
+  return String(Math.round(value * 1000) / 1000);
+}
+function px(pt) {
+  return `${num(pt * SCALE)}px`;
+}
+function escapeHtml(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+var fileMark = (key, path) => `data-${key}="${escapeHtml(path)}"`;
+function colorCss(color, opacity = 1) {
+  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
+  if (isScheme(color))
+    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
+  if (alpha >= 1)
+    return `#${color.rgb}`;
+  const [r, g, b] = channels(color.rgb);
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function gradientCss(gradient, scheme, opacity = 1) {
+  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
+  if (gradient.kind === "linear")
+    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
+  const [cx, cy] = gradient.center;
+  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
+  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
+}
+function rgba(hex, alpha) {
+  const [r, g, b] = channels(hex.slice(1));
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function paintCss(paint, scheme, opacity = 1) {
+  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
+}
+function channels(rgb) {
+  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
+}
+function hsv([r, g, b]) {
+  const [red, green, blue] = [r / 255, g / 255, b / 255];
+  const high = Math.max(red, green, blue);
+  const spread = high - Math.min(red, green, blue);
+  if (spread === 0)
+    return [Number.NaN, 0, high];
+  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  return [mod(hue * 60, 360), spread / high, high];
+}
+function rgb([hue, saturation, value]) {
+  const chroma = value * saturation;
+  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
+  const second = chroma * (1 - Math.abs(sector % 2 - 1));
+  const table = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
+  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
+  const offset = value - chroma;
+  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function mix(a, b, t) {
+  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
+  const turn = mod(to - from + 180, 360) - 180;
+  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+function gradientStops(gradient, scheme, opacity = 1) {
+  const stops = gradient.stops.map((stop) => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
+  const last = stops.length - 1;
+  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
+    const at = index / GRADIENT_STEPS;
+    const from = Math.min(Math.floor(at), last - 1);
+    const t = at - from;
+    const [a, b] = [stops[from], stops[from + 1]];
+    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
+  });
+}
+// src/forge/web/preset-geometry.json
+var preset_geometry_default = {
+  accentBorderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
+  accentBorderCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
+  accentBorderCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
+  accentCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
+  accentCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
+  accentCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
+  actionButtonBackPrevious: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "darken", stroke: false, d: "M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "none", d: "M g11 vc L g12 g9 L g12 g10 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonBeginning: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 8", "g15 */ g13 1 4", "g16 +- g11 g14 0", "g17 +- g11 g15 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g11 g9 L g11 g10 L g16 g10 Z" }, { fill: "darken", stroke: false, d: "M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g11 g9 L g11 g10 L g16 g10 Z" }, { fill: "none", d: "M g17 vc L g12 g9 L g12 g10 Z M g16 g9 L g16 g10 L g11 g10 L g11 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonBlank: { av: [], gd: [], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }] },
+  actionButtonDocument: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "dx1 */ ss 9 32", "g11 +- hc 0 dx1", "g12 +- hc dx1 0", "g13 */ ss 3 16", "g14 +- g12 0 g13", "g15 +- g9 g13 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g9 L g14 g9 L g12 g15 L g12 g10 L g11 g10 Z" }, { fill: "darkenLess", stroke: false, d: "M g11 g9 L g14 g9 L g14 g15 L g12 g15 L g12 g10 L g11 g10 Z" }, { fill: "darken", stroke: false, d: "M g14 g9 L g14 g15 L g12 g15 Z" }, { fill: "none", d: "M g11 g9 L g14 g9 L g12 g15 L g12 g10 L g11 g10 Z M g12 g15 L g14 g15 L g14 g9" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonEnd: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 3 4", "g15 */ g13 7 8", "g16 +- g11 g14 0", "g17 +- g11 g15 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g16 vc L g11 g9 L g11 g10 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "darken", stroke: false, d: "M g16 vc L g11 g9 L g11 g10 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "none", d: "M g16 vc L g11 g10 L g11 g9 Z M g17 g9 L g12 g9 L g12 g10 L g17 g10 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonForwardNext: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g12 vc L g11 g9 L g11 g10 Z" }, { fill: "darken", stroke: false, d: "M g12 vc L g11 g9 L g11 g10 Z" }, { fill: "none", d: "M g12 vc L g11 g10 L g11 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonHelp: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g11 +- hc 0 dx2", "g13 */ ss 3 4", "g14 */ g13 1 7", "g15 */ g13 3 14", "g16 */ g13 2 7", "g19 */ g13 3 7", "g20 */ g13 4 7", "g21 */ g13 17 28", "g23 */ g13 21 28", "g24 */ g13 11 14", "g27 +- g9 g16 0", "g29 +- g9 g21 0", "g30 +- g9 g23 0", "g31 +- g9 g24 0", "g33 +- g11 g15 0", "g36 +- g11 g19 0", "g37 +- g11 g20 0", "g41 */ g13 1 14", "g42 */ g13 3 28"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "darken", stroke: false, d: "M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "none", d: "M g33 g27 A g16 g16 cd2 cd2 A g14 g15 0 cd4 A g41 g42 3cd4 -5400000 L g37 g30 L g36 g30 L g36 g29 A g14 g15 cd2 cd4 A g41 g42 cd4 -5400000 A g14 g14 0 -10800000 Z M hc g31 A g42 g42 3cd4 21600000 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonHome: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 16", "g15 */ g13 1 8", "g16 */ g13 3 16", "g17 */ g13 5 16", "g18 */ g13 7 16", "g19 */ g13 9 16", "g20 */ g13 11 16", "g21 */ g13 3 4", "g22 */ g13 13 16", "g23 */ g13 7 8", "g24 +- g9 g14 0", "g25 +- g9 g16 0", "g26 +- g9 g17 0", "g27 +- g9 g21 0", "g28 +- g11 g15 0", "g29 +- g11 g18 0", "g30 +- g11 g19 0", "g31 +- g11 g20 0", "g32 +- g11 g22 0", "g33 +- g11 g23 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M hc g9 L g11 vc L g28 vc L g28 g10 L g33 g10 L g33 vc L g12 vc L g32 g26 L g32 g24 L g31 g24 L g31 g25 Z" }, { fill: "darkenLess", stroke: false, d: "M g32 g26 L g32 g24 L g31 g24 L g31 g25 Z M g28 vc L g28 g10 L g29 g10 L g29 g27 L g30 g27 L g30 g10 L g33 g10 L g33 vc Z" }, { fill: "darken", stroke: false, d: "M hc g9 L g11 vc L g12 vc Z M g29 g27 L g30 g27 L g30 g10 L g29 g10 Z" }, { fill: "none", d: "M hc g9 L g31 g25 L g31 g24 L g32 g24 L g32 g26 L g12 vc L g33 vc L g33 g10 L g28 g10 L g28 vc L g11 vc Z M g31 g25 L g32 g26 M g33 vc L g28 vc M g29 g10 L g29 g27 L g30 g27 L g30 g10" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonInformation: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g11 +- hc 0 dx2", "g13 */ ss 3 4", "g14 */ g13 1 32", "g17 */ g13 5 16", "g18 */ g13 3 8", "g19 */ g13 13 32", "g20 */ g13 19 32", "g22 */ g13 11 16", "g23 */ g13 13 16", "g24 */ g13 7 8", "g25 +- g9 g14 0", "g28 +- g9 g17 0", "g29 +- g9 g18 0", "g30 +- g9 g23 0", "g31 +- g9 g24 0", "g32 +- g11 g17 0", "g34 +- g11 g19 0", "g35 +- g11 g20 0", "g37 +- g11 g22 0", "g38 */ g13 3 32"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M hc g9 A dx2 dx2 3cd4 21600000 Z" }, { fill: "darken", stroke: false, d: "M hc g9 A dx2 dx2 3cd4 21600000 Z M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g32 g29 L g34 g29 L g34 g30 L g32 g30 L g32 g31 L g37 g31 L g37 g30 L g35 g30 L g35 g28 Z" }, { fill: "lighten", stroke: false, d: "M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g35 g28 L g35 g30 L g37 g30 L g37 g31 L g32 g31 L g32 g30 L g34 g30 L g34 g29 L g32 g29 Z" }, { fill: "none", d: "M hc g9 A dx2 dx2 3cd4 21600000 Z M hc g25 A g38 g38 3cd4 21600000 M g32 g28 L g35 g28 L g35 g30 L g37 g30 L g37 g31 L g32 g31 L g32 g30 L g34 g30 L g34 g29 L g32 g29 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonMovie: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1455 21600", "g15 */ g13 1905 21600", "g16 */ g13 2325 21600", "g17 */ g13 16155 21600", "g18 */ g13 17010 21600", "g19 */ g13 19335 21600", "g20 */ g13 19725 21600", "g21 */ g13 20595 21600", "g22 */ g13 5280 21600", "g23 */ g13 5730 21600", "g24 */ g13 6630 21600", "g25 */ g13 7492 21600", "g26 */ g13 9067 21600", "g27 */ g13 9555 21600", "g28 */ g13 13342 21600", "g29 */ g13 14580 21600", "g30 */ g13 15592 21600", "g31 +- g11 g14 0", "g32 +- g11 g15 0", "g33 +- g11 g16 0", "g34 +- g11 g17 0", "g35 +- g11 g18 0", "g36 +- g11 g19 0", "g37 +- g11 g20 0", "g38 +- g11 g21 0", "g39 +- g9 g22 0", "g40 +- g9 g23 0", "g41 +- g9 g24 0", "g42 +- g9 g25 0", "g43 +- g9 g26 0", "g44 +- g9 g27 0", "g45 +- g9 g28 0", "g46 +- g9 g29 0", "g47 +- g9 g30 0", "g48 +- g9 g31 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g39 L g11 g44 L g31 g44 L g32 g43 L g33 g43 L g33 g47 L g35 g47 L g35 g45 L g36 g45 L g38 g46 L g12 g46 L g12 g41 L g38 g41 L g37 g42 L g35 g42 L g35 g41 L g34 g40 L g32 g40 L g31 g39 Z" }, { fill: "darken", stroke: false, d: "M g11 g39 L g11 g44 L g31 g44 L g32 g43 L g33 g43 L g33 g47 L g35 g47 L g35 g45 L g36 g45 L g38 g46 L g12 g46 L g12 g41 L g38 g41 L g37 g42 L g35 g42 L g35 g41 L g34 g40 L g32 g40 L g31 g39 Z" }, { fill: "none", d: "M g11 g39 L g31 g39 L g32 g40 L g34 g40 L g35 g41 L g35 g42 L g37 g42 L g38 g41 L g12 g41 L g12 g46 L g38 g46 L g36 g45 L g35 g45 L g35 g47 L g33 g47 L g33 g43 L g32 g43 L g31 g44 L g11 g44 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonReturn: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 7 8", "g15 */ g13 3 4", "g16 */ g13 5 8", "g17 */ g13 3 8", "g18 */ g13 1 4", "g19 +- g9 g15 0", "g20 +- g9 g16 0", "g21 +- g9 g18 0", "g22 +- g11 g14 0", "g23 +- g11 g15 0", "g24 +- g11 g16 0", "g25 +- g11 g17 0", "g26 +- g11 g18 0", "g27 */ g13 1 8"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g12 g21 L g23 g9 L hc g21 L g24 g21 L g24 g20 A g27 g27 0 cd4 L g25 g19 A g27 g27 cd4 cd4 L g26 g21 L g11 g21 L g11 g20 A g17 g17 cd2 -5400000 L hc g10 A g17 g17 cd4 -5400000 L g22 g21 Z" }, { fill: "darken", stroke: false, d: "M g12 g21 L g23 g9 L hc g21 L g24 g21 L g24 g20 A g27 g27 0 cd4 L g25 g19 A g27 g27 cd4 cd4 L g26 g21 L g11 g21 L g11 g20 A g17 g17 cd2 -5400000 L hc g10 A g17 g17 cd4 -5400000 L g22 g21 Z" }, { fill: "none", d: "M g12 g21 L g22 g21 L g22 g20 A g17 g17 0 cd4 L g25 g10 A g17 g17 cd4 cd4 L g11 g21 L g26 g21 L g26 g20 A g27 g27 cd2 -5400000 L hc g19 A g27 g27 cd4 -5400000 L g24 g21 L hc g21 L g23 g9 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  actionButtonSound: { av: [], gd: ["dx2 */ ss 3 8", "g9 +- vc 0 dx2", "g10 +- vc dx2 0", "g11 +- hc 0 dx2", "g12 +- hc dx2 0", "g13 */ ss 3 4", "g14 */ g13 1 8", "g15 */ g13 5 16", "g16 */ g13 5 8", "g17 */ g13 11 16", "g18 */ g13 3 4", "g19 */ g13 7 8", "g20 +- g9 g14 0", "g21 +- g9 g15 0", "g22 +- g9 g17 0", "g23 +- g9 g19 0", "g24 +- g11 g15 0", "g25 +- g11 g16 0", "g26 +- g11 g18 0"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z M g11 g21 L g11 g22 L g24 g22 L g25 g10 L g25 g9 L g24 g21 Z" }, { fill: "darken", stroke: false, d: "M g11 g21 L g11 g22 L g24 g22 L g25 g10 L g25 g9 L g24 g21 Z" }, { fill: "none", d: "M g11 g21 L g24 g21 L g25 g9 L g25 g10 L g24 g22 L g11 g22 Z M g26 g21 L g12 g20 M g26 vc L g12 vc M g26 g22 L g12 g23" }, { fill: "none", d: "M l t L r t L r b L l b Z" }] },
+  arc: { av: ["adj1 val 16200000", "adj2 val 0"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw11 +- enAng 0 stAng", "sw12 +- sw11 21600000 0", "swAng ?: sw11 sw11 sw12", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "sw0 +- 21600000 0 stAng", "da1 +- swAng 0 sw0", "g1 max x1 x2", "ir ?: da1 r g1", "sw1 +- cd4 0 stAng", "sw2 +- 27000000 0 stAng", "sw3 ?: sw1 sw1 sw2", "da2 +- swAng 0 sw3", "g5 max y1 y2", "ib ?: da2 b g5", "sw4 +- cd2 0 stAng", "sw5 +- 32400000 0 stAng", "sw6 ?: sw4 sw4 sw5", "da3 +- swAng 0 sw6", "g9 min x1 x2", "il ?: da3 l g9", "sw7 +- 3cd4 0 stAng", "sw8 +- 37800000 0 stAng", "sw9 ?: sw7 sw7 sw8", "da4 +- swAng 0 sw9", "g13 min y1 y2", "it ?: da4 t g13", "cang1 +- stAng 0 cd4", "cang2 +- enAng cd4 0", "cang3 +/ cang1 cang2 2"], rect: "il it ir ib", paths: [{ stroke: false, d: "M x1 y1 A wd2 hd2 stAng swAng L hc vc Z" }, { fill: "none", d: "M x1 y1 A wd2 hd2 stAng swAng" }] },
+  bentArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 43750"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "a3 pin 0 adj3 50000", "th */ ss a1 100000", "aw2 */ ss a2 100000", "th2 */ th 1 2", "dh2 +- aw2 0 th2", "ah */ ss a3 100000", "bw +- r 0 ah", "bh +- b 0 dh2", "bs min bw bh", "maxAdj4 */ 100000 bs ss", "a4 pin 0 adj4 maxAdj4", "bd */ ss a4 100000", "bd3 +- bd 0 th", "bd2 max bd3 0", "x3 +- th bd2 0", "x4 +- r 0 ah", "y3 +- dh2 th 0", "y4 +- y3 dh2 0", "y5 +- dh2 bd 0", "y6 +- y3 bd2 0"], rect: "l t r b", paths: [{ d: "M l b L l y5 A bd bd cd2 cd4 L x4 dh2 L x4 t L r aw2 L x4 y4 L x4 y3 L x3 y3 A bd2 bd2 3cd4 -5400000 L th b Z" }] },
+  bentUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "a3 pin 0 adj3 50000", "y1 */ ss a3 100000", "dx1 */ ss a2 50000", "x1 +- r 0 dx1", "dx3 */ ss a2 100000", "x3 +- r 0 dx3", "dx2 */ ss a1 200000", "x2 +- x3 0 dx2", "x4 +- x3 dx2 0", "dy2 */ ss a1 100000", "y2 +- b 0 dy2", "x0 */ x4 1 2", "y3 +/ y2 b 2", "y15 +/ y1 b 2"], rect: "l y2 x4 b", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L x3 t L r y1 L x4 y1 L x4 b L l b Z" }] },
+  bevel: { av: ["adj val 12500"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1"], rect: "x1 x1 x2 y2", paths: [{ stroke: false, d: "M x1 x1 L x2 x1 L x2 y2 L x1 y2 Z" }, { fill: "lightenLess", stroke: false, d: "M l t L r t L x2 x1 L x1 x1 Z" }, { fill: "darkenLess", stroke: false, d: "M l b L x1 y2 L x2 y2 L r b Z" }, { fill: "lighten", stroke: false, d: "M l t L x1 x1 L x1 y2 L l b Z" }, { fill: "darken", stroke: false, d: "M r t L r b L x2 y2 L x2 x1 Z" }, { fill: "none", d: "M l t L r t L r b L l b Z M x1 x1 L x2 x1 L x2 y2 L x1 y2 Z M l t L x1 x1 M l b L x1 y2 M r t L x2 x1 M r b L x2 y2" }] },
+  blockArc: { av: ["adj1 val 10800000", "adj2 val 0", "adj3 val 25000"], gd: ["stAng pin 0 adj1 21599999", "istAng pin 0 adj2 21599999", "a3 pin 0 adj3 50000", "sw11 +- istAng 0 stAng", "sw12 +- sw11 21600000 0", "swAng ?: sw11 sw11 sw12", "iswAng +- 0 0 swAng", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "wt3 sin wd2 istAng", "ht3 cos hd2 istAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "dx3 cat2 wd2 ht3 wt3", "dy3 sat2 hd2 ht3 wt3", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x3 +- hc dx3 0", "y3 +- vc dy3 0", "dr */ ss a3 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "wt2 sin iwd2 istAng", "ht2 cos ihd2 istAng", "wt4 sin iwd2 stAng", "ht4 cos ihd2 stAng", "dx2 cat2 iwd2 ht2 wt2", "dy2 sat2 ihd2 ht2 wt2", "dx4 cat2 iwd2 ht4 wt4", "dy4 sat2 ihd2 ht4 wt4", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "x4 +- hc dx4 0", "y4 +- vc dy4 0", "sw0 +- 21600000 0 stAng", "da1 +- swAng 0 sw0", "g1 max x1 x2", "g2 max x3 x4", "g3 max g1 g2", "ir ?: da1 r g3", "sw1 +- cd4 0 stAng", "sw2 +- 27000000 0 stAng", "sw3 ?: sw1 sw1 sw2", "da2 +- swAng 0 sw3", "g5 max y1 y2", "g6 max y3 y4", "g7 max g5 g6", "ib ?: da2 b g7", "sw4 +- cd2 0 stAng", "sw5 +- 32400000 0 stAng", "sw6 ?: sw4 sw4 sw5", "da3 +- swAng 0 sw6", "g9 min x1 x2", "g10 min x3 x4", "g11 min g9 g10", "il ?: da3 l g11", "sw7 +- 3cd4 0 stAng", "sw8 +- 37800000 0 stAng", "sw9 ?: sw7 sw7 sw8", "da4 +- swAng 0 sw9", "g13 min y1 y2", "g14 min y3 y4", "g15 min g13 g14", "it ?: da4 t g15", "x5 +/ x1 x4 2", "y5 +/ y1 y4 2", "x6 +/ x3 x2 2", "y6 +/ y3 y2 2", "cang1 +- stAng 0 cd4", "cang2 +- istAng cd4 0", "cang3 +/ cang1 cang2 2"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng L x2 y2 A iwd2 ihd2 istAng iswAng Z" }] },
+  borderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
+  borderCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
+  borderCallout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
+  bracePair: { av: ["adj val 8333"], gd: ["a pin 0 adj 25000", "x1 */ ss a 100000", "x2 */ ss a 50000", "x3 +- r 0 x2", "x4 +- r 0 x1", "y2 +- vc 0 x1", "y3 +- vc x1 0", "y4 +- b 0 x1", "it */ x1 29289 100000", "il +- x1 it 0", "ir +- r 0 il", "ib +- b 0 it"], rect: "il il ir ib", paths: [{ stroke: false, d: "M x2 b A x1 x1 cd4 cd4 L x1 y3 A x1 x1 0 -5400000 A x1 x1 cd4 -5400000 L x1 x1 A x1 x1 cd2 cd4 L x3 t A x1 x1 3cd4 cd4 L x4 y2 A x1 x1 cd2 -5400000 A x1 x1 3cd4 -5400000 L x4 y4 A x1 x1 0 cd4 Z" }, { fill: "none", d: "M x2 b A x1 x1 cd4 cd4 L x1 y3 A x1 x1 0 -5400000 A x1 x1 cd4 -5400000 L x1 x1 A x1 x1 cd2 cd4 M x3 t A x1 x1 3cd4 cd4 L x4 y2 A x1 x1 cd2 -5400000 A x1 x1 3cd4 -5400000 L x4 y4 A x1 x1 0 cd4" }] },
+  bracketPair: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ stroke: false, d: "M l x1 A x1 x1 cd2 cd4 L x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4 L x1 b A x1 x1 cd4 cd4 Z" }, { fill: "none", d: "M x1 b A x1 x1 cd4 cd4 L l x1 A x1 x1 cd2 cd4 M x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4" }] },
+  callout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
+  callout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
+  callout3: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 100000", "adj6 val -16667", "adj7 val 112963", "adj8 val -8333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000", "y4 */ h adj7 100000", "x4 */ w adj8 100000"], rect: "l t r b", paths: [{ stroke: false, d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3 L x4 y4" }] },
+  can: { av: ["adj val 25000"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 200000", "y2 +- y1 y1 0", "y3 +- b 0 y1"], rect: "l y2 r y3", paths: [{ stroke: false, d: "M l y1 A wd2 y1 cd2 -10800000 L r y3 A wd2 y1 0 cd2 Z" }, { fill: "lighten", stroke: false, d: "M l y1 A wd2 y1 cd2 cd2 A wd2 y1 0 cd2 Z" }, { fill: "none", d: "M r y1 A wd2 y1 0 cd2 A wd2 y1 cd2 cd2 L r y3 A wd2 y1 0 cd2 L l y1" }] },
+  chartPlus: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 5 0 L 5 10 M 0 5 L 10 5" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
+  chartStar: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 0 0 L 10 10 M 0 10 L 10 0 M 5 0 L 5 10" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
+  chartX: { av: [], gd: [], paths: [{ w: 10, h: 10, fill: "none", d: "M 0 0 L 10 10 M 0 10 L 10 0" }, { w: 10, h: 10, stroke: false, d: "M 0 0 L 0 10 L 10 10 L 10 0 Z" }] },
+  chevron: { av: ["adj val 50000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 100000", "x2 +- r 0 x1", "x3 */ x2 1 2", "dx +- x2 0 x1", "il ?: dx x1 l", "ir ?: dx x2 r"], rect: "il t ir b", paths: [{ d: "M l t L x2 t L r vc L x2 b L l b L x1 vc Z" }] },
+  chord: { av: ["adj1 val 2700000", "adj2 val 16200000"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw1 +- enAng 0 stAng", "sw2 +- sw1 21600000 0", "swAng ?: sw1 sw1 sw2", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "x3 +/ x1 x2 2", "y3 +/ y1 y2 2", "midAng0 */ swAng 1 2", "midAng +- stAng midAng0 cd2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng Z" }] },
+  circularArrow: { av: ["adj1 val 12500", "adj2 val 1142319", "adj3 val 20457681", "adj4 val 10800000", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "maxAng abs u21", "aAng pin 0 adj2 maxAng", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "wtE sin rw1 stAng", "htE cos rh1 stAng", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng ?: ist0 ist0 ist1", "isw1 +- stAng 0 istAng", "isw2 +- isw1 0 21600000", "iswAng ?: isw1 isw2 isw1", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "sw0 +- en2 0 stAng", "sw1 +- sw0 21600000 0", "swAng ?: sw0 sw0 sw1", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "aI +- stAng 0 cd4", "aA +- ptAng cd4 0", "aB +- ptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xE yE A rw1 rh1 stAng swAng L xGp yGp L xA yA L xBp yBp L xC yC A rw2 rh2 istAng iswAng Z" }] },
+  cloud: { av: [], gd: ["il */ w 2977 21600", "it */ h 3262 21600", "ir */ w 17087 21600", "ib */ h 17337 21600", "g27 */ w 67 21600", "g28 */ h 21577 21600", "g29 */ w 21582 21600", "g30 */ h 1235 21600"], rect: "il it ir ib", paths: [{ w: 43200, h: 43200, d: "M 3900 14370 A 6753 9190 -11429249 7426832 A 5333 7267 -8646143 5396714 A 4365 5945 -8748475 5983381 A 4857 6595 -7859164 7034504 A 5333 7273 -4722533 6541615 A 6775 9220 -2776035 7816140 A 5785 7867 37501 6842000 A 6752 9215 1347096 6910353 A 7720 10543 3974558 4542661 A 4360 5918 -16496525 8804134 A 4345 5945 -14809710 9151131 Z" }, { w: 43200, h: 43200, fill: "none", d: "M 4693 26177 A 4345 5945 5204520 1585770 M 6928 34899 A 4360 5918 4416628 686848 M 16478 39090 A 6752 9215 8257449 844866 M 28827 34751 A 6752 9215 387196 959901 M 34129 22954 A 5785 7867 -4217541 4255042 M 41798 15354 A 5333 7273 1819082 1665090 M 38324 5426 A 4857 6595 -824660 891534 M 29078 3952 A 4857 6595 -8950887 1091722 M 22141 4720 A 4365 5945 -9809656 1061181 M 14000 5192 A 6753 9190 -4002417 739161 M 4127 15789 A 6753 9190 9459261 711490" }] },
+  cloudCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "ht cat2 hd2 dxPos dyPos", "wt sat2 wd2 dxPos dyPos", "g2 cat2 wd2 ht wt", "g3 sat2 hd2 ht wt", "g4 +- hc g2 0", "g5 +- vc g3 0", "g6 +- g4 0 xPos", "g7 +- g5 0 yPos", "g8 mod g6 g7 0", "g9 */ ss 6600 21600", "g10 +- g8 0 g9", "g11 */ g10 1 3", "g12 */ ss 1800 21600", "g13 +- g11 g12 0", "g14 */ g13 g6 g8", "g15 */ g13 g7 g8", "g16 +- g14 xPos 0", "g17 +- g15 yPos 0", "g18 */ ss 4800 21600", "g19 */ g11 2 1", "g20 +- g18 g19 0", "g21 */ g20 g6 g8", "g22 */ g20 g7 g8", "g23 +- g21 xPos 0", "g24 +- g22 yPos 0", "g25 */ ss 1200 21600", "g26 */ ss 600 21600", "x23 +- xPos g26 0", "x24 +- g16 g25 0", "x25 +- g23 g12 0", "il */ w 2977 21600", "it */ h 3262 21600", "ir */ w 17087 21600", "ib */ h 17337 21600", "g27 */ w 67 21600", "g28 */ h 21577 21600", "g29 */ w 21582 21600", "g30 */ h 1235 21600", "pang at2 dxPos dyPos"], rect: "il it ir ib", paths: [{ w: 43200, h: 43200, d: "M 3900 14370 A 6753 9190 -11429249 7426832 A 5333 7267 -8646143 5396714 A 4365 5945 -8748475 5983381 A 4857 6595 -7859164 7034504 A 5333 7273 -4722533 6541615 A 6775 9220 -2776035 7816140 A 5785 7867 37501 6842000 A 6752 9215 1347096 6910353 A 7720 10543 3974558 4542661 A 4360 5918 -16496525 8804134 A 4345 5945 -14809710 9151131 Z" }, { d: "M x23 yPos A g26 g26 0 21600000 Z" }, { d: "M x24 g17 A g25 g25 0 21600000 Z" }, { d: "M x25 g24 A g12 g12 0 21600000 Z" }, { w: 43200, h: 43200, fill: "none", d: "M 4693 26177 A 4345 5945 5204520 1585770 M 6928 34899 A 4360 5918 4416628 686848 M 16478 39090 A 6752 9215 8257449 844866 M 28827 34751 A 6752 9215 387196 959901 M 34129 22954 A 5785 7867 -4217541 4255042 M 41798 15354 A 5333 7273 1819082 1665090 M 38324 5426 A 4857 6595 -824660 891534 M 29078 3952 A 4857 6595 -8950887 1091722 M 22141 4720 A 4365 5945 -9809656 1061181 M 14000 5192 A 6753 9190 -4002417 739161 M 4127 15789 A 6753 9190 9459261 711490" }] },
+  corner: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj1 */ 100000 h ss", "maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 maxAdj1", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "dy1 */ ss a1 100000", "y1 +- b 0 dy1", "cx1 */ x1 1 2", "cy1 +/ y1 b 2", "d +- w 0 h", "it ?: d y1 t", "ir ?: d r x1"], rect: "l it ir b", paths: [{ d: "M l t L x1 t L x1 y1 L r y1 L r b L l b Z" }] },
+  cornerTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t L l dx Z" }, { d: "M l y1 L dx b L l b Z" }, { d: "M x1 t L r t L r dx Z" }, { d: "M r y1 L r b L x1 b Z" }] },
+  cube: { av: ["adj val 25000"], gd: ["a pin 0 adj 100000", "y1 */ ss a 100000", "y4 +- b 0 y1", "y2 */ y4 1 2", "y3 +/ y1 b 2", "x4 +- r 0 y1", "x2 */ x4 1 2", "x3 +/ y1 r 2"], rect: "l y1 x4 b", paths: [{ stroke: false, d: "M l y1 L x4 y1 L x4 b L l b Z" }, { fill: "darkenLess", stroke: false, d: "M x4 y1 L r t L r y4 L x4 b Z" }, { fill: "lightenLess", stroke: false, d: "M l y1 L y1 t L r t L x4 y1 Z" }, { fill: "none", d: "M l y1 L y1 t L r t L r y4 L x4 b L l b Z M l y1 L x4 y1 L r t M x4 y1 L x4 b" }] },
+  curvedDownArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 100000", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "wR +- wd2 0 q1", "q7 */ wR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idy */ q11 h q7", "maxAdj3 */ 100000 idy ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss adj3 100000", "x3 +- wR th 0", "q2 */ h h 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dx */ q5 wR h", "x5 +- wR dx 0", "x7 +- x3 dx 0", "q6 +- aw 0 th", "dh */ q6 1 2", "x4 +- x5 0 dh", "x8 +- x7 dh 0", "aw2 */ aw 1 2", "x6 +- r 0 aw2", "y1 +- b 0 ah", "swAng at2 ah dx", "mswAng +- 0 0 swAng", "iy +- b 0 idy", "ix +/ wR x3 2", "q12 */ th 1 2", "dang2 at2 idy q12", "stAng +- 3cd4 swAng 0", "stAng2 +- 3cd4 0 dang2", "swAng2 +- dang2 0 cd4", "swAng3 +- cd4 dang2 0"], rect: "l t r b", paths: [{ stroke: false, d: "M x6 b L x4 y1 L x5 y1 A wR h stAng mswAng L x3 t A wR h 3cd4 swAng L x8 y1 Z" }, { fill: "darkenLess", stroke: false, d: "M ix iy A wR h stAng2 swAng2 L l b A wR h cd2 swAng3 Z" }, { fill: "none", d: "M ix iy A wR h stAng2 swAng2 L l b A wR h cd2 cd4 L x3 t A wR h 3cd4 swAng L x8 y1 L x6 b L x4 y1 L x5 y1 A wR h stAng mswAng" }] },
+  curvedLeftArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 a2", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "hR +- hd2 0 q1", "q7 */ hR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idx */ q11 w q7", "maxAdj3 */ 100000 idx ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss a3 100000", "y3 +- hR th 0", "q2 */ w w 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dy */ q5 hR w", "y5 +- hR dy 0", "y7 +- y3 dy 0", "q6 +- aw 0 th", "dh */ q6 1 2", "y4 +- y5 0 dh", "y8 +- y7 dh 0", "aw2 */ aw 1 2", "y6 +- b 0 aw2", "x1 +- l ah 0", "swAng at2 ah dy", "mswAng +- 0 0 swAng", "ix +- l idx 0", "iy +/ hR y3 2", "q12 */ th 1 2", "dang2 at2 idx q12", "swAng2 +- dang2 0 swAng", "swAng3 +- swAng dang2 0", "stAng3 +- 0 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M l y6 L x1 y4 L x1 y5 A w hR swAng swAng2 A w hR stAng3 swAng3 L x1 y8 Z" }, { fill: "darkenLess", stroke: false, d: "M r y3 A w hR 0 -5400000 L l t A w hR 3cd4 cd4 Z" }, { fill: "none", d: "M r y3 A w hR 0 -5400000 L l t A w hR 3cd4 cd4 L r y3 A w hR 0 swAng L x1 y8 L l y6 L x1 y4 L x1 y5 A w hR swAng swAng2" }] },
+  curvedRightArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 a2", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "hR +- hd2 0 q1", "q7 */ hR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idx */ q11 w q7", "maxAdj3 */ 100000 idx ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss a3 100000", "y3 +- hR th 0", "q2 */ w w 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dy */ q5 hR w", "y5 +- hR dy 0", "y7 +- y3 dy 0", "q6 +- aw 0 th", "dh */ q6 1 2", "y4 +- y5 0 dh", "y8 +- y7 dh 0", "aw2 */ aw 1 2", "y6 +- b 0 aw2", "x1 +- r 0 ah", "swAng at2 ah dy", "stAng +- cd2 0 swAng", "mswAng +- 0 0 swAng", "ix +- r 0 idx", "iy +/ hR y3 2", "q12 */ th 1 2", "dang2 at2 idx q12", "swAng2 +- dang2 0 cd4", "swAng3 +- cd4 dang2 0", "stAng3 +- cd2 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M l hR A w hR cd2 mswAng L x1 y4 L r y6 L x1 y8 L x1 y7 A w hR stAng swAng Z" }, { fill: "darkenLess", stroke: false, d: "M r th A w hR 3cd4 swAng2 A w hR stAng3 swAng3 Z" }, { fill: "none", d: "M l hR A w hR cd2 mswAng L x1 y4 L r y6 L x1 y8 L x1 y7 A w hR stAng swAng L l hR A w hR cd2 cd4 L r th A w hR 3cd4 swAng2" }] },
+  curvedUpArrow: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 25000"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "a1 pin 0 adj1 100000", "th */ ss a1 100000", "aw */ ss a2 100000", "q1 +/ th aw 4", "wR +- wd2 0 q1", "q7 */ wR 2 1", "q8 */ q7 q7 1", "q9 */ th th 1", "q10 +- q8 0 q9", "q11 sqrt q10", "idy */ q11 h q7", "maxAdj3 */ 100000 idy ss", "a3 pin 0 adj3 maxAdj3", "ah */ ss adj3 100000", "x3 +- wR th 0", "q2 */ h h 1", "q3 */ ah ah 1", "q4 +- q2 0 q3", "q5 sqrt q4", "dx */ q5 wR h", "x5 +- wR dx 0", "x7 +- x3 dx 0", "q6 +- aw 0 th", "dh */ q6 1 2", "x4 +- x5 0 dh", "x8 +- x7 dh 0", "aw2 */ aw 1 2", "x6 +- r 0 aw2", "y1 +- t ah 0", "swAng at2 ah dx", "mswAng +- 0 0 swAng", "iy +- t idy 0", "ix +/ wR x3 2", "q12 */ th 1 2", "dang2 at2 idy q12", "swAng2 +- dang2 0 swAng", "mswAng2 +- 0 0 swAng2", "stAng3 +- cd4 0 swAng", "swAng3 +- swAng dang2 0", "stAng2 +- cd4 0 dang2"], rect: "l t r b", paths: [{ stroke: false, d: "M x6 t L x8 y1 L x7 y1 A wR h stAng3 swAng3 A wR h stAng2 swAng2 L x4 y1 Z" }, { fill: "darkenLess", stroke: false, d: "M wR b A wR h cd4 cd4 L th t A wR h cd2 -5400000 Z" }, { fill: "none", d: "M ix iy A wR h stAng2 swAng2 L x4 y1 L x6 t L x8 y1 L x7 y1 A wR h stAng3 swAng L wR b A wR h cd4 cd4 L th t A wR h cd2 -5400000" }] },
+  decagon: { av: ["vf val 105146"], gd: ["shd2 */ hd2 vf 100000", "dx1 cos wd2 2160000", "dx2 cos wd2 4320000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy1 sin shd2 4320000", "dy2 sin shd2 2160000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0"], rect: "x1 y2 x4 y3", paths: [{ d: "M l vc L x1 y2 L x2 y1 L x3 y1 L x4 y2 L r vc L x4 y3 L x3 y4 L x2 y4 L x1 y3 Z" }] },
+  diagStripe: { av: ["adj val 50000"], gd: ["a pin 0 adj 100000", "x2 */ w a 100000", "x1 */ x2 1 2", "x3 +/ x2 r 2", "y2 */ h a 100000", "y1 */ y2 1 2", "y3 +/ y2 b 2"], rect: "l t x3 y3", paths: [{ d: "M l y2 L x2 t L r t L l b Z" }] },
+  diamond: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ d: "M l vc L hc t L r vc L hc b Z" }] },
+  dodecagon: { av: [], gd: ["x1 */ w 2894 21600", "x2 */ w 7906 21600", "x3 */ w 13694 21600", "x4 */ w 18706 21600", "y1 */ h 2894 21600", "y2 */ h 7906 21600", "y3 */ h 13694 21600", "y4 */ h 18706 21600"], rect: "x1 y1 x4 y4", paths: [{ d: "M l y2 L x1 y1 L x2 t L x3 t L x4 y1 L r y2 L r y3 L x4 y4 L x3 b L x2 b L x1 y4 L l y3 Z" }] },
+  donut: { av: ["adj val 25000"], gd: ["a pin 0 adj 50000", "dr */ ss a 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z M dr vc A iwd2 ihd2 cd2 -5400000 A iwd2 ihd2 cd4 -5400000 A iwd2 ihd2 0 -5400000 A iwd2 ihd2 3cd4 -5400000 Z" }] },
+  doubleWave: { av: ["adj1 val 6250", "adj2 val 0"], gd: ["a1 pin 0 adj1 12500", "a2 pin -10000 adj2 10000", "y1 */ h a1 100000", "dy2 */ y1 10 3", "y2 +- y1 0 dy2", "y3 +- y1 dy2 0", "y4 +- b 0 y1", "y5 +- y4 0 dy2", "y6 +- y4 dy2 0", "dx1 */ w a2 100000", "of2 */ w a2 50000", "x1 abs dx1", "dx2 ?: of2 0 of2", "x2 +- l 0 dx2", "dx8 ?: of2 of2 0", "x8 +- r 0 dx8", "dx3 +/ dx2 x8 6", "x3 +- x2 dx3 0", "dx4 +/ dx2 x8 3", "x4 +- x2 dx4 0", "x5 +/ x2 x8 2", "x6 +- x5 dx3 0", "x7 +/ x6 x8 2", "x9 +- l dx8 0", "x15 +- r dx2 0", "x10 +- x9 dx3 0", "x11 +- x9 dx4 0", "x12 +/ x9 x15 2", "x13 +- x12 dx3 0", "x14 +/ x13 x15 2", "x16 +- r 0 x1", "xAdj +- hc dx1 0", "il max x2 x9", "ir min x8 x15", "it */ h a1 50000", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M x2 y1 C x3 y2 x4 y3 x5 y1 C x6 y2 x7 y3 x8 y1 L x15 y4 C x14 y6 x13 y5 x12 y4 C x11 y6 x10 y5 x9 y4 Z" }] },
+  downArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dy1 */ ss a2 100000", "y1 +- b 0 dy1", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy2 */ x1 dy1 wd2", "y2 +- y1 dy2 0"], rect: "x1 t x2 y2", paths: [{ d: "M l y1 L x1 y1 L x1 t L x2 t L x2 y1 L r y1 L hc b Z" }] },
+  downArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss h", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy3 */ ss a3 100000", "y3 +- b 0 dy3", "y2 */ h a4 100000", "y1 */ y2 1 2"], rect: "l t r y2", paths: [{ d: "M l t L r t L r y2 L x3 y2 L x3 y3 L x4 y3 L hc b L x1 y3 L x2 y3 L x2 y2 L l y2 Z" }] },
+  ellipse: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
+  ellipseRibbon: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 12500"], gd: ["a1 pin 0 adj1 100000", "a2 pin 25000 adj2 75000", "q10 +- 100000 0 a1", "q11 */ q10 1 2", "q12 +- a1 0 q11", "minAdj3 max 0 q12", "a3 pin minAdj3 adj3 a1", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x3 +- x2 wd8 0", "x4 +- r 0 x3", "x5 +- r 0 x2", "x6 +- r 0 wd8", "dy1 */ h a3 100000", "f1 */ 4 dy1 w", "q1 */ x3 x3 w", "q2 +- x3 0 q1", "y1 */ f1 q2 1", "cx1 */ x3 1 2", "cy1 */ f1 cx1 1", "cx2 +- r 0 cx1", "q1 */ h a1 100000", "dy3 +- q1 0 dy1", "q3 */ x2 x2 w", "q4 +- x2 0 q3", "q5 */ f1 q4 1", "y3 +- q5 dy3 0", "q6 +- dy1 dy3 y3", "q7 +- q6 dy1 0", "cy3 +- q7 dy3 0", "rh +- b 0 q1", "q8 */ dy1 14 16", "y2 +/ q8 rh 2", "y5 +- q5 rh 0", "y6 +- y3 rh 0", "cx4 */ x2 1 2", "q9 */ f1 cx4 1", "cy4 +- q9 rh 0", "cx5 +- r 0 cx4", "cy6 +- cy3 rh 0", "y7 +- y1 dy3 0", "cy7 +- q1 q1 y7", "y8 +- b 0 dy1"], rect: "x2 q1 x5 y6", paths: [{ stroke: false, d: "M l t Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r t L x6 y2 L r rh Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l rh L wd8 y2 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y7 L x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 L x4 y7 Q hc cy7 x3 y7 Z" }, { fill: "none", d: "M l t Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r t L x6 y2 L r rh Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l rh L wd8 y2 Z M x2 y5 L x2 y3 M x5 y3 L x5 y5 M x3 y1 L x3 y7 M x4 y7 L x4 y1" }] },
+  ellipseRibbon2: { av: ["adj1 val 25000", "adj2 val 50000", "adj3 val 12500"], gd: ["a1 pin 0 adj1 100000", "a2 pin 25000 adj2 75000", "q10 +- 100000 0 a1", "q11 */ q10 1 2", "q12 +- a1 0 q11", "minAdj3 max 0 q12", "a3 pin minAdj3 adj3 a1", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x3 +- x2 wd8 0", "x4 +- r 0 x3", "x5 +- r 0 x2", "x6 +- r 0 wd8", "dy1 */ h a3 100000", "f1 */ 4 dy1 w", "q1 */ x3 x3 w", "q2 +- x3 0 q1", "u1 */ f1 q2 1", "y1 +- b 0 u1", "cx1 */ x3 1 2", "cu1 */ f1 cx1 1", "cy1 +- b 0 cu1", "cx2 +- r 0 cx1", "q1 */ h a1 100000", "dy3 +- q1 0 dy1", "q3 */ x2 x2 w", "q4 +- x2 0 q3", "q5 */ f1 q4 1", "u3 +- q5 dy3 0", "y3 +- b 0 u3", "q6 +- dy1 dy3 u3", "q7 +- q6 dy1 0", "cu3 +- q7 dy3 0", "cy3 +- b 0 cu3", "rh +- b 0 q1", "q8 */ dy1 14 16", "u2 +/ q8 rh 2", "y2 +- b 0 u2", "u5 +- q5 rh 0", "y5 +- b 0 u5", "u6 +- u3 rh 0", "y6 +- b 0 u6", "cx4 */ x2 1 2", "q9 */ f1 cx4 1", "cu4 +- q9 rh 0", "cy4 +- b 0 cu4", "cx5 +- r 0 cx4", "cu6 +- cu3 rh 0", "cy6 +- b 0 cu6", "u7 +- u1 dy3 0", "y7 +- b 0 u7", "cu7 +- q1 q1 u7", "cy7 +- b 0 cu7"], rect: "x2 y6 x5 rh", paths: [{ stroke: false, d: "M l b Q cx1 cy1 x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 Q cx2 cy1 r b L x6 y2 L r q1 Q cx5 cy4 x5 y5 L x5 y6 Q hc cy6 x2 y6 L x2 y5 Q cx4 cy4 l q1 L wd8 y2 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y7 L x3 y1 L x2 y3 Q hc cy3 x5 y3 L x4 y1 L x4 y7 Q hc cy7 x3 y7 Z" }, { fill: "none", d: "M l b L wd8 y2 L l q1 Q cx4 cy4 x2 y5 L x2 y6 Q hc cy6 x5 y6 L x5 y5 Q cx5 cy4 r q1 L x6 y2 L r b Q cx2 cy1 x4 y1 L x5 y3 Q hc cy3 x2 y3 L x3 y1 Q cx1 cy1 l b Z M x2 y3 L x2 y5 M x5 y5 L x5 y3 M x3 y7 L x3 y1 M x4 y1 L x4 y7" }] },
+  flowChartAlternateProcess: { av: [], gd: ["x2 +- r 0 ssd6", "y2 +- b 0 ssd6", "il */ ssd6 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l ssd6 A ssd6 ssd6 cd2 cd4 L x2 t A ssd6 ssd6 3cd4 cd4 L r y2 A ssd6 ssd6 0 cd4 L ssd6 b A ssd6 ssd6 cd4 cd4 Z" }] },
+  flowChartCollate: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, d: "M 0 0 L 2 0 L 1 1 L 2 2 L 0 2 L 1 1 Z" }] },
+  flowChartConnector: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
+  flowChartDecision: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }] },
+  flowChartDelay: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "l it ir ib", paths: [{ d: "M l t L hc t A wd2 hd2 3cd4 cd2 L l b Z" }] },
+  flowChartDisplay: { av: [], gd: ["x2 */ w 5 6"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, d: "M 0 3 L 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 Z" }] },
+  flowChartDocument: { av: [], gd: ["y1 */ h 17322 21600", "y2 */ h 20172 21600"], rect: "l t r y1", paths: [{ w: 21600, h: 21600, d: "M 0 0 L 21600 0 L 21600 17322 C 10800 17322 10800 23922 0 20172 Z" }] },
+  flowChartExtract: { av: [], gd: ["x2 */ w 3 4"], rect: "wd4 vc x2 b", paths: [{ w: 2, h: 2, d: "M 0 2 L 1 0 L 2 2 Z" }] },
+  flowChartInputOutput: { av: [], gd: ["x3 */ w 2 5", "x4 */ w 3 5", "x5 */ w 4 5", "x6 */ w 9 10"], rect: "wd5 t x5 b", paths: [{ w: 5, h: 5, d: "M 0 5 L 1 0 L 5 0 L 4 5 Z" }] },
+  flowChartInternalStorage: { av: [], gd: [], rect: "wd8 hd8 r b", paths: [{ w: 1, h: 1, stroke: false, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }, { w: 8, h: 8, fill: "none", d: "M 1 0 L 1 8 M 0 1 L 8 1" }, { w: 1, h: 1, fill: "none", d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
+  flowChartMagneticDisk: { av: [], gd: ["y3 */ h 5 6"], rect: "l hd3 r y3", paths: [{ w: 6, h: 6, stroke: false, d: "M 0 1 A 3 1 cd2 cd2 L 6 5 A 3 1 0 cd2 Z" }, { w: 6, h: 6, fill: "none", d: "M 6 1 A 3 1 0 cd2" }, { w: 6, h: 6, fill: "none", d: "M 0 1 A 3 1 cd2 cd2 L 6 5 A 3 1 0 cd2 Z" }] },
+  flowChartMagneticDrum: { av: [], gd: ["x2 */ w 2 3"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, stroke: false, d: "M 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 A 1 3 cd4 cd2 Z" }, { w: 6, h: 6, fill: "none", d: "M 5 6 A 1 3 cd4 cd2" }, { w: 6, h: 6, fill: "none", d: "M 1 0 L 5 0 A 1 3 3cd4 cd2 L 1 6 A 1 3 cd4 cd2 Z" }] },
+  flowChartMagneticTape: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0", "ang1 at2 w h"], rect: "il it ir ib", paths: [{ d: "M hc b A wd2 hd2 cd4 cd4 A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 ang1 L r ib L r b Z" }] },
+  flowChartManualInput: { av: [], gd: [], rect: "l hd5 r b", paths: [{ w: 5, h: 5, d: "M 0 1 L 5 0 L 5 5 L 0 5 Z" }] },
+  flowChartManualOperation: { av: [], gd: ["x3 */ w 4 5", "x4 */ w 9 10"], rect: "wd5 t x3 b", paths: [{ w: 5, h: 5, d: "M 0 0 L 5 0 L 4 5 L 1 5 Z" }] },
+  flowChartMerge: { av: [], gd: ["x2 */ w 3 4"], rect: "wd4 t x2 vc", paths: [{ w: 2, h: 2, d: "M 0 0 L 2 0 L 1 2 Z" }] },
+  flowChartMultidocument: { av: [], gd: ["y2 */ h 3675 21600", "y8 */ h 20782 21600", "x3 */ w 9298 21600", "x4 */ w 12286 21600", "x5 */ w 18595 21600"], rect: "l y2 x5 y8", paths: [{ w: 21600, h: 21600, stroke: false, d: "M 0 20782 C 9298 23542 9298 18022 18595 18022 L 18595 3675 L 0 3675 Z M 1532 3675 L 1532 1815 L 20000 1815 L 20000 16252 C 19298 16252 18595 16352 18595 16352 L 18595 3675 Z M 2972 1815 L 2972 0 L 21600 0 L 21600 14392 C 20800 14392 20000 14467 20000 14467 L 20000 1815 Z" }, { w: 21600, h: 21600, fill: "none", d: "M 0 3675 L 18595 3675 L 18595 18022 C 9298 18022 9298 23542 0 20782 Z M 1532 3675 L 1532 1815 L 20000 1815 L 20000 16252 C 19298 16252 18595 16352 18595 16352 M 2972 1815 L 2972 0 L 21600 0 L 21600 14392 C 20800 14392 20000 14467 20000 14467" }, { w: 21600, h: 21600, fill: "none", stroke: false, d: "M 0 20782 C 9298 23542 9298 18022 18595 18022 L 18595 16352 C 18595 16352 19298 16252 20000 16252 L 20000 14467 C 20000 14467 20800 14392 21600 14392 L 21600 0 L 2972 0 L 2972 1815 L 1532 1815 L 1532 3675 L 0 3675 Z" }] },
+  flowChartOfflineStorage: { av: [], gd: ["x4 */ w 3 4"], rect: "wd4 t x4 vc", paths: [{ w: 2, h: 2, stroke: false, d: "M 0 0 L 2 0 L 1 2 Z" }, { w: 5, h: 5, fill: "none", d: "M 2 4 L 3 4" }, { w: 2, h: 2, fill: "none", d: "M 0 0 L 2 0 L 1 2 Z" }] },
+  flowChartOffpageConnector: { av: [], gd: ["y1 */ h 4 5"], rect: "l t r y1", paths: [{ w: 10, h: 10, d: "M 0 0 L 10 0 L 10 8 L 5 10 L 0 8 Z" }] },
+  flowChartOnlineStorage: { av: [], gd: ["x2 */ w 5 6"], rect: "wd6 t x2 b", paths: [{ w: 6, h: 6, d: "M 1 0 L 6 0 A 1 3 3cd4 -10800000 L 1 6 A 1 3 cd4 cd2 Z" }] },
+  flowChartOr: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }, { fill: "none", d: "M hc t L hc b M l vc L r vc" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
+  flowChartPredefinedProcess: { av: [], gd: ["x2 */ w 7 8"], rect: "wd8 t x2 b", paths: [{ w: 1, h: 1, stroke: false, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }, { w: 8, h: 8, fill: "none", d: "M 1 0 L 1 8 M 7 0 L 7 8" }, { w: 1, h: 1, fill: "none", d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
+  flowChartPreparation: { av: [], gd: ["x2 */ w 4 5"], rect: "wd5 t x2 b", paths: [{ w: 10, h: 10, d: "M 0 5 L 2 0 L 8 0 L 10 5 L 8 10 L 2 10 Z" }] },
+  flowChartProcess: { av: [], gd: [], rect: "l t r b", paths: [{ w: 1, h: 1, d: "M 0 0 L 1 0 L 1 1 L 0 1 Z" }] },
+  flowChartPunchedCard: { av: [], gd: [], rect: "l hd5 r b", paths: [{ w: 5, h: 5, d: "M 0 1 L 1 0 L 5 0 L 5 5 L 0 5 Z" }] },
+  flowChartPunchedTape: { av: [], gd: ["y2 */ h 9 10", "ib */ h 4 5"], rect: "l hd5 r ib", paths: [{ w: 20, h: 20, d: "M 0 2 A 5 2 cd2 -10800000 A 5 2 cd2 cd2 L 20 18 A 5 2 0 -10800000 A 5 2 0 cd2 Z" }] },
+  flowChartSort: { av: [], gd: ["ir */ w 3 4", "ib */ h 3 4"], rect: "wd4 hd4 ir ib", paths: [{ w: 2, h: 2, stroke: false, d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }, { w: 2, h: 2, fill: "none", d: "M 0 1 L 2 1" }, { w: 2, h: 2, fill: "none", d: "M 0 1 L 1 0 L 2 1 L 1 2 Z" }] },
+  flowChartSummingJunction: { av: [], gd: ["idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }, { fill: "none", d: "M il it L ir ib M ir it L il ib" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
+  flowChartTerminator: { av: [], gd: ["il */ w 1018 21600", "ir */ w 20582 21600", "it */ h 3163 21600", "ib */ h 18437 21600"], rect: "il it ir ib", paths: [{ w: 21600, h: 21600, d: "M 3475 0 L 18125 0 A 3475 10800 3cd4 cd2 L 3475 21600 A 3475 10800 cd4 cd2 Z" }] },
+  foldedCorner: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dy2 */ ss a 100000", "dy1 */ dy2 1 5", "x1 +- r 0 dy2", "x2 +- x1 dy1 0", "y2 +- b 0 dy2", "y1 +- y2 dy1 0"], rect: "l t r y2", paths: [{ stroke: false, d: "M l t L r t L r y2 L x1 b L l b Z" }, { fill: "darkenLess", stroke: false, d: "M x1 b L x2 y1 L r y2 Z" }, { fill: "none", d: "M x1 b L x2 y1 L r y2 L x1 b L l b L l t L r t L r y2" }] },
+  frame: { av: ["adj1 val 12500"], gd: ["a1 pin 0 adj1 50000", "x1 */ ss a1 100000", "x4 +- r 0 x1", "y4 +- b 0 x1"], rect: "x1 x1 x4 y4", paths: [{ d: "M l t L r t L r b L l b Z M x1 x1 L x1 y4 L x4 y4 L x4 x1 Z" }] },
+  funnel: { av: [], gd: ["d */ ss 1 20", "rw2 +- wd2 0 d", "rh2 +- hd4 0 d", "t1 cos wd2 480000", "t2 sin hd4 480000", "da at2 t1 t2", "2da */ da 2 1", "stAng1 +- cd2 0 da", "swAng1 +- cd2 2da 0", "swAng3 +- cd2 0 2da", "rw3 */ wd2 1 4", "rh3 */ hd4 1 4", "ct1 cos hd4 stAng1", "st1 sin wd2 stAng1", "m1 mod ct1 st1 0", "n1 */ wd2 hd4 m1", "dx1 cos n1 stAng1", "dy1 sin n1 stAng1", "x1 +- hc dx1 0", "y1 +- hd4 dy1 0", "ct3 cos rh3 da", "st3 sin rw3 da", "m3 mod ct3 st3 0", "n3 */ rw3 rh3 m3", "dx3 cos n3 da", "dy3 sin n3 da", "x3 +- hc dx3 0", "vc3 +- b 0 rh3", "y2 +- vc3 dy3 0", "x2 +- wd2 0 rw2", "cd */ cd2 2 1"], rect: "l t r b", paths: [{ d: "M x1 y1 A wd2 hd4 stAng1 swAng1 L x3 y2 A rw3 rh3 da swAng3 Z M x2 hd4 A rw2 rh2 cd2 -21600000 Z" }] },
+  gear6: { av: ["adj1 val 15000", "adj2 val 3526"], gd: ["a1 pin 0 adj1 20000", "a2 pin 0 adj2 5358", "th */ ss a1 100000", "lFD */ ss a2 100000", "th2 */ th 1 2", "l2 */ lFD 1 2", "l3 +- th2 l2 0", "rh +- hd2 0 th", "rw +- wd2 0 th", "dr +- rw 0 rh", "maxr ?: dr rh rw", "ha at2 maxr l3", "aA1 +- 19800000 0 ha", "aD1 +- 19800000 ha 0", "ta11 cos rw aA1", "ta12 sin rh aA1", "bA1 at2 ta11 ta12", "cta1 cos rh bA1", "sta1 sin rw bA1", "ma1 mod cta1 sta1 0", "na1 */ rw rh ma1", "dxa1 cos na1 bA1", "dya1 sin na1 bA1", "xA1 +- hc dxa1 0", "yA1 +- vc dya1 0", "td11 cos rw aD1", "td12 sin rh aD1", "bD1 at2 td11 td12", "ctd1 cos rh bD1", "std1 sin rw bD1", "md1 mod ctd1 std1 0", "nd1 */ rw rh md1", "dxd1 cos nd1 bD1", "dyd1 sin nd1 bD1", "xD1 +- hc dxd1 0", "yD1 +- vc dyd1 0", "xAD1 +- xA1 0 xD1", "yAD1 +- yA1 0 yD1", "lAD1 mod xAD1 yAD1 0", "a1 at2 yAD1 xAD1", "dxF1 sin lFD a1", "dyF1 cos lFD a1", "xF1 +- xD1 dxF1 0", "yF1 +- yD1 dyF1 0", "xE1 +- xA1 0 dxF1", "yE1 +- yA1 0 dyF1", "yC1t sin th a1", "xC1t cos th a1", "yC1 +- yF1 yC1t 0", "xC1 +- xF1 0 xC1t", "yB1 +- yE1 yC1t 0", "xB1 +- xE1 0 xC1t", "aD6 +- 3cd4 ha 0", "td61 cos rw aD6", "td62 sin rh aD6", "bD6 at2 td61 td62", "ctd6 cos rh bD6", "std6 sin rw bD6", "md6 mod ctd6 std6 0", "nd6 */ rw rh md6", "dxd6 cos nd6 bD6", "dyd6 sin nd6 bD6", "xD6 +- hc dxd6 0", "yD6 +- vc dyd6 0", "xA6 +- hc 0 dxd6", "xF6 +- xD6 0 lFD", "xE6 +- xA6 lFD 0", "yC6 +- yD6 0 th", "swAng1 +- bA1 0 bD6", "aA2 +- 1800000 0 ha", "aD2 +- 1800000 ha 0", "ta21 cos rw aA2", "ta22 sin rh aA2", "bA2 at2 ta21 ta22", "yA2 +- h 0 yD1", "td21 cos rw aD2", "td22 sin rh aD2", "bD2 at2 td21 td22", "yD2 +- h 0 yA1", "yC2 +- h 0 yB1", "yB2 +- h 0 yC1", "xB2 val xC1", "swAng2 +- bA2 0 bD1", "aD3 +- cd4 ha 0", "td31 cos rw aD3", "td32 sin rh aD3", "bD3 at2 td31 td32", "yD3 +- h 0 yD6", "yB3 +- h 0 yC6", "aD4 +- 9000000 ha 0", "td41 cos rw aD4", "td42 sin rh aD4", "bD4 at2 td41 td42", "xD4 +- w 0 xD1", "xC4 +- w 0 xC1", "xB4 +- w 0 xB1", "aD5 +- 12600000 ha 0", "td51 cos rw aD5", "td52 sin rh aD5", "bD5 at2 td51 td52", "xD5 +- w 0 xA1", "xC5 +- w 0 xB1", "xB5 +- w 0 xC1", "xCxn1 +/ xB1 xC1 2", "yCxn1 +/ yB1 yC1 2", "yCxn2 +- b 0 yCxn1", "xCxn4 +/ r 0 xCxn1"], rect: "xD5 yA1 xA1 yD2", paths: [{ d: "M xA1 yA1 L xB1 yB1 L xC1 yC1 L xD1 yD1 A rw rh bD1 swAng2 L xC1 yB2 L xB1 yC2 L xA1 yD2 A rw rh bD2 swAng1 L xF6 yB3 L xE6 yB3 L xA6 yD3 A rw rh bD3 swAng1 L xB4 yC2 L xC4 yB2 L xD4 yA2 A rw rh bD4 swAng2 L xB5 yC1 L xC5 yB1 L xD5 yA1 A rw rh bD5 swAng1 L xE6 yC6 L xF6 yC6 L xD6 yD6 A rw rh bD6 swAng1 Z" }] },
+  gear9: { av: ["adj1 val 10000", "adj2 val 1763"], gd: ["a1 pin 0 adj1 20000", "a2 pin 0 adj2 2679", "th */ ss a1 100000", "lFD */ ss a2 100000", "th2 */ th 1 2", "l2 */ lFD 1 2", "l3 +- th2 l2 0", "rh +- hd2 0 th", "rw +- wd2 0 th", "dr +- rw 0 rh", "maxr ?: dr rh rw", "ha at2 maxr l3", "aA1 +- 18600000 0 ha", "aD1 +- 18600000 ha 0", "ta11 cos rw aA1", "ta12 sin rh aA1", "bA1 at2 ta11 ta12", "cta1 cos rh bA1", "sta1 sin rw bA1", "ma1 mod cta1 sta1 0", "na1 */ rw rh ma1", "dxa1 cos na1 bA1", "dya1 sin na1 bA1", "xA1 +- hc dxa1 0", "yA1 +- vc dya1 0", "td11 cos rw aD1", "td12 sin rh aD1", "bD1 at2 td11 td12", "ctd1 cos rh bD1", "std1 sin rw bD1", "md1 mod ctd1 std1 0", "nd1 */ rw rh md1", "dxd1 cos nd1 bD1", "dyd1 sin nd1 bD1", "xD1 +- hc dxd1 0", "yD1 +- vc dyd1 0", "xAD1 +- xA1 0 xD1", "yAD1 +- yA1 0 yD1", "lAD1 mod xAD1 yAD1 0", "a1 at2 yAD1 xAD1", "dxF1 sin lFD a1", "dyF1 cos lFD a1", "xF1 +- xD1 dxF1 0", "yF1 +- yD1 dyF1 0", "xE1 +- xA1 0 dxF1", "yE1 +- yA1 0 dyF1", "yC1t sin th a1", "xC1t cos th a1", "yC1 +- yF1 yC1t 0", "xC1 +- xF1 0 xC1t", "yB1 +- yE1 yC1t 0", "xB1 +- xE1 0 xC1t", "aA2 +- 21000000 0 ha", "aD2 +- 21000000 ha 0", "ta21 cos rw aA2", "ta22 sin rh aA2", "bA2 at2 ta21 ta22", "cta2 cos rh bA2", "sta2 sin rw bA2", "ma2 mod cta2 sta2 0", "na2 */ rw rh ma2", "dxa2 cos na2 bA2", "dya2 sin na2 bA2", "xA2 +- hc dxa2 0", "yA2 +- vc dya2 0", "td21 cos rw aD2", "td22 sin rh aD2", "bD2 at2 td21 td22", "ctd2 cos rh bD2", "std2 sin rw bD2", "md2 mod ctd2 std2 0", "nd2 */ rw rh md2", "dxd2 cos nd2 bD2", "dyd2 sin nd2 bD2", "xD2 +- hc dxd2 0", "yD2 +- vc dyd2 0", "xAD2 +- xA2 0 xD2", "yAD2 +- yA2 0 yD2", "lAD2 mod xAD2 yAD2 0", "a2 at2 yAD2 xAD2", "dxF2 sin lFD a2", "dyF2 cos lFD a2", "xF2 +- xD2 dxF2 0", "yF2 +- yD2 dyF2 0", "xE2 +- xA2 0 dxF2", "yE2 +- yA2 0 dyF2", "yC2t sin th a2", "xC2t cos th a2", "yC2 +- yF2 yC2t 0", "xC2 +- xF2 0 xC2t", "yB2 +- yE2 yC2t 0", "xB2 +- xE2 0 xC2t", "swAng1 +- bA2 0 bD1", "aA3 +- 1800000 0 ha", "aD3 +- 1800000 ha 0", "ta31 cos rw aA3", "ta32 sin rh aA3", "bA3 at2 ta31 ta32", "cta3 cos rh bA3", "sta3 sin rw bA3", "ma3 mod cta3 sta3 0", "na3 */ rw rh ma3", "dxa3 cos na3 bA3", "dya3 sin na3 bA3", "xA3 +- hc dxa3 0", "yA3 +- vc dya3 0", "td31 cos rw aD3", "td32 sin rh aD3", "bD3 at2 td31 td32", "ctd3 cos rh bD3", "std3 sin rw bD3", "md3 mod ctd3 std3 0", "nd3 */ rw rh md3", "dxd3 cos nd3 bD3", "dyd3 sin nd3 bD3", "xD3 +- hc dxd3 0", "yD3 +- vc dyd3 0", "xAD3 +- xA3 0 xD3", "yAD3 +- yA3 0 yD3", "lAD3 mod xAD3 yAD3 0", "a3 at2 yAD3 xAD3", "dxF3 sin lFD a3", "dyF3 cos lFD a3", "xF3 +- xD3 dxF3 0", "yF3 +- yD3 dyF3 0", "xE3 +- xA3 0 dxF3", "yE3 +- yA3 0 dyF3", "yC3t sin th a3", "xC3t cos th a3", "yC3 +- yF3 yC3t 0", "xC3 +- xF3 0 xC3t", "yB3 +- yE3 yC3t 0", "xB3 +- xE3 0 xC3t", "swAng2 +- bA3 0 bD2", "aA4 +- 4200000 0 ha", "aD4 +- 4200000 ha 0", "ta41 cos rw aA4", "ta42 sin rh aA4", "bA4 at2 ta41 ta42", "cta4 cos rh bA4", "sta4 sin rw bA4", "ma4 mod cta4 sta4 0", "na4 */ rw rh ma4", "dxa4 cos na4 bA4", "dya4 sin na4 bA4", "xA4 +- hc dxa4 0", "yA4 +- vc dya4 0", "td41 cos rw aD4", "td42 sin rh aD4", "bD4 at2 td41 td42", "ctd4 cos rh bD4", "std4 sin rw bD4", "md4 mod ctd4 std4 0", "nd4 */ rw rh md4", "dxd4 cos nd4 bD4", "dyd4 sin nd4 bD4", "xD4 +- hc dxd4 0", "yD4 +- vc dyd4 0", "xAD4 +- xA4 0 xD4", "yAD4 +- yA4 0 yD4", "lAD4 mod xAD4 yAD4 0", "a4 at2 yAD4 xAD4", "dxF4 sin lFD a4", "dyF4 cos lFD a4", "xF4 +- xD4 dxF4 0", "yF4 +- yD4 dyF4 0", "xE4 +- xA4 0 dxF4", "yE4 +- yA4 0 dyF4", "yC4t sin th a4", "xC4t cos th a4", "yC4 +- yF4 yC4t 0", "xC4 +- xF4 0 xC4t", "yB4 +- yE4 yC4t 0", "xB4 +- xE4 0 xC4t", "swAng3 +- bA4 0 bD3", "aA5 +- 6600000 0 ha", "aD5 +- 6600000 ha 0", "ta51 cos rw aA5", "ta52 sin rh aA5", "bA5 at2 ta51 ta52", "td51 cos rw aD5", "td52 sin rh aD5", "bD5 at2 td51 td52", "xD5 +- w 0 xA4", "xC5 +- w 0 xB4", "xB5 +- w 0 xC4", "swAng4 +- bA5 0 bD4", "aD6 +- 9000000 ha 0", "td61 cos rw aD6", "td62 sin rh aD6", "bD6 at2 td61 td62", "xD6 +- w 0 xA3", "xC6 +- w 0 xB3", "xB6 +- w 0 xC3", "aD7 +- 11400000 ha 0", "td71 cos rw aD7", "td72 sin rh aD7", "bD7 at2 td71 td72", "xD7 +- w 0 xA2", "xC7 +- w 0 xB2", "xB7 +- w 0 xC2", "aD8 +- 13800000 ha 0", "td81 cos rw aD8", "td82 sin rh aD8", "bD8 at2 td81 td82", "xA8 +- w 0 xD1", "xD8 +- w 0 xA1", "xC8 +- w 0 xB1", "xB8 +- w 0 xC1", "aA9 +- 3cd4 0 ha", "aD9 +- 3cd4 ha 0", "td91 cos rw aD9", "td92 sin rh aD9", "bD9 at2 td91 td92", "ctd9 cos rh bD9", "std9 sin rw bD9", "md9 mod ctd9 std9 0", "nd9 */ rw rh md9", "dxd9 cos nd9 bD9", "dyd9 sin nd9 bD9", "xD9 +- hc dxd9 0", "yD9 +- vc dyd9 0", "ta91 cos rw aA9", "ta92 sin rh aA9", "bA9 at2 ta91 ta92", "xA9 +- hc 0 dxd9", "xF9 +- xD9 0 lFD", "xE9 +- xA9 lFD 0", "yC9 +- yD9 0 th", "swAng5 +- bA9 0 bD8", "xCxn1 +/ xB1 xC1 2", "yCxn1 +/ yB1 yC1 2", "xCxn2 +/ xB2 xC2 2", "yCxn2 +/ yB2 yC2 2", "xCxn3 +/ xB3 xC3 2", "yCxn3 +/ yB3 yC3 2", "xCxn4 +/ xB4 xC4 2", "yCxn4 +/ yB4 yC4 2", "xCxn5 +/ r 0 xCxn4", "xCxn6 +/ r 0 xCxn3", "xCxn7 +/ r 0 xCxn2", "xCxn8 +/ r 0 xCxn1"], rect: "xA8 yD1 xD1 yD3", paths: [{ d: "M xA1 yA1 L xB1 yB1 L xC1 yC1 L xD1 yD1 A rw rh bD1 swAng1 L xB2 yB2 L xC2 yC2 L xD2 yD2 A rw rh bD2 swAng2 L xB3 yB3 L xC3 yC3 L xD3 yD3 A rw rh bD3 swAng3 L xB4 yB4 L xC4 yC4 L xD4 yD4 A rw rh bD4 swAng4 L xB5 yC4 L xC5 yB4 L xD5 yA4 A rw rh bD5 swAng3 L xB6 yC3 L xC6 yB3 L xD6 yA3 A rw rh bD6 swAng2 L xB7 yC2 L xC7 yB2 L xD7 yA2 A rw rh bD7 swAng1 L xB8 yC1 L xC8 yB1 L xD8 yA1 A rw rh bD8 swAng5 L xE9 yC9 L xF9 yC9 L xD9 yD9 A rw rh bD9 swAng5 Z" }] },
+  halfFrame: { av: ["adj1 val 33333", "adj2 val 33333"], gd: ["maxAdj2 */ 100000 w ss", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "g1 */ h x1 w", "g2 +- h 0 g1", "maxAdj1 */ 100000 g2 ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "dx2 */ y1 w h", "x2 +- r 0 dx2", "dy2 */ x1 h w", "y2 +- b 0 dy2", "cx1 */ x1 1 2", "cy1 +/ y2 b 2", "cx2 +/ x2 r 2", "cy2 */ y1 1 2"], rect: "l t r b", paths: [{ d: "M l t L r t L x2 y1 L x1 y1 L x1 y2 L l b Z" }] },
+  heart: { av: [], gd: ["dx1 */ w 49 48", "dx2 */ w 10 48", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- t 0 hd3", "il */ w 1 6", "ir */ w 5 6", "ib */ h 2 3"], rect: "il hd4 ir ib", paths: [{ d: "M hc hd4 C x3 y1 x4 hd4 hc b C x1 hd4 x2 y1 hc hd4 Z" }] },
+  heptagon: { av: ["hf val 102572", "vf val 105210"], gd: ["swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 */ swd2 97493 100000", "dx2 */ swd2 78183 100000", "dx3 */ swd2 43388 100000", "dy1 */ shd2 62349 100000", "dy2 */ shd2 22252 100000", "dy3 */ shd2 90097 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc dy2 0", "y3 +- svc dy3 0", "ib +- b 0 y1"], rect: "x2 y1 x5 ib", paths: [{ d: "M x1 y2 L x2 y1 L hc t L x5 y1 L x6 y2 L x4 y3 L x3 y3 Z" }] },
+  hexagon: { av: ["adj val 25000", "vf val 115470"], gd: ["maxAdj */ 50000 w ss", "a pin 0 adj maxAdj", "shd2 */ hd2 vf 100000", "x1 */ ss a 100000", "x2 +- r 0 x1", "dy1 sin shd2 3600000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "q1 */ maxAdj -1 2", "q2 +- a q1 0", "q3 ?: q2 4 2", "q4 ?: q2 3 2", "q5 ?: q2 q1 0", "q6 +/ a q5 q1", "q7 */ q6 q4 -1", "q8 +- q3 q7 0", "il */ w q8 24", "it */ h q8 24", "ir +- r 0 il", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M l vc L x1 y1 L x2 y1 L r vc L x2 y2 L x1 y2 Z" }] },
+  homePlate: { av: ["adj val 50000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "ir +/ x1 r 2", "x2 */ x1 1 2"], rect: "l t ir b", paths: [{ d: "M l t L x1 t L r vc L x1 b L l b Z" }] },
+  horizontalScroll: { av: ["adj val 12500"], gd: ["a pin 0 adj 25000", "ch */ ss a 100000", "ch2 */ ch 1 2", "ch4 */ ch 1 4", "y3 +- ch ch2 0", "y4 +- ch ch 0", "y6 +- b 0 ch", "y7 +- b 0 ch2", "y5 +- y6 0 ch2", "x3 +- r 0 ch", "x4 +- r 0 ch2"], rect: "ch ch x4 y6", paths: [{ stroke: false, d: "M r ch2 A ch2 ch2 0 cd4 L x4 ch2 A ch4 ch4 0 cd2 L x3 ch L ch2 ch A ch2 ch2 3cd4 -5400000 L l y7 A ch2 ch2 cd2 -10800000 L ch y6 L x4 y6 A ch2 ch2 cd4 -5400000 Z M ch2 y4 A ch2 ch2 cd4 -5400000 A ch4 ch4 0 -10800000 Z" }, { fill: "darkenLess", stroke: false, d: "M ch2 y4 A ch2 ch2 cd4 -5400000 A ch4 ch4 0 -10800000 Z M x4 ch A ch2 ch2 cd4 -16200000 A ch4 ch4 cd2 -10800000 Z" }, { fill: "none", d: "M l y3 A ch2 ch2 cd2 cd4 L x3 ch L x3 ch2 A ch2 ch2 cd2 cd2 L r y5 A ch2 ch2 0 cd4 L ch y6 L ch y7 A ch2 ch2 0 cd2 Z M x3 ch L x4 ch A ch2 ch2 cd4 -5400000 M x4 ch L x4 ch2 A ch4 ch4 0 cd2 M ch2 y4 L ch2 y3 A ch4 ch4 cd2 cd2 A ch2 ch2 0 cd2 M ch y3 L ch y6" }] },
+  irregularSeal1: { av: [], gd: ["x5 */ w 4627 21600", "x12 */ w 8485 21600", "x21 */ w 16702 21600", "x24 */ w 14522 21600", "y3 */ h 6320 21600", "y6 */ h 8615 21600", "y9 */ h 13937 21600", "y18 */ h 13290 21600"], rect: "x5 y3 x21 y9", paths: [{ w: 21600, h: 21600, d: "M 10800 5800 L 14522 0 L 14155 5325 L 18380 4457 L 16702 7315 L 21097 8137 L 17607 10475 L 21600 13290 L 16837 12942 L 18145 18095 L 14020 14457 L 13247 19737 L 10532 14935 L 8485 21600 L 7715 15627 L 4762 17617 L 5667 13937 L 135 14587 L 3722 11775 L 0 8615 L 4627 7617 L 370 2295 L 7312 6320 L 8352 2295 Z" }] },
+  irregularSeal2: { av: [], gd: ["x2 */ w 9722 21600", "x5 */ w 5372 21600", "x16 */ w 11612 21600", "x19 */ w 14640 21600", "y2 */ h 1887 21600", "y3 */ h 6382 21600", "y8 */ h 12877 21600", "y14 */ h 19712 21600", "y16 */ h 18842 21600", "y17 */ h 15935 21600", "y24 */ h 6645 21600"], rect: "x5 y3 x19 y17", paths: [{ w: 21600, h: 21600, d: "M 11462 4342 L 14790 0 L 14525 5777 L 18007 3172 L 16380 6532 L 21600 6645 L 16985 9402 L 18270 11290 L 16380 12310 L 18877 15632 L 14640 14350 L 14942 17370 L 12180 15935 L 11612 18842 L 9872 17370 L 8700 19712 L 7527 18125 L 4917 21600 L 4805 18240 L 1285 17825 L 3330 15370 L 0 12877 L 3935 11592 L 1172 8270 L 5372 7817 L 4502 3625 L 8550 6382 L 9722 1887 Z" }] },
+  leftArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx2 */ ss a2 100000", "x2 +- l dx2 0", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx1 */ y1 dx2 hd2", "x1 +- x2 0 dx1"], rect: "x1 y1 r y2", paths: [{ d: "M l vc L x2 t L x2 y1 L r y1 L r y2 L x2 y2 L x2 b Z" }] },
+  leftArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss w", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "x1 */ ss a3 100000", "dx2 */ w a4 100000", "x2 +- r 0 dx2", "x3 +/ x2 r 2"], rect: "x2 t r b", paths: [{ d: "M l vc L x1 y1 L x1 y2 L x2 y2 L x2 t L r t L r b L x2 b L x2 y3 L x1 y3 L x1 y4 Z" }] },
+  leftBrace: { av: ["adj1 val 8333", "adj2 val 50000"], gd: ["a2 pin 0 adj2 100000", "q1 +- 100000 0 a2", "q2 min q1 a2", "q3 */ q2 1 2", "maxAdj1 */ q3 h ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "y3 */ h a2 100000", "y4 +- y3 y1 0", "dx1 cos wd2 2700000", "dy1 sin y1 2700000", "il +- r 0 dx1", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "il it r ib", paths: [{ stroke: false, d: "M r b A wd2 y1 cd4 cd4 L hc y4 A wd2 y1 0 -5400000 A wd2 y1 cd4 -5400000 L hc y1 A wd2 y1 cd2 cd4 Z" }, { fill: "none", d: "M r b A wd2 y1 cd4 cd4 L hc y4 A wd2 y1 0 -5400000 A wd2 y1 cd4 -5400000 L hc y1 A wd2 y1 cd2 cd4" }] },
+  leftBracket: { av: ["adj val 8333"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 100000", "y2 +- b 0 y1", "dx1 cos w 2700000", "dy1 sin y1 2700000", "il +- r 0 dx1", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "il it r ib", paths: [{ stroke: false, d: "M r b A w y1 cd4 cd4 L l y1 A w y1 cd2 cd4 Z" }, { fill: "none", d: "M r b A w y1 cd4 cd4 L l y1 A w y1 cd2 cd4" }] },
+  leftCircularArrow: { av: ["adj1 val 12500", "adj2 val -1142319", "adj3 val 1142319", "adj4 val 10800000", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "u22 abs u21", "minAng */ u22 -1 1", "u23 abs adj2", "a2 */ u23 -1 1", "aAng pin minAng a2 0", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "wtE sin rw1 stAng", "htE cos rh1 stAng", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "wtD sin rw2 stAng", "htD cos rh2 stAng", "dxD cat2 rw2 htD wtD", "dyD sat2 rh2 htD wtD", "xD +- hc dxD 0", "yD +- vc dyD 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng0 ?: ist0 ist0 ist1", "isw1 +- stAng 0 istAng0", "isw2 +- isw1 21600000 0", "iswAng0 ?: isw1 isw1 isw2", "istAng +- istAng0 iswAng0 0", "iswAng +- 0 0 iswAng0", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "sw0 +- en2 0 stAng", "sw1 +- sw0 0 21600000", "swAng ?: sw0 sw1 sw0", "stAng0 +- stAng swAng 0", "swAng0 +- 0 0 swAng", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "aI +- stAng cd4 0", "aA +- ptAng 0 cd4", "aB +- ptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xE yE L xD yD A rw2 rh2 istAng iswAng L xBp yBp L xA yA L xGp yGp L xF yF A rw1 rh1 stAng0 swAng0 Z" }] },
+  leftRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 50000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "x2 */ ss a2 100000", "x3 +- r 0 x2", "dy */ h a1 200000", "y1 +- vc 0 dy", "y2 +- vc dy 0", "dx1 */ y1 x2 hd2", "x1 +- x2 0 dx1", "x4 +- x3 dx1 0"], rect: "x1 y1 x4 y2", paths: [{ d: "M l vc L x2 t L x2 y1 L x3 y1 L x3 t L r vc L x3 b L x3 y2 L x2 y2 L x2 b Z" }] },
+  leftRightArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 48123"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 50000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss wd2", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "x1 */ ss a3 100000", "x4 +- r 0 x1", "dx2 */ w a4 200000", "x2 +- hc 0 dx2", "x3 +- hc dx2 0"], rect: "x2 t x3 b", paths: [{ d: "M l vc L x1 y1 L x1 y2 L x2 y2 L x2 t L x3 t L x3 y2 L x4 y2 L x4 y1 L r vc L x4 y4 L x4 y3 L x3 y3 L x3 b L x2 b L x2 y3 L x1 y3 L x1 y4 Z" }] },
+  leftRightCircularArrow: { av: ["adj1 val 12500", "adj2 val 1142319", "adj3 val 20457681", "adj4 val 11942319", "adj5 val 12500"], gd: ["a5 pin 0 adj5 25000", "maxAdj1 */ a5 2 1", "a1 pin 0 adj1 maxAdj1", "enAng pin 1 adj3 21599999", "stAng pin 0 adj4 21599999", "th */ ss a1 100000", "thh */ ss a5 100000", "th2 */ th 1 2", "rw1 +- wd2 th2 thh", "rh1 +- hd2 th2 thh", "rw2 +- rw1 0 th", "rh2 +- rh1 0 th", "rw3 +- rw2 th2 0", "rh3 +- rh2 th2 0", "wtH sin rw3 enAng", "htH cos rh3 enAng", "dxH cat2 rw3 htH wtH", "dyH sat2 rh3 htH wtH", "xH +- hc dxH 0", "yH +- vc dyH 0", "rI min rw2 rh2", "u1 */ dxH dxH 1", "u2 */ dyH dyH 1", "u3 */ rI rI 1", "u4 +- u1 0 u3", "u5 +- u2 0 u3", "u6 */ u4 u5 u1", "u7 */ u6 1 u2", "u8 +- 1 0 u7", "u9 sqrt u8", "u10 */ u4 1 dxH", "u11 */ u10 1 dyH", "u12 +/ 1 u9 u11", "u13 at2 1 u12", "u14 +- u13 21600000 0", "u15 ?: u13 u13 u14", "u16 +- u15 0 enAng", "u17 +- u16 21600000 0", "u18 ?: u16 u16 u17", "u19 +- u18 0 cd2", "u20 +- u18 0 21600000", "u21 ?: u19 u20 u18", "maxAng abs u21", "aAng pin 0 adj2 maxAng", "ptAng +- enAng aAng 0", "wtA sin rw3 ptAng", "htA cos rh3 ptAng", "dxA cat2 rw3 htA wtA", "dyA sat2 rh3 htA wtA", "xA +- hc dxA 0", "yA +- vc dyA 0", "dxG cos thh ptAng", "dyG sin thh ptAng", "xG +- xH dxG 0", "yG +- yH dyG 0", "dxB cos thh ptAng", "dyB sin thh ptAng", "xB +- xH 0 dxB 0", "yB +- yH 0 dyB 0", "sx1 +- xB 0 hc", "sy1 +- yB 0 vc", "sx2 +- xG 0 hc", "sy2 +- yG 0 vc", "rO min rw1 rh1", "x1O */ sx1 rO rw1", "y1O */ sy1 rO rh1", "x2O */ sx2 rO rw1", "y2O */ sy2 rO rh1", "dxO +- x2O 0 x1O", "dyO +- y2O 0 y1O", "dO mod dxO dyO 0", "q1 */ x1O y2O 1", "q2 */ x2O y1O 1", "DO +- q1 0 q2", "q3 */ rO rO 1", "q4 */ dO dO 1", "q5 */ q3 q4 1", "q6 */ DO DO 1", "q7 +- q5 0 q6", "q8 max q7 0", "sdelO sqrt q8", "ndyO */ dyO -1 1", "sdyO ?: ndyO -1 1", "q9 */ sdyO dxO 1", "q10 */ q9 sdelO 1", "q11 */ DO dyO 1", "dxF1 +/ q11 q10 q4", "q12 +- q11 0 q10", "dxF2 */ q12 1 q4", "adyO abs dyO", "q13 */ adyO sdelO 1", "q14 */ DO dxO -1", "dyF1 +/ q14 q13 q4", "q15 +- q14 0 q13", "dyF2 */ q15 1 q4", "q16 +- x2O 0 dxF1", "q17 +- x2O 0 dxF2", "q18 +- y2O 0 dyF1", "q19 +- y2O 0 dyF2", "q20 mod q16 q18 0", "q21 mod q17 q19 0", "q22 +- q21 0 q20", "dxF ?: q22 dxF1 dxF2", "dyF ?: q22 dyF1 dyF2", "sdxF */ dxF rw1 rO", "sdyF */ dyF rh1 rO", "xF +- hc sdxF 0", "yF +- vc sdyF 0", "x1I */ sx1 rI rw2", "y1I */ sy1 rI rh2", "x2I */ sx2 rI rw2", "y2I */ sy2 rI rh2", "dxI +- x2I 0 x1I", "dyI +- y2I 0 y1I", "dI mod dxI dyI 0", "v1 */ x1I y2I 1", "v2 */ x2I y1I 1", "DI +- v1 0 v2", "v3 */ rI rI 1", "v4 */ dI dI 1", "v5 */ v3 v4 1", "v6 */ DI DI 1", "v7 +- v5 0 v6", "v8 max v7 0", "sdelI sqrt v8", "v9 */ sdyO dxI 1", "v10 */ v9 sdelI 1", "v11 */ DI dyI 1", "dxC1 +/ v11 v10 v4", "v12 +- v11 0 v10", "dxC2 */ v12 1 v4", "adyI abs dyI", "v13 */ adyI sdelI 1", "v14 */ DI dxI -1", "dyC1 +/ v14 v13 v4", "v15 +- v14 0 v13", "dyC2 */ v15 1 v4", "v16 +- x1I 0 dxC1", "v17 +- x1I 0 dxC2", "v18 +- y1I 0 dyC1", "v19 +- y1I 0 dyC2", "v20 mod v16 v18 0", "v21 mod v17 v19 0", "v22 +- v21 0 v20", "dxC ?: v22 dxC1 dxC2", "dyC ?: v22 dyC1 dyC2", "sdxC */ dxC rw2 rI", "sdyC */ dyC rh2 rI", "xC +- hc sdxC 0", "yC +- vc sdyC 0", "wtI sin rw3 stAng", "htI cos rh3 stAng", "dxI cat2 rw3 htI wtI", "dyI sat2 rh3 htI wtI", "xI +- hc dxI 0", "yI +- vc dyI 0", "lptAng +- stAng 0 aAng", "wtL sin rw3 lptAng", "htL cos rh3 lptAng", "dxL cat2 rw3 htL wtL", "dyL sat2 rh3 htL wtL", "xL +- hc dxL 0", "yL +- vc dyL 0", "dxK cos thh lptAng", "dyK sin thh lptAng", "xK +- xI dxK 0", "yK +- yI dyK 0", "dxJ cos thh lptAng", "dyJ sin thh lptAng", "xJ +- xI 0 dxJ 0", "yJ +- yI 0 dyJ 0", "p1 +- xF 0 xC", "p2 +- yF 0 yC", "p3 mod p1 p2 0", "p4 */ p3 1 2", "p5 +- p4 0 thh", "xGp ?: p5 xF xG", "yGp ?: p5 yF yG", "xBp ?: p5 xC xB", "yBp ?: p5 yC yB", "en0 at2 sdxF sdyF", "en1 +- en0 21600000 0", "en2 ?: en0 en0 en1", "od0 +- en2 0 enAng", "od1 +- od0 21600000 0", "od2 ?: od0 od0 od1", "st0 +- stAng 0 od2", "st1 +- st0 21600000 0", "st2 ?: st0 st0 st1", "sw0 +- en2 0 st2", "sw1 +- sw0 21600000 0", "swAng ?: sw0 sw0 sw1", "ist0 at2 sdxC sdyC", "ist1 +- ist0 21600000 0", "istAng ?: ist0 ist0 ist1", "id0 +- istAng 0 enAng", "id1 +- id0 0 21600000", "id2 ?: id0 id1 id0", "ien0 +- stAng 0 id2", "ien1 +- ien0 0 21600000", "ien2 ?: ien1 ien1 ien0", "isw1 +- ien2 0 istAng", "isw2 +- isw1 0 21600000", "iswAng ?: isw1 isw2 isw1", "wtE sin rw1 st2", "htE cos rh1 st2", "dxE cat2 rw1 htE wtE", "dyE sat2 rh1 htE wtE", "xE +- hc dxE 0", "yE +- vc dyE 0", "wtD sin rw2 ien2", "htD cos rh2 ien2", "dxD cat2 rw2 htD wtD", "dyD sat2 rh2 htD wtD", "xD +- hc dxD 0", "yD +- vc dyD 0", "xKp ?: p5 xE xK", "yKp ?: p5 yE yK", "xJp ?: p5 xD xJ", "yJp ?: p5 yD yJ", "aL +- lptAng 0 cd4", "aA +- ptAng cd4 0", "aB +- ptAng cd2 0", "aJ +- lptAng cd2 0", "idx cos rw1 2700000", "idy sin rh1 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xL yL L xKp yKp L xE yE A rw1 rh1 st2 swAng L xGp yGp L xA yA L xBp yBp L xC yC A rw2 rh2 istAng iswAng L xJp yJp Z" }] },
+  leftRightRibbon: { av: ["adj1 val 50000", "adj2 val 50000", "adj3 val 16667"], gd: ["a3 pin 0 adj3 33333", "maxAdj1 +- 100000 0 a3", "a1 pin 0 adj1 maxAdj1", "w1 +- wd2 0 wd32", "maxAdj2 */ 100000 w1 ss", "a2 pin 0 adj2 maxAdj2", "x1 */ ss a2 100000", "x4 +- r 0 x1", "dy1 */ h a1 200000", "dy2 */ h a3 -200000", "ly1 +- vc dy2 dy1", "ry4 +- vc dy1 dy2", "ly2 +- ly1 dy1 0", "ry3 +- b 0 ly2", "ly4 */ ly2 2 1", "ry1 +- b 0 ly4", "ly3 +- ly4 0 ly1", "ry2 +- b 0 ly3", "hR */ a3 ss 400000", "x2 +- hc 0 wd32", "x3 +- hc wd32 0", "y1 +- ly1 hR 0", "y2 +- ry2 0 hR"], rect: "x1 ly1 x4 ry4", paths: [{ stroke: false, d: "M l ly2 L x1 t L x1 ly1 L hc ly1 A wd32 hR 3cd4 cd2 A wd32 hR 3cd4 -10800000 L x4 ry2 L x4 ry1 L r ry3 L x4 b L x4 ry4 L hc ry4 A wd32 hR cd4 cd4 L x2 ly3 L x1 ly3 L x1 ly4 Z" }, { fill: "darkenLess", stroke: false, d: "M x3 y1 A wd32 hR 0 cd4 A wd32 hR 3cd4 -10800000 L x3 ry2 Z" }, { fill: "none", d: "M l ly2 L x1 t L x1 ly1 L hc ly1 A wd32 hR 3cd4 cd2 A wd32 hR 3cd4 -10800000 L x4 ry2 L x4 ry1 L r ry3 L x4 b L x4 ry4 L hc ry4 A wd32 hR cd4 cd4 L x2 ly3 L x1 ly3 L x1 ly4 Z M x3 y1 L x3 ry2 M x2 y2 L x2 ly3" }] },
+  leftRightUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q1 +- 100000 0 maxAdj1", "maxAdj3 */ q1 1 2", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 100000", "x2 +- hc 0 dx2", "x5 +- hc dx2 0", "dx3 */ ss a1 200000", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x6 +- r 0 x1", "dy2 */ ss a2 50000", "y2 +- b 0 dy2", "y4 +- b 0 dx2", "y3 +- y4 0 dx3", "y5 +- y4 dx3 0", "il */ dx3 x1 dx2", "ir +- r 0 il"], rect: "il y3 ir y5", paths: [{ d: "M l y4 L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L hc t L x5 x1 L x4 x1 L x4 y3 L x6 y3 L x6 y2 L r y4 L x6 b L x6 y5 L x1 y5 L x1 b Z" }] },
+  leftUpArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 +- 100000 0 maxAdj1", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 50000", "x2 +- r 0 dx2", "y2 +- b 0 dx2", "dx4 */ ss a2 100000", "x4 +- r 0 dx4", "y4 +- b 0 dx4", "dx3 */ ss a1 200000", "x3 +- x4 0 dx3", "x5 +- x4 dx3 0", "y3 +- y4 0 dx3", "y5 +- y4 dx3 0", "il */ dx3 x1 dx4", "cx1 +/ x1 x5 2", "cy1 +/ x1 y5 2"], rect: "il y3 x4 y5", paths: [{ d: "M l y4 L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L x4 t L r x1 L x5 x1 L x5 y5 L x1 y5 L x1 b Z" }] },
+  lightningBolt: { av: [], gd: ["x1 */ w 5022 21600", "x3 */ w 8472 21600", "x4 */ w 8757 21600", "x5 */ w 10012 21600", "x8 */ w 12860 21600", "x9 */ w 13917 21600", "x11 */ w 16577 21600", "y1 */ h 3890 21600", "y2 */ h 6080 21600", "y4 */ h 7437 21600", "y6 */ h 9705 21600", "y7 */ h 12007 21600", "y10 */ h 14277 21600", "y11 */ h 14915 21600"], rect: "x4 y4 x9 y10", paths: [{ w: 21600, h: 21600, d: "M 8472 0 L 12860 6080 L 11050 6797 L 16577 12007 L 14767 12877 L 21600 21600 L 10012 14915 L 12222 13987 L 5022 9705 L 7602 8382 L 0 3890 Z" }] },
+  lineInv: { av: [], gd: [], paths: [{ d: "M l b L r t" }] },
+  mathDivide: { av: ["adj1 val 23520", "adj2 val 5880", "adj3 val 11760"], gd: ["a1 pin 1000 adj1 36745", "ma1 +- 0 0 a1", "ma3h +/ 73490 ma1 4", "ma3w */ 36745 w h", "maxAdj3 min ma3h ma3w", "a3 pin 1000 adj3 maxAdj3", "m4a3 */ -4 a3 1", "maxAdj2 +- 73490 m4a3 a1", "a2 pin 0 adj2 maxAdj2", "dy1 */ h a1 200000", "yg */ h a2 100000", "rad */ h a3 100000", "dx1 */ w 73490 200000", "y3 +- vc 0 dy1", "y4 +- vc dy1 0", "a +- yg rad 0", "y2 +- y3 0 a", "y1 +- y2 0 rad", "y5 +- b 0 y1", "x1 +- hc 0 dx1", "x3 +- hc dx1 0", "x2 +- hc 0 rad"], rect: "x1 y3 x3 y4", paths: [{ d: "M hc y1 A rad rad 3cd4 21600000 Z M hc y5 A rad rad cd4 21600000 Z M x1 y3 L x3 y3 L x3 y4 L x1 y4 Z" }] },
+  mathEqual: { av: ["adj1 val 23520", "adj2 val 11760"], gd: ["a1 pin 0 adj1 36745", "2a1 */ a1 2 1", "mAdj2 +- 100000 0 2a1", "a2 pin 0 adj2 mAdj2", "dy1 */ h a1 100000", "dy2 */ h a2 200000", "dx1 */ w 73490 200000", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "yC1 +/ y1 y2 2", "yC2 +/ y3 y4 2"], rect: "x1 y1 x2 y4", paths: [{ d: "M x1 y1 L x2 y1 L x2 y2 L x1 y2 Z M x1 y3 L x2 y3 L x2 y4 L x1 y4 Z" }] },
+  mathMinus: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 100000", "dy1 */ h a1 200000", "dx1 */ w 73490 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "x1 +- hc 0 dx1", "x2 +- hc dx1 0"], rect: "x1 y1 x2 y2", paths: [{ d: "M x1 y1 L x2 y1 L x2 y2 L x1 y2 Z" }] },
+  mathMultiply: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 51965", "th */ ss a1 100000", "a at2 w h", "sa sin 1 a", "ca cos 1 a", "ta tan 1 a", "dl mod w h 0", "rw */ dl 51965 100000", "lM +- dl 0 rw", "xM */ ca lM 2", "yM */ sa lM 2", "dxAM */ sa th 2", "dyAM */ ca th 2", "xA +- xM 0 dxAM", "yA +- yM dyAM 0", "xB +- xM dxAM 0", "yB +- yM 0 dyAM", "xBC +- hc 0 xB", "yBC */ xBC ta 1", "yC +- yBC yB 0", "xD +- r 0 xB", "xE +- r 0 xA", "yFE +- vc 0 yA", "xFE */ yFE 1 ta", "xF +- xE 0 xFE", "xL +- xA xFE 0", "yG +- b 0 yA", "yH +- b 0 yB", "yI +- b 0 yC", "xC2 +- r 0 xM", "yC3 +- b 0 yM"], rect: "xA yB xE yH", paths: [{ d: "M xA yA L xB yB L hc yC L xD yB L xE yA L xF vc L xE yG L xD yH L hc yI L xB yH L xA yG L xL vc Z" }] },
+  mathNotEqual: { av: ["adj1 val 23520", "adj2 val 6600000", "adj3 val 11760"], gd: ["a1 pin 0 adj1 50000", "crAng pin 4200000 adj2 6600000", "2a1 */ a1 2 1", "maxAdj3 +- 100000 0 2a1", "a3 pin 0 adj3 maxAdj3", "dy1 */ h a1 100000", "dy2 */ h a3 200000", "dx1 */ w 73490 200000", "x1 +- hc 0 dx1", "x8 +- hc dx1 0", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0", "cadj2 +- crAng 0 cd4", "xadj2 tan hd2 cadj2", "len mod xadj2 hd2 0", "bhw */ len dy1 hd2", "bhw2 */ bhw 1 2", "x7 +- hc xadj2 bhw2", "dx67 */ xadj2 y1 hd2", "x6 +- x7 0 dx67", "dx57 */ xadj2 y2 hd2", "x5 +- x7 0 dx57", "dx47 */ xadj2 y3 hd2", "x4 +- x7 0 dx47", "dx37 */ xadj2 y4 hd2", "x3 +- x7 0 dx37", "dx27 */ xadj2 2 1", "x2 +- x7 0 dx27", "rx7 +- x7 bhw 0", "rx6 +- x6 bhw 0", "rx5 +- x5 bhw 0", "rx4 +- x4 bhw 0", "rx3 +- x3 bhw 0", "rx2 +- x2 bhw 0", "dx7 */ dy1 hd2 len", "rxt +- x7 dx7 0", "lxt +- rx7 0 dx7", "rx ?: cadj2 rxt rx7", "lx ?: cadj2 x7 lxt", "dy3 */ dy1 xadj2 len", "dy4 +- 0 0 dy3", "ry ?: cadj2 dy3 t", "ly ?: cadj2 t dy4", "dlx +- w 0 rx", "drx +- w 0 lx", "dly +- h 0 ry", "dry +- h 0 ly", "xC1 +/ rx lx 2", "xC2 +/ drx dlx 2", "yC1 +/ ry ly 2", "yC2 +/ y1 y2 2", "yC3 +/ y3 y4 2", "yC4 +/ dry dly 2"], rect: "x1 y1 x8 y4", paths: [{ d: "M x1 y1 L x6 y1 L lx ly L rx ry L rx6 y1 L x8 y1 L x8 y2 L rx5 y2 L rx4 y3 L x8 y3 L x8 y4 L rx3 y4 L drx dry L dlx dly L x3 y4 L x1 y4 L x1 y3 L x4 y3 L x5 y2 L x1 y2 Z" }] },
+  mathPlus: { av: ["adj1 val 23520"], gd: ["a1 pin 0 adj1 73490", "dx1 */ w 73490 200000", "dy1 */ h 73490 200000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dx2", "y3 +- vc dx2 0", "y4 +- vc dy1 0"], rect: "x1 y2 x4 y3", paths: [{ d: "M x1 y2 L x2 y2 L x2 y1 L x3 y1 L x3 y2 L x4 y2 L x4 y3 L x3 y3 L x3 y4 L x2 y4 L x2 y3 L x1 y3 Z" }] },
+  moon: { av: ["adj val 50000"], gd: ["a pin 0 adj 87500", "g0 */ ss a 100000", "g0w */ g0 w ss", "g1 +- ss 0 g0", "g2 */ g0 g0 g1", "g3 */ ss ss g1", "g4 */ g3 2 1", "g5 +- g4 0 g2", "g6 +- g5 0 g0", "g6w */ g6 w ss", "g7 */ g5 1 2", "g8 +- g7 0 g0", "dy1 */ g8 hd2 ss", "g10h +- vc 0 dy1", "g11h +- vc dy1 0", "g12 */ g0 9598 32768", "g12w */ g12 w ss", "g13 +- ss 0 g12", "q1 */ ss ss 1", "q2 */ g13 g13 1", "q3 +- q1 0 q2", "q4 sqrt q3", "dy4 */ q4 hd2 ss", "g15h +- vc 0 dy4", "g16h +- vc dy4 0", "g17w +- g6w 0 g0w", "g18w */ g17w 1 2", "dx2p +- g0w g18w w", "dx2 */ dx2p -1 1", "dy2 */ hd2 -1 1", "stAng1 at2 dx2 dy2", "enAngp1 at2 dx2 hd2", "enAng1 +- enAngp1 0 21600000", "swAng1 +- enAng1 0 stAng1"], rect: "g12w g15h g0w g16h", paths: [{ d: "M r b A w hd2 cd4 cd2 A g18w dy1 stAng1 swAng1 Z" }] },
+  noSmoking: { av: ["adj val 18750"], gd: ["a pin 0 adj 50000", "dr */ ss a 100000", "iwd2 +- wd2 0 dr", "ihd2 +- hd2 0 dr", "ang at2 w h", "ct cos ihd2 ang", "st sin iwd2 ang", "m mod ct st 0", "n */ iwd2 ihd2 m", "drd2 */ dr 1 2", "dang at2 n drd2", "2dang */ dang 2 1", "swAng +- -10800000 2dang 0", "t3 at2 w h", "stAng1 +- t3 0 dang", "stAng2 +- stAng1 0 cd2", "ct1 cos ihd2 stAng1", "st1 sin iwd2 stAng1", "m1 mod ct1 st1 0", "n1 */ iwd2 ihd2 m1", "dx1 cos n1 stAng1", "dy1 sin n1 stAng1", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "x2 +- hc 0 dx1", "y2 +- vc 0 dy1", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 A wd2 hd2 3cd4 cd4 A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z M x1 y1 A iwd2 ihd2 stAng1 swAng Z M x2 y2 A iwd2 ihd2 stAng2 swAng Z" }] },
+  nonIsoscelesTrapezoid: { av: ["adj1 val 25000", "adj2 val 25000"], gd: ["maxAdj */ 50000 w ss", "a1 pin 0 adj1 maxAdj", "a2 pin 0 adj2 maxAdj", "x1 */ ss a1 200000", "x2 */ ss a1 100000", "dx3 */ ss a2 100000", "x3 +- r 0 dx3", "x4 +/ r x3 2", "il */ wd3 a1 maxAdj", "adjm max a1 a2", "it */ hd3 adjm maxAdj", "irt */ wd3 a2 maxAdj", "ir +- r 0 irt"], rect: "il it ir b", paths: [{ d: "M l b L x2 t L x3 t L r b Z" }] },
+  notchedRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx2 */ ss a2 100000", "x2 +- r 0 dx2", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "x1 */ dy1 dx2 hd2", "x3 +- r 0 x1"], rect: "x1 y1 x3 y2", paths: [{ d: "M l y1 L x2 y1 L x2 t L r vc L x2 b L x2 y2 L l y2 L x1 vc Z" }] },
+  octagon: { av: ["adj val 29289"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 1 2", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 L x1 t L x2 t L r x1 L r y2 L x2 b L x1 b L l y2 Z" }] },
+  parallelogram: { av: ["adj val 25000"], gd: ["maxAdj */ 100000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 200000", "x2 */ ss a 100000", "x6 +- r 0 x1", "x5 +- r 0 x2", "x3 */ x5 1 2", "x4 +- r 0 x3", "il */ wd2 a maxAdj", "q1 */ 5 a maxAdj", "q2 +/ 1 q1 12", "il */ q2 w 1", "it */ q2 h 1", "ir +- r 0 il", "ib +- b 0 it", "q3 */ h hc x2", "y1 pin 0 q3 h", "y2 +- b 0 y1"], rect: "il it ir ib", paths: [{ d: "M l b L x2 t L r t L x5 b Z" }] },
+  pentagon: { av: ["hf val 105146", "vf val 110557"], gd: ["swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 cos swd2 1080000", "dx2 cos swd2 18360000", "dy1 sin shd2 1080000", "dy2 sin shd2 18360000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc 0 dy2", "it */ y1 dx2 dx1"], rect: "x2 it x3 y2", paths: [{ d: "M x1 y1 L hc t L x4 y1 L x3 y2 L x2 y2 Z" }] },
+  pie: { av: ["adj1 val 0", "adj2 val 16200000"], gd: ["stAng pin 0 adj1 21599999", "enAng pin 0 adj2 21599999", "sw1 +- enAng 0 stAng", "sw2 +- sw1 21600000 0", "swAng ?: sw1 sw1 sw2", "wt1 sin wd2 stAng", "ht1 cos hd2 stAng", "dx1 cat2 wd2 ht1 wt1", "dy1 sat2 hd2 ht1 wt1", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "wt2 sin wd2 enAng", "ht2 cos hd2 enAng", "dx2 cat2 wd2 ht2 wt2", "dy2 sat2 hd2 ht2 wt2", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M x1 y1 A wd2 hd2 stAng swAng L hc vc Z" }] },
+  pieWedge: { av: [], gd: ["g1 cos w 13500000", "g2 sin h 13500000", "x1 +- r g1 0", "y1 +- b g2 0"], rect: "x1 y1 r b", paths: [{ d: "M l b A w h cd2 cd4 L r b Z" }] },
+  plaque: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 70711 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 A x1 x1 cd4 -5400000 L x2 t A x1 x1 cd2 -5400000 L r y2 A x1 x1 3cd4 -5400000 L x1 b A x1 x1 0 -5400000 Z" }] },
+  plaqueTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t A dx dx 0 cd4 Z" }, { d: "M l y1 A dx dx 3cd4 cd4 L l b Z" }, { d: "M r t L r dx A dx dx cd4 cd4 Z" }, { d: "M x1 b A dx dx cd2 cd4 L r b Z" }] },
+  plus: { av: ["adj val 25000"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "d +- w 0 h", "il ?: d l x1", "ir ?: d r x2", "it ?: d x1 t", "ib ?: d y2 b"], rect: "il it ir ib", paths: [{ d: "M l x1 L x1 x1 L x1 t L x2 t L x2 x1 L r x1 L r y2 L x2 y2 L x2 b L x1 b L x1 y2 L l y2 Z" }] },
+  quadArrow: { av: ["adj1 val 22500", "adj2 val 22500", "adj3 val 22500"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q1 +- 100000 0 maxAdj1", "maxAdj3 */ q1 1 2", "a3 pin 0 adj3 maxAdj3", "x1 */ ss a3 100000", "dx2 */ ss a2 100000", "x2 +- hc 0 dx2", "x5 +- hc dx2 0", "dx3 */ ss a1 200000", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x6 +- r 0 x1", "y2 +- vc 0 dx2", "y5 +- vc dx2 0", "y3 +- vc 0 dx3", "y4 +- vc dx3 0", "y6 +- b 0 x1", "il */ dx3 x1 dx2", "ir +- r 0 il"], rect: "il y3 ir y4", paths: [{ d: "M l vc L x1 y2 L x1 y3 L x3 y3 L x3 x1 L x2 x1 L hc t L x5 x1 L x4 x1 L x4 y3 L x6 y3 L x6 y2 L r vc L x6 y5 L x6 y4 L x4 y4 L x4 y6 L x5 y6 L hc b L x2 y6 L x3 y6 L x3 y4 L x1 y4 L x1 y5 Z" }] },
+  quadArrowCallout: { av: ["adj1 val 18515", "adj2 val 18515", "adj3 val 18515", "adj4 val 48123"], gd: ["a2 pin 0 adj2 50000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 +- 50000 0 a2", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 2 1", "maxAdj4 +- 100000 0 q2", "a4 pin a1 adj4 maxAdj4", "dx2 */ ss a2 100000", "dx3 */ ss a1 200000", "ah */ ss a3 100000", "dx1 */ w a4 200000", "dy1 */ h a4 200000", "x8 +- r 0 ah", "x2 +- hc 0 dx1", "x7 +- hc dx1 0", "x3 +- hc 0 dx2", "x6 +- hc dx2 0", "x4 +- hc 0 dx3", "x5 +- hc dx3 0", "y8 +- b 0 ah", "y2 +- vc 0 dy1", "y7 +- vc dy1 0", "y3 +- vc 0 dx2", "y6 +- vc dx2 0", "y4 +- vc 0 dx3", "y5 +- vc dx3 0"], rect: "x2 y2 x7 y7", paths: [{ d: "M l vc L ah y3 L ah y4 L x2 y4 L x2 y2 L x4 y2 L x4 ah L x3 ah L hc t L x6 ah L x5 ah L x5 y2 L x7 y2 L x7 y4 L x8 y4 L x8 y3 L r vc L x8 y6 L x8 y5 L x7 y5 L x7 y7 L x5 y7 L x5 y8 L x6 y8 L hc b L x3 y8 L x4 y8 L x4 y7 L x2 y7 L x2 y5 L ah y5 L ah y6 Z" }] },
+  rect: { av: [], gd: [], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }] },
+  ribbon: { av: ["adj1 val 16667", "adj2 val 50000"], gd: ["a1 pin 0 adj1 33333", "a2 pin 25000 adj2 75000", "x10 +- r 0 wd8", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x9 +- hc dx2 0", "x3 +- x2 wd32 0", "x8 +- x9 0 wd32", "x5 +- x2 wd8 0", "x6 +- x9 0 wd8", "x4 +- x5 0 wd32", "x7 +- x6 wd32 0", "y1 */ h a1 200000", "y2 */ h a1 100000", "y4 +- b 0 y2", "y3 */ y4 1 2", "hR */ h a1 400000", "y5 +- b 0 hR", "y6 +- y2 0 hR"], rect: "x2 y2 x9 b", paths: [{ stroke: false, d: "M l t L x4 t A wd32 hR 3cd4 cd2 L x3 y1 A wd32 hR 3cd4 -10800000 L x8 y2 A wd32 hR cd4 -10800000 L x7 y1 A wd32 hR cd4 cd2 L r t L x10 y3 L r y4 L x9 y4 L x9 y5 A wd32 hR 0 cd4 L x3 b A wd32 hR cd4 cd4 L x2 y4 L l y4 L wd8 y3 Z" }, { fill: "darkenLess", stroke: false, d: "M x5 hR A wd32 hR 0 cd4 L x3 y1 A wd32 hR 3cd4 -10800000 L x5 y2 Z M x6 hR A wd32 hR cd2 -5400000 L x8 y1 A wd32 hR 3cd4 cd2 L x6 y2 Z" }, { fill: "none", d: "M l t L x4 t A wd32 hR 3cd4 cd2 L x3 y1 A wd32 hR 3cd4 -10800000 L x8 y2 A wd32 hR cd4 -10800000 L x7 y1 A wd32 hR cd4 cd2 L r t L x10 y3 L r y4 L x9 y4 L x9 y5 A wd32 hR 0 cd4 L x3 b A wd32 hR cd4 cd4 L x2 y4 L l y4 L wd8 y3 Z M x5 hR L x5 y2 M x6 y2 L x6 hR M x2 y4 L x2 y6 M x9 y6 L x9 y4" }] },
+  ribbon2: { av: ["adj1 val 16667", "adj2 val 50000"], gd: ["a1 pin 0 adj1 33333", "a2 pin 25000 adj2 75000", "x10 +- r 0 wd8", "dx2 */ w a2 200000", "x2 +- hc 0 dx2", "x9 +- hc dx2 0", "x3 +- x2 wd32 0", "x8 +- x9 0 wd32", "x5 +- x2 wd8 0", "x6 +- x9 0 wd8", "x4 +- x5 0 wd32", "x7 +- x6 wd32 0", "dy1 */ h a1 200000", "y1 +- b 0 dy1", "dy2 */ h a1 100000", "y2 +- b 0 dy2", "y4 +- t dy2 0", "y3 +/ y4 b 2", "hR */ h a1 400000", "y6 +- b 0 hR", "y7 +- y1 0 hR"], rect: "x2 t x9 y2", paths: [{ stroke: false, d: "M l b L x4 b A wd32 hR cd4 -10800000 L x3 y1 A wd32 hR cd4 cd2 L x8 y2 A wd32 hR 3cd4 cd2 L x7 y1 A wd32 hR 3cd4 -10800000 L r b L x10 y3 L r y4 L x9 y4 L x9 hR A wd32 hR 0 -5400000 L x3 t A wd32 hR 3cd4 -5400000 L x2 y4 L l y4 L wd8 y3 Z" }, { fill: "darkenLess", stroke: false, d: "M x5 y6 A wd32 hR 0 -5400000 L x3 y1 A wd32 hR cd4 cd2 L x5 y2 Z M x6 y6 A wd32 hR cd2 cd4 L x8 y1 A wd32 hR cd4 -10800000 L x6 y2 Z" }, { fill: "none", d: "M l b L wd8 y3 L l y4 L x2 y4 L x2 hR A wd32 hR cd2 cd4 L x8 t A wd32 hR 3cd4 cd4 L x9 y4 L x9 y4 L r y4 L x10 y3 L r b L x7 b A wd32 hR cd4 cd2 L x8 y1 A wd32 hR cd4 -10800000 L x3 y2 A wd32 hR 3cd4 -10800000 L x4 y1 A wd32 hR 3cd4 cd2 Z M x5 y2 L x5 y6 M x6 y6 L x6 y2 M x2 y7 L x2 y4 M x9 y4 L x9 y7" }] },
+  rightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dx1 */ ss a2 100000", "x1 +- r 0 dx1", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx2 */ y1 dx1 hd2", "x2 +- x1 dx2 0"], rect: "l y1 x2 y2", paths: [{ d: "M l y1 L x1 y1 L x1 t L r vc L x1 b L x1 y2 L l y2 Z" }] },
+  rightArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 h ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 w ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss w", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dy1 */ ss a2 100000", "dy2 */ ss a1 200000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "dx3 */ ss a3 100000", "x3 +- r 0 dx3", "x2 */ w a4 100000", "x1 */ x2 1 2"], rect: "l t x2 b", paths: [{ d: "M l t L x2 t L x2 y2 L x3 y2 L x3 y1 L r vc L x3 y4 L x3 y3 L x2 y3 L x2 b L l b Z" }] },
+  rightBrace: { av: ["adj1 val 8333", "adj2 val 50000"], gd: ["a2 pin 0 adj2 100000", "q1 +- 100000 0 a2", "q2 min q1 a2", "q3 */ q2 1 2", "maxAdj1 */ q3 h ss", "a1 pin 0 adj1 maxAdj1", "y1 */ ss a1 100000", "y3 */ h a2 100000", "y2 +- y3 0 y1", "y4 +- b 0 y1", "dx1 cos wd2 2700000", "dy1 sin y1 2700000", "ir +- l dx1 0", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "l it ir ib", paths: [{ stroke: false, d: "M l t A wd2 y1 3cd4 cd4 L hc y2 A wd2 y1 cd2 -5400000 A wd2 y1 3cd4 -5400000 L hc y4 A wd2 y1 0 cd4 Z" }, { fill: "none", d: "M l t A wd2 y1 3cd4 cd4 L hc y2 A wd2 y1 cd2 -5400000 A wd2 y1 3cd4 -5400000 L hc y4 A wd2 y1 0 cd4" }] },
+  rightBracket: { av: ["adj val 8333"], gd: ["maxAdj */ 50000 h ss", "a pin 0 adj maxAdj", "y1 */ ss a 100000", "y2 +- b 0 y1", "dx1 cos w 2700000", "dy1 sin y1 2700000", "ir +- l dx1 0", "it +- y1 0 dy1", "ib +- b dy1 y1"], rect: "l it ir ib", paths: [{ stroke: false, d: "M l t A w y1 3cd4 cd4 L r y2 A w y1 0 cd4 Z" }, { fill: "none", d: "M l t A w y1 3cd4 cd4 L r y2 A w y1 0 cd4" }] },
+  round1Rect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "idx */ dx1 29289 100000", "ir +- r 0 idx"], rect: "l t ir b", paths: [{ d: "M l t L x1 t A dx1 dx1 3cd4 cd4 L r b L l b Z" }] },
+  round2DiagRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "x1 */ ss a1 100000", "y1 +- b 0 x1", "a */ ss a2 100000", "x2 +- r 0 a", "y2 +- b 0 a", "dx1 */ x1 29289 100000", "dx2 */ a 29289 100000", "d +- dx1 0 dx2", "dx ?: d dx1 dx2", "ir +- r 0 dx", "ib +- b 0 dx"], rect: "dx dx ir ib", paths: [{ d: "M x1 t L x2 t A a a 3cd4 cd4 L r y1 A x1 x1 0 cd4 L a b A a a cd4 cd4 L l x1 A x1 x1 cd2 cd4 Z" }] },
+  round2SameRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "tx1 */ ss a1 100000", "tx2 +- r 0 tx1", "bx1 */ ss a2 100000", "bx2 +- r 0 bx1", "by1 +- b 0 bx1", "d +- tx1 0 bx1", "tdx */ tx1 29289 100000", "bdx */ bx1 29289 100000", "il ?: d tdx bdx", "ir +- r 0 il", "ib +- b 0 bdx"], rect: "il tdx ir ib", paths: [{ d: "M tx1 t L tx2 t A tx1 tx1 3cd4 cd4 L r by1 A bx1 bx1 0 cd4 L bx1 b A bx1 bx1 cd4 cd4 L l tx1 A tx1 tx1 cd2 cd4 Z" }] },
+  roundRect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "x1 */ ss a 100000", "x2 +- r 0 x1", "y2 +- b 0 x1", "il */ x1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l x1 A x1 x1 cd2 cd4 L x2 t A x1 x1 3cd4 cd4 L r y2 A x1 x1 0 cd4 L x1 b A x1 x1 cd4 cd4 Z" }] },
+  rtTriangle: { av: [], gd: ["it */ h 7 12", "ir */ w 7 12", "ib */ h 11 12"], rect: "wd12 it ir ib", paths: [{ d: "M l b L l t L r b Z" }] },
+  smileyFace: { av: ["adj val 4653"], gd: ["a pin -4653 adj 4653", "x1 */ w 4969 21699", "x2 */ w 6215 21600", "x3 */ w 13135 21600", "x4 */ w 16640 21600", "y1 */ h 7570 21600", "y3 */ h 16515 21600", "dy2 */ h a 100000", "y2 +- y3 0 dy2", "y4 +- y3 dy2 0", "dy3 */ h a 50000", "y5 +- y4 dy3 0", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0", "wR */ w 1125 21600", "hR */ h 1125 21600"], rect: "il it ir ib", paths: [{ stroke: false, d: "M l vc A wd2 hd2 cd2 21600000 Z" }, { fill: "darkenLess", d: "M x2 y1 A wR hR cd2 21600000 M x3 y1 A wR hR cd2 21600000" }, { fill: "none", d: "M x1 y2 Q hc y5 x4 y2" }, { fill: "none", d: "M l vc A wd2 hd2 cd2 21600000 Z" }] },
+  snip1Rect: { av: ["adj val 16667"], gd: ["a pin 0 adj 50000", "dx1 */ ss a 100000", "x1 +- r 0 dx1", "it */ dx1 1 2", "ir +/ x1 r 2"], rect: "l it ir b", paths: [{ d: "M l t L x1 t L r dx1 L r b L l b Z" }] },
+  snip2DiagRect: { av: ["adj1 val 0", "adj2 val 16667"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "lx1 */ ss a1 100000", "lx2 +- r 0 lx1", "ly1 +- b 0 lx1", "rx1 */ ss a2 100000", "rx2 +- r 0 rx1", "ry1 +- b 0 rx1", "d +- lx1 0 rx1", "dx ?: d lx1 rx1", "il */ dx 1 2", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M lx1 t L rx2 t L r rx1 L r ly1 L lx2 b L rx1 b L l ry1 L l lx1 Z" }] },
+  snip2SameRect: { av: ["adj1 val 16667", "adj2 val 0"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "tx1 */ ss a1 100000", "tx2 +- r 0 tx1", "bx1 */ ss a2 100000", "bx2 +- r 0 bx1", "by1 +- b 0 bx1", "d +- tx1 0 bx1", "dx ?: d tx1 bx1", "il */ dx 1 2", "ir +- r 0 il", "it */ tx1 1 2", "ib +/ by1 b 2"], rect: "il it ir ib", paths: [{ d: "M tx1 t L tx2 t L r tx1 L r by1 L bx2 b L bx1 b L l by1 L l tx1 Z" }] },
+  snipRoundRect: { av: ["adj1 val 16667", "adj2 val 16667"], gd: ["a1 pin 0 adj1 50000", "a2 pin 0 adj2 50000", "x1 */ ss a1 100000", "dx2 */ ss a2 100000", "x2 +- r 0 dx2", "il */ x1 29289 100000", "ir +/ x2 r 2"], rect: "il il ir b", paths: [{ d: "M x1 t L x2 t L r dx2 L r b L l b L l x1 A x1 x1 cd2 cd4 Z" }] },
+  squareTabs: { av: [], gd: ["md mod w h 0", "dx */ 1 md 20", "y1 +- 0 b dx", "x1 +- 0 r dx"], rect: "dx dx x1 y1", paths: [{ d: "M l t L dx t L dx dx L l dx Z" }, { d: "M l y1 L dx y1 L dx b L l b Z" }, { d: "M x1 t L r t L r dx L x1 dx Z" }, { d: "M x1 y1 L r y1 L r b L x1 b Z" }] },
+  star10: { av: ["adj val 42533", "hf val 105146"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "dx1 */ swd2 95106 100000", "dx2 */ swd2 58779 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "dy1 */ hd2 80902 100000", "dy2 */ hd2 30902 100000", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc dy2 0", "y4 +- vc dy1 0", "iwd2 */ swd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 80902 100000", "sdx2 */ iwd2 30902 100000", "sdy1 */ ihd2 95106 100000", "sdy2 */ ihd2 58779 100000", "sx1 +- hc 0 iwd2", "sx2 +- hc 0 sdx1", "sx3 +- hc 0 sdx2", "sx4 +- hc sdx2 0", "sx5 +- hc sdx1 0", "sx6 +- hc iwd2 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc sdy2 0", "sy4 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx2 sy2 sx5 sy3", paths: [{ d: "M x1 y2 L sx2 sy2 L x2 y1 L sx3 sy1 L hc t L sx4 sy1 L x3 y1 L sx5 sy2 L x4 y2 L sx6 vc L x4 y3 L sx5 sy3 L x3 y4 L sx4 sy4 L hc b L sx3 sy4 L x2 y4 L sx2 sy3 L x1 y3 L sx1 vc Z" }] },
+  star12: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 1800000", "dy1 sin hd2 3600000", "x1 +- hc 0 dx1", "x3 */ w 3 4", "x4 +- hc dx1 0", "y1 +- vc 0 dy1", "y3 */ h 3 4", "y4 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 cos iwd2 900000", "sdx2 cos iwd2 2700000", "sdx3 cos iwd2 4500000", "sdy1 sin ihd2 4500000", "sdy2 sin ihd2 2700000", "sdy3 sin ihd2 900000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc sdx3 0", "sx5 +- hc sdx2 0", "sx6 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc sdy3 0", "sy5 +- vc sdy2 0", "sy6 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx2 sy2 sx5 sy5", paths: [{ d: "M l vc L sx1 sy3 L x1 hd4 L sx2 sy2 L wd4 y1 L sx3 sy1 L hc t L sx4 sy1 L x3 y1 L sx5 sy2 L x4 hd4 L sx6 sy3 L r vc L sx6 sy4 L x4 y3 L sx5 sy5 L x3 y4 L sx4 sy6 L hc b L sx3 sy6 L wd4 y4 L sx2 sy5 L x1 y3 L sx1 sy4 Z" }] },
+  star16: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 */ wd2 92388 100000", "dx2 */ wd2 70711 100000", "dx3 */ wd2 38268 100000", "dy1 */ hd2 92388 100000", "dy2 */ hd2 70711 100000", "dy3 */ hd2 38268 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc dy3 0", "y5 +- vc dy2 0", "y6 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 98079 100000", "sdx2 */ iwd2 83147 100000", "sdx3 */ iwd2 55557 100000", "sdx4 */ iwd2 19509 100000", "sdy1 */ ihd2 98079 100000", "sdy2 */ ihd2 83147 100000", "sdy3 */ ihd2 55557 100000", "sdy4 */ ihd2 19509 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc sdx4 0", "sx6 +- hc sdx3 0", "sx7 +- hc sdx2 0", "sx8 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc sdy4 0", "sy6 +- vc sdy3 0", "sy7 +- vc sdy2 0", "sy8 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy4 L x1 y3 L sx2 sy3 L x2 y2 L sx3 sy2 L x3 y1 L sx4 sy1 L hc t L sx5 sy1 L x4 y1 L sx6 sy2 L x5 y2 L sx7 sy3 L x6 y3 L sx8 sy4 L r vc L sx8 sy5 L x6 y4 L sx7 sy6 L x5 y5 L sx6 sy7 L x4 y6 L sx5 sy8 L hc b L sx4 sy8 L x3 y6 L sx3 sy7 L x2 y5 L sx2 sy6 L x1 y4 L sx1 sy5 Z" }] },
+  star24: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 900000", "dx2 cos wd2 1800000", "dx3 cos wd2 2700000", "dx4 val wd4", "dx5 cos wd2 4500000", "dy1 sin hd2 4500000", "dy2 sin hd2 3600000", "dy3 sin hd2 2700000", "dy4 val hd4", "dy5 sin hd2 900000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc 0 dx4", "x5 +- hc 0 dx5", "x6 +- hc dx5 0", "x7 +- hc dx4 0", "x8 +- hc dx3 0", "x9 +- hc dx2 0", "x10 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc 0 dy4", "y5 +- vc 0 dy5", "y6 +- vc dy5 0", "y7 +- vc dy4 0", "y8 +- vc dy3 0", "y9 +- vc dy2 0", "y10 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 99144 100000", "sdx2 */ iwd2 92388 100000", "sdx3 */ iwd2 79335 100000", "sdx4 */ iwd2 60876 100000", "sdx5 */ iwd2 38268 100000", "sdx6 */ iwd2 13053 100000", "sdy1 */ ihd2 99144 100000", "sdy2 */ ihd2 92388 100000", "sdy3 */ ihd2 79335 100000", "sdy4 */ ihd2 60876 100000", "sdy5 */ ihd2 38268 100000", "sdy6 */ ihd2 13053 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc 0 sdx5", "sx6 +- hc 0 sdx6", "sx7 +- hc sdx6 0", "sx8 +- hc sdx5 0", "sx9 +- hc sdx4 0", "sx10 +- hc sdx3 0", "sx11 +- hc sdx2 0", "sx12 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc 0 sdy5", "sy6 +- vc 0 sdy6", "sy7 +- vc sdy6 0", "sy8 +- vc sdy5 0", "sy9 +- vc sdy4 0", "sy10 +- vc sdy3 0", "sy11 +- vc sdy2 0", "sy12 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy6 L x1 y5 L sx2 sy5 L x2 y4 L sx3 sy4 L x3 y3 L sx4 sy3 L x4 y2 L sx5 sy2 L x5 y1 L sx6 sy1 L hc t L sx7 sy1 L x6 y1 L sx8 sy2 L x7 y2 L sx9 sy3 L x8 y3 L sx10 sy4 L x9 y4 L sx11 sy5 L x10 y5 L sx12 sy6 L r vc L sx12 sy7 L x10 y6 L sx11 sy8 L x9 y7 L sx10 sy9 L x8 y8 L sx9 sy10 L x7 y9 L sx8 sy11 L x6 y10 L sx7 sy12 L hc b L sx6 sy12 L x5 y10 L sx5 sy11 L x4 y9 L sx4 sy10 L x3 y8 L sx3 sy9 L x2 y7 L sx2 sy8 L x1 y6 L sx1 sy7 Z" }] },
+  star32: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 */ wd2 98079 100000", "dx2 */ wd2 92388 100000", "dx3 */ wd2 83147 100000", "dx4 cos wd2 2700000", "dx5 */ wd2 55557 100000", "dx6 */ wd2 38268 100000", "dx7 */ wd2 19509 100000", "dy1 */ hd2 98079 100000", "dy2 */ hd2 92388 100000", "dy3 */ hd2 83147 100000", "dy4 sin hd2 2700000", "dy5 */ hd2 55557 100000", "dy6 */ hd2 38268 100000", "dy7 */ hd2 19509 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc 0 dx4", "x5 +- hc 0 dx5", "x6 +- hc 0 dx6", "x7 +- hc 0 dx7", "x8 +- hc dx7 0", "x9 +- hc dx6 0", "x10 +- hc dx5 0", "x11 +- hc dx4 0", "x12 +- hc dx3 0", "x13 +- hc dx2 0", "x14 +- hc dx1 0", "y1 +- vc 0 dy1", "y2 +- vc 0 dy2", "y3 +- vc 0 dy3", "y4 +- vc 0 dy4", "y5 +- vc 0 dy5", "y6 +- vc 0 dy6", "y7 +- vc 0 dy7", "y8 +- vc dy7 0", "y9 +- vc dy6 0", "y10 +- vc dy5 0", "y11 +- vc dy4 0", "y12 +- vc dy3 0", "y13 +- vc dy2 0", "y14 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 99518 100000", "sdx2 */ iwd2 95694 100000", "sdx3 */ iwd2 88192 100000", "sdx4 */ iwd2 77301 100000", "sdx5 */ iwd2 63439 100000", "sdx6 */ iwd2 47140 100000", "sdx7 */ iwd2 29028 100000", "sdx8 */ iwd2 9802 100000", "sdy1 */ ihd2 99518 100000", "sdy2 */ ihd2 95694 100000", "sdy3 */ ihd2 88192 100000", "sdy4 */ ihd2 77301 100000", "sdy5 */ ihd2 63439 100000", "sdy6 */ ihd2 47140 100000", "sdy7 */ ihd2 29028 100000", "sdy8 */ ihd2 9802 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc 0 sdx4", "sx5 +- hc 0 sdx5", "sx6 +- hc 0 sdx6", "sx7 +- hc 0 sdx7", "sx8 +- hc 0 sdx8", "sx9 +- hc sdx8 0", "sx10 +- hc sdx7 0", "sx11 +- hc sdx6 0", "sx12 +- hc sdx5 0", "sx13 +- hc sdx4 0", "sx14 +- hc sdx3 0", "sx15 +- hc sdx2 0", "sx16 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc 0 sdy3", "sy4 +- vc 0 sdy4", "sy5 +- vc 0 sdy5", "sy6 +- vc 0 sdy6", "sy7 +- vc 0 sdy7", "sy8 +- vc 0 sdy8", "sy9 +- vc sdy8 0", "sy10 +- vc sdy7 0", "sy11 +- vc sdy6 0", "sy12 +- vc sdy5 0", "sy13 +- vc sdy4 0", "sy14 +- vc sdy3 0", "sy15 +- vc sdy2 0", "sy16 +- vc sdy1 0", "idx cos iwd2 2700000", "idy sin ihd2 2700000", "il +- hc 0 idx", "it +- vc 0 idy", "ir +- hc idx 0", "ib +- vc idy 0", "yAdj +- vc 0 ihd2"], rect: "il it ir ib", paths: [{ d: "M l vc L sx1 sy8 L x1 y7 L sx2 sy7 L x2 y6 L sx3 sy6 L x3 y5 L sx4 sy5 L x4 y4 L sx5 sy4 L x5 y3 L sx6 sy3 L x6 y2 L sx7 sy2 L x7 y1 L sx8 sy1 L hc t L sx9 sy1 L x8 y1 L sx10 sy2 L x9 y2 L sx11 sy3 L x10 y3 L sx12 sy4 L x11 y4 L sx13 sy5 L x12 y5 L sx14 sy6 L x13 y6 L sx15 sy7 L x14 y7 L sx16 sy8 L r vc L sx16 sy9 L x14 y8 L sx15 sy10 L x13 y9 L sx14 sy11 L x12 y10 L sx13 sy12 L x11 y11 L sx12 sy13 L x10 y12 L sx11 sy14 L x9 y13 L sx10 sy15 L x8 y14 L sx9 sy16 L hc b L sx8 sy16 L x7 y14 L sx7 sy15 L x6 y13 L sx6 sy14 L x5 y12 L sx5 sy13 L x4 y11 L sx4 sy12 L x3 y10 L sx3 sy11 L x2 y9 L sx2 sy10 L x1 y8 L sx1 sy9 Z" }] },
+  star4: { av: ["adj val 12500"], gd: ["a pin 0 adj 50000", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx cos iwd2 2700000", "sdy sin ihd2 2700000", "sx1 +- hc 0 sdx", "sx2 +- hc sdx 0", "sy1 +- vc 0 sdy", "sy2 +- vc sdy 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx2 sy2", paths: [{ d: "M l vc L sx1 sy1 L hc t L sx2 sy1 L r vc L sx2 sy2 L hc b L sx1 sy2 Z" }] },
+  star5: { av: ["adj val 19098", "hf val 105146", "vf val 110557"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 cos swd2 1080000", "dx2 cos swd2 18360000", "dy1 sin shd2 1080000", "dy2 sin shd2 18360000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc 0 dy2", "iwd2 */ swd2 a 50000", "ihd2 */ shd2 a 50000", "sdx1 cos iwd2 20520000", "sdx2 cos iwd2 3240000", "sdy1 sin ihd2 3240000", "sdy2 sin ihd2 20520000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc sdx1 0", "sy1 +- svc 0 sdy1", "sy2 +- svc 0 sdy2", "sy3 +- svc ihd2 0", "yAdj +- svc 0 ihd2"], rect: "sx1 sy1 sx4 sy3", paths: [{ d: "M x1 y1 L sx2 sy1 L hc t L sx3 sy1 L x4 y1 L sx4 sy2 L x3 y2 L hc sy3 L x2 y2 L sx1 sy2 Z" }] },
+  star6: { av: ["adj val 28868", "hf val 115470"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "dx1 cos swd2 1800000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "y2 +- vc hd4 0", "iwd2 */ swd2 a 50000", "ihd2 */ hd2 a 50000", "sdx2 */ iwd2 1 2", "sx1 +- hc 0 iwd2", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc iwd2 0", "sdy1 sin ihd2 3600000", "sy1 +- vc 0 sdy1", "sy2 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx4 sy2", paths: [{ d: "M x1 hd4 L sx2 sy1 L hc t L sx3 sy1 L x2 hd4 L sx4 vc L x2 y2 L sx3 sy2 L hc b L sx2 sy2 L x1 y2 L sx1 vc Z" }] },
+  star7: { av: ["adj val 34601", "hf val 102572", "vf val 105210"], gd: ["a pin 0 adj 50000", "swd2 */ wd2 hf 100000", "shd2 */ hd2 vf 100000", "svc */ vc vf 100000", "dx1 */ swd2 97493 100000", "dx2 */ swd2 78183 100000", "dx3 */ swd2 43388 100000", "dy1 */ shd2 62349 100000", "dy2 */ shd2 22252 100000", "dy3 */ shd2 90097 100000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc 0 dx3", "x4 +- hc dx3 0", "x5 +- hc dx2 0", "x6 +- hc dx1 0", "y1 +- svc 0 dy1", "y2 +- svc dy2 0", "y3 +- svc dy3 0", "iwd2 */ swd2 a 50000", "ihd2 */ shd2 a 50000", "sdx1 */ iwd2 97493 100000", "sdx2 */ iwd2 78183 100000", "sdx3 */ iwd2 43388 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc 0 sdx3", "sx4 +- hc sdx3 0", "sx5 +- hc sdx2 0", "sx6 +- hc sdx1 0", "sdy1 */ ihd2 90097 100000", "sdy2 */ ihd2 22252 100000", "sdy3 */ ihd2 62349 100000", "sy1 +- svc 0 sdy1", "sy2 +- svc 0 sdy2", "sy3 +- svc sdy3 0", "sy4 +- svc ihd2 0", "yAdj +- svc 0 ihd2"], rect: "sx2 sy1 sx5 sy3", paths: [{ d: "M x1 y2 L sx1 sy2 L x2 y1 L sx3 sy1 L hc t L sx4 sy1 L x5 y1 L sx6 sy2 L x6 y2 L sx5 sy3 L x4 y3 L hc sy4 L x3 y3 L sx2 sy3 Z" }] },
+  star8: { av: ["adj val 37500"], gd: ["a pin 0 adj 50000", "dx1 cos wd2 2700000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 sin hd2 2700000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "iwd2 */ wd2 a 50000", "ihd2 */ hd2 a 50000", "sdx1 */ iwd2 92388 100000", "sdx2 */ iwd2 38268 100000", "sdy1 */ ihd2 92388 100000", "sdy2 */ ihd2 38268 100000", "sx1 +- hc 0 sdx1", "sx2 +- hc 0 sdx2", "sx3 +- hc sdx2 0", "sx4 +- hc sdx1 0", "sy1 +- vc 0 sdy1", "sy2 +- vc 0 sdy2", "sy3 +- vc sdy2 0", "sy4 +- vc sdy1 0", "yAdj +- vc 0 ihd2"], rect: "sx1 sy1 sx4 sy4", paths: [{ d: "M l vc L sx1 sy2 L x1 y1 L sx2 sy1 L hc t L sx3 sy1 L x2 y1 L sx4 sy2 L r vc L sx4 sy3 L x2 y2 L sx3 sy4 L hc b L sx2 sy4 L x1 y2 L sx1 sy3 Z" }] },
+  stripedRightArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 84375 w ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "x4 */ ss 5 32", "dx5 */ ss a2 100000", "x5 +- r 0 dx5", "dy1 */ h a1 200000", "y1 +- vc 0 dy1", "y2 +- vc dy1 0", "dx6 */ dy1 dx5 hd2", "x6 +- r 0 dx6"], rect: "x4 y1 x6 y2", paths: [{ d: "M l y1 L ssd32 y1 L ssd32 y2 L l y2 Z M ssd16 y1 L ssd8 y1 L ssd8 y2 L ssd16 y2 Z M x4 y1 L x5 y1 L x5 t L r vc L x5 b L x5 y2 L x4 y2 Z" }] },
+  sun: { av: ["adj val 25000"], gd: ["a pin 12500 adj 46875", "g0 +- 50000 0 a", "g1 */ g0 30274 32768", "g2 */ g0 12540 32768", "g3 +- g1 50000 0", "g4 +- g2 50000 0", "g5 +- 50000 0 g1", "g6 +- 50000 0 g2", "g7 */ g0 23170 32768", "g8 +- 50000 g7 0", "g9 +- 50000 0 g7", "g10 */ g5 3 4", "g11 */ g6 3 4", "g12 +- g10 3662 0", "g13 +- g11 3662 0", "g14 +- g11 12500 0", "g15 +- 100000 0 g10", "g16 +- 100000 0 g12", "g17 +- 100000 0 g13", "g18 +- 100000 0 g14", "ox1 */ w 18436 21600", "oy1 */ h 3163 21600", "ox2 */ w 3163 21600", "oy2 */ h 18436 21600", "x8 */ w g8 100000", "x9 */ w g9 100000", "x10 */ w g10 100000", "x12 */ w g12 100000", "x13 */ w g13 100000", "x14 */ w g14 100000", "x15 */ w g15 100000", "x16 */ w g16 100000", "x17 */ w g17 100000", "x18 */ w g18 100000", "x19 */ w a 100000", "wR */ w g0 100000", "hR */ h g0 100000", "y8 */ h g8 100000", "y9 */ h g9 100000", "y10 */ h g10 100000", "y12 */ h g12 100000", "y13 */ h g13 100000", "y14 */ h g14 100000", "y15 */ h g15 100000", "y16 */ h g16 100000", "y17 */ h g17 100000", "y18 */ h g18 100000"], rect: "x9 y9 x8 y8", paths: [{ d: "M r vc L x15 y18 L x15 y14 Z M ox1 oy1 L x16 y13 L x17 y12 Z M hc t L x18 y10 L x14 y10 Z M ox2 oy1 L x13 y12 L x12 y13 Z M l vc L x10 y14 L x10 y18 Z M ox2 oy2 L x12 y17 L x13 y16 Z M hc b L x14 y15 L x18 y15 Z M ox1 oy2 L x17 y16 L x16 y17 Z M x19 vc A wR hR cd2 21600000 Z" }] },
+  swooshArrow: { av: ["adj1 val 25000", "adj2 val 16667"], gd: ["a1 pin 1 adj1 75000", "maxAdj2 */ 70000 w ss", "a2 pin 0 adj2 maxAdj2", "ad1 */ h a1 100000", "ad2 */ ss a2 100000", "xB +- r 0 ad2", "yB +- t ssd8 0", "alfa */ cd4 1 14", "dx0 tan ssd8 alfa", "xC +- xB 0 dx0", "dx1 tan ad1 alfa", "yF +- yB ad1 0", "xF +- xB dx1 0", "xE +- xF dx0 0", "yE +- yF ssd8 0", "dy2 +- yE 0 t", "dy22 */ dy2 1 2", "dy3 */ h 1 20", "yD +- t dy22 dy3", "dy4 */ hd6 1 1", "yP1 +- hd6 dy4 0", "xP1 val wd6", "dy5 */ hd6 1 2", "yP2 +- yF dy5 0", "xP2 val wd4"], rect: "l t r b", paths: [{ d: "M l b Q xP1 yP1 xB yB L xC t L r yD L xE yE L xF yF Q xP2 yP2 l b Z" }] },
+  teardrop: { av: ["adj val 100000"], gd: ["a pin 0 adj 200000", "r2 sqrt 2", "tw */ wd2 r2 1", "th */ hd2 r2 1", "sw */ tw a 100000", "sh */ th a 100000", "dx1 cos sw 2700000", "dy1 sin sh 2700000", "x1 +- hc dx1 0", "y1 +- vc 0 dy1", "x2 +/ hc x1 2", "y2 +/ vc y1 2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M l vc A wd2 hd2 cd2 cd4 Q x2 t x1 y1 Q r y2 r vc A wd2 hd2 0 cd4 A wd2 hd2 cd4 cd4 Z" }] },
+  trapezoid: { av: ["adj val 25000"], gd: ["maxAdj */ 50000 w ss", "a pin 0 adj maxAdj", "x1 */ ss a 200000", "x2 */ ss a 100000", "x3 +- r 0 x2", "x4 +- r 0 x1", "il */ wd3 a maxAdj", "it */ hd3 a maxAdj", "ir +- r 0 il"], rect: "il it ir b", paths: [{ d: "M l b L x2 t L x3 t L r b Z" }] },
+  triangle: { av: ["adj val 50000"], gd: ["a pin 0 adj 100000", "x1 */ w a 200000", "x2 */ w a 100000", "x3 +- x1 wd2 0"], rect: "x1 vc x3 b", paths: [{ d: "M l b L x2 t L r b Z" }] },
+  upArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 100000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "dy2 */ ss a2 100000", "y2 +- t dy2 0", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 */ x1 dy2 wd2", "y1 +- y2 0 dy1"], rect: "x1 y1 x2 b", paths: [{ d: "M l y2 L hc t L r y2 L x2 y2 L x2 b L x1 b L x1 y2 Z" }] },
+  upArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 64977"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 100000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss h", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 */ ss a3 100000", "dy2 */ h a4 100000", "y2 +- b 0 dy2", "y3 +/ y2 b 2"], rect: "l y2 r b", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L hc t L x4 y1 L x3 y1 L x3 y2 L r y2 L r b L l b Z" }] },
+  upDownArrow: { av: ["adj1 val 50000", "adj2 val 50000"], gd: ["maxAdj2 */ 50000 h ss", "a1 pin 0 adj1 100000", "a2 pin 0 adj2 maxAdj2", "y2 */ ss a2 100000", "y3 +- b 0 y2", "dx1 */ w a1 200000", "x1 +- hc 0 dx1", "x2 +- hc dx1 0", "dy1 */ x1 y2 wd2", "y1 +- y2 0 dy1", "y4 +- y3 dy1 0"], rect: "x1 y1 x2 y4", paths: [{ d: "M l y2 L hc t L r y2 L x2 y2 L x2 y3 L r y3 L hc b L l y3 L x1 y3 L x1 y2 Z" }] },
+  upDownArrowCallout: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 48123"], gd: ["maxAdj2 */ 50000 w ss", "a2 pin 0 adj2 maxAdj2", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "maxAdj3 */ 50000 h ss", "a3 pin 0 adj3 maxAdj3", "q2 */ a3 ss hd2", "maxAdj4 +- 100000 0 q2", "a4 pin 0 adj4 maxAdj4", "dx1 */ ss a2 100000", "dx2 */ ss a1 200000", "x1 +- hc 0 dx1", "x2 +- hc 0 dx2", "x3 +- hc dx2 0", "x4 +- hc dx1 0", "y1 */ ss a3 100000", "y4 +- b 0 y1", "dy2 */ h a4 200000", "y2 +- vc 0 dy2", "y3 +- vc dy2 0"], rect: "l y2 r y3", paths: [{ d: "M l y2 L x2 y2 L x2 y1 L x1 y1 L hc t L x4 y1 L x3 y1 L x3 y2 L r y2 L r y3 L x3 y3 L x3 y4 L x4 y4 L hc b L x1 y4 L x2 y4 L x2 y3 L l y3 Z" }] },
+  uturnArrow: { av: ["adj1 val 25000", "adj2 val 25000", "adj3 val 25000", "adj4 val 43750", "adj5 val 75000"], gd: ["a2 pin 0 adj2 25000", "maxAdj1 */ a2 2 1", "a1 pin 0 adj1 maxAdj1", "q2 */ a1 ss h", "q3 +- 100000 0 q2", "maxAdj3 */ q3 h ss", "a3 pin 0 adj3 maxAdj3", "q1 +- a3 a1 0", "minAdj5 */ q1 ss h", "a5 pin minAdj5 adj5 100000", "th */ ss a1 100000", "aw2 */ ss a2 100000", "th2 */ th 1 2", "dh2 +- aw2 0 th2", "y5 */ h a5 100000", "ah */ ss a3 100000", "y4 +- y5 0 ah", "x9 +- r 0 dh2", "bw */ x9 1 2", "bs min bw y4", "maxAdj4 */ bs 100000 ss", "a4 pin 0 adj4 maxAdj4", "bd */ ss a4 100000", "bd3 +- bd 0 th", "bd2 max bd3 0", "x3 +- th bd2 0", "x8 +- r 0 aw2", "x6 +- x8 0 aw2", "x7 +- x6 dh2 0", "x4 +- x9 0 bd", "x5 +- x7 0 bd2", "cx +/ th x7 2"], rect: "l t r b", paths: [{ d: "M l b L l bd A bd bd cd2 cd4 L x4 t A bd bd 3cd4 cd4 L x9 y4 L r y4 L x8 y5 L x6 y4 L x7 y4 L x7 x3 A bd2 bd2 0 -5400000 L x3 th A bd2 bd2 3cd4 -5400000 L th b Z" }] },
+  verticalScroll: { av: ["adj val 12500"], gd: ["a pin 0 adj 25000", "ch */ ss a 100000", "ch2 */ ch 1 2", "ch4 */ ch 1 4", "x3 +- ch ch2 0", "x4 +- ch ch 0", "x6 +- r 0 ch", "x7 +- r 0 ch2", "x5 +- x6 0 ch2", "y3 +- b 0 ch", "y4 +- b 0 ch2"], rect: "ch ch x6 y4", paths: [{ stroke: false, d: "M ch2 b A ch2 ch2 cd4 -5400000 L ch2 y4 A ch4 ch4 cd4 -10800000 L ch y3 L ch ch2 A ch2 ch2 cd2 cd4 L x7 t A ch2 ch2 3cd4 cd2 L x6 ch L x6 y4 A ch2 ch2 0 cd4 Z M x4 ch2 A ch2 ch2 0 cd4 A ch4 ch4 cd4 cd2 Z" }, { fill: "darkenLess", stroke: false, d: "M x4 ch2 A ch2 ch2 0 cd4 A ch4 ch4 cd4 cd2 Z M ch y4 A ch2 ch2 0 3cd4 A ch4 ch4 3cd4 cd2 Z" }, { fill: "none", d: "M ch y3 L ch ch2 A ch2 ch2 cd2 cd4 L x7 t A ch2 ch2 3cd4 cd2 L x6 ch L x6 y4 A ch2 ch2 0 cd4 L ch2 b A ch2 ch2 cd4 cd2 Z M x3 t A ch2 ch2 3cd4 cd2 A ch4 ch4 cd4 cd2 L x4 ch2 M x6 ch L x3 ch M ch2 y3 A ch4 ch4 3cd4 cd2 L ch y4 M ch2 b A ch2 ch2 cd4 -5400000 L ch y3" }] },
+  wave: { av: ["adj1 val 12500", "adj2 val 0"], gd: ["a1 pin 0 adj1 20000", "a2 pin -10000 adj2 10000", "y1 */ h a1 100000", "dy2 */ y1 10 3", "y2 +- y1 0 dy2", "y3 +- y1 dy2 0", "y4 +- b 0 y1", "y5 +- y4 0 dy2", "y6 +- y4 dy2 0", "dx1 */ w a2 100000", "of2 */ w a2 50000", "x1 abs dx1", "dx2 ?: of2 0 of2", "x2 +- l 0 dx2", "dx5 ?: of2 of2 0", "x5 +- r 0 dx5", "dx3 +/ dx2 x5 3", "x3 +- x2 dx3 0", "x4 +/ x3 x5 2", "x6 +- l dx5 0", "x10 +- r dx2 0", "x7 +- x6 dx3 0", "x8 +/ x7 x10 2", "x9 +- r 0 x1", "xAdj +- hc dx1 0", "xAdj2 +- hc 0 dx1", "il max x2 x6", "ir min x5 x10", "it */ h a1 50000", "ib +- b 0 it"], rect: "il it ir ib", paths: [{ d: "M x2 y1 C x3 y2 x4 y3 x5 y1 L x10 y4 C x8 y6 x7 y5 x6 y4 Z" }] },
+  wedgeEllipseCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "sdx */ dxPos h 1", "sdy */ dyPos w 1", "pang at2 sdx sdy", "stAng +- pang 660000 0", "enAng +- pang 0 660000", "dx1 cos wd2 stAng", "dy1 sin hd2 stAng", "x1 +- hc dx1 0", "y1 +- vc dy1 0", "dx2 cos wd2 enAng", "dy2 sin hd2 enAng", "x2 +- hc dx2 0", "y2 +- vc dy2 0", "stAng1 at2 dx1 dy1", "enAng1 at2 dx2 dy2", "swAng1 +- enAng1 0 stAng1", "swAng2 +- swAng1 21600000 0", "swAng ?: swAng1 swAng1 swAng2", "idx cos wd2 2700000", "idy sin hd2 2700000", "il +- hc 0 idx", "ir +- hc idx 0", "it +- vc 0 idy", "ib +- vc idy 0"], rect: "il it ir ib", paths: [{ d: "M xPos yPos L x1 y1 A wd2 hd2 stAng1 swAng Z" }] },
+  wedgeRectCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dx +- xPos 0 hc", "dy +- yPos 0 vc", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b"], rect: "l t r b", paths: [{ d: "M l t L x1 t L xt yt L x2 t L r t L r y1 L xr yr L r y2 L r b L x2 b L xb yb L x1 b L l b L l y2 L xl yl L l y1 Z" }] },
+  wedgeRoundRectCallout: { av: ["adj1 val -20833", "adj2 val 62500", "adj3 val 16667"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b", "u1 */ ss adj3 100000", "u2 +- r 0 u1", "v2 +- b 0 u1", "il */ u1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l u1 A u1 u1 cd2 cd4 L x1 t L xt yt L x2 t L u2 t A u1 u1 3cd4 cd4 L r y1 L xr yr L r y2 L r v2 A u1 u1 0 cd4 L x2 b L xb yb L x1 b L u1 b A u1 u1 cd4 cd4 L l y2 L xl yl L l y1 Z" }] }
+};
+
+// src/forge/web/preset-geometry.ts
+var DEFINITIONS = preset_geometry_default;
+var DEGREE = 60000;
+var TURN = 2 * Math.PI;
+var CONSTANTS = {
+  cd2: 10800000,
+  cd4: 5400000,
+  cd8: 2700000,
+  "3cd4": 16200000,
+  "3cd8": 8100000,
+  "5cd8": 13500000,
+  "7cd8": 18900000
+};
+var radians = (angle) => angle / DEGREE * Math.PI / 180;
+var angleOf = (y, x) => Math.atan2(y, x) * 180 / Math.PI * DEGREE;
+var FORMULAS = {
+  "*/": (x, y, z) => z ? x * y / z : 0,
+  "+-": (x, y, z) => x + y - z,
+  "+/": (x, y, z) => z ? (x + y) / z : 0,
+  "?:": (x, y, z) => x > 0 ? y : z,
+  abs: (x) => Math.abs(x),
+  at2: (x, y) => angleOf(y, x),
+  cat2: (x, y, z) => x * Math.cos(Math.atan2(z, y)),
+  cos: (x, y) => x * Math.cos(radians(y)),
+  max: (x, y) => Math.max(x, y),
+  min: (x, y) => Math.min(x, y),
+  mod: (x, y, z) => Math.sqrt(x * x + y * y + z * z),
+  pin: (x, y, z) => y < x ? x : y > z ? z : y,
+  sat2: (x, y, z) => x * Math.sin(Math.atan2(z, y)),
+  sin: (x, y) => x * Math.sin(radians(y)),
+  sqrt: (x) => Math.sqrt(x),
+  tan: (x, y) => x * Math.tan(radians(y)),
+  val: (x) => x
+};
+function builtins(w, h) {
+  const ss = Math.min(w, h);
+  const values = new Map(Object.entries(CONSTANTS));
+  for (const [key, value] of Object.entries({ w, h, ss, ls: Math.max(w, h), l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2 }))
+    values.set(key, value);
+  for (const n of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
+    values.set(`wd${n}`, w / n);
+    values.set(`hd${n}`, h / n);
+    values.set(`ssd${n}`, ss / n);
+  }
+  return values;
+}
+function evaluate2(definition, w, h) {
+  const values = builtins(w, h);
+  const read = (token) => {
+    const value = values.has(token) ? values.get(token) : Number(token);
+    if (Number.isNaN(value))
+      throw new Error(`unknown guide ${token}`);
+    return value;
+  };
+  for (const guide of [...definition.av, ...definition.gd]) {
+    const [name, op, ...args] = guide.split(" ");
+    const [x = 0, y = 0, z = 0] = args.map(read);
+    values.set(name, FORMULAS[op](x, y, z));
+  }
+  return read;
+}
+function parametric(angle, rx, ry) {
+  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
+  return t + TURN * Math.round((angle - t) / TURN);
+}
+function trace(path, read, w, h) {
+  const [sx, sy] = [path.w ? w / path.w : 1, path.h ? h / path.h : 1];
+  const tokens = path.d.split(" ");
+  const out = [];
+  let [x, y] = [0, 0];
+  let [startX, startY] = [0, 0];
+  const take = () => read(tokens.shift());
+  const pointText = () => {
+    [x, y] = [take() * sx, take() * sy];
+    return `${num(x)},${num(y)}`;
+  };
+  while (tokens.length) {
+    const op = tokens.shift();
+    if (op === "M") {
+      out.push(`M${pointText()}`);
+      [startX, startY] = [x, y];
+    } else if (op === "L")
+      out.push(`L${pointText()}`);
+    else if (op === "Q")
+      out.push(`Q${pointText()} ${pointText()}`);
+    else if (op === "C")
+      out.push(`C${pointText()} ${pointText()} ${pointText()}`);
+    else if (op === "Z") {
+      out.push("Z");
+      [x, y] = [startX, startY];
+    } else {
+      const [wR, hR] = [take(), take()];
+      const [rx, ry] = [wR * sx, hR * sy];
+      const [start, sweep] = [radians(take()), radians(take())];
+      const [from, to] = [parametric(start, wR, hR), parametric(start + sweep, wR, hR)];
+      const [cx, cy] = [x - rx * Math.cos(from), y - ry * Math.sin(from)];
+      const pieces = Math.max(1, Math.ceil(Math.abs(to - from) / (Math.PI / 2) - 0.000000001));
+      for (let k = 1;k <= pieces; k++) {
+        const t = from + (to - from) * k / pieces;
+        [x, y] = [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
+        out.push(`A${num(rx)},${num(ry)} 0 0 ${to > from ? 1 : 0} ${num(x)},${num(y)}`);
+      }
+    }
+  }
+  return out.join(" ");
+}
+function presetDrawing(name, w, h, adjust = {}) {
+  const definition = DEFINITIONS[name];
+  if (!definition)
+    return null;
+  return drawing({ ...definition, av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+}
+function drawing(definition, w, h) {
+  const read = evaluate2(definition, w, h);
+  const layers = definition.paths.map((path) => ({
+    d: trace(path, read, w, h),
+    fill: path.fill === "none" ? null : path.fill ?? "norm",
+    stroke: path.stroke !== false
+  }));
+  if (definition.rect === undefined)
+    return { layers, insets: [0, 0, w, h], wrap: false };
+  const [l, t, r, b] = definition.rect.split(" ").map(read);
+  return { layers, insets: [l, t, w - r, h - b] };
+}
+
+// src/forge/web/geometry.ts
+var NONE = [0, 0, 0, 0];
+var ARC_DEFAULTS = { arc: [270, 0], pie: [0, 270], barc: [180, 0] };
+function segmentsPath(segments) {
+  return segments.map(([command, points]) => command === "Z" ? "Z" : command + points.map(([x, y]) => `${num(x)},${num(y)}`).join(" ")).join(" ");
+}
+function polygon(points) {
+  return `M${points.map(([x, y]) => `${num(x)},${num(y)}`).join(" L")} Z`;
+}
+function closed(d, insets = NONE) {
+  return { layers: [{ d, fill: "norm", stroke: true }], insets };
+}
+var SHADES = {
+  darken: ["#000000", 0.4],
+  darkenLess: ["#000000", 0.2],
+  lighten: ["#FFFFFF", 0.4],
+  lightenLess: ["#FFFFFF", 0.2]
+};
+function outlineSvg(outline, fill, stroke, opacity) {
+  const strokes = !stroke.includes(`stroke="none"`);
+  const filled = fill !== "none";
+  const [only, ...rest] = outline.layers;
+  if (only && !rest.length && only.fill === "norm" && only.stroke)
+    return `<path d="${only.d}" fill="${fill}"${stroke}/>`;
+  const fills = outline.layers.map(({ d, fill: shade }) => {
+    if (shade === null || !filled)
+      return "";
+    const tint = SHADES[shade];
+    const base = `<path d="${d}" fill="${fill}" stroke="none"/>`;
+    return tint ? `${base}<path d="${d}" fill="${tint[0]}" fill-opacity="${num(tint[1] * opacity)}" stroke="none"/>` : base;
+  });
+  const edges = outline.layers.map(({ d, stroke: edged }) => edged && strokes ? `<path d="${d}" fill="none"${stroke}/>` : "");
+  return [...fills, ...edges].join("");
+}
+function numberOf(block, key) {
+  const value = block[key];
+  return typeof value === "number" ? value : null;
+}
+function rectangle(w, h) {
+  return polygon([[0, 0], [w, 0], [w, h], [0, h]]);
+}
+function roundRect(w, h, radius) {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  return `M${num(r)},0 H${num(w - r)} A${num(r)},${num(r)} 0 0 1 ${num(w)},${num(r)} V${num(h - r)} A${num(r)},${num(r)} 0 0 1 ${num(w - r)},${num(h)} H${num(r)} A${num(r)},${num(r)} 0 0 1 0,${num(h - r)} V${num(r)} A${num(r)},${num(r)} 0 0 1 ${num(r)},0 Z`;
+}
+function ellipse(w, h) {
+  const [rx, ry] = [w / 2, h / 2];
+  return `M0,${num(ry)} A${num(rx)},${num(ry)} 0 1 1 ${num(w)},${num(ry)} A${num(rx)},${num(ry)} 0 1 1 0,${num(ry)} Z`;
+}
+function onEllipse(w, h, degrees, rx = w / 2, ry = h / 2) {
+  const angle = degrees * Math.PI / 180;
+  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
+  return [w / 2 + rx * Math.cos(t), h / 2 + ry * Math.sin(t)];
+}
+function arcTo(w, h, from, sweep, rx = w / 2, ry = h / 2) {
+  const [x, y] = onEllipse(w, h, from + sweep, rx, ry);
+  const large = Math.abs(sweep) > 180 ? 1 : 0;
+  return `A${num(rx)},${num(ry)} 0 ${large} ${sweep > 0 ? 1 : 0} ${num(x)},${num(y)}`;
+}
+function arcs(kind, block, w, h) {
+  const start = numberOf(block, "start_angle");
+  const sweepGiven = numberOf(block, "sweep_angle");
+  const [from, to] = start !== null || sweepGiven !== null ? [mod(start ?? 270, 360), mod((start ?? 270) + (sweepGiven ?? 90), 360)] : ARC_DEFAULTS[kind];
+  const sweep = mod(to - from, 360) || 360;
+  const [sx, sy] = onEllipse(w, h, from);
+  const head = `M${num(sx)},${num(sy)} ${arcTo(w, h, from, sweep)}`;
+  if (kind === "arc")
+    return { layers: [{ d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false }, { d: head, fill: null, stroke: true }], insets: NONE };
+  if (kind === "pie")
+    return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
+  const thickness = Math.max(0, Math.min(1, numberOf(block, "thickness") ?? 0.5)) * 0.5 * Math.min(w, h);
+  const [irx, iry] = [Math.max(w / 2 - thickness, 0), Math.max(h / 2 - thickness, 0)];
+  const [ex, ey] = onEllipse(w, h, from + sweep, irx, iry);
+  return closed(`${head} L${num(ex)},${num(ey)} ${arcTo(w, h, from + sweep, -sweep, irx, iry)} Z`);
+}
+var ARROW_DIRECTIONS = ["right", "left", "up", "down"];
+function arrow(block, w, h) {
+  const given = str(block.direction ?? "right");
+  const direction = ARROW_DIRECTIONS.includes(given) ? given : "right";
+  const horizontal = direction === "right" || direction === "left";
+  const [length, across] = horizontal ? [w, h] : [h, w];
+  const shorter = Math.min(w, h);
+  const shaft = (numberOf(block, "shaft_width") ?? 0.5) * across;
+  const head = Math.min(numberOf(block, "head_length") !== null ? numberOf(block, "head_length") * length : 0.5 * shorter, length);
+  const [top, bottom] = [(across - shaft) / 2, (across + shaft) / 2];
+  const neck = length - head;
+  const local = [[0, top], [neck, top], [neck, 0], [length, across / 2], [neck, across], [neck, bottom], [0, bottom]];
+  const place = ([a, b]) => direction === "right" ? [a, b] : direction === "left" ? [w - a, b] : direction === "down" ? [b, a] : [b, h - a];
+  const into = head - top * head / (across / 2);
+  const sides = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
+  const insets = sides[direction];
+  return closed(polygon(local.map(place)), insets);
+}
+function insetsAll(value) {
+  return [value, value, value, value];
+}
+function ellipseOutline(w, h) {
+  const [dx, dy] = [w / 2 * (1 - Math.SQRT1_2), h / 2 * (1 - Math.SQRT1_2)];
+  return closed(ellipse(w, h), [dx, dy, dx, dy]);
+}
+function homePlate(w, h, tip) {
+  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h]]), [0, 0, tip / 2, 0]);
+}
+function chevron(w, h, tip) {
+  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h], [tip, h / 2]]), [tip, 0, tip, 0]);
+}
+function trapezoid(w, h, inset) {
+  return closed(polygon([[0, h], [inset, 0], [w - inset, 0], [w, h]]), [inset * (2 / 3), inset * (2 / 3) * (h / w), inset * (2 / 3), 0]);
+}
+function presetName(block) {
+  const text = str(block.preset ?? "");
+  return text.startsWith("ppt.") ? text.slice(4) : text;
+}
+function shapeOutline(kind, block, w, h) {
+  const ss = Math.min(w, h);
+  if (kind === "tbox")
+    return closed(rectangle(w, h));
+  if (kind === "rect") {
+    const radius = numberOf(block, "corner_radius") ?? 0;
+    if (radius <= 0)
+      return closed(rectangle(w, h));
+    const partial = roundedCorners(block);
+    if (partial !== null)
+      return closed(segmentsPath(roundedRectSegments(w, h, radius, partial)));
+    const r = Math.min(radius, ss / 2);
+    return closed(roundRect(w, h, r), insetsAll(r * 0.29289));
+  }
+  if (kind === "circle" || kind === "ellipse")
+    return ellipseOutline(w, h);
+  if (kind === "trapezoid") {
+    const ratio = numberOf(block, "top_ratio");
+    return trapezoid(w, h, ratio === null ? ss * 0.25 : (1 - ratio) * w / 2);
+  }
+  if (kind === "home_plate" || kind === "chevron") {
+    const depth = numberOf(block, "tip_depth");
+    const tip = depth === null ? ss * 0.5 : depth * w;
+    return kind === "home_plate" ? homePlate(w, h, tip) : chevron(w, h, tip);
+  }
+  if (kind === "arrow")
+    return arrow(block, w, h);
+  if (kind === "arc" || kind === "pie" || kind === "barc")
+    return arcs(kind, block, w, h);
+  if (kind === "preset")
+    return presetDrawing(presetName(block), w, h);
+  return null;
+}
+
+// src/forge/offpage.ts
+var TOUCH = 0.01;
+function turnedBox([left, top, width, height], degrees = 0) {
+  const angle = degrees * Math.PI / 180, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  const w = width * cos + height * sin, h = width * sin + height * cos;
+  return [left + (width - w) / 2, top + (height - h) / 2, w, h];
+}
+var awayOn = (at, side, page) => Math.max(at - page, -at - side);
+var away = ([left, top, width, height], [w, h]) => [awayOn(left, width, w), awayOn(top, height, h)];
+var onEdge = (at, side, page) => side <= TOUCH && awayOn(at, side, page) <= TOUCH;
+function offPage(box, page) {
+  return away(box, page).some((gap, axis) => gap >= -TOUCH && !onEdge(box[axis], box[axis + 2], page[axis]));
+}
+function tooFar(box, page) {
+  return away(box, page).some((gap, axis) => gap > page[axis] + TOUCH);
+}
+var TOO_FAR = "\u79BB\u9875\u9762\u592A\u8FDC\u4E86\uFF1A\u4E0A\u4E0B\u5DE6\u53F3\u5404\u4E00\u9875\u4EE5\u5185\u80FD\u653E\u4E1C\u897F\uFF0C\u5F80\u9875\u9762\u8FD9\u8FB9\u653E\u4E00\u70B9";
+
+// src/forge/frame.ts
+var SIDES3 = ["left", "top", "width", "height"];
+var round2 = (n) => Math.round(n * 100) / 100;
+var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);
+var isFrame = (v) => Array.isArray(v) && v.length === 4 && v.every(isNum2) && v[2] >= 0 && v[3] >= 0;
+function boxOf(b) {
+  const box = Array.isArray(b.bbox) && b.bbox.length === 4 ? b.bbox : null;
+  const v = SIDES3.map((k, i) => (k in b) ? b[k] : box ? box[i] : null);
+  return v.every(isNum2) ? v : null;
+}
+function hull(frames) {
+  if (!frames.length)
+    return null;
+  const l = Math.min(...frames.map((f) => f[0])), t = Math.min(...frames.map((f) => f[1]));
+  const r = Math.max(...frames.map((f) => f[0] + f[2])), b = Math.max(...frames.map((f) => f[1] + f[3]));
+  return [l, t, r - l, b - t];
+}
+function point2(text) {
+  const parts = text.trim().split(",");
+  const p = parts.map(Number);
+  return parts.length === 2 && p.every(Number.isFinite) ? [p[0], p[1]] : null;
+}
+function lineEnds(v) {
+  if (typeof v !== "string" || !v.includes("->"))
+    return null;
+  const [a, b] = v.split("->").map(point2);
+  return a && b ? [a, b] : null;
+}
+function polyline(v) {
+  if (typeof v !== "string")
+    return null;
+  const points = v.trim().split(/\s+/).map(point2);
+  return points.length >= 2 && points.every((p) => p !== null) ? points : null;
+}
+function pathPoints(v) {
+  if (typeof v !== "string")
+    return null;
+  try {
+    return parseSvgPath(v).flatMap(([, ps]) => ps.map(([x, y]) => [x, y]));
+  } catch (e) {
+    if (e instanceof ValueError)
+      return null;
+    throw e;
+  }
+}
+var loose = (b) => Array.isArray(b.group) && !(truthy(b.local_coord ?? null) && boxOf(b));
+function frameOf(b) {
+  const box = boxOf(b);
+  if ("line" in b) {
+    const ends = lineEnds(b.line);
+    if (!ends)
+      return null;
+    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+    const [[x1, y1], [x2, y2]] = ends;
+    return [ox + Math.min(x1, x2), oy + Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
+  }
+  if (loose(b))
+    return hull(b.group.filter(isRaw4).map(frameOf).filter((f) => f !== null));
+  if ("image" in b && isRaw4(b.clip))
+    return boxOf(b.clip) ?? box;
+  if (!box && (("lines" in b) || ("path" in b))) {
+    const points = "lines" in b ? polyline(b.lines) : pathPoints(b.path);
+    return points ? hull(points.map(([x, y]) => [x, y, 0, 0])) : null;
+  }
+  return box;
+}
+function reachOf(b) {
+  const box = loose(b) ? hull(b.group.filter(isRaw4).map(reachOf).filter((f) => f !== null)) : frameOf(b);
+  return box && turnedBox(box, isNum2(b.rot) ? b.rot : 0);
+}
+var asWritten = (p) => p;
+function turned([left, top, width, height], b) {
+  const angle = (isNum2(b.rot) ? b.rot : 0) * Math.PI / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const [cx, cy] = [left + width / 2, top + height / 2], [h, v] = [b.flip === "h" ? -1 : 1, b.flip === "v" ? -1 : 1];
+  return ([x, y]) => [cx + (x - cx) * h * cos - (y - cy) * v * sin, cy + (x - cx) * h * sin + (y - cy) * v * cos];
+}
+function within2(b, place) {
+  if (loose(b))
+    return place;
+  const box = boxOf(b), turn = turned(box, b);
+  return ([x, y]) => place(turn([box[0] + x, box[1] + y]));
+}
+function drawnAt(b, place) {
+  const frame = frameOf(b);
+  if (!frame)
+    return null;
+  const [l, t, w, h] = frame, turn = turned(frame, b);
+  return hull([[l, t], [l + w, t], [l, t + h], [l + w, t + h]].map(([x, y]) => [...place(turn([x, y])), 0, 0]));
+}
+var kidsOf = (b) => Array.isArray(b.group) ? b.group.filter(isRaw4) : [];
+function isOff(b, page, place) {
+  const kids = kidsOf(b);
+  if (kids.length) {
+    const said = kids.map((kid) => isOff(kid, page, within2(b, place))).filter((off) => off !== null);
+    return said.length ? said.every(Boolean) : null;
+  }
+  const box = drawnAt(b, place);
+  return box && offPage(box, page);
+}
+function onPage(b, page, off, place = asWritten) {
+  if (isOff(b, page, place))
+    return off(b);
+  const kids = kidsOf(b);
+  return [kids.length ? { ...b, group: kids.flatMap((kid) => onPage(kid, page, off, within2(b, place))) } : b];
+}
+function mapBox(f, m) {
+  const [x, y] = m.at([f[0], f[1]]);
+  return [round2(x), round2(y), sized(f[2], m.sx, m.x), sized(f[3], m.sy, m.y)];
+}
+var LEAST = 0.01;
+var sized = (side, by, { from, to }) => from === 0 && side === 0 ? round2(to) : side * by > 0 ? Math.max(LEAST, round2(side * by)) : 0;
+function stretched(points, m) {
+  const flat = (k, { from }) => from === 0 && points.every((p) => p[k] === points[0][k]);
+  const x = flat(0, m.x) ? m.x.to : 0, y = flat(1, m.y) ? m.y.to : 0, last = points.length - 1;
+  return points.map((p, k) => {
+    const [mx, my] = m.at(p), along = k / last;
+    return [mx + x * along, my + y * along];
+  });
+}
+function shared(sides, by, axis) {
+  return axis.from === 0 && sides.every((side) => side === 0) ? sides.map(() => round2(axis.to / sides.length)) : sides.map((side) => round2(side * by));
+}
+function boxKeys(b, f) {
+  const out = { bbox: f };
+  SIDES3.forEach((k, i) => {
+    if (k in b)
+      out[k] = f[i];
+  });
+  return out;
+}
+var pt = ([x, y]) => `${round2(x)},${round2(y)}`;
+function scaled2(m) {
+  return { ...m, at: ([x, y]) => [x * m.sx, y * m.sy] };
+}
+function reshape(b, m) {
+  const box = boxOf(b);
+  if ("line" in b) {
+    const ends = lineEnds(b.line);
+    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+    const moved = stretched(ends.map(([x, y]) => [ox + x, oy + y]), m);
+    const nb = box && mapBox(box, m);
+    const [nx, ny] = nb ? [nb[0], nb[1]] : [0, 0];
+    return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...nb ? boxKeys(b, nb) : {} };
+  }
+  if (loose(b))
+    return { group: b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
+  const out = box ? boxKeys(b, mapBox(box, m)) : {};
+  if (Array.isArray(b.group))
+    out.group = b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
+  if ("image" in b && isRaw4(b.clip) && boxOf(b.clip))
+    out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf(b.clip), m)) };
+  if (Array.isArray(b.col_widths) && b.col_widths.every(isNum2))
+    out.col_widths = shared(b.col_widths, m.sx, m.x);
+  if (Array.isArray(b.row_heights) && b.row_heights.every(isNum2))
+    out.row_heights = shared(b.row_heights, m.sy, m.y);
+  const points = "lines" in b ? polyline(b.lines) : ("path" in b) ? pathPoints(b.path) : null;
+  if (points) {
+    const origin = box ? null : mapBox(frameOf(b), m), [ox, oy] = origin ?? [0, 0];
+    const moved = stretched(points, origin ? m : scaled2(m)).map(([x, y]) => [round2(x - ox), round2(y - oy)]);
+    if ("lines" in b)
+      out.lines = moved.map(pt).join(" ");
+    else
+      out.path = segmentsPath(parseSvgPath(b.path).map(([c, ps]) => [c, ps.map(() => moved.shift())]));
+    if (origin)
+      Object.assign(out, boxKeys(b, origin));
+  }
+  return out;
+}
+function lineTo(b, [x1, y1, x2, y2]) {
+  const box = boxOf(b);
+  const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+  return { line: `${pt([x1 - ox, y1 - oy])}->${pt([x2 - ox, y2 - oy])}` };
+}
+function reframe(b, from, to) {
+  const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
+  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy, x: { from: from[2], to: to[2] }, y: { from: from[3], to: to[3] } });
 }
 
 // src/forge/web/live.ts
@@ -27663,11 +27380,58 @@ var LIVE_SCRIPT = `(${forgeLive.toString()})();`;
 var OPEN_SHADOWS_SCRIPT = `<script>(${forgeOpenShadows.toString()})();</script>`;
 var GUEST_SCRIPT = `<script>(${forgeGuest.toString()})();</script>`;
 
+// src/forge/uses.ts
+var HOLDS = new Set(["html", "css", "js"]);
+var FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
+var ORIGINAL = "vector";
+function named4(node) {
+  if (Array.isArray(node))
+    return node.flatMap(named4);
+  if (!isRaw3(node))
+    return [];
+  return Object.entries(node).flatMap(([key, v]) => FILE_KEYS.has(key) && typeof v === "string" && v ? [[key, v]] : key === ORIGINAL && isRaw3(v) && typeof v.file === "string" && v.file ? [[ORIGINAL, v.file]] : named4(v));
+}
+function filesUsed(shelf, node) {
+  const all = named4(node).flatMap(([key, path]) => key === ORIGINAL && !(inAssets(path) && shelf.has(path)) ? [] : [path, ...HOLDS.has(key) && inAssets(path) ? pack(shelf, path).files : []]);
+  return [...new Map(all.map((path) => [folded(path), path]).reverse()).values()].reverse();
+}
+function blocksWith(deck, key) {
+  const within = (page, lang, list, where) => list.flatMap((block) => [...block[key] === undefined ? [] : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }], ...Array.isArray(block.group) ? within(page, lang, block.group, where) : []]);
+  return [
+    ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within("", lang, list, blockWhere(name, lang)))),
+    ...deck.pages.flatMap((page) => [...page.sides].flatMap(([lang, side]) => within(page.name, lang, side.blocks, blockWhere(`pages/${page.file}`, lang))))
+  ];
+}
+var webBlocks = (deck) => blocksWith(deck, "html");
+var chartBlocks = (deck) => blocksWith(deck, "chart");
+function sizeOf(block) {
+  const frame = frameOf(block);
+  return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
+}
+function posterFault(shelf, poster) {
+  return poster === undefined ? null : wrongFile(shelf, poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "\u56FE\u7247");
+}
+function blockFaults(shelf, block) {
+  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML \u6587\u4EF6");
+  const said = [html, posterFault(shelf, block.poster), sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"];
+  if (!html) {
+    const { text, wrong } = pack(shelf, block.html);
+    said.push(.../<[a-z!]/i.test(text) ? wrong : [`html \u5199\u7684 ${block.html} \u4E0D\u662F HTML \u6587\u4EF6`]);
+  }
+  return said.filter((why) => why !== null);
+}
+function faultsIn(shelf, deck) {
+  return [
+    ...webBlocks(deck).flatMap(({ page, where, block }) => blockFaults(shelf, block).map((why) => ({ page, where, why }))),
+    ...deck.pages.flatMap((page) => effectFaults(shelf, page).map((why) => ({ page: page.name, where: `pages/${page.file} \u7684 web`, why })))
+  ];
+}
+
 // src/forge/stills.ts
-import { createHash as createHash7 } from "crypto";
-import { existsSync as existsSync15, lstatSync as lstatSync2, mkdirSync as mkdirSync7, readdirSync as readdirSync11, readFileSync as readFileSync17, renameSync as renameSync7, rmSync as rmSync6, writeFileSync as writeFileSync11 } from "fs";
+import { createHash as createHash6 } from "crypto";
+import { existsSync as existsSync14, lstatSync as lstatSync2, mkdirSync as mkdirSync6, readdirSync as readdirSync10, readFileSync as readFileSync16, renameSync as renameSync6, rmSync as rmSync5, writeFileSync as writeFileSync10 } from "fs";
 import { tmpdir as tmpdir4 } from "os";
-import { dirname as dirname5, join as join14 } from "path";
+import { dirname as dirname4, join as join13 } from "path";
 var SHARPNESS = 2;
 var PAGE_SECONDS = 10;
 var WHOLE_SECONDS = 60;
@@ -27685,17 +27449,17 @@ var OWNER = "deck.txt";
 var LOOSE2 = /^[0-9a-f]{40}-\d+x\d+\.png$/;
 var lostBefore = new Map;
 var turns = new Map;
-var stillsDir = () => join14(tmpdir4(), "deck-forge-stills");
-var folderOf = (root) => join14(stillsDir(), createHash7("sha1").update(root).digest("hex"));
+var stillsDir = () => join13(tmpdir4(), "deck-forge-stills");
+var folderOf = (root) => join13(stillsDir(), createHash6("sha1").update(root).digest("hex"));
 var nameOf = (sha, [width, height]) => `${sha}-${width}x${height}.png`;
-var inside = (folder) => existsSync15(folder) ? readdirSync11(folder) : [];
+var inside = (folder) => existsSync14(folder) ? readdirSync10(folder) : [];
 function stillOf(deck, block, editing) {
   const shelf = onDisk(deck.root), size = sizeOf(block);
   if (!size || typeof block.html !== "string" || !shelf.has(block.html))
     return null;
   const { sha } = pack(shelf, block.html), names = inside(folderOf(deck.stillsFrom)), exact = nameOf(sha, size);
   const name = names.includes(exact) ? exact : editing ? names.find((near) => near.startsWith(`${sha}-`)) : undefined;
-  return name === undefined ? null : join14(folderOf(deck.stillsFrom), name);
+  return name === undefined ? null : join13(folderOf(deck.stillsFrom), name);
 }
 async function studio(chrome) {
   const s = await openPage(chrome);
@@ -27705,14 +27469,14 @@ async function studio(chrome) {
   return s;
 }
 async function shoot(chrome, s, work, { html, out, size: [width, height] }) {
-  const file = join14(work, "still.html"), taken = join14(work, "still.png");
-  writeFileSync11(file, `\uFEFF${html}`);
+  const file = join13(work, "still.html"), taken = join13(work, "still.png");
+  writeFileSync10(file, `\uFEFF${html}`);
   await chrome.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHARPNESS, mobile: false }, s);
   await load(chrome, s, file, "", SETTLE);
   const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
-  writeFileSync11(taken, Buffer.from(data, "base64"));
-  mkdirSync7(dirname5(out), { recursive: true });
-  renameSync7(taken, out);
+  writeFileSync10(taken, Buffer.from(data, "base64"));
+  mkdirSync6(dirname4(out), { recursive: true });
+  renameSync6(taken, out);
 }
 async function shootAll(shots) {
   const lost = new Map, work = workDir("deck-still-"), end = Date.now() + WHOLE_SECONDS * 1000;
@@ -27741,15 +27505,15 @@ async function shootAll(shots) {
       await chrome.close();
     }
   } catch (e) {
-    losing(shots.filter(({ out }) => !lost.has(out) && !existsSync15(out)), e, false);
+    losing(shots.filter(({ out }) => !lost.has(out) && !existsSync14(out)), e, false);
   } finally {
     work.close(false);
   }
   return lost;
 }
 function ownerGone(folder) {
-  const at = join14(folder, OWNER), root = existsSync15(at) ? readFileSync17(at, "utf8") : "", disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
-  return root !== "" && (disk === undefined || existsSync15(disk)) && !existsSync15(join14(root, DECK_FILE));
+  const at = join13(folder, OWNER), root = existsSync14(at) ? readFileSync16(at, "utf8") : "", disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
+  return root !== "" && (disk === undefined || existsSync14(disk)) && !existsSync14(join13(root, DECK_FILE));
 }
 var tidied = false;
 function tidy() {
@@ -27758,28 +27522,28 @@ function tidy() {
   tidied = true;
   if (!lstatSync2(stillsDir(), { throwIfNoEntry: false })?.isDirectory())
     return;
-  for (const entry of readdirSync11(stillsDir(), { withFileTypes: true })) {
-    const at = join14(stillsDir(), entry.name);
+  for (const entry of readdirSync10(stillsDir(), { withFileTypes: true })) {
+    const at = join13(stillsDir(), entry.name);
     if (entry.isFile() ? LOOSE2.test(entry.name) : entry.isDirectory() && ownerGone(at))
-      rmSync6(at, { recursive: true, force: true });
+      rmSync5(at, { recursive: true, force: true });
   }
 }
 async function ready(deck) {
   const folder = folderOf(deck.root), shelf = onDisk(deck.root);
   const shots = webBlocks(deck).map(({ block }) => {
     const page = block.html, { text: html, sha } = pack(shelf, page), size = sizeOf(block);
-    return { page, html, out: join14(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
+    return { page, html, out: join13(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
   });
   const kept = new Set(shots.map(({ out }) => out));
   for (const name of inside(folder))
-    if (name !== OWNER && !kept.has(join14(folder, name)))
-      rmSync6(join14(folder, name), { force: true });
+    if (name !== OWNER && !kept.has(join13(folder, name)))
+      rmSync5(join13(folder, name), { force: true });
   if (!kept.size)
-    rmSync6(folder, { recursive: true, force: true });
-  const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync15(out)).map((shot) => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map;
+    rmSync5(folder, { recursive: true, force: true });
+  const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync14(out)).map((shot) => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map;
   const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map;
-  if (existsSync15(folder) && !existsSync15(join14(folder, OWNER)))
-    writeFileSync11(join14(folder, OWNER), deck.root);
+  if (existsSync14(folder) && !existsSync14(join13(folder, OWNER)))
+    writeFileSync10(join13(folder, OWNER), deck.root);
   tidy();
   const lost = new Map(missing.flatMap(({ out }) => now.has(out) || before.has(out) ? [[out, now.get(out) ?? before.get(out)]] : []));
   if (lost.size)
@@ -27942,13 +27706,13 @@ function flatten(deck, lang, view, editing = false) {
 }
 
 // src/forge/import.ts
-import { createHash as createHash9 } from "crypto";
-import { existsSync as existsSync18, mkdirSync as mkdirSync10, readFileSync as readFileSync22, realpathSync as realpathSync5, renameSync as renameSync8, statSync as statSync10, writeFileSync as writeFileSync15 } from "fs";
-import { basename as basename9, dirname as dirname6, join as join17, relative as relative2, resolve as resolve5, sep } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
+import { createHash as createHash8 } from "crypto";
+import { existsSync as existsSync17, mkdirSync as mkdirSync9, readFileSync as readFileSync21, realpathSync as realpathSync5, renameSync as renameSync7, statSync as statSync9, writeFileSync as writeFileSync14 } from "fs";
+import { basename as basename8, dirname as dirname5, join as join16, relative as relative2, resolve as resolve5, sep } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
 
 // src/pptx/layer.ts
-import { createHash as createHash8 } from "crypto";
+import { createHash as createHash7 } from "crypto";
 
 // src/pptx/bullet.ts
 var LEVELS = 9;
@@ -28011,18 +27775,18 @@ function marked(bullet, chain, level, look, warn) {
 }
 
 // src/pptx/tidy.ts
-import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
 var DEFAULTS2 = { alignment: "left", space_before: 0, space_after: 0, v_alignment: "top", margin: [7.2, 7.2, 3.6, 3.6] };
 var OF_RUNS = ["st", "char_spacing"];
 var LIFTED = [...OF_RUNS, "alignment", "line_spacing"];
 var SPACED = ["space_before", "space_after"];
 var without = (node, keys) => Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)));
 var picked = (node, keys) => Object.fromEntries(keys.map((key) => [key, node[key]]));
-var told = (node) => Object.fromEntries(Object.entries(node).filter(([key, value]) => !isDeepStrictEqual4(value, DEFAULTS2[key])));
+var told = (node) => Object.fromEntries(Object.entries(node).filter(([key, value]) => !isDeepStrictEqual3(value, DEFAULTS2[key])));
 function joined2(runs) {
   return runs.reduce((out, run) => {
     const last = out.at(-1);
-    if (last && run.field === undefined && isDeepStrictEqual4(without(last, ["text"]), without(run, ["text"])))
+    if (last && run.field === undefined && isDeepStrictEqual3(without(last, ["text"]), without(run, ["text"])))
       return [...out.slice(0, -1), { ...last, text: `${last.text}${run.text}` }];
     return [...out, run];
   }, []);
@@ -28911,7 +28675,7 @@ function photoBehind(fill, geometry, at, scope, reader, where) {
   warnOnce(reader, `${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
   return [];
 }
-var markOf = (bytes) => createHash8("sha256").update(bytes).digest("hex").slice(0, 12);
+var markOf = (bytes) => createHash7("sha256").update(bytes).digest("hex").slice(0, 12);
 function vectorOf(key, { images }) {
   const { bytes, original } = images.get(key);
   if (!original)
@@ -29464,15 +29228,15 @@ function fromLinear(channel) {
 
 // src/forge/compare.ts
 import { spawn as spawn2 } from "child_process";
-import { existsSync as existsSync16, mkdirSync as mkdirSync8, readdirSync as readdirSync12, readFileSync as readFileSync19, rmSync as rmSync7, writeFileSync as writeFileSync13 } from "fs";
-import { join as join15 } from "path";
+import { existsSync as existsSync15, mkdirSync as mkdirSync7, readdirSync as readdirSync11, readFileSync as readFileSync18, rmSync as rmSync6, writeFileSync as writeFileSync12 } from "fs";
+import { join as join14 } from "path";
 import { pathToFileURL } from "url";
 
 // src/forge/baseline.ts
-import { readFileSync as readFileSync18, writeFileSync as writeFileSync12 } from "fs";
+import { readFileSync as readFileSync17, writeFileSync as writeFileSync11 } from "fs";
 var OPEN = "\uE000";
 var CLOSE = "\uE001";
-var PART2 = /^ppt\/(?:slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/;
+var PART = /^ppt\/(?:slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/;
 var MARKED = new RegExp(`<a:rPr\\b([^>]*?)(/?)>((?:(?!<a:rPr\\b)[\\s\\S])*?<a:t>)${OPEN}(-?\\d+(?:\\.\\d+)?)${CLOSE}`, "g");
 var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function baselineOf(run) {
@@ -29494,15 +29258,15 @@ function markBaselines(node) {
   return Array.isArray(node.runs) ? { ...out, runs: node.runs.map(marked2) } : out;
 }
 function applyBaselines(path) {
-  const files = unzipSync(readFileSync18(path));
-  const marked = Object.keys(files).filter((name) => PART2.test(name) && strFromU8(files[name]).includes(OPEN));
+  const files = unzipSync(readFileSync17(path));
+  const marked = Object.keys(files).filter((name) => PART.test(name) && strFromU8(files[name]).includes(OPEN));
   if (!marked.length)
     return;
   for (const name of marked) {
     const xml = strFromU8(files[name]).replace(MARKED, (_, attrs, closed, between, shift) => `<a:rPr${attrs} baseline="${Math.round(Number(shift) * 1000)}"${closed}>${between}`);
     files[name] = strToU8(xml.replaceAll(new RegExp(`${OPEN}-?\\d+(?:\\.\\d+)?${CLOSE}`, "g"), ""));
   }
-  writeFileSync12(path, zipSync(files));
+  writeFileSync11(path, zipSync(files));
 }
 
 // src/forge/png.ts
@@ -29597,7 +29361,7 @@ var PALE = 0.3;
 function findOffice(env = process.env) {
   if (env.SOFFICE)
     return Bun.which(env.SOFFICE);
-  return Bun.which("soffice") ?? (existsSync16(OFFICE_APP) ? OFFICE_APP : null);
+  return Bun.which("soffice") ?? (existsSync15(OFFICE_APP) ? OFFICE_APP : null);
 }
 var spoken = (seconds) => seconds > LONG_WAIT ? `${Math.ceil(seconds / 60)} \u5206\u949F` : `${Math.ceil(seconds / 10) * 10} \u79D2`;
 var secondsFor = (layouts, masters) => USUAL_START + layouts * (USUAL_LAYOUT + USUAL_MASTER * masters);
@@ -29615,7 +29379,7 @@ function original(template, nth) {
 }
 async function draw(office, work, files, [width, height], seconds, made = () => 0) {
   const size = JSON.stringify({ PixelWidth: { type: "long", value: String(width) }, PixelHeight: { type: "long", value: String(height) } });
-  const profile = pathToFileURL(join15(work, "profile")).href;
+  const profile = pathToFileURL(join14(work, "profile")).href;
   let proc;
   try {
     proc = spawn2(office, [`-env:UserInstallation=${profile}`, "--headless", "--convert-to", `png:impress_png_Export:${size}`, "--outdir", work, ...files], { cwd: work, detached: true, stdio: "ignore" });
@@ -29651,10 +29415,10 @@ async function draw(office, work, files, [width, height], seconds, made = () => 
 }
 var unstarted = (error) => `\u542F\u52A8\u4E0D\u4E86\uFF1A${error.code ?? String(error)}`;
 function drawn(path, [width, height]) {
-  if (!existsSync16(path))
+  if (!existsSync15(path))
     return null;
   try {
-    const picture = readPng(readFileSync19(path));
+    const picture = readPng(readFileSync18(path));
     return picture.width === width && picture.height === height ? picture : null;
   } catch {
     return null;
@@ -29758,17 +29522,17 @@ async function inWorkDir(prefix, run) {
 }
 function emptied(root) {
   keepIn(root, [IMAGES]);
-  const folder = join15(root, IMAGES);
-  if (existsSync16(folder)) {
-    for (const name of readdirSync12(folder))
+  const folder = join14(root, IMAGES);
+  if (existsSync15(folder)) {
+    for (const name of readdirSync11(folder))
       if (OURS.test(name))
-        rmSync7(join15(folder, name));
+        rmSync6(join14(folder, name));
   }
   return folder;
 }
 async function compareTemplate(template, root, office, only = null, seconds) {
   const folder = emptied(root), deck = loadDeck(root, true, new Map, []), lang = deck.langs[0];
-  const places = new Map(listed4(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
+  const places = new Map(listed3(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
   const imported = (layer) => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))])) });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {
     const nth = layer.from === null ? undefined : places.get(refKey(layer.from));
@@ -29781,25 +29545,25 @@ async function compareTemplate(template, root, office, only = null, seconds) {
     for (const [k, { name, nth }] of layouts.entries()) {
       await Bun.sleep(0);
       const [before, after] = [`${k}-original.pptx`, `${k}-imported.pptx`];
-      writeFileSync13(join15(work, before), original(template, nth));
+      writeFileSync12(join14(work, before), original(template, nth));
       const page = { ...doc, template, layouts: { [name]: doc.layouts[name] }, panels: [{ blocks: [], layout: name }] };
-      renderDocument(validateDocument(markBaselines(page)), join15(work, after), root, [], root);
-      applyBaselines(join15(work, after));
+      renderDocument(validateDocument(markBaselines(page)), join14(work, after), root, [], root);
+      applyBaselines(join14(work, after));
       files.push(before, after);
     }
     const failed = await draw(office, work, files, size, seconds ?? START_SECONDS + FILE_SECONDS * files.length);
     const scored = (name, k) => {
-      const [before, after] = ["original", "imported"].map((side) => drawn(join15(work, `${k}-${side}.png`), size));
+      const [before, after] = ["original", "imported"].map((side) => drawn(join14(work, `${k}-${side}.png`), size));
       if (!before || !after)
         return { name, why: failed ?? "\u8DD1\u5B8C\u4E86\uFF0C\u6CA1\u5199\u51FA\u56FE" };
       const found = difference(before, after), { thick, patch, area } = found;
       if (thick < LINE_THICK * scale && patch < LINE_PATCH * scale)
         return { name, thick, patch, area, image: null };
       const image = `${IMAGES}/${String(k + 1).padStart(2, "0")}-${Array.from(name.replace(UNNAMED, "-")).slice(0, NAME_LENGTH).join("").replace(/^-|-$/g, "")}.png`;
-      mkdirSync8(folder, { recursive: true });
-      writeFileSync13(join15(folder, ".gitignore"), `*
+      mkdirSync7(folder, { recursive: true });
+      writeFileSync12(join14(folder, ".gitignore"), `*
 `);
-      writeFileSync13(join15(root, image), writePng(panels(before, after, found)));
+      writeFileSync12(join14(root, image), writePng(panels(before, after, found)));
       return { name, thick, patch, area, image };
     };
     for (const [k, { name }] of layouts.entries()) {
@@ -29811,11 +29575,11 @@ async function compareTemplate(template, root, office, only = null, seconds) {
 }
 
 // src/forge/pictures.ts
-import { existsSync as existsSync17, mkdirSync as mkdirSync9, readdirSync as readdirSync13, readFileSync as readFileSync21, writeFileSync as writeFileSync14 } from "fs";
-import { basename as basename8, join as join16 } from "path";
+import { existsSync as existsSync16, mkdirSync as mkdirSync8, readdirSync as readdirSync12, readFileSync as readFileSync20, writeFileSync as writeFileSync13 } from "fs";
+import { basename as basename7, join as join15 } from "path";
 
 // src/forge/metafile.ts
-import { readFileSync as readFileSync20 } from "fs";
+import { readFileSync as readFileSync19 } from "fs";
 var PLACEABLE = 2596720087;
 var PLACED_HEADER = 22;
 var WMF_HEADER = 18;
@@ -30011,7 +29775,7 @@ function boxOf3(ratio) {
   return [Math.floor((SIDE - width) / 2), Math.floor((SIDE - height) / 2), width, height];
 }
 function pairOf({ bytes, kind, ratio }) {
-  const presentation = Presentation.open(readFileSync20(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE), { pkg } = presentation;
+  const presentation = Presentation.open(readFileSync19(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE), { pkg } = presentation;
   presentation.setSlideSize(SIDE * 2 * EMU_PER_PIXEL, SIDE * EMU_PER_PIXEL);
   const { part, root } = presentation.addSlide(blankLayout(presentation)), media = `/ppt/media/picture.${kind}`;
   pkg.add(media, `image/x-${kind}`, bytes);
@@ -30068,11 +29832,11 @@ class Pictures {
     const image = held(root, name);
     if (!image)
       return null;
-    this.vouched ??= new Set(vectorsIn(JSON.parse(readFileSync21(join16(root, DECK_FILE), "utf8"))).flatMap((v) => isRaw2(v) && typeof v.of === "string" && typeof v.file === "string" ? [`${v.of} ${v.file}`] : []));
+    this.vouched ??= new Set(vectorsIn(JSON.parse(readFileSync20(join15(root, DECK_FILE), "utf8"))).flatMap((v) => isRaw3(v) && typeof v.of === "string" && typeof v.file === "string" ? [`${v.of} ${v.file}`] : []));
     return this.vouched.has(`${markOf(image.bytes)} ${name}.${metafileKind(bytes)}`) ? withOriginal(image, bytes) : image;
   }
   convert = (type, bytes, name) => {
-    const kind = KINDS3[type], mark = basename8(name);
+    const kind = KINDS3[type], mark = basename7(name);
     if (!kind)
       return null;
     const known = this.known.get(mark);
@@ -30126,15 +29890,15 @@ async function drawAll(office, waiting, say) {
     let left = [...waiting.keys()], failures = 0;
     for (const mark of left) {
       await Bun.sleep(0);
-      writeFileSync14(join16(work, `${mark}.pptx`), pairOf(waiting.get(mark).drawing));
+      writeFileSync13(join15(work, `${mark}.pptx`), pairOf(waiting.get(mark).drawing));
     }
     while (left.length) {
-      const folder = join16(work, `run-${failures}`);
-      mkdirSync9(folder);
-      const failed = await draw(office, folder, left.map((mark) => join16(work, `${mark}.pptx`)), PAIR_SIZE, QUIET_SECONDS, () => readdirSync13(folder).length), missing = [];
+      const folder = join15(work, `run-${failures}`);
+      mkdirSync8(folder);
+      const failed = await draw(office, folder, left.map((mark) => join15(work, `${mark}.pptx`)), PAIR_SIZE, QUIET_SECONDS, () => readdirSync12(folder).length), missing = [];
       for (const mark of left) {
         await Bun.sleep(0);
-        const pair = drawn(join16(folder, `${mark}.png`), PAIR_SIZE);
+        const pair = drawn(join15(folder, `${mark}.png`), PAIR_SIZE);
         if (pair)
           images.set(mark, fromPair(pair, waiting.get(mark).drawing.ratio));
         else
@@ -30174,20 +29938,20 @@ function converting(root, converted) {
     return read;
   };
 }
-var vectorsIn = (node) => Array.isArray(node) ? node.flatMap(vectorsIn) : isRaw2(node) ? Object.entries(node).flatMap(([key, v]) => key === ORIGINAL ? [v] : vectorsIn(v)) : [];
+var vectorsIn = (node) => Array.isArray(node) ? node.flatMap(vectorsIn) : isRaw3(node) ? Object.entries(node).flatMap(([key, v]) => key === ORIGINAL ? [v] : vectorsIn(v)) : [];
 function withOriginal(image, bytes) {
   const kind = metafileKind(bytes);
   return image && kind ? { ...image, original: { kind, bytes } } : image;
 }
 function keeps2(root, name, bytes) {
-  const file = join16(root, `${name}.${metafileKind(bytes)}`);
-  return existsSync17(file) && !linkedOut(root, file) && readFileSync21(file).equals(bytes);
+  const file = join15(root, `${name}.${metafileKind(bytes)}`);
+  return existsSync16(file) && !linkedOut(root, file) && readFileSync20(file).equals(bytes);
 }
 function held(root, name) {
   for (const type of ["image/png", "image/jpeg"]) {
-    const file = join16(root, `${name}.${WEB_IMAGES[type]}`);
-    if (existsSync17(file))
-      return { type, bytes: readFileSync21(file) };
+    const file = join15(root, `${name}.${WEB_IMAGES[type]}`);
+    if (existsSync16(file))
+      return { type, bytes: readFileSync20(file) };
   }
   return null;
 }
@@ -30248,19 +30012,19 @@ function themeOf(presentation, langs, master) {
   });
   return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
 }
-var markOf2 = (bytes) => createHash9("sha256").update(bytes).digest("hex").slice(0, 16);
-var fingerprint = (path) => markOf2(readFileSync22(path));
+var markOf2 = (bytes) => createHash8("sha256").update(bytes).digest("hex").slice(0, 16);
+var fingerprint = (path) => markOf2(readFileSync21(path));
 var inside2 = (root, path) => !relative2(realpathSync5(root), realpathSync5(path)).startsWith("..");
 var sizeText = (bytes) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 function replaceFile(path, bytes) {
   const real = realpathSync5(path);
-  writeFileSync15(`${real}.tmp`, bytes);
-  renameSync8(`${real}.tmp`, real);
+  writeFileSync14(`${real}.tmp`, bytes);
+  renameSync7(`${real}.tmp`, real);
 }
 function templateOf(root, template) {
   const path = resolve5(root, template);
   readIn(root, path);
-  if (!existsSync18(path) || !statSync10(path).isFile())
+  if (!existsSync17(path) || !statSync9(path).isFile())
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync5(path);
 }
@@ -30279,7 +30043,7 @@ function drift(deck) {
   const path = resolve5(deck.root, template);
   if (linkedOut(deck.root, path))
     return `\u6A21\u677F\u6587\u4EF6 ${linkLine(deck.root, path)}\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50`;
-  if (!existsSync18(path))
+  if (!existsSync17(path))
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
   if (fingerprint(path) !== deck.imported)
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u548C\u4E0A\u6B21\u5BFC\u5165\u65F6\u4E0D\u4E00\u6837\u3002\u7A3F\u5B50\u6CA1\u53D8\uFF1B\u8981\u7528\u65B0\u6A21\u677F\uFF0C\u8DD1 bun skeleton/cli.js import-template ${template} --replace`;
@@ -30302,7 +30066,7 @@ function open(path, given, convert) {
     throw error;
   }
 }
-function listed4(presentation) {
+function listed3(presentation) {
   const count = new Map;
   return presentation.layouts().map((layout) => {
     count.set(layout.name, (count.get(layout.name) ?? 0) + 1);
@@ -30314,7 +30078,7 @@ function piece(read, name, master, from = null) {
 }
 function fixedNames(presentation, master, usual, swapped) {
   const names = new Map(topShapes(presentation.pkg.xml(master).documentElement).map((shape) => [shapeId2(shape), nonVisual2(core(shape)).name || "\u6CA1\u6709\u540D\u5B57\u7684\u5F62\u72B6"]));
-  return [...new Set(usual.blocks.flatMap((block, k) => isDeepStrictEqual5(block, swapped.blocks[k]) ? [] : [names.get(block.from)]))];
+  return [...new Set(usual.blocks.flatMap((block, k) => isDeepStrictEqual4(block, swapped.blocks[k]) ? [] : [names.get(block.from)]))];
 }
 function layoutPiece(presentation, layout, from, theme, mapped = true) {
   const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D${typeof from === "string" ? "" : `\uFF08\u540C\u540D\u7684\u7B2C ${from.nth} \u4E2A\uFF09`}`;
@@ -30360,14 +30124,14 @@ var withoutOriginals = (blocks) => blocks.map(({ vector: _, ...b }) => Array.isA
 function untouched(deck, template) {
   const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
-  const slots = new Map(listed4(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
-  const same = (layer, p) => isDeepStrictEqual5([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
+  const slots = new Map(listed3(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
+  const same = (layer, p) => isDeepStrictEqual4([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   const onDisk = (p) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
   return [...deck.layouts].flatMap(([name, layer]) => layer.from && slots.get(refKey(layer.from))?.some((p) => same(layer, p) && onDisk(p)) ? [name] : []);
 }
 function holds(root, key, { bytes }) {
   try {
-    return readFileSync22(join17(root, ...key.split("/"))).equals(Buffer.from(bytes));
+    return readFileSync21(join16(root, ...key.split("/"))).equals(Buffer.from(bytes));
   } catch {
     return false;
   }
@@ -30375,7 +30139,7 @@ function holds(root, key, { bytes }) {
 function pagesBeside(root) {
   return variantFiles(root).flatMap((file) => {
     try {
-      return loadDeck(root, true, new Map, [basename9(file)]).pages.map((page) => ({ ...page, name: pageOf(file) }));
+      return loadDeck(root, true, new Map, [basename8(file)]).pages.map((page) => ({ ...page, name: pageOf(file) }));
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
@@ -30505,23 +30269,23 @@ function slotText(label, slot) {
 }
 function turned2(name, before, now, deck) {
   const pages = deck.pages.filter((page) => page.layout === name).map(called);
-  if (!isRaw6(before) || !pages.length || isDeepStrictEqual5(before.color_map ?? null, now.color_map ?? null))
+  if (!isRaw6(before) || !pages.length || isDeepStrictEqual4(before.color_map ?? null, now.color_map ?? null))
     return [];
   return [`\u7248\u5F0F\u300C${name}\u300D\u7684\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5\uFF08\u591A\u534A\u662F\u6DF1\u6D45\u5BF9\u8C03\uFF09\uFF0C\u7528\u5B83\u7684\u9875\u8DDF\u7740\u53D8\uFF1A${pages.join("\u3001")}\u3002\u5199\u4E3B\u9898\u8272\u540D\u5B57\u7684\u5757\u4F1A\u53D8\uFF0C\u5199\u6B7B\u989C\u8272\u7684\u5757\u4E0D\u53D8\uFF0C\u9010\u9875\u770B\u4E00\u904D`];
 }
 function readLayers(presentation, langs) {
   const theme = themeOf(presentation, langs);
-  return { theme, master: piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true), layouts: listed4(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)) };
+  return { theme, master: piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true), layouts: listed3(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)) };
 }
 async function importTemplate(root, given, replace, pictures, print = (line) => console.log(line), ownCopy = false) {
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve5(process.cwd(), given);
   readIn(root, path);
-  if (!existsSync18(path) || !statSync10(path).isFile())
+  if (!existsSync17(path) || !statSync9(path).isFile())
     throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
   const { presentation, macros, dropped } = open(path, given, pictures.convert);
-  const whole = readFileSync22(path), slim = slimTemplate(path), stored = ownCopy ? slim : whole, mark = markOf2(stored), spare = whole.length - slim.length;
+  const whole = readFileSync21(path), slim = slimTemplate(path), stored = ownCopy ? slim : whole, mark = markOf2(stored), spare = whole.length - slim.length;
   const [width, height] = presentation.slideSize().map((size) => round4(size / EMU_PER_PT));
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
@@ -30575,9 +30339,9 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
     for (const [key, image] of piece.images) {
       if (holds(root, key, image))
         continue;
-      const file = join17(root, ...key.split("/"));
-      mkdirSync10(dirname6(file), { recursive: true });
-      writeFileSync15(file, image.bytes);
+      const file = join16(root, ...key.split("/"));
+      mkdirSync9(dirname5(file), { recursive: true });
+      writeFileSync14(file, image.bytes);
     }
   if (!whole.equals(stored))
     replaceFile(path, stored);
@@ -30606,7 +30370,7 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
       moved.push(page);
     }
   }
-  const json = JSON.parse(readFileSync22(join17(root, "deck.json"), "utf8"));
+  const json = JSON.parse(readFileSync21(join16(root, "deck.json"), "utf8"));
   const before = JSON.stringify(json);
   const px = isRaw6(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
@@ -30616,7 +30380,7 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
   px.template = shell;
   json.pptx = px;
   if (JSON.stringify(json) !== before)
-    writeFileSync15(join17(root, "deck.json"), formatForge(json));
+    writeFileSync14(join16(root, "deck.json"), formatForge(json));
   save2(deck, [DECK_FILE, ...moved.map((p) => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing.map((p) => `${called(p)}\uFF08${pages.get(p.file)}\uFF09`), hadLayouts, say);
   for (const line of [...turning, ...dropped, ...textDefaults2(presentation)])
@@ -30670,7 +30434,7 @@ function slimDeck(root, replace, print = (line) => console.log(line)) {
   const path = templateOf(root, given);
   if (!inside2(root, path))
     throw new DeckError(`\u6A21\u677F\u6587\u4EF6 ${given} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\uFF0C\u4E0D\u6539\u5B83\u3002\u5B83\u4E0D\u5360\u7A3F\u5B50\u7684\u5730\u65B9`);
-  const { dropped } = open(path, given), whole = readFileSync22(path), slim = slimTemplate(path);
+  const { dropped } = open(path, given), whole = readFileSync21(path), slim = slimTemplate(path);
   if (slim.length >= whole.length)
     return print(`${given} \u91CC\u6CA1\u6709\u591A\u4F59\u7684\u4E1C\u897F\uFF0C\u6CA1\u6539\u6587\u4EF6`);
   print(`${given} \u73B0\u5728 ${sizeText(whole.length)}\u3002\u8F6C PPTX \u7528\u5F97\u5230\u7684\u53EA\u6709${NEEDED}\uFF0C\u5171 ${sizeText(slim.length)}\u3002\u80FD\u7701 ${sizeText(whole.length - slim.length)}\uFF0C\u8F6C\u51FA\u7684 PPTX \u4E0D\u53D8`);
@@ -30725,9 +30489,263 @@ function report(given, width, height, theme, all, changes, again, moved, missing
     say(`\u6CE8\u610F\uFF0C${w}`);
 }
 
-// src/forge/stands.ts
-import { existsSync as existsSync19, readFileSync as readFileSync25 } from "fs";
-import { basename as basename10, resolve as resolve6 } from "path";
+// src/forge/kept.ts
+import { existsSync as existsSync23, readFileSync as readFileSync29 } from "fs";
+import { join as join22 } from "path";
+
+// src/forge/archive.ts
+import { createHash as createHash9 } from "crypto";
+import { existsSync as existsSync18, mkdirSync as mkdirSync10, readdirSync as readdirSync13, readFileSync as readFileSync22, renameSync as renameSync8, rmSync as rmSync7, statSync as statSync10, writeFileSync as writeFileSync15 } from "fs";
+import { basename as basename9, dirname as dirname6, join as join17 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
+var LINE = "refs/deck-archive/main";
+var SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
+var PART2 = { master: "\u6BCD\u7248", theme: "\u4E3B\u9898", styles: "\u4E3B\u9898", st: "\u4E3B\u9898", guides: "\u53C2\u8003\u7EBF" };
+var git3 = (root, args, how = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
+var parts = (bytes) => bytes.split("\x00").filter(Boolean);
+var isText = (path) => path === DECK_FILE || path === CONFIG_FILE || isPage(path) || isAside(path);
+var isForge = (path) => /^pages\/[^/]+\.forge$/.test(path);
+var isPage = (path) => isForge(path) && variantIn(path) === null;
+var isAside = (path) => isForge(path) && !isPage(path) || path.startsWith("pages/") && isRecord(path);
+function fed(root, args, stdin, index) {
+  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env, ...index ? { GIT_INDEX_FILE: index } : {} } });
+  if (r.exitCode !== 0)
+    throw new ArchiveError(`git ${args.join(" ")} \u5931\u8D25\uFF1A${r.stderr.toString().trim()}`);
+  return r.stdout;
+}
+var quoted = (path) => /[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path;
+var hashed = new Map;
+function stampOf(at) {
+  const st = existsSync18(at) ? statSync10(at, { bigint: true }) : null;
+  return st?.isFile() ? [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") : null;
+}
+function idsOf(root, paths) {
+  const files = paths.flatMap((path) => {
+    const at = join17(root, path), stamp = stampOf(at);
+    return stamp === null ? [] : [{ path, at, stamp }];
+  });
+  const fresh = files.filter((f) => hashed.get(f.at)?.stamp !== f.stamp);
+  const ids = fed(root, ["hash-object", "-w", "--no-filters", "--stdin-paths"], fresh.map((f) => quoted(f.path) + `
+`).join("")).toString().trim().split(`
+`);
+  fresh.forEach((f, k) => hashed.set(f.at, { stamp: f.stamp, id: ids[k] }));
+  return files.map((f) => [f.path, hashed.get(f.at).id]);
+}
+function treeNow(root) {
+  const why = whyUnavailable(root);
+  if (why)
+    throw new ArchiveError(why);
+  const index = join17(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
+  rmSync7(index, { force: true });
+  try {
+    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()).filter((path) => isText(path) || !linkedOut(root, path)));
+    fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}	${path}\x00`).join(""), index);
+    return git3(root, ["write-tree"], { index });
+  } finally {
+    rmSync7(index, { force: true });
+  }
+}
+var treeOf = (root, id) => git3(root, ["rev-parse", `${id}^{tree}`]);
+var newest2 = (root) => git3(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
+function keep2(root, tree, keptAt, first) {
+  const parent2 = newest2(root);
+  if (parent2 && treeOf(root, parent2) === tree)
+    return null;
+  const commit = git3(root, ["commit-tree", tree, ...parent2 ? ["-p", parent2] : [], "-m", keptAt]);
+  first(commit);
+  git3(root, ["update-ref", LINE, commit, ...parent2 ? [parent2] : []]);
+  return commit;
+}
+function movesIn(raw) {
+  const fields = parts(raw), out = [], blob = (sha) => /^0+$/.test(sha) ? null : sha;
+  for (let k = 0;k < fields.length; ) {
+    const [, , old, now, how] = fields[k++].trim().split(" ");
+    const was = fields[k++], path = how.startsWith("R") ? fields[k++] : was;
+    out.push({ was, path, old: blob(old), new: blob(now) });
+  }
+  return out;
+}
+function movesBetween(root, before, after, renames) {
+  return movesIn(gitBytes(root, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", renames, before, after]).toString());
+}
+var between = (root, before, after) => movesBetween(root, before, after, "--no-renames").map(({ path, old, new: id }) => ({ path, old, new: id }));
+function blobs(root, ids) {
+  const want = [...new Set(ids)], out = new Map;
+  if (!want.length)
+    return out;
+  const stdout = fed(root, ["cat-file", "--batch"], want.join(`
+`) + `
+`);
+  for (let at = 0;at < stdout.length; ) {
+    const end = stdout.indexOf(10, at), [id, type, size] = stdout.subarray(at, end).toString().split(" ");
+    if (type !== "blob")
+      throw new ArchiveError("\u8FD9\u4EFD\u7A3F\u5B50\u7684 git \u91CC\u5C11\u4E86\u4E1C\u897F\uFF0C\u8FD9\u4E00\u4EFD\u5B58\u6863\u7528\u4E0D\u4E86");
+    out.set(id, stdout.subarray(end + 1, end + 1 + Number(size)));
+    at = end + 2 + Number(size);
+  }
+  return out;
+}
+function rawIn(bytes) {
+  try {
+    const data = JSON.parse(bytes?.toString() ?? "");
+    return isRaw3(data) ? data : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return null;
+  }
+}
+function deckParts(before, after) {
+  const was = rawIn(before), now = rawIn(after);
+  if (!was || !now)
+    return [DECK_FILE];
+  const changed = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !isDeepStrictEqual5(a[key], b[key]));
+  const layouts = (raw) => isRaw3(raw.layouts) ? raw.layouts : {};
+  const out = changed(was, now).flatMap((key) => key === "layouts" ? changed(layouts(was), layouts(now)).map((name) => `\u7248\u5F0F\u300C${name}\u300D`) : [PART2[key] ?? "\u8BBE\u7F6E"]);
+  return out.length ? [...new Set(out)] : ["\u6587\u4EF6\u7684\u6392\u6CD5"];
+}
+var known = new Map;
+var orders = new Map;
+function pagesIn(root, id) {
+  if (!orders.has(id))
+    orders.set(id, parts(git3(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"])).filter(isPage).sort(byCodePoint).map(pageName));
+  return orders.get(id);
+}
+function shuffled(was, now) {
+  const left = now.filter((name) => was.includes(name));
+  return was.filter((name) => now.includes(name)).some((name, k) => name !== left[k]);
+}
+function touched(root, steps) {
+  const key = (m) => `${m.old} ${m.new}`, decks = steps.flatMap((s) => s.moves).filter((m) => m.path === DECK_FILE && !known.has(key(m)));
+  const texts = blobs(root, decks.flatMap((m) => [m.old, m.new].filter((id) => id !== null)));
+  for (const m of decks)
+    known.set(key(m), deckParts(texts.get(m.old ?? ""), texts.get(m.new ?? "")));
+  return steps.map(({ was, now, moves }) => {
+    const pages = new Set, other = new Set;
+    const turned = moves.some((m) => isPage(m.path) && (m.was !== m.path || !m.old || !m.new));
+    for (const m of moves) {
+      if (m.old === m.new && isPage(m.path) && pageName(m.was) === pageName(m.path))
+        continue;
+      if (isPage(m.path))
+        [m.was, m.path].filter(isPage).forEach((path) => pages.add(pageName(path)));
+      else if (isAside(m.path))
+        other.add("\u6CA1\u5728\u7528\u7684\u65B9\u6848");
+      else if (m.path === DECK_FILE)
+        known.get(key(m)).forEach((part) => other.add(part));
+      else
+        other.add(m.path.startsWith("assets/") ? "\u56FE" : m.path === "deck.json" ? "\u8BBE\u7F6E" : m.path);
+    }
+    return { pages: [...pages], other: [...other], reordered: was !== "" && turned && shuffled(pagesIn(root, was), pagesIn(root, now)) };
+  });
+}
+var stamped = (seconds) => new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
+var keptOn = (root, id) => stamped(git3(root, ["log", "-1", "--format=%ct", id]));
+function filesTurned(root, now, moves) {
+  const turned = new Set(moves.filter((m) => m.old !== m.new || folded(m.was) !== folded(m.path)).flatMap((m) => [m.was, m.path]).map(folded)), shelf = onDisk(root);
+  return Object.fromEntries(Object.entries(textsIn(root, now)).filter(([file]) => isPage(file)).flatMap(([file, text]) => {
+    const files = filesUsed(shelf, rawIn(Buffer.from(text)) ?? undefined).filter((path) => turned.has(folded(path)));
+    return files.length ? [[pageName(file), files]] : [];
+  }));
+}
+function differs(root, id) {
+  const now = treeNow(root), moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
+  const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0], files = filesTurned(root, now, moves);
+  return { id, ts: keptOn(root, id), then: pagesIn(root, id), files, pages: [...new Set([...pages, ...Object.keys(files)])], ...rest };
+}
+function timeline2(root) {
+  if (!newest2(root))
+    return [];
+  const log = gitBytes(root, ["log", "--root", "-z", "--raw", "--no-abbrev", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", LINE]).toString();
+  const entries = log.split("\x01").slice(1).map((entry) => {
+    const cut = entry.indexOf("\x00"), [id, ts, parent2, kept_at] = (cut < 0 ? entry : entry.slice(0, cut)).trim().split("\t");
+    return { head: { id, ts: stamped(ts), kept_at, first: !parent2 }, was: parent2, now: id, moves: cut < 0 ? [] : movesIn(entry.slice(cut + 1)) };
+  });
+  const told = touched(root, entries);
+  return entries.map(({ head }, k) => ({ ...head, ...told[k] }));
+}
+function namesEver2(root) {
+  if (whyUnavailable(root) || !newest2(root))
+    return [];
+  const paths = parts(gitBytes(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"]).toString());
+  return [...new Set(paths.map((path) => path.trim()).filter(isPage).map(pageName))];
+}
+var filesIn = (root, tree) => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree]).toString()).map((line) => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]]));
+function textsIn(root, tree) {
+  const files = [...filesIn(root, tree)].filter(([path]) => isText(path)), bytes = blobs(root, files.map(([, id]) => id));
+  return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id).toString()]));
+}
+function layOut(root, id, into) {
+  const files = filesIn(root, onTheLine(root, id)), bytes = blobs(root, files.values());
+  for (const [path, blob] of files) {
+    mkdirSync10(dirname6(join17(into, path)), { recursive: true });
+    writeFileSync15(join17(into, path), bytes.get(blob));
+  }
+}
+var listed4 = (dir) => existsSync18(dir) ? readdirSync13(dir).map((name) => name.normalize()) : [];
+var there = (root, path) => path.normalize().split("/").every((name, k, all) => listed4(join17(root, ...all.slice(0, k))).includes(name));
+function movedOn(root, files) {
+  const idOf = (path) => {
+    if (!there(root, path))
+      return null;
+    const at = join17(root, path), known = hashed.get(at);
+    if (known && known.stamp === stampOf(at))
+      return known.id;
+    const bytes = readFileSync22(at);
+    return createHash9("sha1").update(`blob ${bytes.length}\x00`).update(bytes).digest("hex");
+  };
+  return files.find(({ path, old }) => idOf(path) !== old)?.path;
+}
+function openDir(root, dir) {
+  if (dir === ".")
+    return;
+  const at = join17(root, dir), up = dirname6(dir), name = basename9(dir).normalize();
+  openDir(root, up);
+  if (!existsSync18(at))
+    return mkdirSync10(at);
+  const beside = readdirSync13(join17(root, up)).filter((n) => n.normalize().toLowerCase() === name.toLowerCase());
+  if (!beside.some((n) => n.normalize() === name))
+    renameSync8(join17(root, up, beside[0]), at);
+}
+function newBytes(root, files) {
+  const wanted = files.flatMap((f) => f.new ?? []), bytes = blobs(root, wanted);
+  if (!wanted.every((id) => bytes.has(id)))
+    throw new ArchiveError("\u8FD9\u6761\u6539\u52A8\u8981\u7528\u7684\u5B58\u6863\u4E0D\u5728\u8FD9\u4EFD\u7A3F\u5B50\u7684 git \u91CC\u4E86");
+  return bytes;
+}
+function swappedIn(root, files) {
+  const bytes = newBytes(root, files);
+  return new Map(files.flatMap(({ path, new: id }) => id === null ? [] : [[path, { id, bytes: bytes.get(id) }]]));
+}
+function swapFiles(root, files) {
+  const bytes = newBytes(root, files), astray = files.find(({ path }) => strays(root, dirname6(path)));
+  if (astray)
+    throw new ArchiveError(`${astray.path} \u9000\u4E0D\u56DE\u53BB\uFF0C\u90A3\u91CC\u6709\u4E2A\u94FE\u63A5\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u5939\uFF0C\u518D\u9000\u4E00\u6B21`);
+  const late = movedOn(root, files);
+  if (late)
+    return late;
+  for (const { path, new: id } of files)
+    if (id === null)
+      rmSync7(join17(root, path), { force: true });
+  for (const { path, new: id } of files) {
+    if (id === null)
+      continue;
+    const tmp = join17(root, dirname6(path), `.${basename9(path)}.tmp`);
+    openDir(root, dirname6(path));
+    writeFileSync15(tmp, bytes.get(id));
+    renameSync8(tmp, join17(root, path));
+  }
+  return;
+}
+
+// src/forge/asks.ts
+import { existsSync as existsSync22, linkSync, mkdirSync as mkdirSync12, readdirSync as readdirSync15, readFileSync as readFileSync28, renameSync as renameSync11, rmSync as rmSync10, writeFileSync as writeFileSync17 } from "fs";
+import { join as join21 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
+
+// src/forge/edit.ts
+import { existsSync as existsSync21, mkdirSync as mkdirSync11, readFileSync as readFileSync27, renameSync as renameSync10, rmSync as rmSync9, statSync as statSync11, writeFileSync as writeFileSync16 } from "fs";
+import { isAbsolute as isAbsolute4, join as join20 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 
 // src/forge/number-format.ts
 var PIECE = /"([^"]*)"?|\\([^])|([^])/g;
@@ -31155,6 +31173,546 @@ function twinOf(edit, mine, other) {
       return aligned ? "follows" : "torn";
   }
 }
+
+// src/forge/kit.ts
+var [WIDTH2, HEIGHT] = [960, 540];
+var TEXTS = { title: "24pt, bold, #tx1", subtitle: "14pt, #tx2", body: "12pt, #tx1", label: "11pt, bold, #accent1", figure: "30pt, bold, #accent1", small: "9pt, #tx2" };
+var PHOTO = {
+  src: "assets/photo-here.svg",
+  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080"><rect width="960" height="1080" fill="currentColor" fill-opacity="0.25"/><path d="M0 1080L330 640L540 880L700 700L960 1000V1080Z" fill="currentColor" fill-opacity="0.35"/><circle cx="690" cy="430" r="80" fill="currentColor" fill-opacity="0.35"/></svg>
+`
+};
+var flush = { margin: [0, 0, 0, 0] };
+var prose = { ...flush, line_spacing: 1.3 };
+var words = (id, tbox, bbox, st, more = flush) => ({ id, tbox, bbox, st, ...more });
+var plate = (id, bbox, fill) => ({ id, rect: "", bbox, fill });
+var rule3 = (id, x, y, width) => ({ id, line: `0,0->${width},0`, bbox: [x, y, width, 0], stroke: "#40tx2", line_width: 0.75 });
+var heading = (title, sub) => [words("title", title, [56, 52, 848, 36], "@title"), words("sub", sub, [56, 92, 848, 24], "@subtitle")];
+var spaced2 = (list) => list.map((text) => ({ text, space_after: 12 }));
+var SAMPLES = [
+  {
+    name: "cover",
+    title: { zh: "\u5C01\u9762", en: "Cover" },
+    ground: { master: false, bg_color: "#accent1" },
+    blocks: ({ blank, ground }) => {
+      const ink = ground ? ", #bg1" : "";
+      return [
+        words("client", blank("\u5BA2\u6237\u540D\u79F0", "Client name"), [56, 64, 600, 26], `@subtitle${ink}`),
+        words("title", blank("\u63D0\u6848\u7684\u540D\u5B57\u5199\u5728\u8FD9\u91CC", "Name of the proposal"), [56, 212, 848, 58], `@title, 40pt${ink}`),
+        words("sub", blank("\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u4EFD\u63D0\u6848\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898", "One sentence on the problem this proposal solves"), [56, 282, 848, 28], `@subtitle, 16pt${ink}`),
+        words("date", blank("\u516C\u53F8\u540D\u79F0  2027 \u5E74 1 \u6708", "Company name  January 2027"), [56, 460, 600, 20], `@small, 11pt${ink}`)
+      ];
+    }
+  },
+  {
+    name: "agenda",
+    title: { zh: "\u76EE\u5F55", en: "Agenda" },
+    blocks: ({ say, blank }) => [
+      words("title", say("\u76EE\u5F55", "Agenda"), [56, 52, 240, 36], "@title"),
+      ...[say("\u73B0\u5728\u7684\u60C5\u51B5", "Where we are now"), say("\u6211\u4EEC\u7684\u5224\u65AD", "What we think"), say("\u5177\u4F53\u600E\u4E48\u505A", "What we will do"), say("\u65F6\u95F4\u548C\u5206\u5DE5", "Timing and roles"), say("\u62A5\u4EF7", "Price")].flatMap((head, k) => {
+        const n = k + 1, y = 56 + k * 84;
+        return [
+          words(`n${n}`, `${n}`, [344, y, 48, 40], "@figure"),
+          words(`h${n}`, head, [408, y + 2, 496, 24], "@body, 16pt, bold"),
+          words(`d${n}`, blank("\u7528\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u4E00\u90E8\u5206\u8BB2\u4EC0\u4E48", "One sentence on what this part covers"), [408, y + 28, 496, 20], "@body, #tx2"),
+          ...k < 4 ? [rule3(`r${n}`, 344, y + 66, 560)] : []
+        ];
+      })
+    ]
+  },
+  {
+    name: "section",
+    title: { zh: "\u7AE0\u8282\u9875", en: "Section" },
+    ground: { bg_color: "#bg2" },
+    blocks: ({ blank }) => [
+      words("num", "1", [56, 172, 120, 104], "@figure, 80pt"),
+      words("title", blank("\u8FD9\u4E00\u90E8\u5206\u7684\u540D\u5B57", "Name of this part"), [200, 188, 704, 46], "@title, 32pt"),
+      words("sub", blank("\u8FD9\u4E00\u90E8\u5206\u8981\u56DE\u7B54\u7684\u95EE\u9898\uFF0C\u5199\u6210\u4E00\u53E5\u8BDD", "The question this part answers, in one sentence"), [200, 242, 704, 28], "@subtitle, 16pt")
+    ]
+  },
+  {
+    name: "points",
+    title: { zh: "\u7ED3\u8BBA\u52A0\u4F9D\u636E", en: "Point and reasons" },
+    blocks: ({ blank }) => [
+      ...heading(blank("\u4E00\u53E5\u8BDD\u5199\u51FA\u8FD9\u4E00\u9875\u7684\u7ED3\u8BBA", "State the point of this page in one sentence"), blank("\u4E0B\u9762\u4E09\u6761\u662F\u4F9D\u636E", "Three reasons below")),
+      ...[blank("\u7B2C\u4E00\u6761\u4F9D\u636E", "First reason"), blank("\u7B2C\u4E8C\u6761\u4F9D\u636E", "Second reason"), blank("\u7B2C\u4E09\u6761\u4F9D\u636E", "Third reason")].flatMap((head, k) => {
+        const n = k + 1, y = 148 + k * 112;
+        return [
+          rule3(`r${n}`, 56, y, 848),
+          words(`h${n}`, head, [56, y + 20, 240, 26], "@body, 16pt, bold"),
+          words(`b${n}`, blank("\u7528\u4E00\u4E24\u53E5\u8BDD\u628A\u8FD9\u6761\u4F9D\u636E\u8BF4\u5B8C\u6574\uFF0C\u5199\u6E05\u6570\u5B57\u4ECE\u54EA\u91CC\u6765\u3001\u8BF4\u660E\u4E86\u4EC0\u4E48\u3002", "Give the whole reason in one or two sentences: where the number comes from and what it shows."), [328, y + 20, 576, 72], "@body, 14pt", prose)
+        ];
+      })
+    ]
+  },
+  {
+    name: "compare",
+    title: { zh: "\u4E24\u680F\u5BF9\u6BD4", en: "Two columns" },
+    blocks: ({ say, blank }) => [
+      ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u4E24\u8FB9\u5DEE\u5728\u54EA", "Say in one sentence how the two sides differ"), blank("\u5DE6\u8FB9\u662F\u73B0\u5728\uFF0C\u53F3\u8FB9\u662F\u4EE5\u540E", "Now on the left, later on the right")),
+      plate("left-bg", [56, 140, 412, 324], "#bg2"),
+      words("left-head", say("\u73B0\u5728", "Now"), [80, 160, 364, 26], "@body, 16pt, bold, #tx2"),
+      words("left-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u95EE\u9898", "First problem"), blank("\u7B2C\u4E8C\u4E2A\u95EE\u9898", "Second problem"), blank("\u7B2C\u4E09\u4E2A\u95EE\u9898", "Third problem")]), [80, 204, 364, 236], "@body, 14pt", prose),
+      plate("right-bg", [492, 140, 412, 324], "#accent1"),
+      words("right-head", say("\u4EE5\u540E", "Later"), [516, 160, 364, 26], "@body, 16pt, bold, #bg1"),
+      words("right-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u53D8\u5316", "First change"), blank("\u7B2C\u4E8C\u4E2A\u53D8\u5316", "Second change"), blank("\u7B2C\u4E09\u4E2A\u53D8\u5316", "Third change")]), [516, 204, 364, 236], "@body, 14pt, #bg1", prose)
+    ]
+  },
+  {
+    name: "columns",
+    title: { zh: "\u4E09\u680F", en: "Three columns" },
+    blocks: ({ blank }) => [
+      ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u8FD9\u4E09\u4EF6\u4E8B\u5408\u8D77\u6765\u7684\u610F\u601D", "Say in one sentence what the three add up to"), blank("\u4E09\u4EF6\u5E76\u5217\u7684\u4E8B\uFF0C\u4E00\u680F\u4E00\u4EF6", "Three things side by side, one per column")),
+      ...[blank("\u7B2C\u4E00\u4EF6\u4E8B", "First thing"), blank("\u7B2C\u4E8C\u4EF6\u4E8B", "Second thing"), blank("\u7B2C\u4E09\u4EF6\u4E8B", "Third thing")].flatMap((head, k) => {
+        const n = k + 1, x = 56 + k * 288;
+        return [
+          plate(`c${n}-bg`, [x, 140, 272, 324], "#bg2"),
+          words(`c${n}-num`, `${n}`, [x + 20, 160, 232, 40], "@figure"),
+          words(`c${n}-head`, head, [x + 20, 212, 232, 26], "@body, 16pt, bold"),
+          words(`c${n}-body`, blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u8BF4\u6E05\u8FD9\u4EF6\u4E8B\u505A\u4EC0\u4E48\u3001\u8C01\u6765\u505A\u3001\u505A\u5B8C\u6709\u4EC0\u4E48\u4E0D\u540C\u3002", "Two or three sentences: what it is, who does it, and what is different when it is done."), [x + 20, 248, 232, 196], "@body, 14pt", prose)
+        ];
+      })
+    ]
+  },
+  {
+    name: "chart",
+    title: { zh: "\u56FE\u8868\u52A0\u7ED3\u8BBA", en: "Chart and point" },
+    blocks: ({ say, blank }) => {
+      const [before, after] = [say("\u53BB\u5E74", "Last year"), say("\u4ECA\u5E74", "This year")], sums = blank([[8, 9], [9, 11], [10, 14], [11, 16]]);
+      return [
+        ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u56FE\u91CC\u6700\u8BE5\u770B\u7684\u90A3\u4E2A\u53D8\u5316", "Say in one sentence which change to look at"), blank("\u5355\u4F4D\u5199\u5728\u8FD9\u91CC", "Unit goes here")),
+        {
+          id: "chart",
+          bbox: [56, 132, 560, 340],
+          st: "10pt, #tx2",
+          chart: {
+            type: "bar",
+            series: [{ value: before, fill: "#66tx2" }, { value: after, fill: "#accent1" }],
+            legend: { show: true, position: "bottom" },
+            data: { table: [[say("\u5B63\u5EA6", "Quarter"), before, after], ...[say("\u4E00\u5B63\u5EA6", "Q1"), say("\u4E8C\u5B63\u5EA6", "Q2"), say("\u4E09\u5B63\u5EA6", "Q3"), say("\u56DB\u5B63\u5EA6", "Q4")].map((quarter, k) => [quarter, ...sums[k]])] }
+          }
+        },
+        words("fig", "+32%", [648, 152, 256, 44], "@figure"),
+        words("fig-head", blank("\u8FD9\u4E2A\u6570\u662F\u4EC0\u4E48", "What this number is"), [648, 202, 256, 20], "@label"),
+        words("fig-body", blank("\u7528\u4E00\u4E24\u53E5\u8BDD\u8BF4\u8FD9\u4E2A\u53D8\u5316\u4ECE\u54EA\u91CC\u6765\uFF0C\u5BF9\u8FD9\u4EFD\u63D0\u6848\u610F\u5473\u7740\u4EC0\u4E48\u3002", "One or two sentences: where the change comes from and what it means for this proposal."), [648, 232, 256, 120], "@body, 14pt", prose)
+      ];
+    }
+  },
+  {
+    name: "picture",
+    title: { zh: "\u56FE\u7247\u52A0\u8BF4\u660E", en: "Picture and text" },
+    photo: true,
+    blocks: ({ blank, photo }) => [
+      { id: "photo", image: photo, bbox: [0, 0, 480, 540], fill: "#tx2" },
+      words("title", blank("\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u5F20\u56FE\u8981\u8BA9\u4EBA\u770B\u89C1\u4EC0\u4E48", "Say what to see in this picture"), [528, 152, 376, 72], "@title"),
+      words("body", blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u5199\u56FE\u91CC\u770B\u4E0D\u51FA\u6765\u7684\u90A3\u90E8\u5206\uFF1A\u5728\u54EA\u91CC\u3001\u4EC0\u4E48\u65F6\u5019\u3001\u7ED3\u679C\u600E\u4E48\u6837\u3002", "Two or three sentences on what the picture does not show: where, when, and how it turned out."), [528, 240, 376, 120], "@body, 14pt", prose),
+      words("source", blank("\u56FE\u7247\u6765\u6E90\u5199\u5728\u8FD9\u91CC", "Picture source goes here"), [528, 372, 376, 18], "@small")
+    ]
+  }
+];
+var right = (text) => ({ text, alignment: "right" });
+var priced = (cells, more = {}) => ({ tr: cells.map((text, k) => k ? right(text) : text), ...more });
+var COMPONENTS = [
+  {
+    name: "text-box",
+    title: { zh: "\u6587\u5B57\u76D2", en: "Text box" },
+    block: ({ blank }) => ({
+      id: "text-box",
+      group: [
+        plate("text-box-bg", [56, 140, 412, 180], "#bg2"),
+        words("text-box-head", blank("\u5C0F\u6807\u9898", "Heading"), [76, 158, 372, 26], "@body, 16pt, bold"),
+        words("text-box-body", blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u5199\u6E05\u4E00\u4EF6\u4E8B\u3002\u5B57\u591A\u4E86\u5C31\u628A\u6846\u62C9\u5927\uFF0C\u6216\u8005\u62C6\u6210\u4E24\u4E2A\u3002", "Two or three sentences on one thing. If the text grows, make the box larger or split it in two."), [76, 192, 372, 110], "@body, 14pt", prose)
+      ]
+    })
+  },
+  {
+    name: "number-card",
+    title: { zh: "\u6570\u5B57\u5361", en: "Number card" },
+    block: ({ blank }) => ({
+      id: "number-card",
+      group: [
+        plate("number-card-bg", [56, 140, 272, 180], "#bg2"),
+        plate("number-card-bar", [56, 140, 272, 4], "#accent1"),
+        words("number-card-fig", "12", [76, 164, 232, 60], "@figure, 44pt"),
+        words("number-card-head", blank("\u8FD9\u4E2A\u6570\u662F\u4EC0\u4E48", "What this number is"), [76, 232, 232, 20], "@label"),
+        words("number-card-body", blank("\u4E00\u53E5\u8BDD\u5199\u5B83\u4ECE\u54EA\u91CC\u6765\u3002", "One sentence on where it comes from."), [76, 258, 232, 44], "@body", prose)
+      ]
+    })
+  },
+  {
+    name: "timeline",
+    title: { zh: "\u65F6\u95F4\u7EBF", en: "Timeline" },
+    block: ({ say, blank }) => ({
+      id: "timeline",
+      group: [
+        { id: "timeline-line", line: "0,0->848,0", bbox: [56, 236, 848, 0], stroke: "#tx2", line_width: 1.5 },
+        ...[[say("1 \u6708", "January"), say("\u786E\u8BA4\u65B9\u6848", "Agree the plan")], [say("2 \u6708", "February"), say("\u5C0F\u8303\u56F4\u8BD5", "Run a small trial")], [say("3 \u6708", "March"), say("\u6309\u7ED3\u679C\u6539", "Adjust to results")], [say("4 \u6708", "April"), say("\u5168\u9762\u94FA\u5F00", "Roll out fully")]].flatMap(([when, what], k) => {
+          const n = k + 1, x = 56 + k * 216;
+          return [
+            { id: `timeline-dot${n}`, circle: "", bbox: [x, 229, 14, 14], fill: "#accent1" },
+            words(`timeline-when${n}`, when, [x, 194, 200, 22], "@body, 14pt, bold, #accent1"),
+            words(`timeline-what${n}`, what, [x, 260, 200, 24], "@body, 16pt, bold"),
+            words(`timeline-more${n}`, blank("\u5199\u8FD9\u4E00\u6B65\u4EA4\u51FA\u4EC0\u4E48", "What this step delivers"), [x, 288, 200, 40], "@body", prose)
+          ];
+        })
+      ]
+    })
+  },
+  {
+    name: "process",
+    title: { zh: "\u6D41\u7A0B", en: "Process" },
+    block: ({ say, blank }) => ({
+      id: "process",
+      group: [say("\u4E86\u89E3", "Learn"), say("\u8BBE\u8BA1", "Design"), say("\u8BD5\u884C", "Pilot"), say("\u63A8\u5E7F", "Roll out")].flatMap((name, k) => {
+        const n = k + 1, x = 56 + k * 214;
+        return [
+          { id: `process-step${n}`, [k ? "chevron" : "home_plate"]: name, bbox: [x, 180, 206, 64], tip_depth: 0.1, fill: k ? "#bg2" : "#accent1", st: `@body, 16pt, bold, ${k ? "#tx1" : "#bg1"}`, alignment: "center", v_alignment: "center" },
+          words(`process-more${n}`, blank("\u5199\u8FD9\u4E00\u6B65\u505A\u4EC0\u4E48\u3001\u8C01\u8D1F\u8D23", "What happens here and who leads it"), [x + 8, 260, 182, 44], "@body", prose)
+        ];
+      })
+    })
+  },
+  {
+    name: "price-table",
+    title: { zh: "\u62A5\u4EF7\u8868", en: "Price table" },
+    block: ({ say, blank }) => ({
+      id: "price-table",
+      bbox: [56, 140, 848, 220],
+      col_widths: [368, 160, 160, 160],
+      row_heights: [44, 44, 44, 44, 44],
+      st: "@body, 14pt",
+      v_alignment: "center",
+      bw_bottom: 0.75,
+      stroke: "#40tx2",
+      table: [
+        priced([say("\u9879\u76EE", "Item"), say("\u6570\u91CF", "Quantity"), say("\u5355\u4EF7\uFF08\u5143\uFF09", "Unit price (CNY)"), say("\u5C0F\u8BA1\uFF08\u5143\uFF09", "Subtotal (CNY)")], { fill: "#accent1", st: "bold, #bg1" }),
+        priced([blank("\u7B2C\u4E00\u9879\u670D\u52A1", "First service"), "1", "80,000", "80,000"]),
+        priced([blank("\u7B2C\u4E8C\u9879\u670D\u52A1", "Second service"), "3", "20,000", "60,000"]),
+        priced([blank("\u7B2C\u4E09\u9879\u670D\u52A1", "Third service"), "12", "5,000", "60,000"]),
+        priced([say("\u5408\u8BA1", "Total"), "", "", "200,000"], { fill: "#bg2", st: "bold" })
+      ]
+    })
+  },
+  {
+    name: "quote",
+    title: { zh: "\u5F15\u8BED", en: "Quote" },
+    block: ({ blank }) => ({
+      id: "quote",
+      group: [
+        plate("quote-bar", [56, 176, 4, 138], "#accent1"),
+        words("quote-words", blank("\u628A\u5BA2\u6237\u6216\u4E13\u5BB6\u8BF4\u8FC7\u7684\u4E00\u53E5\u539F\u8BDD\u653E\u5728\u8FD9\u91CC\uFF0C\u4E00\u5B57\u4E0D\u6539\u3002\u4E24\u884C\u4EE5\u5185\u6700\u597D\u8BFB\uFF0C\u518D\u957F\u5C31\u53EA\u7559\u6700\u8981\u7D27\u7684\u90A3\u534A\u53E5\u3002", "Put one sentence a client or an expert said here, word for word. Two lines read best."), [84, 176, 760, 92], "@body, 24pt", { ...flush, line_spacing: 1.4 }),
+        words("quote-who", blank("\u59D3\u540D\uFF0C\u804C\u52A1\uFF0C\u4EC0\u4E48\u65F6\u5019\u5728\u54EA\u91CC\u8BF4\u7684", "Name, title, when and where it was said"), [84, 290, 760, 24], "@body, 14pt, #tx2")
+      ]
+    })
+  }
+];
+var inked2 = (accent) => ({ title: "tx1", subtitle: "tx2", body: "tx1", label: accent, figure: accent, small: "tx2" });
+var LOOKS = [
+  {
+    name: "green",
+    title: { zh: "\u58A8\u7EFF", en: "Green" },
+    styles: inked2("accent1"),
+    colors: { tx1: "#1F2328", bg1: "#FFFFFF", tx2: "#5B6470", bg2: "#F2F4F1", accent1: "#2F6B4F", accent2: "#C9A227", accent3: "#4E7CA8", accent4: "#B5523B", accent5: "#7A8F3A", accent6: "#6B5B95", hlink: "#2F6B4F", folHlink: "#6B5B95" }
+  },
+  {
+    name: "navy",
+    title: { zh: "\u6DF1\u84DD", en: "Navy" },
+    styles: inked2("accent1"),
+    colors: { tx1: "#1B2430", bg1: "#FFFFFF", tx2: "#566272", bg2: "#EEF2F7", accent1: "#1F4E79", accent2: "#E08A3C", accent3: "#3E8E9C", accent4: "#B4443C", accent5: "#6E8B3D", accent6: "#7A5C99", hlink: "#1F4E79", folHlink: "#7A5C99" }
+  },
+  {
+    name: "mono",
+    title: { zh: "\u9ED1\u767D", en: "Black and white" },
+    styles: inked2("accent2"),
+    colors: { tx1: "#1A1A1A", bg1: "#FFFFFF", tx2: "#5E5E5E", bg2: "#F3F3F3", accent1: "#262626", accent2: "#C8372D", accent3: "#7F7F7F", accent4: "#A65E2E", accent5: "#5C7A4A", accent6: "#4A6078", hlink: "#C8372D", folHlink: "#4A6078" }
+  }
+];
+
+// src/forge/kitfit.ts
+var LEAST2 = 8;
+var SIZE3 = /^\d+(?:\.\d+)?pt$/i;
+var SCALED = new Set(["space_after", "line_width", "bw_bottom"]);
+var tokensOf = (st) => typeof st === "string" ? st.split(",").map((t) => t.trim()).filter(Boolean) : [];
+var isSize = (token) => SIZE3.test(token);
+var isColor = (token) => token.startsWith("#");
+var stylesIn2 = (deck) => isRaw3(deck.styles) ? deck.styles : {};
+var langsIn3 = (deck) => deck.langs;
+var wordingIn = (lang) => {
+  const pick = (zh, en = zh) => /^zh\b/i.test(lang) ? zh : en;
+  return { say: pick, blank: pick };
+};
+var round5 = (n) => Math.round(n * 100) / 100;
+function sizeAt(size, by) {
+  return `${by === 1 ? parseFloat(size) : Math.max(LEAST2, Math.floor(parseFloat(size) * by * 2) / 2)}pt`;
+}
+function dressed2(st, styles, by) {
+  const tokens = tokensOf(st), name = tokens.find((t) => t.startsWith("@"))?.slice(1), base = tokensOf(TEXTS[name]);
+  const given = tokens.findLast(isSize), more = tokens.filter((t) => !t.startsWith("@") && !isSize(t)), wanted = given ?? base.find(isSize), size = wanted === undefined ? [] : [sizeAt(wanted, by)];
+  if (name === undefined)
+    return [...size, ...more].join(", ");
+  if (typeof styles[name] !== "string")
+    return [...size, ...base.filter((t) => !isSize(t) && !more.includes(t) && !(isColor(t) && more.some(isColor))), ...more].join(", ");
+  const follows = given === undefined && (by === 1 || tokensOf(styles[name]).findLast(isSize) === size[0]);
+  return [`@${name}`, ...follows ? [] : size, ...more].join(", ");
+}
+function resized(node, styles, by) {
+  if (Array.isArray(node))
+    return node.map((x) => resized(x, styles, by));
+  if (!isRaw3(node))
+    return node;
+  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "st" ? dressed2(v, styles, by) : SCALED.has(key) ? round5(v * by) : resized(v, styles, by)]));
+}
+function unstretched(block, sx, sy) {
+  if (Array.isArray(block.group))
+    return { ...block, group: block.group.map((b) => unstretched(b, sx, sy)) };
+  const [x, y, w, h] = block.bbox;
+  if ("circle" in block) {
+    const side = Math.min(w, h);
+    return { ...block, bbox: [round5(x + (w - side) / 2), round5(y + (h - side) / 2), side, side] };
+  }
+  if (!("image" in block))
+    return block;
+  const ratio = w / sx / (h / sy), wide = Math.max(w, h * ratio), tall = wide / ratio;
+  return { ...block, bbox: [round5(x + (w - wide) / 2), round5(y + (h - tall) / 2), round5(wide), round5(tall)], clip: { rect: "", bbox: [x, y, w, h] } };
+}
+function fitted(deck, blocks) {
+  const [width, height] = [deck.width, deck.height], [sx, sy] = [width / WIDTH2, height / HEIGHT], by = Math.min(sx, sy);
+  const sized = resized(blocks, stylesIn2(deck), by);
+  if (width === WIDTH2 && height === HEIGHT)
+    return sized;
+  const placed = sized.map((b) => ({ ...b, ...reframe(b, [0, 0, WIDTH2, HEIGHT], [0, 0, width, height]) }));
+  return sx === sy ? placed : placed.map((b) => unstretched(b, sx, sy));
+}
+function pageFrom(deck, { ground, blocks }, layout, photo = PHOTO.src) {
+  const own = layout === null ? ground : undefined;
+  const side = (lang) => ({ blocks: fitted(deck, blocks({ ...wordingIn(lang), ground: own !== undefined, photo })) });
+  return { ...layout === null ? {} : { layout }, ...own, ...Object.fromEntries(langsIn3(deck).map((lang) => [lang, side(lang)])) };
+}
+function piecesFrom(deck, { block }) {
+  return Object.fromEntries(langsIn3(deck).map((lang) => [lang, fitted(deck, [block(wordingIn(lang))])]));
+}
+function blanksIn2(lang) {
+  const { say, blank } = wordingIn(lang), left = new Set;
+  const wording = {
+    say,
+    blank: (zh, en) => {
+      const given = blank(zh, en);
+      left.add(JSON.stringify(given));
+      return given;
+    }
+  };
+  for (const { blocks } of SAMPLES)
+    blocks({ ...wording, ground: true, photo: PHOTO.src });
+  for (const { block } of COMPONENTS)
+    block(wording);
+  return (found) => left.has(JSON.stringify(found));
+}
+function dressedIn(deck, { colors, styles }) {
+  const inks = Object.entries(styles).flatMap(([name, ink]) => {
+    const st = stylesIn2(deck)[name];
+    return typeof st === "string" ? [[name, [...tokensOf(st).filter((t) => !isColor(t)), `#${ink}`].join(", ")]] : [];
+  });
+  return { theme: { colors: { ...colors } }, styles: Object.fromEntries(inks) };
+}
+
+// src/forge/newblock.ts
+import { join as join18 } from "path";
+
+// src/forge/style.ts
+var SHAPED = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
+var WORDED = [...SHAPED, "table"];
+var LINED = [...SHAPED, "line", "lines", "path"];
+var SIZE4 = /^\d+(?:\.\d+)?pt$/i;
+var isNum3 = (v) => typeof v === "number" && Number.isFinite(v);
+var between2 = (low, high, unit = "") => leaf(` ${low} \u5230 ${high} \u7684\u6570${unit}`, (v) => isNum3(v) && v >= low && v <= high);
+var RADIUS = leaf("\u4E0D\u5C0F\u4E8E 0 \u7684\u6570\uFF0C\u5355\u4F4D pt", (v) => isNum3(v) && v >= 0);
+var PAINT = leaf('\u989C\u8272\uFF0C\u5982 "#accent1"\uFF1B\u4E0D\u8981\u8FB9\u7EBF\u5199 null', (v) => v === null || typeof v === "string" && isPaint(v));
+var SPACING = leaf(' 0.1 \u5230 100 \u7684\u6570\uFF0C\u6216 "20pt"', (v) => isNum3(v) && v >= 0.1 && v <= 100 || typeof v === "string" && SIZE4.test(v));
+function isPaint(v) {
+  try {
+    return parsePaint(v) !== null;
+  } catch (e) {
+    if (e instanceof ValueError)
+      return false;
+    throw e;
+  }
+}
+var tokensOf2 = (st) => typeof st === "string" ? st.split(",").map((t) => t.trim()).filter(Boolean) : [];
+var unsized = (st) => tokensOf2(st).filter((t) => !SIZE4.test(t));
+function sizeIn(st, styles) {
+  const size = tokensOf2(st).flatMap((t) => t.startsWith("@") ? tokensOf2(styles[t.slice(1).trim()]) : [t]).findLast((t) => SIZE4.test(t));
+  return size === undefined ? null : parseFloat(size);
+}
+function sized2(st, size) {
+  const tokens = unsized(st);
+  return tokens.toSpliced(tokens.findLastIndex((t) => t.startsWith("@")) + 1, 0, `${size}pt`).join(", ");
+}
+var without2 = (node, key) => Object.fromEntries(Object.entries(node).filter(([k]) => k !== key));
+function following(node, size, styles) {
+  if (typeof node.st !== "string")
+    return node;
+  const rest = unsized(node.st).join(", ");
+  return sizeIn(rest, styles) !== null ? { ...node, st: sized2(rest, size) } : rest ? { ...node, st: rest } : without2(node, "st");
+}
+function each(node, change) {
+  if (Array.isArray(node))
+    return node.map((x) => each(x, change));
+  return isRaw3(node) ? change(Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]))) : node;
+}
+function inside3(block, change) {
+  const kind = blockType(block), key = kind === "preset" ? "text" : kind;
+  return block[key] === undefined ? {} : { [key]: each(block[key], change) };
+}
+function own(key, absent) {
+  const read = (block) => block[key] ?? absent;
+  return { read, write: (block, value) => read(block) === value ? {} : { [key]: value } };
+}
+function worded(key) {
+  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside3(block, (node) => without2(node, key)) }) };
+}
+var fontSize = {
+  read: (block, styles) => sizeIn(block.st, styles),
+  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) }, ...inside3(block, (node) => following(node, value, styles)) })
+};
+var stroke = own("stroke", "none");
+var radius = own("corner_radius", 0);
+var clipOf2 = (block) => isRaw3(block.clip) ? block.clip : {};
+var corner = {
+  read: (block, styles) => radius.read("image" in block ? clipOf2(block) : block, styles),
+  write: (block, value, styles) => {
+    if (!("image" in block))
+      return radius.write(block, value, styles);
+    const clip = clipOf2(block), changed = radius.write(clip, value, styles);
+    if (["circle", "ellipse", "path"].some((k) => (k in clip)))
+      throw new Conflict("\u8FD9\u5F20\u56FE\u5DF2\u7ECF\u88C1\u6210\u522B\u7684\u5F62\u72B6\u4E86\uFF0C\u6CA1\u6709\u5706\u89D2\u80FD\u6539");
+    return Object.keys(changed).length ? { clip: { rect: "", ...clip, ...changed } } : {};
+  }
+};
+var STYLES2 = {
+  font_size: { what: "\u6539\u5B57\u53F7", on: WORDED, value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"), ...fontSize },
+  alignment: { what: "\u6539\u5BF9\u9F50", on: WORDED, value: oneOf(["left", "center", "right", "justify", "distributed"]), ...worded("alignment") },
+  line_spacing: { what: "\u6539\u884C\u8DDD", on: WORDED, value: SPACING, ...worded("line_spacing") },
+  corner_radius: { what: "\u6539\u5706\u89D2", on: ["rect", "image"], value: RADIUS, ...corner },
+  opacity: { what: "\u6539\u900F\u660E\u5EA6", on: [...LINED, "image"], value: between2(0, 1), ...own("opacity", 1) },
+  stroke: { what: "\u6539\u8FB9\u7EBF\u989C\u8272", on: LINED, value: PAINT, read: stroke.read, write: (block, value, styles) => stroke.write(block, value ?? "none", styles) },
+  line_width: { what: "\u6539\u8FB9\u7EBF\u7C97\u7EC6", on: LINED, value: between2(0.1, 1584, "\uFF0C\u5355\u4F4D pt"), ...own("line_width", null) },
+  dash: { what: "\u6539\u865A\u5B9E", on: LINED, value: oneOf(["solid", "dashed", "dotted"]), ...own("dash", "solid") }
+};
+
+// src/forge/newblock.ts
+var KINDS5 = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset", "line", "table", "image", "html"];
+var COUNT = leaf("1 \u5230 20 \u7684\u6574\u6570", (v) => Number.isInteger(v) && v >= 1 && v <= 20);
+var OWNERS = { corner_radius: "rect", name: "preset", src: "image", html: "html", rows: "table", cols: "table" };
+var NEW = rule2(object2({ kind: oneOf(KINDS5), bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)), corner_radius: maybe(RADIUS), name: maybe(text3), src: maybe(text3), html: maybe(text3), rows: maybe(COUNT), cols: maybe(COUNT) }), (v) => {
+  for (const [key, kind] of Object.entries(OWNERS))
+    if (v[key] !== undefined && v.kind !== kind)
+      return { at: `\u7684 ${key} `, says: `\u591A\u4E86\uFF0Ckind \u662F ${kind} \u65F6\u624D\u5199` };
+  if (v.kind === "preset" && !PRESETS.has(v.name ?? ""))
+    return { at: "\u7684 name ", says: "\u8981\u5199\u9884\u8BBE\u5F62\u72B6\u7684\u540D\u5B57\uFF0C\u5982 star5" };
+  if (v.kind === "html" && !v.html)
+    return { at: "\u7684 html ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u7F51\u9875\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/web/demo.html" };
+  return v.kind === "image" && !v.src ? { at: "\u7684 src ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u56FE\u7247\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png" } : null;
+});
+var PICTURE = [300, 200];
+var ROW = 36;
+var NUDGE = 12;
+var FILLED = { fill: "#accent1", st: "#bg1", alignment: "center", v_alignment: "center" };
+var DRAWN = { stroke: "#accent1", line_width: 2 };
+var LINE_PRESETS = ["arc", "lineInv", "leftBrace", "rightBrace", "leftBracket", "rightBracket", "bracePair", "bracketPair"];
+var SQUARE = [150, 150];
+var WIDE = [300, 100];
+var SIZES = {
+  tbox: [300, 30],
+  line: [300, 0],
+  rect: WIDE,
+  trapezoid: WIDE,
+  chevron: WIDE,
+  home_plate: WIDE,
+  arrow: WIDE,
+  circle: SQUARE,
+  ellipse: SQUARE,
+  arc: SQUARE,
+  barc: SQUARE,
+  pie: SQUARE,
+  preset: SQUARE,
+  html: [480, 270]
+};
+var round6 = (n) => Math.round(n * 100) / 100;
+function addedWhat({ kind }) {
+  return kind === "tbox" ? "\u52A0\u6587\u5B57\u6846" : kind === "line" ? "\u52A0\u7EBF" : kind === "table" ? "\u52A0\u8868\u683C" : kind === "image" ? "\u52A0\u56FE\u7247" : kind === "html" ? "\u52A0\u7F51\u9875\u5757" : "\u52A0\u5F62\u72B6";
+}
+function pictureSize(path) {
+  try {
+    const info = identify(imageBytes(path, [0, 0, ...PICTURE]));
+    if (!info)
+      return PICTURE;
+    const scale = Math.min(PICTURE[0] / info.width, PICTURE[1] / info.height);
+    return [round6(info.width * scale), round6(info.height * scale)];
+  } catch (e) {
+    if (e instanceof OSError || e instanceof ValueError)
+      return PICTURE;
+    throw e;
+  }
+}
+function sizeOf2(root, { kind, rows = 3, src }) {
+  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join18(root, src)) : SIZES[kind];
+}
+function placed4(deck, [width, height], others) {
+  const at = (n) => [round6((deck.width - width) / 2) + n, round6((deck.height - height) / 2) + n, width, height];
+  const covered = ([x, y]) => others.some((b) => Array.isArray(b.bbox) && b.bbox[0] === x && b.bbox[1] === y);
+  let n = 0;
+  while (covered(at(n)))
+    n += NUDGE;
+  return at(n);
+}
+function body(v, bbox) {
+  const [, , width, height] = bbox;
+  switch (v.kind) {
+    case "tbox":
+      return { tbox: "", bbox };
+    case "line":
+      return { line: `0,0->${width},${height}`, bbox, ...DRAWN };
+    case "arc":
+      return { arc: "", bbox, ...DRAWN };
+    case "image":
+      return { image: v.src, bbox };
+    case "html":
+      return { html: v.html, bbox };
+    case "preset":
+      return { preset: v.name, bbox, ...LINE_PRESETS.includes(v.name) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 } };
+    case "table": {
+      const { rows = 3, cols = 3 } = v, blank = () => Array.from({ length: cols }, () => "");
+      return {
+        table: Array.from({ length: rows }, (_, k) => k ? { tr: blank() } : { tr: blank(), fill: "#accent1", st: "bold, #bg1" }),
+        bbox,
+        col_widths: Array.from({ length: cols }, () => round6(width / cols)),
+        row_heights: Array.from({ length: rows }, () => round6(height / rows)),
+        v_alignment: "center",
+        bw_bottom: 0.75,
+        stroke: "#40tx2"
+      };
+    }
+    default:
+      return { [v.kind]: "", bbox, ...v.corner_radius === undefined ? {} : { corner_radius: v.corner_radius }, ...FILLED };
+  }
+}
+function newBlock(root, id, v, deck, others) {
+  return { id, ...body(v, v.bbox ?? placed4(deck, sizeOf2(root, v), others)) };
+}
+function idsWithin(node) {
+  if (Array.isArray(node))
+    return node.flatMap(idsWithin);
+  if (!isRaw3(node))
+    return [];
+  return [...typeof node.id === "string" ? [node.id] : [], ...Object.values(node).flatMap(idsWithin)];
+}
+
+// src/forge/paste.ts
+import { isAbsolute as isAbsolute3 } from "path";
+
+// src/forge/stands.ts
+import { existsSync as existsSync19, readFileSync as readFileSync25 } from "fs";
+import { basename as basename10, resolve as resolve6 } from "path";
 
 // src/forge/web/render.ts
 import { readFileSync as readFileSync24 } from "fs";
@@ -32669,7 +33227,7 @@ function renderPanelHtml(document2, index, options) {
 function rawOf(text) {
   try {
     const raw = JSON.parse(text);
-    return isRaw2(raw) ? raw : null;
+    return isRaw3(raw) ? raw : null;
   } catch (e) {
     if (!(e instanceof SyntaxError))
       throw e;
@@ -32719,7 +33277,7 @@ var chartProblems = (deck, langs = deck.langs) => chartBlocks(deck).flatMap(({ l
 function chartsHeld(node) {
   if (Array.isArray(node))
     return node.flatMap(chartsHeld);
-  return isRaw2(node) ? [...faultTags(chartIn(node)).map((tag) => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
+  return isRaw3(node) ? [...faultTags(chartIn(node)).map((tag) => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
 }
 var shownIn = (deck) => deck.pages.map((p) => [p.hidden, p.for]);
 function emptyIn(config, deck) {
@@ -32785,6 +33343,3429 @@ function mustStand(now, next, known, verb, held = []) {
   const at = JSON.stringify([on, lang, id]), wrong = new Set(fresh.flatMap(([kind, page, l, block, tag]) => kind === "chart" && JSON.stringify([page, l, block]) === at ? [tag] : []));
   const chart = chartIn(chartBlocks(is.deck).find(({ page, lang: l, block }) => JSON.stringify([page, l, String(block.id)]) === at).block), old = new Set(faultTags(chart).filter((tag) => !wrong.has(tag)));
   throw new Conflict(`${verb}\u4EE5\u540E${on ? ` ${on} \u8FD9\u4E00\u9875` : "\u6BCD\u7248\u91CC"}\u7684\u56FE\u8868\u753B\u4E0D\u5BF9\uFF0C\u6CA1${verb}\uFF1A${whyWrong(chart, old)}`);
+}
+
+// src/forge/paste.ts
+var TRIAL = "\u7C98\u8D34\u7684\u5185\u5BB9";
+function listsOf(fits) {
+  return (v) => isRaw3(v) && Object.values(v).every((list) => Array.isArray(list) && list.every((x) => x === null || fits(x)));
+}
+var PIECES = leaf(' {"zh": [{\u2026}, \u2026], "en": [{\u2026}, \u2026]}\uFF0C\u67D0\u79CD\u8BED\u8A00\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null', listsOf(isRaw3));
+var FRAMES3 = leaf(' {"zh": [[\u5DE6, \u4E0A, \u5BBD, \u9AD8], \u2026]}\uFF0C\u548C blocks \u5BF9\u5F97\u4E0A\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570', listsOf(isFrame));
+var PASTED = rule2(object2({ blocks: PIECES, frames: maybe(FRAMES3) }), ({ blocks }) => {
+  const lists = Object.values(blocks), count = lists[0]?.length ?? 0;
+  if (!count)
+    return { at: "\u7684 blocks ", says: "\u662F\u7A7A\u7684\uFF0C\u81F3\u5C11\u8981\u6709\u4E00\u5757" };
+  if (lists.some((list) => list.length !== count))
+    return { at: "\u7684 blocks ", says: "\u6BCF\u79CD\u8BED\u8A00\u7684\u5757\u6570\u8981\u4E00\u6837\uFF0C\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null" };
+  return lists[0].every((_, k) => lists.some((list) => list[k])) ? null : { at: "\u7684 blocks ", says: "\u6709\u4E00\u5757\u54EA\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199" };
+});
+var idIn = (block) => typeof block.id === "string" && block.id ? block.id : undefined;
+var slot2 = (block, at) => JSON.stringify(at.length > 1 && idIn(block) !== undefined ? [at[0], block.id] : at);
+function slotsIn(block, at) {
+  const members = Array.isArray(block.group) ? block.group : [];
+  return [[slot2(block, at), idIn(block)], ...members.flatMap((b, n) => isRaw3(b) ? slotsIn(b, [...at, n]) : [])];
+}
+function slotsOf({ blocks }) {
+  const lists = Object.values(blocks), slots = new Map(lists[0].map((_, k) => [JSON.stringify([k]), undefined]));
+  for (const [at, id] of lists.flatMap((list) => list.flatMap((block, k) => block ? slotsIn(block, [k]) : [])))
+    slots.set(at, slots.get(at) ?? id);
+  return slots;
+}
+function idsFor(value, here, fresh) {
+  const used = new Set(here);
+  return [...slotsOf(value).values()].map((id) => {
+    const own = id === undefined || used.has(id) ? fresh() : id;
+    used.add(own);
+    return own;
+  });
+}
+function renamed2(block, at, names) {
+  const { id: _, ...rest } = block;
+  return { id: names.get(slot2(block, at)), ...rest, ...Array.isArray(rest.group) ? { group: rest.group.map((b, n) => isRaw3(b) ? renamed2(b, [...at, n], names) : b) } : {} };
+}
+function seated(block, to) {
+  const from = frameOf(block);
+  return !from || !to || from.every((n, axis) => Math.abs(n - to[axis]) < 0.01) ? block : { ...block, ...reframe(block, from, to) };
+}
+function piecesFor({ blocks, frames = {} }, ids, langs, here, onPage) {
+  const sources = Object.keys(blocks), names = new Map([...slotsOf({ blocks }).keys()].map((at, n) => [at, ids[n]]));
+  const count = blocks[sources[0]].length;
+  return Object.fromEntries(langs.map((lang) => [lang, Array.from({ length: count }, (_, k) => {
+    const from = blocks[lang]?.[k] ? lang : (lang in blocks) && lang !== here ? undefined : sources.find((l) => blocks[l][k]);
+    if (from === undefined)
+      return [];
+    const block = renamed2(seated(blocks[from][k], frames[from]?.[k]), [k], names);
+    return [structuredClone(onPage ? block : still2(block))];
+  }).flat()]));
+}
+function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
+  const shelf = onDisk(root), file = `pages/${TRIAL}.forge`, sides = Object.fromEntries(Object.entries(pieces).map(([lang, blocks]) => [lang, { blocks }]));
+  const lost = filesUsed(shelf, sides).find((path) => isAbsolute3(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
+  try {
+    const trial = loadDeck(root, false, new Map([[DECK_FILE, structuredClone(deck)], [file, structuredClone({ master: false, ...Object.fromEntries(langs.map((lang) => [lang, { blocks: [] }])), ...sides })]]), [`${TRIAL}.forge`]);
+    const fault = faultsIn(shelf, trial).find((f) => f.page === TRIAL)?.why;
+    if (fault ?? lost)
+      return `\u6CA1\u7C98\u8D34\uFF1A${fault ?? `\u7A3F\u5B50\u76EE\u5F55\u91CC\u627E\u4E0D\u5230 ${lost}`}`;
+    const torn = cantDraw(trial);
+    if (torn !== null)
+      return `\u6CA1\u7C98\u8D34\uFF0C\u8FD9\u6837\u7684\u5757\u753B\u4E0D\u51FA\u6765\uFF1A${torn.replaceAll(file, TRIAL)}`;
+  } catch (e) {
+    if (!(e instanceof DeckError))
+      throw e;
+    return `\u6CA1\u7C98\u8D34\uFF1A${e.message.replaceAll(file, TRIAL)}`;
+  }
+  if (!page)
+    return Object.values(pieces).flat().some(marked4) ? "\u6CA1\u7C98\u8D34\uFF1A\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837\uFF0C\u8FD9\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684" : null;
+  return seenByNone({ ...sides, for: page.for ?? null }, langs, audiences(versions)).length ? "\u6CA1\u7C98\u8D34\uFF1A\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684\uFF0C\u8FD9\u4E00\u9875\u4E0D\u7ED9\u4ED6\u4EEC\u770B\uFF0C\u7C98\u4E0A\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230" : null;
+}
+var marked4 = (block) => Array.isArray(block.for) && block.for.length > 0 || Array.isArray(block.group) && block.group.filter(isRaw3).some(marked4);
+
+// src/forge/pages.ts
+import { existsSync as existsSync20, readdirSync as readdirSync14, readFileSync as readFileSync26, renameSync as renameSync9, rmSync as rmSync8 } from "fs";
+import { basename as basename11, join as join19 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
+
+// src/forge/patch.ts
+import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
+var PAGE2 = "";
+var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json2), new: maybe(json2) }), (s) => {
+  if (s.key !== undefined)
+    return null;
+  if (s.old === undefined && s.new === undefined)
+    return { at: "\u7684 key ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u6210\u4E00\u4E32\u5B57" };
+  const part = ["old", "new"].find((k) => s[k] !== undefined && !raw.fits(s[k]));
+  return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
+});
+var CUT = object2({ at: number4, old: text3, new: text3, laid: maybe(object2({ old: list4(text3), new: list4(text3) })) });
+var CUTS = list4(object2({ page: maybe(text3), cut: CUT }));
+var TOUCH2 = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
+var TURNED2 = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
+  const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
+  return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
+});
+var BODIES = rule2(raw, (bodies) => object2(Object.fromEntries(Object.keys(bodies).map((n) => [n, source]))).fault(bodies));
+var VARIED = object2({ page: text3, from: number4, to: number4, old: BODIES, new: BODIES });
+var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
+var PATCH = object2({ touches: list4(TOUCH2), cuts: CUTS, pages: maybe(TURNED2), variants: maybe(list4(VARIED)), files: maybe(FILES), flaws: maybe(list4(text3)) });
+var isRaw8 = (v) => raw.fits(v);
+function cutOf2(before, after) {
+  const top = Math.min(before.length, after.length);
+  let at = 0, tail = 0;
+  while (at < top && before[at] === after[at])
+    at++;
+  while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
+    tail++;
+  const laid = { old: laidIn(before, after), new: laidIn(after, before) };
+  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail), ...laid.old.length || laid.new.length ? { laid } : {} };
+}
+var turned4 = ({ at, old, new: now, laid }) => ({ at, old: now, new: old, ...laid ? { laid: { old: laid.new, new: laid.old } } : {} });
+function spliced(text, cut) {
+  return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
+}
+function neighbours(blocks, k) {
+  const idAt = (at) => at < 0 || at >= blocks.length ? null : typeof blocks[at].id === "string" ? blocks[at].id : undefined;
+  return { prev: idAt(k - 1), next: idAt(k + 1) };
+}
+var flip = ({ old, new: now, ...rest }) => ({ ...rest, ...now === undefined ? {} : { old: now }, ...old === undefined ? {} : { new: old } });
+var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
+function staysOn(pages, page) {
+  const on = (files) => files.some((file) => pageName(file) === page);
+  return !pages || on(pages.before) === on(pages.after);
+}
+function inverse({ touches, cuts, pages, variants, files, flaws }) {
+  return {
+    touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
+    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned4(cut) })),
+    ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
+    ...variants ? { variants: variants.map(({ page, from, to, old, new: now }) => ({ page, from: to, to: from, old: now, new: old })) } : {},
+    ...files ? { files: flipped2(files) } : {},
+    ...flaws ? { flaws } : {}
+  };
+}
+function sidesOf(doc, page, langs) {
+  const layers = page !== undefined ? [[{ page }, (lang) => isRaw8(doc[lang]) ? doc[lang].blocks : undefined]] : [["master", doc.master], ...Object.entries(isRaw8(doc.layouts) ? doc.layouts : {})].map(([name, layer], k) => [k ? { layout: name } : {}, (lang) => isRaw8(layer) ? layer[lang] : undefined]);
+  return layers.flatMap(([spot, blocksIn]) => langs.flatMap((lang) => {
+    const blocks = blocksIn(lang);
+    return Array.isArray(blocks) ? [{ spot, lang, blocks }] : [];
+  }));
+}
+function steady(was, now) {
+  const shared = now.filter((id) => was.includes(id)), at = shared.map((id) => was.indexOf(id));
+  const best = [], from = [];
+  at.forEach((x, k) => {
+    from[k] = -1;
+    best[k] = 1;
+    for (let j = 0;j < k; j++)
+      if (at[j] < x && best[j] + 1 > best[k])
+        [best[k], from[k]] = [best[j] + 1, j];
+  });
+  const out = new Set;
+  for (let k = best.indexOf(Math.max(...best));k >= 0; k = from[k])
+    out.add(shared[k]);
+  return out;
+}
+var keyed = (lang, key, old, now) => ({ lang, key, ...old === undefined ? {} : { old }, ...now === undefined ? {} : { new: now } });
+function compare2(spot, lang, was, now, parent2, found) {
+  const old = new Map(was.map((b) => [b.id, b])), here = new Map(now.map((b) => [b.id, b]));
+  const kept = steady([...old.keys()], [...here.keys()]), inside = parent2 === undefined ? {} : { in: parent2 };
+  for (const b of now) {
+    const id = b.id, a = old.get(id);
+    if (!a)
+      continue;
+    const nested = Array.isArray(a.group) && Array.isArray(b.group);
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (key === "group" && nested)
+        compare2(spot, lang, a.group, b.group, id, found);
+      else if (!isDeepStrictEqual6(a[key], b[key]))
+        found.keys.push({ ...spot, block: id, step: keyed(lang, key, a[key], b[key]) });
+    }
+  }
+  was.forEach((b, k) => {
+    const id = b.id;
+    if (!kept.has(id))
+      found.outs.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b } });
+  });
+  now.forEach((b, k) => {
+    const id = b.id;
+    if (!kept.has(id))
+      found.ins.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(now, k), ...inside, new: b } });
+  });
+}
+function trimmed(a, b) {
+  const was = {}, now = {};
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (isDeepStrictEqual6(a[key], b[key]))
+      continue;
+    const [x, y] = isRaw8(a[key]) && isRaw8(b[key]) ? trimmed(a[key], b[key]) : [a[key], b[key]];
+    if (x !== undefined)
+      was[key] = x;
+    if (y !== undefined)
+      now[key] = y;
+  }
+  return [was, now];
+}
+function keySteps(spot, was, now) {
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({ ...spot, block: PAGE2, step: keyed("", key, was[key], now[key]) }));
+}
+var sideKey = ({ spot, lang }) => JSON.stringify([spot.layout ?? null, lang]);
+function wholeKeys(page, before, after) {
+  const changed = (a, b) => Object.fromEntries(Object.entries(a).filter(([key, v]) => !isDeepStrictEqual6(v, b[key])));
+  return keySteps(page === undefined ? {} : { page }, changed(before, after), changed(after, before));
+}
+function touchesOf(page, before, after, langs) {
+  const [was, now] = [structuredClone(before), structuredClone(after)];
+  const olds = new Map(sidesOf(was, page, langs).map((s) => [sideKey(s), s]));
+  const found = { keys: [], outs: [], ins: [] };
+  for (const side of sidesOf(now, page, langs)) {
+    const old = olds.get(sideKey(side));
+    if (!old)
+      continue;
+    compare2(side.spot, side.lang, [...old.blocks], [...side.blocks], undefined, found);
+    old.blocks.length = 0;
+    side.blocks.length = 0;
+  }
+  return [...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)), ...found.keys, ...found.outs, ...found.ins];
+}
+
+// src/forge/pages.ts
+var DIR2 = "pages/";
+var EXT = ".forge";
+var PAGES = object2({ before: list4(text3), after: list4(text3), body: maybe(source), of: maybe(text3), sample: maybe(text3), photo: maybe(text3), moved: maybe(list4(text3)), section: maybe(text3), marks: maybe(list4(TOUCH2)), variants: maybe(object2({ use: number4, bodies: raw })) });
+var short = (file) => file.slice(DIR2.length);
+var sameList2 = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+function pagesNow(root) {
+  return pageFiles2(root).map((f) => DIR2 + f);
+}
+function readPages(root) {
+  const now = pagesNow(root), clash = duplicates(now);
+  if (clash)
+    throw new Conflict(clash);
+  return now;
+}
+function placed5(here, then, file, body) {
+  const list = here.map((f) => ({ file: f })), names = here.map(pageName);
+  const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
+  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
+}
+function numberedPages(files) {
+  return [...renumber(files.map(pageName), new Map(files.map((f) => [pageName(f), short(f)])), EXT).values()].map((f) => DIR2 + f);
+}
+function movedPages(before, after) {
+  const alone = (files, file) => files.filter((f) => pageName(f) === pageName(file)).length === 1;
+  return Object.fromEntries(before.filter((f) => !after.includes(f) && alone(before, f) && alone(after, f)).map((f) => [f, after.find((x) => pageName(x) === pageName(f))]));
+}
+function pagesSeen(root, seen) {
+  const now = readPages(root), changed = listChanged(seen, now);
+  if (changed)
+    throw new Conflict(`\u7A3F\u5B50\u7684\u9875\u5728\u8FD9\u671F\u95F4\u53D8\u4E86\uFF08${changed}\uFF09\uFF0C\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
+  return now;
+}
+function namesUsed(root, history) {
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver2(root), ...variantFiles(root).map(pageOf), ...history.filter((c) => c.file.startsWith(DIR2)).map((c) => pageOf(c.file))])];
+}
+function apart(node, taken) {
+  if (Array.isArray(node))
+    return node.map((x) => apart(x, taken));
+  if (!isRaw3(node))
+    return node;
+  const free = (id, n) => taken.has(`${id}-${n}`) ? free(id, n + 1) : `${id}-${n}`;
+  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "id" && taken.has(v) ? free(v, 2) : apart(v, taken)]));
+}
+function newPage(deck, layout, name, photo) {
+  const sample = SAMPLES.find((s) => s.name === name);
+  if (!sample)
+    return { ...layout === null ? {} : { layout }, ...Object.fromEntries(deck.langs.map((l) => [l, { blocks: [] }])) };
+  const under = layout !== null && isRaw3(deck.layouts) ? deck.layouts[layout] : null;
+  return apart(pageFrom(deck, sample, layout, photo), new Set(idsWithin([deck.master ?? null, under ?? null])));
+}
+function photoFor(root, name) {
+  if (!SAMPLES.find((s) => s.name === name)?.photo)
+    return;
+  const folder = join19(root, "assets"), had = existsSync20(folder) ? readdirSync14(folder) : [], src = storedImage(root, "", basename11(PHOTO.src), "image/svg+xml", Buffer.from(PHOTO.svg));
+  return { src, made: !had.includes(basename11(src)) };
+}
+function photoBack(root, src) {
+  if (!existsSync20(join19(root, src)))
+    storedImage(root, src, basename11(src), "image/svg+xml", Buffer.from(PHOTO.svg));
+}
+function photoGone(root, src) {
+  const at = join19(root, src);
+  if (strays(root, src) || !existsSync20(at) || readFileSync26(at, "utf8") !== PHOTO.svg)
+    return false;
+  rmSync8(at);
+  return true;
+}
+function leftOver(root, langs, pages) {
+  checkLeft(configOf(root, langs), pages.map((p) => [p.hidden === true, Array.isArray(p.for) ? p.for : null]));
+}
+function stepAside(root, list) {
+  const folded = (file) => pageName(file).normalize().toLowerCase();
+  const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
+  for (const [from, to] of aside)
+    renameSync9(join19(root, from), join19(root, to));
+  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync9(join19(root, to), join19(root, from))) };
+}
+function writePages(root, list, files) {
+  keepIn(root, ["pages"]);
+  const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
+  let target;
+  try {
+    target = writeList(root, list.map((p) => {
+      const name = pageName(p.file);
+      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
+    }), EXT, named, isPageFile);
+  } catch (e) {
+    aside.back();
+    throw e;
+  }
+  const now = list.map((p) => DIR2 + target.get(pageName(p.file)));
+  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]])) };
+}
+function sameJson(a, b) {
+  try {
+    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return false;
+  }
+}
+function reordered(here, now, want, later) {
+  const names = now.map(pageName), slots = here.flatMap((f, k) => names.includes(pageName(f)) ? [k] : []);
+  if (!sameList2(slots.map((k) => pageName(here[k])), names))
+    throw later("\u9875\u7684\u987A\u5E8F");
+  const out = here.map((file) => ({ file })), byName = new Map(here.map((f) => [pageName(f), f]));
+  want.forEach((f, k) => out[slots[k]] = { file: byName.get(pageName(f)) });
+  return out;
+}
+function rewindPages(root, here, { file, pages }, op, forward, verb) {
+  const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before], name = pageName(file);
+  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  const files = sameList2(here, now) ? want : undefined;
+  if (op === "page-order")
+    return { list: reordered(here, now, want, later), files, back: false };
+  const at = here.findIndex((f) => pageName(f) === name), list = here.map((f) => ({ file: f }));
+  if (op !== "page-del" === forward) {
+    if (at >= 0)
+      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${name}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
+    const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find((n) => names.includes(n));
+    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body, like: file });
+    return { list, files, back: true };
+  }
+  if (at < 0)
+    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+  if (!sameJson(readFileSync26(join19(root, here[at]), "utf8"), pages.body))
+    throw later(`${name} \u8FD9\u4E00\u9875`);
+  list.splice(at, 1);
+  return { list, files, back: false };
+}
+function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
+  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  const names = here.map(pageName), nowNames = now.map(pageName), wantNames = want.map(pageName);
+  const gone = nowNames.filter((n) => !wantNames.includes(n)), back = want.filter((f) => !nowNames.includes(pageName(f)));
+  for (const name of gone)
+    if (!names.includes(name) || !isDeepStrictEqual7(rawOf(name), JSON.parse(bodies[name])))
+      throw later(`${name} \u8FD9\u4E00\u9875`);
+  for (const f of back)
+    if (names.includes(pageName(f)))
+      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${pageName(f)}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
+  const stay = (files) => files.filter((f) => nowNames.includes(pageName(f)) && wantNames.includes(pageName(f)));
+  const left = here.filter((f) => !gone.includes(pageName(f)));
+  const list = sameList2(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file) => ({ file })) : reordered(left, stay(now), stay(want), later);
+  for (const file of back) {
+    const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find((n) => list.some((p) => pageName(p.file) === n));
+    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)], like: file });
+  }
+  return { list, files: sameList2(here, now) ? [...want] : undefined };
+}
+function pagesLabel(op, pages) {
+  return op === "page-del" ? "\u5220\u6389\u8FD9\u4E00\u9875" : op === "page-copy" ? `\u7167 ${pages.of} \u590D\u5236` : op === "page-order" ? `\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86${pages.section === undefined ? ` ${pages.moved.join("\u3001")}` : `\u300C${pages.section}\u300D\u8FD9\u4E00\u8282`}` : pages.sample === undefined ? "\u65B0\u5EFA\u7A7A\u767D\u9875" : `\u7167\u6837\u9875\u300C${pages.sample}\u300D\u65B0\u5EFA`;
+}
+function layoutIn(body) {
+  return JSON.parse(body).layout;
+}
+
+// src/forge/rows.ts
+var COVERED = { merged: true };
+var isRaw9 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var cellsIn2 = (row) => Array.isArray(row) ? row : isRaw9(row) && Array.isArray(row.tr) ? row.tr : [];
+var isEmpty = (v) => (isRaw9(v) ? v.runs ?? v.text ?? "" : v) === "";
+var isLines = (v) => Array.isArray(v) && !(v.length > 0 && v.every((x) => typeof x === "number"));
+function partsOf(line) {
+  if (!isRaw9(line))
+    return Array.isArray(line) ? line : [line];
+  return Array.isArray(line.tr) ? line.tr : [typeof line.id === "string" ? line.id : line.runs ?? line.text ?? line];
+}
+function likeness(a, b) {
+  if (same4(a, b))
+    return Infinity;
+  const others = partsOf(b);
+  return partsOf(a).filter((part, k) => !isEmpty(part) && same4(part, others[k])).length;
+}
+function shifted(was, now) {
+  const top = Math.min(was.length, now.length), run = (a, b) => same4(was[a], was[b]) || same4(now[a], now[b]);
+  const spots = Array.from({ length: top }, (_, k) => k).filter((k) => !same4(was[k], now[k]));
+  let [lo, hi] = [spots[0] ?? top, Infinity];
+  if (was.length === now.length) {
+    if (!spots.some((k) => spots.some((j) => j !== k && likeness(was[k], now[j]) > likeness(was[k], now[k]))))
+      return null;
+    for (hi = spots.at(-1);hi + 1 < top && run(hi, hi + 1); hi++)
+      ;
+  }
+  while (lo > 0 && run(lo - 1, lo))
+    lo--;
+  return [lo, hi];
+}
+function columnsOf(table) {
+  const grid = table.map(cellsIn2), width = grid[0]?.length ?? 0;
+  return width && grid.every((row) => row.length === width) ? Array.from({ length: width }, (_, c) => grid.map((row) => row[c])) : null;
+}
+function shiftOf(was, now) {
+  const rows = shifted(was, now), [a, b] = rows ? [null, null] : [columnsOf(was), columnsOf(now)];
+  return { rows, columns: a && b ? shifted(a, b) : null };
+}
+function astray(now, from, to, own, later) {
+  const changed = from.flatMap((line, k) => same4(line, to[k]) ? [] : [k]), inside = (k, [lo, hi]) => k >= lo && k <= hi;
+  if (later.some((range) => range && (own ? range[0] <= own[1] && own[0] <= range[1] : changed.some((k) => inside(k, range)))))
+    return true;
+  return own !== null && from.some((line, k) => inside(k, own) && !same4(line, now[k]));
+}
+function strayed(now, from, to, trail) {
+  const later = trail ? [shiftOf(from, trail.first), ...trail.shifts, shiftOf(trail.last, now)] : [shiftOf(from, now)], own = shiftOf(from, to);
+  if (astray(now, from, to, own.rows, later.map((s) => s.rows)))
+    return true;
+  const [a, b, c] = own.rows ? [null, null, null] : [columnsOf(now), columnsOf(from), columnsOf(to)];
+  return a !== null && b !== null && c !== null && astray(a, b, c, own.columns, later.map((s) => s.columns));
+}
+var spanOf = (cell, key) => isRaw9(cell) ? Math.max(Number(cell[key] ?? 1) || 1, 1) : 1;
+var isCovered = (cell) => isRaw9(cell) && Boolean(cell.merged);
+function spansIn(table) {
+  const grid = table.map(cellsIn2), width = grid[0]?.length ?? 0;
+  const spans = grid.flatMap((cells, row) => cells.flatMap((cell, column) => {
+    const [down, across] = [spanOf(cell, "rowspan"), spanOf(cell, "colspan")];
+    return !isCovered(cell) && (down > 1 || across > 1) ? [{ row, column, down, across }] : [];
+  }));
+  const under = spans.flatMap(({ row, column, down, across }) => Array.from({ length: down * across - 1 }, (_, k) => [row + Math.floor((k + 1) / across), column + (k + 1) % across]));
+  const covered = grid.flat().filter(isCovered).length;
+  if (!spans.length && !covered)
+    return [];
+  const fits = grid.every((cells) => cells.length === width) && under.every(([r, c]) => isCovered(grid[r]?.[c])) && new Set(under.map(String)).size === under.length && under.length === covered;
+  return fits ? spans : null;
+}
+function withCells(row, cells) {
+  return isRaw9(row) ? { ...row, tr: cells } : cells;
+}
+function tall(cell, down) {
+  const { rowspan: _, ...rest } = cell;
+  return down > 1 ? { ...rest, rowspan: down } : rest;
+}
+function putCell(table, row, column, cell) {
+  return table.map((line, r) => r === row ? withCells(line, cellsIn2(line).with(column, cell)) : line);
+}
+function rowIn(table, at, row, spans) {
+  if (!spans.length)
+    return table.toSpliced(at, 0, row);
+  const across = spans.filter((s) => s.row < at && at < s.row + s.down);
+  let reach = 0;
+  const cells = cellsIn2(row).map((cell, c) => {
+    if (across.some((s) => c >= s.column && c < s.column + s.across))
+      return COVERED;
+    if (isCovered(cell))
+      return c < reach ? cell : "";
+    reach = c + spanOf(cell, "colspan");
+    return isRaw9(cell) ? tall(cell, 1) : cell;
+  });
+  return across.reduce((made, s) => putCell(made, s.row, s.column, tall(cellsIn2(made[s.row])[s.column], s.down + 1)), [...table]).toSpliced(at, 0, withCells(row, cells));
+}
+function rowOut(table, at, spans) {
+  const across = spans.filter((s) => s.down > 1 && s.row <= at && at < s.row + s.down);
+  return across.reduce((made, s) => putCell(made, s.row === at ? at + 1 : s.row, s.column, tall(cellsIn2(made[s.row])[s.column], s.down - 1)), [...table]).toSpliced(at, 1);
+}
+function tearsSpan(at, to, spans) {
+  return spans.some(({ row, down }) => {
+    const top = row > at ? row - 1 : row;
+    return down > 1 && (at >= row && at < row + down || to > top && to < top + down);
+  });
+}
+
+// src/forge/stayed.ts
+var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7528\uFF0C\u6CA1\u52A8`;
+
+// src/forge/transition.ts
+var FOLLOW = "\u8DDF\u6574\u4EFD\u7A3F";
+var TRANSITION_NAMES = { none: "\u65E0", fade: "\u6DE1\u5165", push: "\u63A8\u5165", morph: "\u5E73\u6ED1" };
+var isTransition = (v) => typeof v === "string" && Object.hasOwn(TRANSITION_NAMES, v);
+function transitionName(own) {
+  return own === undefined || own === null ? FOLLOW : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
+}
+
+// src/forge/edit.ts
+var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look", "variant-add", "variant-use", "variant-del"];
+var RECORDED = [...OPS, "ai-undo", "restore"];
+var HISTORY = join20("review", "changes.json");
+var NOTES2 = join20("review", "changes.md");
+var AT_THE_TIME = "at the time";
+var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
+var JOINABLE = ["bbox", "fill", "set", "line", "for", "page-for", "look"];
+var SHEETS = ["layout-add", "layout-copy", "layout-del"];
+var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
+var HIDES = ["page-hide", "page-show"];
+var VARIED2 = ["variant-add", "variant-use", "variant-del"];
+var SHARING = [...HIDES, "page-section", "page-for", "transition"];
+var ON_PAGE = [...SHARING, ...LISTS2, ...VARIED2, "ai-undo", "restore"];
+var PAGED = ["layout", "transition", "rename", ...SHEETS, ...LISTS2, ...HIDES, ...VARIED2, "page-section", "page-for", "look"];
+var MARKS = ["for", "page-for"];
+var COUNTED = [...HIDES, "page-for"];
+var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", paste: "\u7C98\u8D34", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", chart: "\u6539\u56FE\u8868", layout: "\u6362\u7248\u5F0F", transition: "\u6539\u5207\u6362", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", "page-section": "\u6539\u8282", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", look: "\u6362\u98CE\u683C", "variant-add": "\u52A0\u65B9\u6848", "variant-use": "\u6362\u65B9\u6848", "variant-del": "\u5220\u65B9\u6848", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
+var ROW_VERB = { "row-add": "\u52A0", "row-del": "\u5220", "row-move": "\u632A" };
+var CLASH = Symbol("clash");
+var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
+var KEPT2 = 16;
+var NOTE_LIST = list4(object2({ text: rule2(text3, (t) => t.trim() ? null : { at: "", says: "\u662F\u7A7A\u7684\uFF0C\u8981\u5220\u8FD9\u4E00\u6761\u5C31\u4E0D\u5199\u5B83" }), for: maybe(list4(text3)) }));
+var READERS2 = leaf('\u7ED9\u8C01\u770B\u7684\u5217\u8868\uFF0C\u5982 ["internal"]\uFF1B\u90FD\u80FD\u770B\u5199 null', (v) => v === null || Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string"));
+var SHEET2 = object2({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text3), first: maybe(oneOf([true])), cut: CUT });
+var VARIANT = object2({ n: number4, from: maybe(number4), body: maybe(source) });
+var RENAMED = object2({ was: text3, from: maybe(json2) });
+var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
+var RESTORED = object2({ id: text3, ts: text3, page: maybe(text3), left: maybe(list4(text3)), patch: PATCH });
+var CHANGE = rule2(object2({
+  file: leaf(` ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`, (v) => typeof v === "string" && isSource(v)),
+  layout: maybe(text3),
+  id: text3,
+  ts: text3,
+  by: text3,
+  op: oneOf(RECORDED),
+  lang: text3,
+  block: text3,
+  steps: list4(STEP),
+  cuts: maybe(CUTS),
+  batch: maybe(text3),
+  what: maybe(text3),
+  rename: maybe(RENAMED),
+  sheet: maybe(SHEET2),
+  pages: maybe(PAGES),
+  variants: maybe(VARIANT),
+  ask: maybe(TURNED_BACK),
+  restore: maybe(RESTORED),
+  flaws: maybe(list4(text3))
+}), (c) => {
+  const ops = { rename: ["rename"], sheet: SHEETS, pages: LISTS2, variants: VARIED2, ask: ["ai-undo"], restore: ["restore"] };
+  const extra = ["rename", "sheet", "pages", "variants", "ask", "restore"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
+  if (extra)
+    return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
+  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS2.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : null;
+});
+var patchIn2 = (c) => (c.ask ?? c.restore)?.patch;
+var whole2 = (c) => c.op === "look" || c.restore !== undefined && c.restore.page === undefined;
+var isSource = (file) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
+var isRaw10 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var same5 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function partOf(at) {
+  if (at.file !== DECK_FILE)
+    return { kind: "page", file: at.file };
+  return at.layout === undefined ? { kind: "master" } : { kind: "layout", name: at.layout };
+}
+function partName(part) {
+  const aside = part.kind === "page" ? variantIn(part.file) : null;
+  return aside ? `${aside.page} \u7684\u65B9\u6848 ${aside.n}` : part.kind === "page" ? pageName(part.file) : part.kind === "master" ? "\u6BCD\u7248" : `\u7248\u5F0F ${part.name}`;
+}
+function placeOf2(part) {
+  return part.kind === "page" ? part.file : part.kind === "master" ? `${DECK_FILE} \u7684\u6BCD\u7248` : `${DECK_FILE} \u7684\u7248\u5F0F\u300C${part.name}\u300D`;
+}
+var label4 = (part, lang, id) => `${placeOf2(part)} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
+var whereOf = (part) => part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name };
+function revOf(file, text, uses) {
+  const n = file === DECK_FILE ? 1 : placeAt(file, uses).n;
+  return n === 1 ? sha1(text) : `${sha1(text)}~${n}`;
+}
+
+class Shown {
+  root;
+  texts = new Map;
+  constructor(root) {
+    this.root = root;
+  }
+  keep(file, text) {
+    const uses = usesNow(this.root), rev = revOf(file, text, uses), key = pageKey(file, uses);
+    const kept = this.texts.get(key) ?? new Map;
+    kept.delete(rev);
+    kept.set(rev, text);
+    if (kept.size > KEPT2)
+      kept.delete(kept.keys().next().value);
+    this.texts.set(key, kept);
+    return rev;
+  }
+  text(file, rev) {
+    return this.texts.get(pageKey(file, usesNow(this.root)))?.get(rev);
+  }
+  held() {
+    const kept = [...this.texts].map(([name, texts]) => [name, new Map(texts)]);
+    return () => {
+      this.texts.clear();
+      for (const [name, texts] of kept)
+        this.texts.set(name, texts);
+    };
+  }
+}
+function parseRaw(text, file) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    throw new BrokenFile(`${file} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
+  }
+  if (!isRaw10(data))
+    throw new BrokenFile(`${file} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
+  return data;
+}
+function deckRaw(root) {
+  return parseRaw(readFileSync27(join20(root, DECK_FILE), "utf8"), DECK_FILE);
+}
+function langsOf(root) {
+  const langs = deckRaw(root).langs;
+  return Array.isArray(langs) ? langs.filter((l) => typeof l === "string") : [];
+}
+function layoutsIn(raw) {
+  return isRaw10(raw.layouts) ? Object.keys(raw.layouts) : [];
+}
+function forgeFiles(root) {
+  return [DECK_FILE, ...pagesNow(root)];
+}
+function seatsNow(root) {
+  const uses = usesNow(root), home = new Map(pagesNow(root).map((f) => [pageName(f), f]));
+  return {
+    of: ({ file, op }) => {
+      if (file === DECK_FILE || ON_PAGE.includes(op))
+        return file;
+      const { page, n } = placeAt(file, () => 1);
+      return uses(page) === n ? home.get(page) ?? file : variantFile(page, n);
+    },
+    held: (file, op) => {
+      if (file === DECK_FILE || ON_PAGE.includes(op))
+        return file;
+      const { page, n } = placeAt(file, uses);
+      return n === 1 ? home.get(page) ?? file : variantFile(page, n);
+    }
+  };
+}
+function checkFile(root, file) {
+  if (!isSource(file))
+    throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
+  if (!existsSync21(join20(root, file)))
+    throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
+}
+function load4(root, at, shown) {
+  checkFile(root, at.file);
+  const text = readFileSync27(join20(root, at.file), "utf8");
+  return { file: at.file, key: pageKey(at.file, usesNow(root)), part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
+}
+function recut(doc, cut, forward, alike = same5) {
+  const turn = forward ? cut : turned4(cut), text = spliced(doc.text, turn);
+  try {
+    if (text !== null && alike(JSON.parse(text), doc.raw))
+      return text;
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+  }
+  return patchForge(doc.text, doc.raw, likeIn(turn.laid?.new ?? []));
+}
+var pageKey = (file, uses) => file === DECK_FILE ? "" : keyAt(file, uses);
+function putBack2(cuts, forward) {
+  const byPage = new Map(cuts.map((c) => [c.page ?? "", c.cut]));
+  return (doc) => {
+    const cut = byPage.get(doc.key);
+    return cut ? recut(doc, cut, forward, isDeepStrictEqual8) : patchForge(doc.text, doc.raw);
+  };
+}
+function cutIn(key, before, after) {
+  return { ...key ? { page: key } : {}, cut: cutOf2(before, after) };
+}
+function readable(root, file, shown) {
+  try {
+    return [load4(root, { file }, shown)];
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return [];
+  }
+}
+function aligned(root, docs, shown) {
+  return docs.filter((d) => d.part.kind === "page" && !variantIn(d.file)).flatMap((page) => variantFiles(root, pageName(page.file)).flatMap((file) => {
+    const known = docs.find((d) => d.file === file), doc = known ?? readable(root, file, shown)[0];
+    return doc && align(page.raw, doc.raw) && !known ? [doc] : [];
+  }));
+}
+function store(root, doc, shown, text = patchForge(doc.text, doc.raw)) {
+  keepIn(root, [doc.file]);
+  write(join20(root, doc.file), text);
+  return shown.keep(doc.file, text);
+}
+function blocksOf(raw, part, lang) {
+  const holder = part.kind === "page" ? raw[lang] : part.kind === "master" ? raw.master : isRaw10(raw.layouts) ? raw.layouts[part.name] : undefined;
+  const list = isRaw10(holder) ? part.kind === "page" ? holder.blocks : holder[lang] : undefined;
+  return Array.isArray(list) ? list : null;
+}
+function find2(list, id, parent2) {
+  for (const [k, b] of (list ?? []).entries()) {
+    if (!isRaw10(b))
+      continue;
+    if (b.id === id)
+      return { list, k, in: parent2 };
+    const got = Array.isArray(b.group) ? find2(b.group, id, b.id) : null;
+    if (got)
+      return got;
+  }
+  return null;
+}
+function blockIn(doc, lang, id) {
+  const spot = find2(blocksOf(doc.raw, doc.part, lang), id);
+  return spot?.list[spot.k];
+}
+var anywhere = () => false;
+function merge2(now, from, to, stray = strayed) {
+  if (isLines(now) && isLines(from) && isLines(to) && stray(now, from, to))
+    return CLASH;
+  if (same5(now, from))
+    return to;
+  if (Array.isArray(now) && Array.isArray(from) && Array.isArray(to) && now.length === from.length && from.length === to.length) {
+    const out = [];
+    for (const [k, x] of now.entries()) {
+      const got = same5(from[k], to[k]) ? x : merge2(x, from[k], to[k], anywhere);
+      if (got === CLASH || got === undefined)
+        return CLASH;
+      out.push(got);
+    }
+    return out;
+  }
+  if (isRaw10(now) && isRaw10(from) && isRaw10(to)) {
+    const out = { ...now };
+    for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
+      if (same5(from[k], to[k]))
+        continue;
+      const got = mergeKey(k, now[k], from[k], to[k], stray);
+      if (got === CLASH)
+        return CLASH;
+      if (got === undefined)
+        delete out[k];
+      else
+        out[k] = got;
+    }
+    return out;
+  }
+  return CLASH;
+}
+function noteAt(notes, note, k) {
+  for (const alike of [same5, (a, b) => isRaw10(a) && isRaw10(b) && a.text === b.text]) {
+    const hits = notes.flatMap((x, at) => alike(x, note) ? [at] : []);
+    if (hits.includes(k))
+      return k;
+    if (hits.length)
+      return hits.length === 1 ? hits[0] : -1;
+  }
+  return -1;
+}
+function mergeNotes(now, from, to) {
+  if (same5(now, from))
+    return to;
+  if (!Array.isArray(now) || !Array.isArray(from) || !Array.isArray(to) || from.length !== to.length)
+    return CLASH;
+  const out = [...now], taken = new Set;
+  for (const [k, note] of from.entries()) {
+    if (same5(note, to[k]))
+      continue;
+    const at = noteAt(now, note, k), got = at < 0 || taken.has(at) ? CLASH : merge2(now[at], note, to[k]);
+    if (got === CLASH || got === undefined)
+      return CLASH;
+    taken.add(at);
+    out[at] = got;
+  }
+  return out;
+}
+var mergeKey = (key, ...sides) => (key === "notes" ? mergeNotes : merge2)(...sides);
+function putAfter(o, prev, key, value) {
+  const rest = Object.entries(o).filter(([k]) => k !== key), at = rest.findIndex(([k]) => k === prev) + 1;
+  for (const k of Object.keys(o))
+    delete o[k];
+  Object.assign(o, Object.fromEntries(rest.toSpliced(at, 0, [key, value])));
+}
+function slotFor(list, step) {
+  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw10(b) && b.id === id) : -1;
+  if (at(step.next) >= 0)
+    return at(step.next);
+  if (at(step.prev) >= 0)
+    return at(step.prev) + 1;
+  if (step.prev === null)
+    return 0;
+  if (step.next === null)
+    return list.length;
+  return Math.min(step.at ?? list.length, list.length);
+}
+function wholeId(step) {
+  const id = step.key === undefined ? (step.new ?? step.old).id : undefined;
+  return typeof id === "string" ? id : undefined;
+}
+var placeOn = (page, layout, block, lang, key) => JSON.stringify([page ?? null, layout ?? null, block, lang, key]);
+function touchesIn(c) {
+  const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
+  return patchIn2(c)?.touches ?? c.steps.map((step) => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
+}
+function heldBy(c, forward) {
+  const side = forward ? "new" : "old", bodies = [c.pages?.body, ...Object.values(patchIn2(c)?.pages?.bodies ?? {})];
+  return [
+    ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) => key === undefined ? value : { id: block, [key]: value }),
+    ...bodies.flatMap((text) => text === undefined ? [] : [parsed(text)]),
+    c.sheet?.body ?? null
+  ];
+}
+function trailsIn(changes) {
+  const lists = new Map;
+  const keep = (id, place, list) => {
+    if (!isLines(list))
+      return;
+    const past = lists.get(place) ?? [], last = past.at(-1);
+    past.push({ id, list, shift: last ? shiftOf(last.list, list) : null });
+    lists.set(place, past);
+  };
+  for (const c of changes.toSorted((a, b) => a.id < b.id ? -1 : 1))
+    for (const { page, layout, block, step } of touchesIn(c))
+      for (const side of ["old", "new"]) {
+        for (const [key, value] of step.key === undefined ? Object.entries(step[side] ?? {}) : [[step.key, step[side]]])
+          keep(c.id, placeOn(page, layout, block, step.lang, key), value);
+      }
+  return (after) => (place) => {
+    const later = lists.get(place)?.filter((x) => x.id > after) ?? [];
+    return later.length ? { first: later[0].list, last: later.at(-1).list, shifts: later.slice(1).map((x) => x.shift) } : undefined;
+  };
+}
+var NO_TRAILS = () => {
+  return;
+};
+function apply(doc, id, steps, forward, moved, trails = NO_TRAILS, redoing = forward) {
+  const page = doc.part.kind === "page" ? doc.key : undefined, layout = doc.part.kind === "layout" ? doc.part.name : undefined;
+  const [from, to] = forward ? ["old", "new"] : ["new", "old"];
+  const placed = [...steps];
+  for (const step of forward ? steps : [...steps].reverse()) {
+    const blocks = blocksOf(doc.raw, doc.part, step.lang);
+    const spot = find2(blocks, wholeId(step) ?? id);
+    const block = id === PAGE2 ? doc.raw : spot?.list[spot.k];
+    if (step.key !== undefined) {
+      const node = id === PAGE2 && step.lang ? doc.raw[step.lang] : block;
+      const trail = trails(placeOn(page, layout, id, step.lang, step.key));
+      const got = isRaw10(node) ? mergeKey(step.key, node[step.key], step[from], step[to], redoing ? anywhere : (now, was, want) => strayed(now, was, want, trail)) : CLASH;
+      if (got === CLASH || redoing && step.key !== "notes" && isLines(got) && isLines(step[from]) && isLines(step[to]) && strayed(got, step[to], step[from], trail))
+        throw new Conflict(moved(step.lang));
+      const o = node, { key, prev } = step;
+      if (got === undefined)
+        delete o[key];
+      else if (prev === null || prev !== undefined && prev in o)
+        putAfter(o, prev, key, got);
+      else if (key in o || o !== doc.raw)
+        o[key] = got;
+      else
+        putAfter(o, null, key, got);
+      continue;
+    }
+    if (!same5(block, step[from]))
+      throw new Conflict(moved(step.lang));
+    if (spot && step[to] === undefined)
+      placed[steps.indexOf(step)] = { ...step, at: spot.k, ...neighbours(spot.list, spot.k) };
+    if (spot)
+      spot.list.splice(spot.k, 1);
+    if (step[to] === undefined)
+      continue;
+    const parent2 = step.in === undefined ? blocks : blockIn(doc, step.lang, step.in)?.group;
+    if (!parent2)
+      throw new Conflict(moved(step.lang));
+    parent2.splice(slotFor(parent2, step), 0, step[to]);
+  }
+  return placed;
+}
+function onTop(doc, id, step) {
+  const block = id === PAGE2 ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
+  const node = step.key === undefined ? undefined : id === PAGE2 && step.lang ? doc.raw[step.lang] : block;
+  const { old: _, ...rest } = step, old = step.key === undefined ? block : isRaw10(node) ? node[step.key] : undefined;
+  return { ...rest, ...old === undefined ? {} : { old } };
+}
+function keyStep(lang, block, key, value) {
+  return key in block ? { lang, key, old: block[key], new: value } : { lang, key, new: value };
+}
+function turnStep(lang, node, key, value) {
+  if (value !== undefined)
+    return keyStep(lang, node, key, value);
+  const keys = Object.keys(node);
+  return { lang, key, prev: keys[keys.indexOf(key) - 1] ?? null, old: node[key] };
+}
+function synced(doc, edit, block, key, value) {
+  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+    const twin = blockIn(doc, l, edit.id);
+    return twin && same5(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
+  });
+  return [keyStep(edit.lang, block, key, value), ...twins];
+}
+function pictureSteps(doc, edit, block, src) {
+  return synced(doc, edit, block, "image", src).flatMap((step) => {
+    const turned = blockIn(doc, step.lang, edit.id);
+    return [step, ..."vector" in turned && !same5(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : []];
+  });
+}
+function styleSteps(doc, edit, block, deck) {
+  const { what, on, read, write } = STYLES2[edit.key], value = edit.value, kind = blockType(block);
+  if (!on.some((k) => k === kind))
+    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u80FD${what}`);
+  if (kind === "line" && value === null)
+    throw new Conflict("\u7EBF\u4E0D\u80FD\u6CA1\u6709\u989C\u8272\u3002\u8981\u53BB\u6389\u6574\u6761\u7EBF\uFF0C\u7528 delete");
+  const styles = isRaw10(deck.styles) ? deck.styles : {}, now = read(block, styles);
+  return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || blockType(twin) !== kind || read(twin, styles) !== now)
+      return [];
+    return Object.entries(write(twin, value, styles)).map(([key, to]) => keyStep(lang, twin, key, to));
+  });
+}
+function frameSteps(doc, edit, block, to) {
+  const from = frameOf(block);
+  if (!from)
+    throw new Conflict(`\u5757 ${edit.id} \u6CA1\u6709\u80FD\u7B97\u51FA\u6765\u7684\u4F4D\u7F6E\uFF0C\u632A\u4E0D\u4E86`);
+  return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || twin !== block && !same5(frameOf(twin), from))
+      return [];
+    return Object.entries(reframe(twin, from, to)).map(([key, value]) => keyStep(lang, twin, key, value));
+  });
+}
+function textKey(block) {
+  if ("tbox" in block)
+    return "tbox";
+  if ("preset" in block)
+    return "text";
+  const shape = SHAPES3.find((k) => (k in block));
+  if (!shape)
+    throw new Conflict(`\u5757 ${block.id} \u4E0D\u662F\u5B57\u4E5F\u4E0D\u662F\u5F62\u72B6\uFF0C\u6CA1\u6709\u5B57\u80FD\u6539`);
+  return shape;
+}
+function isText2(v) {
+  if (typeof v === "string")
+    return true;
+  if (Array.isArray(v))
+    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw10(p));
+  return isRaw10(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+}
+function paras(v) {
+  if (Array.isArray(v))
+    return v;
+  if (typeof v === "string")
+    return v.split(`
+`).map((text) => ({ text }));
+  return v === undefined ? [] : [v];
+}
+function slot3(edit, size, adding, key = "at") {
+  const at = edit[key];
+  const top = adding ? size : size - 1;
+  if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top)
+    throw new BadRequest(`${key} \u8981\u5199 0 \u5230 ${top} \u7684\u6574\u6570`);
+  return at;
+}
+function moved(list, at, to) {
+  const out = [...list];
+  out.splice(to, 0, out.splice(at, 1)[0]);
+  return out;
+}
+function blankLike(like, empty) {
+  return isRaw10(like) ? empty(like) : { text: "" };
+}
+function paraSteps(edit, block, adding) {
+  const key = textKey(block);
+  const list = paras(block[key]);
+  const at = slot3(edit, list.length, adding);
+  if (edit.op === "para-move")
+    return [keyStep(edit.lang, block, key, moved(list, at, slot3(edit, list.length, false, "to")))];
+  const next = [...list];
+  if (adding) {
+    const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
+    if (!isText2(value) || Array.isArray(value))
+      throw new BadRequest('value \u8981\u5199\u4E00\u6BB5\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
+    next.splice(at, 0, typeof value === "string" ? { text: value } : value);
+  } else {
+    if (list.length === 1)
+      throw new Conflict("\u53EA\u5269\u4E00\u6BB5\u4E86\u3002\u8981\u5220\u6574\u5757\uFF0C\u7528 delete");
+    next.splice(at, 1);
+  }
+  return [keyStep(edit.lang, block, key, next)];
+}
+function spansFor(edit, rows) {
+  const spans = spansIn(rows);
+  if (!spans)
+    throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u91CC\uFF0C\u5408\u5E76\u7684\u683C\u548C\u88AB\u5B83\u76D6\u4F4F\u7684\u683C\u5BF9\u4E0D\u4E0A\uFF0C\u6CA1${ROW_VERB[edit.op]}\u3002\u5148\u8BA9 AI \u628A\u5408\u5E76\u7684\u683C\u6539\u597D`);
+  return spans;
+}
+function tableSteps(edit, lang, block, at, adding) {
+  const rows = block.table, spans = spansFor(edit, rows);
+  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
+  const like = Math.max(at - (adding ? 1 : 0), 0);
+  const nextHeights = heights && [...heights];
+  let nextRows, grow = 0;
+  if (adding) {
+    const was = rows[like], given = lang === edit.lang ? edit.value : undefined;
+    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw10(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
+    if (!Array.isArray(value) && !(isRaw10(value) && Array.isArray(value.tr)))
+      throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A["\u2026", "\u2026"] \u6216 {"tr": ["\u2026", "\u2026"]}');
+    nextRows = rowIn(rows, at, value, spans);
+    if (spans.length)
+      spansFor(edit, nextRows);
+    if (nextHeights)
+      nextHeights.splice(at, 0, grow = heights[like]);
+  } else {
+    nextRows = rowOut(rows, at, spans);
+    if (nextHeights)
+      grow = -nextHeights.splice(at, 1)[0];
+  }
+  const steps = [keyStep(lang, block, "table", nextRows)];
+  if (!nextHeights)
+    return steps;
+  steps.push(keyStep(lang, block, "row_heights", nextHeights));
+  const box = block.bbox;
+  if (Array.isArray(box) && typeof box[3] === "number")
+    steps.push(keyStep(lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
+  return steps;
+}
+function rowMove(edit, lang, block, at, to) {
+  const rows = block.table;
+  if (tearsSpan(at, to, spansFor(edit, rows)))
+    throw new Conflict("\u8FD9\u6837\u632A\u4F1A\u628A\u4E0A\u4E0B\u5408\u5E76\u7684\u683C\u62C6\u5F00\uFF0C\u6CA1\u632A\u3002\u5148\u8BA9 AI \u628A\u90A3\u4E00\u683C\u62C6\u6210\u4E0D\u5408\u5E76\u7684\uFF0C\u518D\u632A");
+  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
+  return [keyStep(lang, block, "table", moved(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []];
+}
+function rowSteps(doc, edit, adding) {
+  const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+    const block = blockIn(doc, lang, edit.id);
+    if (block && !Array.isArray(block.table))
+      throw new Conflict(`${label4(doc.part, lang, edit.id)} \u4E0D\u662F\u8868\u683C`);
+    return block ? [{ lang, block, size: block.table.length }] : [];
+  });
+  const size = tables[0].size;
+  if (tables.some((t) => t.size !== size))
+    throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${ROW_VERB[edit.op]}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
+  const at = slot3(edit, size, adding);
+  if (edit.op === "row-move") {
+    const to = slot3(edit, size, false, "to");
+    return tables.flatMap((t) => rowMove(edit, t.lang, t.block, at, to));
+  }
+  if (!adding && size === 1)
+    throw new Conflict("\u53EA\u5269\u4E00\u884C\u4E86\u3002\u8981\u5220\u6574\u4E2A\u8868\u683C\uFF0C\u7528 delete");
+  return tables.flatMap((t) => tableSteps(edit, t.lang, t.block, at, adding));
+}
+function chartSteps(doc, edit, block) {
+  const change = edit, mine = chartIn(block);
+  if (!("chart" in block))
+    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u56FE\u8868`);
+  refuse([whyNotChart(mine, change)].filter((why) => why !== null));
+  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+    const twin = blockIn(doc, l, edit.id), other = chartIn(twin), how = twin ? twinOf(change, mine, other) : "apart";
+    if (how === "torn")
+      throw new Conflict(`\u5757 ${edit.id} \u7684\u56FE\u8868\u5728 ${edit.lang} \u548C ${l} \u91CC\uFF0C\u7C7B\u522B\u6216\u51E0\u7EC4\u6570\u4E0D\u4E00\u6837\u591A\uFF0C\u6CA1\u6539\u3002\u5148\u8BA9 AI \u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A`);
+    if (how === "apart")
+      return [];
+    refuse([whyNotChart(other, change)].flatMap((why) => why === null ? [] : [`${l}\uFF1A${why}`]));
+    return [[l, twin, other]];
+  });
+  return [[edit.lang, block, mine], ...twins].map(([lang, b, chart]) => keyStep(lang, b, "chart", chartAfter(chart, change, lang)));
+}
+function isCell(v) {
+  return typeof v === "string" || isRaw10(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+}
+function cellSteps(edit, block) {
+  const rows = block.table;
+  if (!Array.isArray(rows))
+    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u8868\u683C`);
+  const [r, c] = edit.cell;
+  const row = rows[r];
+  const cells = Array.isArray(row) ? row : isRaw10(row) && Array.isArray(row.tr) ? row.tr : null;
+  if (!cells || c >= cells.length)
+    throw new BadRequest(`\u5757 ${edit.id} \u6CA1\u6709\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`);
+  if (!isCell(edit.value))
+    throw new BadRequest('value \u8981\u5199\u4E00\u683C\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
+  const next = cells.map((x, k) => k === c ? edit.value : x);
+  return [keyStep(edit.lang, block, "table", rows.map((x, k) => k !== r ? x : Array.isArray(x) ? next : { ...x, tr: next }))];
+}
+function storeData(root, data, name, old) {
+  const comma = data.indexOf(",");
+  const bytes = comma >= 0 ? strictBase64(data.slice(comma + 1)) : null;
+  const head = data.slice(0, Math.max(comma, 0));
+  if (!head.startsWith("data:image/") || !bytes?.length)
+    throw new BadRequest("data \u8981\u5199\u56FE\u7247\u7684 data: \u7F51\u5740\uFF0C\u5982 data:image/png;base64,\u2026");
+  return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0], bytes);
+}
+function insideSrc(root, src) {
+  if (typeof src !== "string" || !src || isAbsolute4(src) || src.split(/[/\\]/).includes(".."))
+    throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
+  if (!existsSync21(join20(root, src)) || strays(root, src))
+    throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
+  return src;
+}
+function imageSrc(root, edit, old) {
+  return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
+}
+function refuse(faults) {
+  if (faults.length)
+    throw new Conflict(faults.join("\uFF1B"));
+}
+function posterSteps(root, doc, edit, block) {
+  const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
+  refuse([posterFault(onDisk(root), poster)].filter((why) => why !== null));
+  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+    const twin = blockIn(doc, l, edit.id);
+    return twin && same5(twin.html, block.html) && same5(twin.poster, block.poster) ? [[l, twin]] : [];
+  });
+  return [[edit.lang, block], ...twins].flatMap(([lang, b]) => same5(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]);
+}
+function listsFor(doc, here) {
+  const lists = [here, ...doc.langs.filter((lang) => lang !== here)].map((lang) => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
+  const missing = lists.find(({ lang, list }) => !list && (lang === here || doc.part.kind !== "page" || isRaw10(doc.raw[lang])));
+  if (missing)
+    throw new Conflict(`${placeOf2(doc.part)} \u91CC\u6CA1\u6709 ${missing.lang} \u7684\u5757\u5217\u8868\uFF0C\u52A0\u4E0D\u4E86\u3002\u5148\u8BA9 AI \u8865\u4E0A`);
+  return lists.flatMap(({ lang, list }) => list ? [{ lang, list }] : []);
+}
+function addSteps2(root, deck, doc, edit) {
+  const lists = listsFor(doc, edit.lang);
+  const v = edit.value;
+  if (v.src !== undefined)
+    insideSrc(root, v.src);
+  const block = newBlock(root, edit.id, v, deck, lists[0].list);
+  if (block.html !== undefined)
+    refuse(blockFaults(onDisk(root), block));
+  return lists.map(({ lang, list }) => ({ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }));
+}
+function pasteSteps(root, deck, doc, edit) {
+  const lists = listsFor(doc, edit.lang), page = doc.part.kind === "page" ? doc.raw : null;
+  const pieces = piecesFor(edit.value, edit.ids, lists.map((x) => x.lang), edit.lang, page !== null);
+  const why = whyNotPaste({ root, deck, page, langs: doc.langs, versions: versionsOf(root, doc.langs) }, pieces);
+  if (why)
+    throw new Conflict(why);
+  return lists.flatMap(({ lang, list }) => {
+    const all = [...list, ...pieces[lang]];
+    return pieces[lang].map((block, k) => ({ lang, at: list.length + k, ...neighbours(all, list.length + k), new: block }));
+  });
+}
+function stepsOf(root, doc, edit, block, deck) {
+  switch (edit.op) {
+    case "text":
+      if (edit.cell)
+        return cellSteps(edit, block);
+      if (!isText2(edit.value))
+        throw new BadRequest('value \u8981\u5199\u5B57\uFF1A\u4E00\u4E32\u5B57\u3001{"runs": [\u2026]}\uFF0C\u6216\u6BB5\u7684\u5217\u8868 [\u2026]');
+      return [keyStep(edit.lang, block, textKey(block), edit.value)];
+    case "bbox": {
+      const v = edit.value;
+      if (!isFrame(v))
+        throw new BadRequest("value \u8981\u5199 [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570");
+      return frameSteps(doc, edit, block, v);
+    }
+    case "line": {
+      const v = edit.value;
+      if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n)))
+        throw new BadRequest("value \u8981\u5199\u7EBF\u7684\u4E24\u5934 [x1, y1, x2, y2]\uFF0C\u5355\u4F4D pt");
+      if (typeof block.line !== "string")
+        throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u7EBF`);
+      const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+        const twin = blockIn(doc, l, edit.id);
+        return twin && same5(twin.line, block.line) && same5(frameOf(twin), frameOf(block)) ? [[l, twin]] : [];
+      });
+      return [[edit.lang, block], ...twins].flatMap(([lang, b]) => Object.entries(lineTo(b, v)).map(([key, value]) => keyStep(lang, b, key, value)));
+    }
+    case "fill":
+      if (edit.value !== null && (typeof edit.value !== "string" || !edit.value))
+        throw new BadRequest('value \u8981\u5199\u989C\u8272\uFF0C\u5982 "#accent1"\uFF1B\u4E0D\u586B\u8272\u5199 null');
+      if (edit.value === null && (block.fill ?? "none") === "none")
+        return [];
+      return synced(doc, edit, block, "fill", edit.value ?? "none");
+    case "set":
+      return styleSteps(doc, edit, block, deck);
+    case "image":
+      if ("html" in block)
+        return posterSteps(root, doc, edit, block);
+      if (!("image" in block))
+        throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u56FE\u7247`);
+      return pictureSteps(doc, edit, block, imageSrc(root, edit, block.image));
+    case "delete":
+      return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+        const spot = find2(blocksOf(doc.raw, doc.part, lang), edit.id);
+        if (!spot)
+          return [];
+        return [{ lang, at: spot.k, ...neighbours(spot.list, spot.k), ...spot.in === undefined ? {} : { in: spot.in }, old: spot.list[spot.k] }];
+      });
+    case "para-add":
+    case "para-del":
+    case "para-move":
+      return paraSteps(edit, block, edit.op === "para-add");
+    case "row-add":
+    case "row-del":
+    case "row-move":
+      return rowSteps(doc, edit, edit.op === "row-add");
+    case "chart":
+      return chartSteps(doc, edit, block);
+    case "add":
+    case "paste":
+    case "layout":
+    case "transition":
+    case "rename":
+    case "layout-add":
+    case "layout-copy":
+    case "layout-del":
+    case "page-add":
+    case "page-copy":
+    case "page-del":
+    case "page-order":
+    case "page-hide":
+    case "page-show":
+    case "page-section":
+    case "for":
+    case "page-for":
+    case "notes":
+    case "look":
+    case "variant-add":
+    case "variant-use":
+    case "variant-del":
+      throw new BadRequest("\u52A0\u5757\u3001\u7248\u5F0F\u3001\u98CE\u683C\u3001\u65B9\u6848\u548C\u6574\u9875\u4E0D\u6309\u73B0\u6709\u7684\u5757\u6539");
+  }
+}
+function layoutThere(deck, name) {
+  const names = layoutsIn(deck);
+  if (typeof name === "string" && !names.includes(name))
+    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+}
+function layoutSteps(deck, doc, edit) {
+  if (doc.part.kind !== "page")
+    throw new BadRequest(`\u6362\u7248\u5F0F\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
+  const v = edit.value;
+  if (v !== null && (typeof v !== "string" || !v))
+    throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF1B\u4E0D\u7528\u7248\u5F0F\u5199 null");
+  if (v !== null)
+    layoutThere(deck, v);
+  const old = doc.raw.layout ?? null;
+  if (same5(old, v))
+    return [];
+  return [turnStep("", doc.raw, "layout", v ?? undefined)];
+}
+function transitionSteps(doc, edit) {
+  if (doc.part.kind !== "page")
+    throw new BadRequest(`\u6539\u5207\u6362\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
+  const v = edit.value;
+  if (v !== null && !isTransition(v))
+    throw new BadRequest(`value \u8981\u5199\u5207\u6362\u7684\u540D\u5B57\uFF1A${Object.keys(TRANSITION_NAMES).join("\u3001")}\uFF1B\u8DDF\u6574\u4EFD\u7A3F\u5199 null`);
+  if (same5(doc.raw.transition ?? null, v))
+    return [];
+  return [turnStep("", doc.raw, "transition", v ?? undefined)];
+}
+var lookNamed = (name) => LOOKS.find((look) => look.name === name);
+function lookSteps(doc, edit) {
+  const { theme, styles } = dressedIn(doc.raw, lookNamed(edit.value)), was = isRaw10(doc.raw.theme) ? doc.raw.theme : {};
+  const worn = { theme: { ...was, colors: { ...isRaw10(was.colors) ? was.colors : {}, ...theme.colors } }, styles: { ...isRaw10(doc.raw.styles) ? doc.raw.styles : {}, ...styles } };
+  return Object.entries(worn).flatMap(([key, value]) => same5(doc.raw[key] ?? {}, value) ? [] : [keyStep("", doc.raw, key, value)]);
+}
+function hideSteps(doc, e) {
+  const on = e.op === "page-hide";
+  if (doc.part.kind !== "page")
+    throw new BadRequest(`\u9690\u85CF\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
+  if (doc.raw.hidden === true === on)
+    return [];
+  return [turnStep("", doc.raw, "hidden", on ? true : undefined)];
+}
+function sectionSteps(doc, e) {
+  if (doc.part.kind !== "page")
+    throw new BadRequest(`\u6539\u8282\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
+  if (e.value !== null && typeof e.value !== "string")
+    throw new BadRequest("value \u8981\u5199\u8282\u7684\u540D\u5B57\uFF1B\u5220\u6389\u8FD9\u4E00\u8282\u5199 null\uFF0C\u9875\u90FD\u7559\u7740");
+  const name = sectionName(e.value);
+  if (e.value !== null && name === null)
+    throw new Conflict("\u8282\u7684\u540D\u5B57\u662F\u7A7A\u7684\uFF0C\u5199\u4E00\u4E2A\u540D\u5B57");
+  return same5(doc.raw.section ?? null, name) ? [] : [turnStep("", doc.raw, "section", name ?? undefined)];
+}
+function versionsOf(root, langs) {
+  return versionList(configOf(root, langs).versions);
+}
+function forStep(lang, node, who) {
+  return same5(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
+}
+function markSteps(root, doc, e) {
+  const versions = versionsOf(root, doc.langs), who = e.value;
+  if (doc.part.kind !== "page")
+    throw new Conflict("\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837");
+  if (who?.some((a) => !audiences(versions).includes(a)))
+    throw new Conflict("\u4E0D\u8BA4\u8BC6\u8FD9\u4E00\u7C7B\u4EBA\uFF0C\u6309 deck.json \u91CC\u7684\u7248\u672C\u5199");
+  const why = whyNotFor({ page: doc.raw, langs: doc.langs, id: e.op === "for" ? e.id : null, who, versions, place: `${pageOf(doc.file)} \u8FD9\u4E00\u9875`, langName });
+  if (why)
+    throw new Conflict(why);
+  if (e.op === "page-for")
+    return forStep("", doc.raw, who);
+  return [e.lang, ...doc.langs.filter((l) => l !== e.lang)].flatMap((lang) => {
+    const block = blockIn(doc, lang, e.id);
+    return block ? forStep(lang, block, who) : [];
+  });
+}
+var notesIn2 = (raw, lang) => isRaw10(raw[lang]) && Array.isArray(raw[lang].notes) ? raw[lang].notes : [];
+function noteSteps(root, doc, e) {
+  const side = doc.raw[e.lang], next = e.value;
+  if (!isRaw10(side))
+    throw new Conflict(`${doc.file} \u6CA1\u6709${langName(e.lang)}\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
+  const now = notesIn2(doc.raw, e.lang), was = new Set(now.flatMap((n) => readersOf(n.for) ?? [])), versions = versionsOf(root, doc.langs), known = noteAudiences(versions);
+  const lost = next.flatMap((n) => readersOf(n.for) ?? []).find((a) => !was.has(a) && !known.includes(a));
+  if (lost !== undefined)
+    throw new Conflict(`\u6CA1\u6709\u54EA\u4E2A\u7248\u672C\u5E26\u7740\u53EA\u7ED9${readerNames(versions, [lost])}\u770B\u7684\u8BB2\u7A3F\uFF0C\u6807\u4E86\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`);
+  if (same5(now, next))
+    return [];
+  return [turnStep(e.lang, side, "notes", next.length ? next : undefined)];
+}
+function allThere(doc) {
+  const missing = doc.raw.hidden === true ? undefined : doc.langs.find((l) => !isRaw10(doc.raw[l]));
+  if (missing !== undefined)
+    throw new Conflict(`\u8FD9\u4E00\u9875\u6CA1\u6709${langName(missing)}\uFF0C\u53D6\u6D88\u9690\u85CF\u4EE5\u540E\u6574\u4EFD\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
+}
+var pageRaw = (root, file) => parseRaw(readFileSync27(join20(root, file), "utf8"), file);
+function rawIn2(root, file) {
+  try {
+    return pageRaw(root, file);
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return null;
+  }
+}
+function turned5(list, e, deck, used) {
+  const at = (file) => {
+    if (!list.includes(file))
+      throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
+    return list.indexOf(file);
+  };
+  const files = list.map((file) => ({ file }));
+  if (e.op === "page-del")
+    return files.toSpliced(at(e.file), 1);
+  if (e.op === "page-order") {
+    const want = e.value, held = [...list].sort();
+    if (!same5([...want].sort(), held) || !e.moved.every((f) => list.includes(f)))
+      throw new BadRequest("value \u8981\u5199\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF0Cmoved \u5199\u632A\u4E86\u54EA\u51E0\u9875");
+    return want.map((file) => ({ file }));
+  }
+  const name = pageName(e.file);
+  if (list.some((f) => pageName(f) === name) || used().includes(name))
+    throw new Conflict(`\u65B0\u9875\u7684\u540D\u5B57 ${name} \u5DF2\u7ECF\u7528\u8FC7\u4E86\uFF0C\u6362\u4E00\u4E2A\u540D\u5B57`);
+  if (e.op === "page-add")
+    layoutThere(deck, e.value);
+  else
+    at(e.of);
+  return files.toSpliced(at(e.after ?? e.of) + 1, 0, { file: e.file, text: "", like: e.of ?? null });
+}
+function refile(history, moves) {
+  for (const c of [...history.applied, ...history.undone])
+    c.file = moves[c.file] ?? c.file;
+}
+function putPages(root, shown, history, list, files) {
+  const wrote = writePages(root, list, files);
+  refile(history, wrote.moves);
+  return wrote;
+}
+function whyNotDelete(root) {
+  const why = whyUnavailable(root);
+  return why && `\u6CA1\u5220\uFF1A${why}\u3002\u5220\u6389\u7684\u9875\u8981\u9760\u5B58\u6863\u627E\u56DE\uFF0C\u73B0\u5728\u5148\u7528\u9690\u85CF`;
+}
+var turnsOf = (list, e, after, rawOf) => remarked(list.map((file) => ({ file, section: sectionName(rawOf(file).section) })), after.map((p) => p.file), { moved: e.moved, under: e.under });
+function mark(doc, section) {
+  const step = turnStep("", doc.raw, "section", section ?? undefined);
+  apply(doc, PAGE2, [step], true, () => doc.file);
+  return { page: pageOf(doc.file), block: PAGE2, step };
+}
+var unmarked = ({ section: _, ...raw }) => raw;
+function listEdit(root, e, was, history, shown) {
+  const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some((c) => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
+  if (unkept)
+    throw new Conflict(unkept);
+  const list = turned5(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
+  const source = e.op === "page-del" || e.op === "page-copy" ? load4(root, { file: e.of ?? e.file }, shown) : null;
+  if (source && source.rev !== e.rev)
+    throw new Conflict(`${source.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1${e.op === "page-del" ? "\u5220" : "\u590D\u5236"}\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, source.rev);
+  const kit = e.op === "page-add" ? e.kit : undefined, photo = photoFor(root, kit), sample = SAMPLES.find((s) => s.name === kit)?.title.zh;
+  const body = source && e.op === "page-copy" && "section" in source.raw ? patchForge(source.text, unmarked(source.raw)) : source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value, kit, photo?.src)) : undefined);
+  const made = list.find((p) => p.text !== undefined);
+  if (made)
+    made.text = body;
+  const raws = new Map(before.map((f) => [f, pageRaw(root, f)]));
+  leftOver(root, langs, list.map((p) => p === made ? parseRaw(body, p.file) : raws.get(p.file)));
+  const turns = turnsOf(before, e, list, (f) => raws.get(f));
+  if (e.op === "page-order" && !turns.size && same5(list.map((p) => p.file), before))
+    return done(e.file, "", null, history);
+  const marks = [], cuts = [], seen = [], beside = [];
+  for (const [at, section] of turns) {
+    const doc = load4(root, { file: at }, shown);
+    marks.push(mark(doc, section));
+    for (const d of [doc, ...aligned(root, [doc], shown)]) {
+      const text = patchForge(d.text, d.raw), rev = store(root, d, shown, text);
+      cuts.push(cutIn(d.key, d.text, text));
+      if (e.revs?.[d.file] === d.rev)
+        seen.push([d.file, rev]);
+      if (d !== doc)
+        beside.push(d.file);
+    }
+  }
+  const variants = source && bodiesOf(root, pageName(source.file));
+  if (variants && e.op === "page-copy")
+    for (const [n, text] of Object.entries(variants.bodies))
+      variants.bodies[n] = patchForge(text, unmarked(parseRaw(text, variantFile(pageName(source.file), Number(n)))));
+  const wrote = putPages(root, shown, history, list), now = (at) => wrote.moves[at] ?? at, file = now(e.file);
+  if (variants)
+    beside.push(...(e.op === "page-del" ? dropBodies : (r, page) => putBodies(r, page, variants))(root, pageName(file)));
+  const last = history.applied.at(-1), names = e.moved?.map(pageName);
+  const into = last && !marks.length && !last.pages?.marks && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same5(last.pages.moved, names) ? last : null;
+  const section = e.op === "page-order" ? movedWhole(before.map((f) => ({ file: f, section: sectionName(raws.get(f).section) })), e.moved) : null;
+  const pages = { before: into?.pages.before ?? before, after: wrote.pages, ...body === undefined ? {} : { body }, ...e.of === undefined ? {} : { of: pageName(e.of) }, ...sample === undefined ? {} : { sample }, ...photo?.made ? { photo: photo.src } : {}, ...names ? { moved: names } : {}, ...section === null ? {} : { section }, ...marks.length ? { marks } : {}, ...variants ? { variants } : {} };
+  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file, lang: "", block: PAGE2, steps: [], ...cuts.length ? { cuts } : {}, pages };
+  remember2(root, was, history, change, into, !into || !same5(pages.before, pages.after));
+  return { ...done(file, made ? shown.keep(file, body) : "", change, history), files: [...made ? [file] : [], ...[...turns.keys()].map(now), ...beside], revs: Object.fromEntries(seen.map(([at, rev]) => [now(at), rev])), ...photo === undefined ? {} : { made: [photo.src] }, ...wrote };
+}
+function newName(v) {
+  if (typeof v !== "string")
+    throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u65B0\u540D\u5B57");
+  if (!v.trim())
+    throw new Conflict("\u7248\u5F0F\u7684\u65B0\u540D\u5B57\u662F\u7A7A\u7684\uFF0C\u5199\u4E00\u4E2A\u540D\u5B57");
+  return v.trim();
+}
+function fromFor(deck, was) {
+  const layer = isRaw10(deck.raw.layouts) ? deck.raw.layouts[was] : undefined;
+  return isRaw10(layer) && layer.from === undefined && deck.raw.imported !== undefined ? was : undefined;
+}
+function pagesOf(root, shown) {
+  return [...pagesNow(root).map((file) => load4(root, { file }, shown)), ...variantFiles(root).flatMap((file) => readable(root, file, shown))];
+}
+function layoutMap(deck) {
+  return isRaw10(deck.raw.layouts) ? deck.raw.layouts : {};
+}
+function layoutHere(deck, name, verb) {
+  const names = layoutsIn(deck.raw);
+  if (!names.includes(name))
+    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u4E86\uFF0C${verb ? `${verb}\u4E0D\u4E86` : "\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539"}\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+  return layoutMap(deck)[name];
+}
+function nameFree(deck, name, verb) {
+  if (layoutsIn(deck.raw).includes(name))
+    throw new Conflict(`\u5DF2\u7ECF\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u4E86\uFF0C${verb ? `${verb}\u4E0D\u4E86\u3002\u5148\u628A\u90A3\u4E2A\u7248\u5F0F\u6539\u4E2A\u540D` : "\u6362\u4E00\u4E2A\u540D\u5B57"}`);
+}
+function unused(docs, name, verb) {
+  const pages = docs.filter((d) => !variantIn(d.file));
+  const used = pages.flatMap((p, k) => p.raw.layout === name ? [k + 1] : []);
+  if (used.length)
+    throw new Conflict(`\u7B2C ${used.join("\u3001")} \u9875\u5728\u7528\u300C${name}\u300D\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u7ED9${used.length > 1 ? "\u5B83\u4EEC" : "\u5B83"}\u6362\u7248\u5F0F`);
+  const aside = docs.filter((d) => variantIn(d.file) && d.raw.layout === name).map((d) => partName(d.part));
+  if (aside.length)
+    throw new Conflict(`${aside.join("\u3001")}\u5728\u7528\u300C${name}\u300D\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u7ED9${aside.length > 1 ? "\u5B83\u4EEC" : "\u5B83"}\u6362\u7248\u5F0F\uFF0C\u6216\u8005\u5220\u6389`);
+}
+function idsIn(layer) {
+  return isRaw10(layer) ? Object.values(layer).flatMap((list) => Array.isArray(list) ? walk3(list).flatMap((b) => typeof b.id === "string" ? [b.id] : []) : []) : [];
+}
+function idsFree(deck, name, body, verb) {
+  const mine = idsIn(body);
+  for (const [where, layer] of [["\u6BCD\u7248", deck.raw.master], ...Object.entries(layoutMap(deck)).map(([other, l]) => [`\u7248\u5F0F\u300C${other}\u300D`, l])]) {
+    const taken = new Set(idsIn(layer)), twin = mine.find((id) => taken.has(id));
+    if (twin !== undefined)
+      throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u91CC\u7684\u5757 ${twin} \u548C${where}\u91CC\u7684\u91CD\u540D\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u90A3\u4E00\u5757\u7684 id \u6539\u6389`);
+  }
+}
+function copiedSheet(book, { of, body }, alone) {
+  const source = of === undefined ? undefined : layoutMap(alone.get(""))[of];
+  if (!isRaw10(source))
+    return body;
+  const ids = idsIn(body), taken = new Set([...ids, ...[...book.values()].flatMap((doc) => doc.key ? doc.langs.map((l) => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))]).flatMap(idsIn)]);
+  const { from: _, ...copy } = renewed(source, taken, new Map(ids.map((id) => [id.replace(/_\d+$/, ""), id])));
+  return body.from === undefined ? copy : { from: body.from, ...copy };
+}
+function renewed(body, taken, made = new Map) {
+  const rename = (id) => {
+    if (made.has(id))
+      return made.get(id);
+    let n = 2;
+    while (taken.has(`${id}_${n}`))
+      n++;
+    taken.add(`${id}_${n}`);
+    made.set(id, `${id}_${n}`);
+    return made.get(id);
+  };
+  const block = (b) => isRaw10(b) ? { ...b, ...typeof b.id === "string" ? { id: rename(b.id) } : {}, ...Array.isArray(b.group) ? { group: b.group.map(block) } : {} } : b;
+  return Object.fromEntries(Object.entries(structuredClone(body)).map(([k, v]) => [k, Array.isArray(v) ? v.map(block) : v]));
+}
+function putSheet(deck, name, sheet) {
+  const entries = Object.entries(layoutMap(deck)), at = (other) => entries.findIndex(([n]) => n === other);
+  const slot = at(sheet.next) >= 0 ? at(sheet.next) : at(sheet.prev) >= 0 ? at(sheet.prev) + 1 : sheet.prev === null ? 0 : entries.length;
+  entries.splice(slot, 0, [name, structuredClone(sheet.body)]);
+  deck.raw.layouts = Object.fromEntries(entries);
+}
+function pullSheet(deck, name, first) {
+  const { [name]: _, ...rest } = layoutMap(deck);
+  if (first && !Object.keys(rest).length)
+    delete deck.raw.layouts;
+  else
+    deck.raw.layouts = rest;
+}
+function shiftSheet(deck, name, sheet, present) {
+  if (present)
+    putSheet(deck, name, sheet);
+  else
+    pullSheet(deck, name, sheet.first === true);
+}
+function sheetFor(deck, pages, e) {
+  const names = layoutsIn(deck.raw), near = (k) => names[k] ?? null;
+  if (e.op === "layout-del") {
+    const body = layoutHere(deck, e.layout, null), at = names.indexOf(e.layout);
+    unused(pages, e.layout, "\u5220");
+    return { name: e.layout, sheet: { body, prev: near(at - 1), next: near(at + 1) } };
+  }
+  const name = newName(e.value);
+  const source = e.op === "layout-copy" ? layoutHere(deck, e.layout, null) : null;
+  nameFree(deck, name, null);
+  const at = e.layout !== undefined && names.includes(e.layout) ? names.indexOf(e.layout) : names.length - 1;
+  const place = { prev: near(at), next: near(at + 1), ...deck.raw.layouts === undefined ? { first: true } : {} };
+  if (!source)
+    return { name, sheet: { body: { ...deck.raw.imported === undefined ? {} : { from: null }, ...Object.fromEntries(deck.langs.map((l) => [l, []])) }, ...place } };
+  const taken = new Set([deck.raw.master, ...Object.values(layoutMap(deck)), ...pages.flatMap((p) => p.langs.map((l) => ({ [l]: blocksOf(p.raw, p.part, l) })))].flatMap(idsIn));
+  const from = fromFor(deck, e.layout), body = renewed(source, taken);
+  return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout } };
+}
+function sheetEdit(root, e, was, doc, seen, history, shown) {
+  if (e.op === "layout-del" && seen !== doc && !same5(layoutMap(seen)[e.layout], layoutHere(doc, e.layout, null)))
+    throw new Conflict(`\u7248\u5F0F\u300C${e.layout}\u300D\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5220\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  const { name, sheet } = sheetFor(doc, pagesOf(root, shown), e), present = e.op !== "layout-del";
+  shiftSheet(doc, name, sheet, present);
+  if (seen !== doc)
+    shiftSheet(seen, name, sheet, present);
+  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
+  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: DECK_FILE, layout: name, lang: "", block: PAGE2, steps: [], sheet: { ...sheet, cut: cutOf2(doc.text, text) } };
+  remember2(root, was, history, change, null);
+  return { ...done(e.file, seen === doc ? rev : shown.keep(DECK_FILE, patchForge(seen.text, seen.raw)), change, history), files: [DECK_FILE] };
+}
+function rewindSheet(deck, pages, c, forward, verb) {
+  const { layout: name, sheet } = c, present = c.op !== "layout-del" === forward;
+  if (present) {
+    nameFree(deck, name, verb);
+    idsFree(deck, name, sheet.body, verb);
+  } else {
+    const now = layoutHere(deck, name, verb);
+    unused(pages, name, verb);
+    if (!same5(now, sheet.body))
+      throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  }
+  shiftSheet(deck, name, sheet, present);
+}
+function renameIn(docs, was, now, from, forward, verb) {
+  const [deck, ...pages] = docs;
+  const layouts = layoutMap(deck);
+  const names = Object.keys(layouts);
+  layoutHere(deck, was, verb);
+  nameFree(deck, now, verb);
+  const layer = layouts[was];
+  if (isRaw10(layer) && from !== undefined && forward && layer.from === undefined)
+    putAfter(layer, null, "from", from);
+  if (isRaw10(layer) && from !== undefined && !forward && same5(layer.from, from))
+    delete layer.from;
+  deck.raw.layouts = Object.fromEntries(names.map((name) => name === was ? [now, layer] : [name, layouts[name]]));
+  const moved = pages.filter((p) => p.raw.layout === was);
+  for (const p of moved)
+    p.raw.layout = now;
+  return [deck, ...moved];
+}
+var isBorn = (c) => c.op === "layout-add" || c.op === "layout-copy";
+function relabelled(c, to, near = to) {
+  if (c.op === "rename")
+    return c;
+  const out = structuredClone(c), swap = (step) => {
+    for (const k of ["old", "new"])
+      if (typeof step[k] === "string")
+        step[k] = to(step[k]);
+  };
+  if (out.layout !== undefined && c.op !== "layout-del")
+    out.layout = to(out.layout);
+  const body = out.pages?.body, used = body === undefined ? undefined : layoutIn(body);
+  if (typeof used === "string" && to(used) !== used)
+    out.pages.body = patchForge(body, { ...JSON.parse(body), layout: to(used) });
+  const redressed = (text) => {
+    const worn = layoutIn(text);
+    return typeof worn === "string" && to(worn) !== worn ? patchForge(text, { ...JSON.parse(text), layout: to(worn) }) : text;
+  };
+  if (out.variants?.body !== undefined)
+    out.variants.body = redressed(out.variants.body);
+  for (const bodies of [out.pages?.variants?.bodies ?? {}, ...(patchIn2(out)?.variants ?? []).flatMap((v) => [v.old, v.new])])
+    for (const [n, text] of Object.entries(bodies))
+      bodies[n] = redressed(text);
+  if (c.op === "layout")
+    out.steps.forEach(swap);
+  for (const t of patchIn2(out)?.touches ?? []) {
+    if (t.layout !== undefined)
+      t.layout = to(t.layout);
+    if (t.block === PAGE2 && t.step.key === "layout")
+      swap(t.step);
+  }
+  if (out.sheet) {
+    for (const k of ["prev", "next", "of"])
+      if (typeof out.sheet[k] === "string")
+        out.sheet[k] = near(out.sheet[k]);
+  }
+  return out;
+}
+var turnsLayout = (c) => c.op === "rename" || c.op === "layout-del";
+function fate(name, turns) {
+  let turned = false;
+  for (const c of turns) {
+    if (c.op === "layout-del" && c.layout === name)
+      return { name, turned: true, dead: true };
+    if (c.op !== "rename" || c.rename.was !== name)
+      continue;
+    [name, turned] = [c.layout, true];
+  }
+  return { name, turned, dead: false };
+}
+function today(c, turns) {
+  if (!turns.length)
+    return { change: c, lost: [] };
+  if (c.op === "rename")
+    return { change: c, lost: fate(c.layout, turns).turned ? [c.layout] : [] };
+  const lost = [], change = relabelled(c, (name) => {
+    const now = fate(name, turns);
+    if (now.dead)
+      lost.push(now.name);
+    return now.name;
+  }, (name) => fate(name, turns).name);
+  return { change, lost };
+}
+function allToday(changes) {
+  const turns = [];
+  return changes.toReversed().map((c) => {
+    const now = today(c, turns);
+    if (turnsLayout(c))
+      turns.unshift(c);
+    return now;
+  }).reverse();
+}
+function stolen(deck, lost) {
+  return lost.find((name) => layoutsIn(deck).includes(name));
+}
+function takeOut(changes, at) {
+  const c = changes[at], later = changes.slice(at + 1);
+  const rest = c.op === "rename" ? later.map((x) => relabelled(x, (name) => name === c.layout ? c.rename.was : name)) : later;
+  return { ...today(c, later.filter(turnsLayout)), rest: [...changes.slice(0, at), ...rest] };
+}
+function namedAtTheTime(list, ahead) {
+  const out = [...list];
+  for (const [k, r] of [...out.entries()].reverse()) {
+    if (!r.rename)
+      continue;
+    const [have, was] = ahead ? [r.rename.was, r.layout] : [r.layout, r.rename.was];
+    for (let j = k - 1;j >= 0; j--) {
+      const c = out[j], own = c.layout === have;
+      if (own && ahead && isBorn(c))
+        break;
+      out[j] = relabelled(c, (name) => name === have ? was : name);
+      if (own && ahead && c.op === "layout-del")
+        out[j].layout = was;
+      if (own && (ahead ? c.op === "layout-del" : isBorn(c)))
+        break;
+    }
+  }
+  return out;
+}
+function renameEdit(root, e, flaws, doc, seen, history, shown) {
+  const was = e.layout, now = newName(e.value);
+  if (was === now)
+    return done(e.file, seen.rev, null, history);
+  const from = fromFor(doc, was);
+  const changed = renameIn([doc, ...pagesOf(root, shown)], was, now, from, true, null);
+  const seenDeck = seen === doc ? null : renameIn([{ ...seen, raw: structuredClone(seen.raw) }], was, now, from, true, null)[0];
+  const texts = changed.map((d) => patchForge(d.text, d.raw)), cuts = changed.map((d, k) => cutIn(d.key, d.text, texts[k]));
+  const stored = new Map(changed.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
+  const rev = seenDeck ? shown.keep(DECK_FILE, patchForge(seenDeck.text, seenDeck.raw)) : stored.get(DECK_FILE);
+  const revs = Object.fromEntries([[DECK_FILE, rev], ...changed.slice(1).filter((p) => e.revs?.[p.file] === p.rev).map((p) => [p.file, stored.get(p.file)])]);
+  const change = { id: changeId(), ts: stamp3(), by: e.by, op: "rename", file: DECK_FILE, layout: now, lang: "", block: PAGE2, steps: [], cuts, rename: { was, ...from === undefined ? {} : { from } } };
+  remember2(root, flaws, history, change, null);
+  return { ...done(e.file, rev, change, history), files: [...stored.keys()], revs };
+}
+var isCount = (v) => typeof v === "number" && Number.isInteger(v) && v > 0;
+var isFiles = (v) => Array.isArray(v) && v.every((f) => typeof f === "string" && f !== DECK_FILE && isSource(f));
+function checkPageOp(body, listed) {
+  if (!isFiles([body.file]))
+    throw new BadRequest("\u6574\u9875\u7684\u64CD\u4F5C\uFF0Cfile \u8981\u5199 pages/\u67D0\u9875.forge");
+  if (VARIED2.includes(body.op) && (variantIn(body.file) || !(isCount(body.n) || body.op === "variant-add" && body.n === undefined)))
+    throw new BadRequest("\u65B9\u6848\u7684\u64CD\u4F5C\uFF0Cfile \u8981\u5199\u9875\u9762\u6587\u4EF6\uFF1Bn \u8981\u5199\u65B9\u6848\u51E0\uFF0C\u52A0\u65B9\u6848\u65F6\u5199\u7167\u54EA\u4E00\u4E2A\u52A0\uFF0C\u4E0D\u5199\u5C31\u7167\u6B63\u5728\u7528\u7684");
+  if (listed && !isFiles(body.pages))
+    throw new BadRequest("pages \u8981\u5199\u73B0\u5728\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u5217\u8868\uFF0C\u6309\u987A\u5E8F");
+  if (body.op === "page-add" && (!isFiles([body.after]) || !(body.value === null || typeof body.value === "string" && body.value)))
+    throw new BadRequest("\u65B0\u5EFA\u9875\u8981\u5199 after\uFF1A\u653E\u5728\u54EA\u4E00\u9875\u540E\u9762\uFF1Bvalue\uFF1A\u7248\u5F0F\u7684\u540D\u5B57\uFF0C\u4E0D\u7528\u7248\u5F0F\u5199 null");
+  if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some((s) => s.name === body.kit))
+    throw new BadRequest(`kit \u8981\u5199\u6837\u9875\u7684\u540D\u5B57\uFF0C\u4E0D\u7167\u6837\u9875\u5C31\u4E0D\u5199\u3002\u6709 ${SAMPLES.map((s) => s.name).join("\u3001")}`);
+  if (body.op === "page-copy" && !(isFiles([body.of]) && (body.after === undefined || isFiles([body.after]))))
+    throw new BadRequest("\u590D\u5236\u9875\u8981\u5199 of\uFF1A\u590D\u5236\u54EA\u4E00\u9875\uFF1Bafter\uFF1A\u653E\u5728\u54EA\u4E00\u9875\u540E\u9762");
+  if (body.added !== undefined && !(body.op === "page-del" && typeof body.added === "string" && body.added))
+    throw new BadRequest("added \u53EA\u5728\u5220\u9875\u65F6\u5199\uFF0C\u5199\u52A0\u8FD9\u4E00\u9875\u7684\u90A3\u6761\u6539\u52A8\u7684\u7F16\u53F7");
+  if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && body.moved.length && (body.under === undefined || isFiles([body.under]))))
+    throw new BadRequest("\u8C03\u987A\u5E8F\u8981\u5199 value\uFF1A\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF1Bmoved\uFF1A\u632A\u4E86\u54EA\u51E0\u9875\uFF1Bunder\uFF1A\u632A\u5230\u54EA\u4E00\u8282\u7684\u6700\u524D\u9762\uFF0C\u5199\u90A3\u4E00\u8282\u91CC\u7684\u4E00\u9875\uFF0C\u4E0D\u662F\u5C31\u4E0D\u5199");
+}
+function parseEdit(body) {
+  if (!isRaw10(body))
+    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
+  if (!OPS.includes(body.op))
+    throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
+  const paged = PAGED.includes(body.op), listed = LISTS2.includes(body.op);
+  for (const k of body.op === "page-add" || body.op === "page-order" || VARIED2.includes(body.op) ? ["file"] : paged ? ["file", "rev"] : body.op === "add" || body.op === "paste" || body.op === "notes" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"])
+    if (typeof body[k] !== "string" || !body[k])
+      throw new BadRequest(`\u8981\u5199 ${k}`);
+  if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE))
+    throw new BadRequest(`layout \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF0C\u53EA\u5728 file \u662F ${DECK_FILE} \u65F6\u5199`);
+  if (SHEETS.includes(body.op) && body.file !== DECK_FILE)
+    throw new BadRequest(`\u65B0\u5EFA\u3001\u590D\u5236\u3001\u5220\u9664\u7248\u5F0F\u8981\u5199 file: ${DECK_FILE}`);
+  if ((body.op === "layout-copy" || body.op === "layout-del") && body.layout === undefined)
+    throw new BadRequest("\u8981\u5199 layout\uFF1A\u590D\u5236\u6216\u5220\u9664\u54EA\u4E2A\u7248\u5F0F");
+  if (listed || VARIED2.includes(body.op) || COUNTED.includes(body.op) || body.op === "notes")
+    checkPageOp(body, listed);
+  for (const [ops, want] of [[MARKS, READERS2], [["notes"], NOTE_LIST]]) {
+    const fault = ops.some((op) => op === body.op) ? want.fault(body.value) : null;
+    if (fault)
+      throw new BadRequest(`value ${fault.at}${fault.says}`);
+  }
+  if (body.op === "look" && (body.file !== DECK_FILE || body.layout !== undefined || !lookNamed(body.value)))
+    throw new BadRequest(`\u6362\u98CE\u683C\u8981\u5199 file: ${DECK_FILE}\uFF1Bvalue \u8981\u5199\u98CE\u683C\u7684\u540D\u5B57\uFF0C\u6709 ${LOOKS.map((l) => l.name).join("\u3001")}`);
+  if (body.op === "rename" && body.layout === undefined)
+    throw new BadRequest(`\u6539\u7248\u5F0F\u7684\u540D\u5B57\u8981\u5199 file: ${DECK_FILE} \u548C layout: \u73B0\u5728\u7684\u540D\u5B57`);
+  if (body.revs !== undefined && !(isRaw10(body.revs) && Object.values(body.revs).every((r) => typeof r === "string")))
+    throw new BadRequest('revs \u8981\u5199\u6210 {"\u6587\u4EF6": "\u7248\u672C"}');
+  if (body.by !== undefined && typeof body.by !== "string")
+    throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
+  if (body.join !== undefined && typeof body.join !== "string")
+    throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
+  for (const [k, ops] of [["batch", ["text", "notes"]], ["what", ["text", "notes", "paste"]]])
+    if (body[k] !== undefined && !(ops.some((op) => op === body.op) && typeof body[k] === "string" && body[k]))
+      throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F ${ops.join("\u3001")} \u65F6\u5199`);
+  const cell = body.cell;
+  if (cell !== undefined && body.op !== "chart" && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
+    throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
+  if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined)
+    throw new BadRequest("\u632A\u7684\u65F6\u5019\u8981\u5199 to\uFF1A\u632A\u5230\u7B2C\u51E0\u4E2A\uFF0C\u4ECE 0 \u6570");
+  if (body.op === "set") {
+    const field = typeof body.key === "string" && Object.hasOwn(STYLES2, body.key) ? STYLES2[body.key] : null;
+    if (!field)
+      throw new BadRequest(`key \u53EA\u80FD\u662F ${Object.keys(STYLES2).join("\u3001")}`);
+    const fault = field.value.fault(body.value);
+    if (fault)
+      throw new BadRequest(`value ${fault.says}`);
+  }
+  if (body.op === "chart") {
+    const fault = malformed(body);
+    if (fault)
+      throw new BadRequest(fault);
+  }
+  if (body.op === "add") {
+    const fault = NEW.fault(body.value);
+    if (fault)
+      throw new BadRequest(`value ${fault.at}${fault.says}`);
+    if (body.id !== undefined && (typeof body.id !== "string" || !body.id))
+      throw new BadRequest("id \u8981\u5199\u6210\u6587\u5B57\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77");
+  }
+  if (body.op === "paste") {
+    const fault = PASTED.fault(body.value);
+    if (fault)
+      throw new BadRequest(`value ${fault.at}${fault.says}`);
+    const { ids } = body, count = slotsOf(body.value).size;
+    if (ids !== undefined && !(Array.isArray(ids) && ids.length === count && new Set(ids).size === count && ids.every((id) => typeof id === "string" && id)))
+      throw new BadRequest(`ids \u8981\u5199 ${count} \u4E2A\u4E0D\u91CD\u7684 id\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77`);
+  }
+  return { ...body, ...paged ? { lang: "", id: PAGE2 } : body.op === "notes" ? { id: PAGE2 } : {}, by: body.by ?? "" };
+}
+function pagePart(op, lang) {
+  if (HIDES.includes(op))
+    return { name: "\u9690\u85CF", read: (raw) => raw.hidden };
+  if (op === "page-section")
+    return { name: "\u8282", read: (raw) => raw.section };
+  if (op === "transition")
+    return { name: "\u5207\u6362", read: (raw) => raw.transition };
+  if (op === "page-for")
+    return { name: "\u300C\u7ED9\u8C01\u770B\u300D", read: (raw) => raw.for };
+  if (op === "notes")
+    return { name: "\u8BB2\u7A3F", read: (raw) => notesIn2(raw, lang) };
+  if (op === "look")
+    return { name: "\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F", read: (raw) => [raw.theme ?? null, raw.styles ?? null] };
+  return { name: "\u7248\u5F0F", read: (raw) => raw.layout };
+}
+function seenDoc(doc, edit, shown) {
+  if (edit.rev === doc.rev)
+    return doc;
+  const then = shown.text(doc.file, edit.rev);
+  if (then === undefined)
+    throw new Conflict(`${doc.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u9875\u9762\u4E0A\u7684\u8FD8\u662F\u65E7\u7684\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  const seen = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
+  if (edit.id === PAGE2) {
+    const part = pagePart(edit.op, edit.lang);
+    if (!same5(part.read(seen.raw), part.read(doc.raw)))
+      throw new Conflict(`${doc.file} \u7684${part.name}\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+    return seen;
+  }
+  for (const id of edit.ids ?? [edit.id]) {
+    const moved = doc.langs.filter((l) => !same5(blockIn(seen, l, id), blockIn(doc, l, id)));
+    if (moved.length)
+      throw new Conflict(`${label4(doc.part, moved.join("\u3001"), id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  }
+  return seen;
+}
+var bothWays = (history) => [...history.applied, ...history.undone];
+function readHistory(root) {
+  const path = join20(root, HISTORY);
+  return atHome(pagesNow(root), historyIn(existsSync21(path) ? readFileSync27(path, "utf8") : undefined));
+}
+function atHome(here, history) {
+  for (const c of [...history.applied, ...history.undone])
+    if (!variantIn(c.file))
+      c.file = movedPages([c.file], here)[c.file] ?? c.file;
+  return history;
+}
+function historyIn(text) {
+  if (text === undefined)
+    return { layoutNames: AT_THE_TIME, applied: [], undone: [] };
+  const data = parseRaw(text, HISTORY), { applied, undone } = data;
+  if (!Array.isArray(applied) || !Array.isArray(undone))
+    throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210 {"applied": [\u2026], "undone": [\u2026]}`);
+  const history = { ...data, layoutNames: AT_THE_TIME, applied: changesIn(applied, "applied", "\u64A4\u9500"), undone: changesIn(undone, "undone", "\u91CD\u505A") };
+  return data.layoutNames === AT_THE_TIME ? history : { ...history, applied: namedAtTheTime(history.applied, false), undone: namedAtTheTime(history.undone, true) };
+}
+function changesIn(entries, where, verb) {
+  return entries.map((entry, k) => {
+    if (CHANGE.fits(entry))
+      return entry;
+    const { at, says } = CHANGE.fault(entry);
+    throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF1A${where} \u91CC\u7B2C ${k + 1} \u6761${at}${says}\u3002\u628A\u8FD9\u4E00\u6761\u6539\u597D\u518D\u8BD5\uFF1B\u6539\u4E0D\u597D\u5C31\u5220\u6389\u8FD9\u4E00\u6761\uFF0C\u90A3\u5904\u6539\u52A8\u4EE5\u540E\u4E0D\u80FD${verb}\uFF0C\u7A3F\u5B50\u4E0D\u53D8`);
+  });
+}
+function remember2(root, was, history, change, into, wanted = true) {
+  const { flaws } = flawsTurned(new Set(into?.flaws).symmetricDifference(was), flawsOf(stateNow(root)));
+  if (flaws)
+    change.flaws = flaws;
+  if (into)
+    history.applied.pop();
+  if (wanted)
+    history.applied.push(change);
+  history.undone = [];
+  writeHistory(root, history);
+}
+function writeHistory(root, history) {
+  keepIn(root, [HISTORY, NOTES2]);
+  mkdirSync11(join20(root, "review"), { recursive: true });
+  write(join20(root, HISTORY), JSON.stringify(history, null, 2) + `
+`);
+  write(join20(root, NOTES2), changesMd(root, history));
+}
+function returned(path, was, now) {
+  const spare = `${path}.tmp`;
+  try {
+    rmSync9(spare, { force: true });
+    if (was === null) {
+      if (now)
+        rmSync9(path);
+    } else if (!now?.equals(was)) {
+      writeFileSync16(spare, was);
+      renameSync10(spare, path);
+    }
+    return true;
+  } catch (e) {
+    if (plainMessage(e) === null)
+      throw e;
+    return false;
+  }
+}
+function allOrNothing(root, shown, files, job) {
+  keepIn(root, [HISTORY, NOTES2]);
+  const review = join20(root, "review"), probe = join20(existsSync21(review) ? review : root, ".changes.json.tmp");
+  const paths = () => new Set([...forgeFiles(root), ...variantFiles(root), ...recordFiles(root), HISTORY, NOTES2, ...files.map((f) => f.path)]);
+  const bytesOf = (path) => statSync11(join20(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync27(join20(root, path)) : null;
+  const before = new Map([...paths()].map((path) => [path, bytesOf(path)])), back = shown.held();
+  try {
+    writeFileSync16(probe, before.get(HISTORY) ?? "");
+    rmSync9(probe);
+    return job();
+  } catch (e) {
+    back();
+    const stuck = [...new Set([...before.keys(), ...paths()])].filter((path) => !returned(join20(root, path), before.get(path) ?? null, bytesOf(path)));
+    if (stuck.length)
+      throw new DeckError(`${plainMessage(e) ?? String(e)}\uFF1B${stuck.join("\u3001")} \u4E5F\u6CA1\u80FD\u9000\u56DE\u6539\u4E4B\u524D\u7684\u6837\u5B50\u3002\u5148\u770B\u78C1\u76D8\u662F\u4E0D\u662F\u6EE1\u4E86\u3001\u6587\u4EF6\u5939\u80FD\u4E0D\u80FD\u5199\uFF0C\u518D\u4ECE\u5B58\u6863\u91CC\u9000\u56DE`);
+    throw e;
+  }
+}
+var seq = 0;
+function changeId() {
+  return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
+}
+var stamp3 = () => new Date().toISOString().slice(0, 19) + "Z";
+function done(file, rev, change, history) {
+  return { file, rev, change, undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
+}
+function editState(root, shown) {
+  const history = readHistory(root), aside = variantFiles(root).filter((file) => rawIn2(root, file) !== null);
+  const texts = [...forgeFiles(root), ...aside].map((f) => [f, readFileSync27(join20(root, f), "utf8")]);
+  const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
+  const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
+  return { revs, raws, pages: pagesNow(root), variants: groupsNow(root, pagesNow(root)), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
+}
+function seenRaws(shown, { file, rev, revs = {} }) {
+  const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)]);
+  return Object.fromEntries(texts.flatMap(([f, text]) => text === undefined ? [] : [[f, parseRaw(text, f)]]));
+}
+function pageState(root, file, shown) {
+  checkFile(root, file);
+  const text = readFileSync27(join20(root, file), "utf8");
+  return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
+}
+function withId(root, e, doc, deck, pages, staged) {
+  if (e.op !== "add" && e.op !== "paste")
+    return e;
+  const layout = isRaw10(deck.layouts) && typeof doc.raw.layout === "string" ? deck.layouts[doc.raw.layout] : undefined;
+  const here = new Set([doc.raw, ...doc.part.kind === "page" ? [deck.master ?? null, layout ?? null] : pages()].flatMap(idsWithin));
+  const given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id], taken = given?.find((id) => here.has(id));
+  if (taken !== undefined)
+    throw new Conflict(`\u5DF2\u7ECF\u6709\u4E00\u5757\u7684 id \u662F ${taken}\uFF0C\u52A0\u4E0D\u4E86\u3002\u6362\u4E00\u4E2A id\uFF0C\u6216\u8005\u4E0D\u5199\uFF0C\u7531\u670D\u52A1\u8D77`, doc.rev);
+  const fresh = idMaker(root, () => [e.value ?? null, ...staged()]), ids = given ?? (e.op === "paste" ? idsFor(e.value, here, fresh) : [fresh()]);
+  return { ...e, id: ids[0], ...e.op === "paste" ? { ids } : {} };
+}
+function stepsFor(root, doc, e, deck) {
+  if (SHARING.includes(e.op) && variantIn(doc.file))
+    throw new BadRequest("\u9690\u85CF\u3001\u8282\u3001\u5207\u6362\u3001\u6574\u9875\u7ED9\u8C01\u770B\uFF0C\u4E00\u9875\u7684\u51E0\u4E2A\u65B9\u6848\u5171\u7528\uFF0Cfile \u8981\u5199\u9875\u9762\u6587\u4EF6");
+  if (e.op === "layout")
+    return layoutSteps(deck, doc, e);
+  if (e.op === "transition")
+    return transitionSteps(doc, e);
+  if (e.op === "look")
+    return lookSteps(doc, e);
+  if (HIDES.includes(e.op))
+    return hideSteps(doc, e);
+  if (e.op === "page-section")
+    return sectionSteps(doc, e);
+  if (e.op === "page-for")
+    return markSteps(root, doc, e);
+  if (!doc.langs.includes(e.lang))
+    throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
+  if (e.op === "add")
+    return addSteps2(root, deck, doc, e);
+  if (e.op === "paste")
+    return pasteSteps(root, deck, doc, e);
+  if (e.op === "notes")
+    return noteSteps(root, doc, e);
+  const block = blockIn(doc, e.lang, e.id);
+  if (!block)
+    throw new Conflict(`${label4(doc.part, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  if (block.keep !== undefined && e.op !== "delete")
+    throw new Conflict("\u8FD9\u662F\u539F\u4EF6\uFF08\u6A21\u677F\u91CC\u642C\u4E0D\u8FC7\u6765\u7684\u4E1C\u897F\uFF09\uFF0C\u53EA\u80FD\u5220\uFF0C\u4E0D\u80FD\u632A\u3001\u4E0D\u80FD\u6539");
+  if (e.op === "for")
+    return markSteps(root, doc, e);
+  return stepsOf(root, doc, e, block, deck).filter((s) => s.key === undefined || !same5(s.old, s.new));
+}
+var PLACING = ["bbox", "line", "add", "paste"];
+function withinReach(doc, e, steps, deck) {
+  if (!PLACING.includes(e.op))
+    return;
+  const size = [deck.width, deck.height], placed = e.ids ?? [e.id];
+  const far = (block) => {
+    const box = reachOf(block);
+    return box !== null && tooFar(box, size) && placed.some((id) => find2([block], id));
+  };
+  if (new Set(steps.map((s) => s.lang)).values().some((lang) => blocksOf(doc.raw, doc.part, lang)?.some(far)))
+    throw new Conflict(TOO_FAR);
+}
+function notesChanged(s) {
+  const [was, now] = [s.old, s.new].map((v) => Array.isArray(v) ? v : []);
+  let top = 0, tail = 0;
+  while (top < Math.min(was.length, now.length) && same5(was[top], now[top]))
+    top++;
+  while (tail < Math.min(was.length, now.length) - top && same5(was.at(-1 - tail), now.at(-1 - tail)))
+    tail++;
+  return [was.slice(top, was.length - tail), now.slice(top, now.length - tail)];
+}
+function whatOf2(root, doc, e, steps) {
+  if (MARKS.includes(e.op))
+    return readerWords(versionsOf(root, doc.langs), e.value);
+  if (e.op === "notes") {
+    const [was, now] = notesChanged(steps[0]);
+    return now.length && plain4(was) === plain4(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0].for)) : undefined;
+  }
+  if (e.op === "page-section")
+    return steps[0].old === undefined ? "\u65B0\u5EFA\u8282" : steps[0].new === undefined ? "\u5220\u8282" : "\u8282\u6539\u540D";
+  if (e.op === "add")
+    return addedWhat(e.value);
+  if (e.op === "paste")
+    return `\u7C98\u8D34 ${steps.filter((s) => s.lang === e.lang).length} \u6837`;
+  if (e.op === "set")
+    return STYLES2[e.key].what;
+  if (e.op === "look")
+    return `\u6362\u6210\u300C${lookNamed(e.value).title.zh}\u300D\u98CE\u683C`;
+  if (e.op === "chart")
+    return chartWhat(steps[0].old, steps[0].new, e);
+  if (e.op === "image" && steps[0]?.key === "poster")
+    return e.value === null ? "\u53BB\u6389\u9759\u6B62\u56FE" : "\u6362\u9759\u6B62\u56FE";
+  if (e.op !== "bbox")
+    return;
+  const mine = steps.find((s) => s.lang === e.lang && s.key === "bbox");
+  const size = (v) => Array.isArray(v) ? JSON.stringify(v.slice(2)) : "";
+  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "\u6539\u5927\u5C0F" : undefined;
+}
+function resumed(before, steps) {
+  return steps.map((s) => {
+    const prev = before.find((x) => x.lang === s.lang && x.key === s.key)?.prev;
+    return prev === undefined ? s : { prev, ...s };
+  });
+}
+function joinSteps(before, steps) {
+  const out = before.map((s) => ({ ...s }));
+  for (const s of steps) {
+    const was = out.find((x) => x.lang === s.lang && x.key === s.key);
+    if (was)
+      Object.assign(was, { new: s.new }, was.prev === undefined && s.prev !== undefined ? { prev: s.prev } : {});
+    else
+      out.push(s);
+  }
+  return out.filter((s) => !same5(s.old, s.new));
+}
+function edit(root, body, shown) {
+  const given = parseEdit(body);
+  return allOrNothing(root, shown, [], () => written2(root, given, shown));
+}
+function written2(root, given, shown) {
+  const history = readHistory(root), was = flawsOf(stateNow(root));
+  if (LISTS2.includes(given.op))
+    return listEdit(root, given, was, history, shown);
+  if (VARIED2.includes(given.op))
+    return variantEdit(root, given, was, history, shown);
+  const doc = load4(root, given, shown), deck = deckRaw(root);
+  if (!PAGED.includes(given.op) && !doc.langs.includes(given.lang))
+    throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
+  const e = withId(root, given, doc, deck, () => [...pagesNow(root).map((f) => pageRaw(root, f)), ...variantFiles(root).map((f) => rawIn2(root, f)).filter(isRaw10)], () => []);
+  const seen = seenDoc(doc, e, shown);
+  if (e.op === "rename")
+    return renameEdit(root, e, was, doc, seen, history, shown);
+  if (SHEETS.includes(e.op))
+    return sheetEdit(root, e, was, doc, seen, history, shown);
+  const last = history.applied.at(-1), found = stepsFor(root, doc, e, deck), file = seatsNow(root).held(doc.file, e.op);
+  if (!found.length)
+    return done(e.file, seen.rev, null, history);
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf2(root, doc, e, found)) && last.file === file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const steps = into ? resumed(into.steps, found) : found;
+  const moved = (lang) => label4(doc.part, lang, e.id);
+  apply(doc, e.id, steps, true, moved);
+  withinReach(doc, e, steps, deck);
+  if (HIDES.includes(e.op))
+    allThere(doc);
+  if (COUNTED.includes(e.op))
+    leftOver(root, doc.langs, readPages(root).map((f) => f === doc.file ? doc.raw : pageRaw(root, f)));
+  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
+  const beside = SHARING.includes(e.op) ? aligned(root, [doc], shown).map((d) => ({ doc: d, text: patchForge(d.text, d.raw) })) : [];
+  const revs = Object.fromEntries(beside.map((b) => [b.doc.file, store(root, b.doc, shown, b.text)]));
+  const cuts = [{ doc, text }, ...beside].flatMap((b) => {
+    const joined = into?.cuts?.find((c) => (c.page ?? "") === b.doc.key), start = !into ? b.doc.text : joined ? spliced(b.doc.text, turned4(joined.cut)) : null;
+    return start === null ? [] : [cutIn(b.doc.key, start, b.text)];
+  });
+  if (seen !== doc)
+    apply(seen, e.id, steps, true, moved);
+  const all = into ? joinSteps(into.steps, steps) : steps;
+  const what = e.what ?? whatOf2(root, doc, e, all);
+  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, ...whereOf(doc.part), file, lang: e.lang, block: e.id, steps: all, ...cuts.length ? { cuts } : {}, ...e.batch === undefined ? {} : { batch: e.batch }, ...what ? { what } : {} };
+  remember2(root, was, history, change, into, all.length > 0);
+  const said = done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
+  return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
+}
+function seatIn(group, page, n) {
+  const seat = group.all.find((v) => v.n === n);
+  if (!seat)
+    throw new Conflict(`${page} \u8FD9\u4E00\u9875\u6CA1\u6709\u65B9\u6848 ${n}\uFF0C\u6709\u7684\u662F\u65B9\u6848 ${group.all.map((v) => v.n).join("\u3001")}`);
+  return seat.file;
+}
+function variantEdit(root, e, was, history, shown) {
+  if (!readPages(root).includes(e.file))
+    throw new Conflict(`${e.file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
+  const page = pageName(e.file), group = groupOf(root, e.file), from = e.op === "variant-add" ? e.n ?? group.use : group.use;
+  const used = [...group.all.map((v) => v.n), ...history.applied.filter((c) => c.variants && pageName(c.file) === page).map((c) => c.variants.n)];
+  const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n, source = seatIn(group, page, e.op === "variant-add" ? from : n);
+  if (e.op !== "variant-add" && n === group.use) {
+    if (e.op === "variant-use")
+      return done(e.file, "", null, history);
+    throw new Conflict(`\u65B9\u6848 ${n} \u6B63\u5728\u7528\uFF0C\u4E0D\u80FD\u5220\u3002\u5148\u7528\u522B\u7684\u65B9\u6848\uFF0C\u518D\u5220\u5B83`);
+  }
+  const variants = e.op === "variant-use" ? { n, from } : { n, ...e.op === "variant-add" ? { from } : {}, body: load4(root, { file: source }, shown).text };
+  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: "", block: PAGE2, steps: [], variants };
+  const { rev, ...wrote } = turnVariant(root, shown, change, true, "", []);
+  remember2(root, was, history, change, null);
+  return { ...done(e.file, rev, change, history), ...wrote };
+}
+function turnVariant(root, shown, c, forward, verb, known) {
+  const page = pageName(c.file), { n, from, body } = c.variants;
+  if (!pagesNow(root).includes(c.file))
+    throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+  keepIn(root, ["pages"]);
+  const group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k), doc = load4(root, { file: c.file }, shown);
+  if (c.op === "variant-use") {
+    const [was, now] = forward ? [from, n] : [n, from];
+    if (group.use !== was)
+      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u540E\u6765\u53C8\u6362\u8FC7\u65B9\u6848\uFF0C\u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148${verb === "\u91CD\u505A" ? "\u6362\u56DE" : "\u64A4\u9500\u540E\u9762\u90A3\u51E0\u6761\uFF0C\u6216\u8005\u5148\u6362\u56DE"}\u65B9\u6848 ${was}`);
+    if (!there(now))
+      throw new Conflict(`${page} \u7684\u65B9\u6848 ${now} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+    return putInUse(root, shown, c, doc, group, now, forward, verb || "\u6362", known);
+  }
+  if (c.op === "variant-add" === forward) {
+    if (there(n))
+      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u6709\u65B9\u6848 ${n} \u4E86\uFF0C${verb}\u4E0D\u4E86`);
+    const file = variantFile(page, n), raw = parseRaw(body, file);
+    if (typeof raw.layout === "string")
+      layoutThere(deckRaw(root), raw.layout);
+    const text = align(doc.raw, raw) ? patchForge(body, raw) : body;
+    write(join20(root, file), text);
+    return { rev: doc.rev, files: [c.file, file], revs: { [file]: shown.keep(file, text) } };
+  }
+  if (!there(n))
+    throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+  if (n === group.use)
+    throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u5C31\u662F\u65B9\u6848 ${n}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u6210\u522B\u7684\u65B9\u6848`);
+  const file = variantFile(page, n);
+  if (!sameVariant(pageRaw(root, file), body))
+    throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  rmSync9(join20(root, file));
+  return { rev: doc.rev, files: [c.file, file] };
+}
+function sameVariant(now, then) {
+  const own = (raw) => Object.fromEntries(Object.entries(raw).filter(([key]) => !isShared(key)));
+  return isDeepStrictEqual8(own(now), own(JSON.parse(then)));
+}
+function putInUse(root, shown, c, doc, group, n, forward, verb, known) {
+  const page = pageName(c.file), next = load4(root, { file: seatIn(group, page, n) }, shown), aside = variantFile(page, group.use);
+  if (existsSync21(join20(root, aside)))
+    throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF0C\u53EF\u662F\u53C8\u6709\u4E00\u4E2A ${aside}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u8FD9\u4E2A\u6587\u4EF6\u632A\u8D70`);
+  if (forward) {
+    const before = next.text;
+    delete c.cuts;
+    if (align(doc.raw, next.raw)) {
+      const text = patchForge(before, next.raw);
+      store(root, next, shown, text);
+      c.cuts = [cutIn(next.key, before, text)];
+    }
+    allThere(next);
+    const now = stateNow(root);
+    mustStand(now, { ...now, raws: new Map([...now.raws, [c.file, next.raw]]) }, known, verb);
+  }
+  renameSync10(join20(root, c.file), join20(root, aside));
+  renameSync10(join20(root, next.file), join20(root, c.file));
+  const record = writeUse(root, page, n), cut = forward ? undefined : c.cuts?.[0]?.cut;
+  if (cut) {
+    const then = load4(root, { file: aside }, shown), text = spliced(then.text, turned4(cut));
+    if (text !== null)
+      store(root, then, shown, text);
+  }
+  const revs = Object.fromEntries([c.file, aside].map((file) => [file, shown.keep(file, readFileSync27(join20(root, file), "utf8"))]));
+  return { rev: revs[c.file], files: [c.file, aside, next.file, record], revs };
+}
+function desk(root, home, shown) {
+  const docs = new Map;
+  const docOf = (file) => {
+    if (typeof file !== "string")
+      throw new BadRequest("ops \u91CC\u7684 file \u8981\u5199\u6210\u6587\u5B57");
+    if (!docs.has(file))
+      docs.set(file, load4(root, { file }, shown));
+    return docs.get(file);
+  };
+  const added = [], spare = {};
+  let list = pagesNow(root);
+  const aside = () => variantFiles(root).flatMap((file) => docs.has(file) || rawIn2(root, file) ? [docOf(file)] : []);
+  const turn = (op) => {
+    const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
+    const next = turned5(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
+    if (next.some((p) => p.text !== undefined)) {
+      const raw = e.op === "page-copy" ? unmarked(structuredClone(docOf(e.of).raw)) : newPage(deck.raw, e.value, e.kit);
+      if (SAMPLES.find((s) => s.name === e.kit)?.photo)
+        spare[PHOTO.src] = PHOTO.svg;
+      docs.set(e.file, { ...deck, file: e.file, key: pageName(e.file), part: partOf(e), rev: "-", text: "", raw });
+    }
+    if (e.op === "page-del" || e.op === "page-order")
+      for (const [file, section] of turnsOf(list, e, next, (f) => docOf(f).raw))
+        mark(docOf(file), section);
+    list = next.map((p) => p.file);
+  };
+  const step = (op, at) => {
+    if (!isRaw10(op))
+      throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
+    if (LISTS2.includes(op.op))
+      return turn(op);
+    const doc = docOf(op.file ?? home);
+    const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
+    const e = withId(root, given, doc, deck, () => [...list.map(docOf), ...aside()].map((d) => d.raw), () => [...docs.values()].map((d) => d.raw));
+    if (e.op === "image" && e.data !== undefined)
+      throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
+    const pages = () => [...list.map(docOf), ...aside()];
+    if (SHEETS.includes(e.op)) {
+      const { name, sheet } = sheetFor(doc, pages(), e);
+      shiftSheet(doc, name, sheet, e.op !== "layout-del");
+      return;
+    }
+    if (e.op === "rename") {
+      const now = newName(e.value);
+      if (now !== e.layout)
+        renameIn([doc, ...pages()], e.layout, now, fromFor(doc, e.layout), true, null);
+      return;
+    }
+    const here = { ...doc, part: partOf(e) };
+    const steps = stepsFor(root, here, e, deck);
+    apply(here, e.id, steps, true, (lang) => label4(here.part, lang, e.id));
+    withinReach(here, e, steps, deck);
+    if (e.op === "add" || e.op === "paste")
+      added.push({ at, id: e.id, ...e.ids ? { ids: e.ids } : {} });
+  };
+  const run = (ops) => {
+    for (const [at, op] of ops.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict || err instanceof BadRequest))
+          throw err;
+        return { at, error: err.message };
+      }
+    }
+    return null;
+  };
+  const typeIn = (texts) => {
+    for (const [at, op] of texts.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict))
+          throw err;
+      }
+    }
+  };
+  return { docOf, docs, pages: () => list, added, spare, run, typeIn };
+}
+function typedIn(body) {
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every((op) => isRaw10(op) && op.op === "text"))
+    throw new BadRequest('texts \u91CC\u53EA\u80FD\u5199\u6539\u5B57\uFF1A[{"op": "text", \u2026}]');
+  return texts;
+}
+function preview(root, body, shown) {
+  if (!isRaw10(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
+    throw new BadRequest("\u8981\u5199 file \u548C ops");
+  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, spare, run, typeIn } = desk(root, file, shown);
+  const failed = run(body.ops);
+  const raw = failed ? docs.get(file)?.raw ?? {} : structuredClone(docOf(file).raw);
+  if (!failed)
+    typeIn(texts);
+  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed, spare };
+}
+function storeAsset(root, body) {
+  if (!isRaw10(body) || typeof body.data !== "string")
+    throw new BadRequest("\u8981\u5199 data\uFF1A\u56FE\u7247\u7684 data: \u7F51\u5740");
+  if (body.name !== undefined && typeof body.name !== "string")
+    throw new BadRequest("name \u8981\u5199\u6210\u6587\u5B57");
+  return { src: storeData(root, body.data, body.name, body.near) };
+}
+function blocked(c, verb) {
+  return (lang) => `${c.block === PAGE2 ? `${c.file} \u7684${pagePart(c.op, c.lang).name}` : label4(partOf(c), lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
+}
+function rewind(root, doc, c, forward, verb, trails) {
+  if (c.op === "layout")
+    for (const s of c.steps)
+      layoutThere(deckRaw(root), forward ? s.new : s.old);
+  return apply(doc, c.block, c.steps, forward, blocked(c, verb), trails);
+}
+function bookOf(texts, uses) {
+  const deck = parseRaw(texts.get(DECK_FILE), DECK_FILE), langs = Array.isArray(deck.langs) ? deck.langs.filter((l) => typeof l === "string") : [];
+  const pages = new Set([...texts.keys()].filter((file) => file !== DECK_FILE && !variantIn(file)).map(pageName)), shadowed = (file) => pages.has(pageOf(file)) && variantIn(file)?.n === uses(pageOf(file));
+  return new Map([...texts].flatMap(([file, text]) => {
+    if (shadowed(file))
+      return [];
+    const key = pageKey(file, uses), raw = file === DECK_FILE ? deck : variantIn(file) ? parsed(text) : parseRaw(text, file);
+    return raw ? [[key, { file, key, part: partOf({ file }), rev: "", text, raw, langs }]] : [];
+  }));
+}
+function parsed(text) {
+  try {
+    return parseRaw(text, "");
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return null;
+  }
+}
+var bookNow = (root) => bookOf(sourceTexts(root), usesNow(root));
+var pageIn = (book, name) => [...book.values()].find((d) => d.key && !variantIn(d.file) && pageName(d.file) === name);
+var variantOf = (doc) => variantIn(doc.file)?.n ?? (doc.key === keyOf(pageOf(doc.file), 1) ? 1 : placeOfKey(doc.key).n);
+function reseat(book, page, to) {
+  const old = pageIn(book, page), next = book.get(keyOf(page, to)), moved = (doc, file) => ({ ...doc, file, part: partOf({ file }) });
+  align(old.raw, next.raw);
+  const docs = [...book.values()].map((doc) => doc === old ? moved(next, old.file) : doc === next ? moved(old, variantFile(page, variantOf(old))) : doc);
+  book.clear();
+  for (const doc of docs)
+    book.set(doc.key, doc);
+}
+function vary(book, { page, from, to, old, new: made }, stays) {
+  const leaving = stays ? undefined : pageIn(book, page);
+  if (leaving)
+    book.delete(leaving.key);
+  for (const [n, text] of Object.entries(made)) {
+    const key = keyOf(page, Number(n)), file = book.get(key)?.file ?? variantFile(page, Number(n));
+    book.set(key, { ...book.get(""), file, key, part: partOf({ file }), text, raw: parseRaw(text, file) });
+  }
+  const seat = pageIn(book, page);
+  if (seat && from !== to && variantOf(seat) !== to && book.has(keyOf(page, to)))
+    reseat(book, page, to);
+  for (const n of Object.keys(old))
+    if (book.get(keyOf(page, Number(n))) !== pageIn(book, page))
+      book.delete(keyOf(page, Number(n)));
+}
+function docFor(book, { page = "", block, step }) {
+  const doc = book.get(page);
+  return block === PAGE2 && !step.lang && isShared(step.key) ? pageIn(book, placeOfKey(page).page) ?? doc : doc;
+}
+function sourceTexts(root) {
+  return new Map([...forgeFiles(root), ...variantFiles(root)].map((file) => [file, readFileSync27(join20(root, file), "utf8")]));
+}
+function touch(book, touches, why, trails, redoing = false) {
+  return touches.map((t) => {
+    const doc = docFor(book, t);
+    if (!doc)
+      throw new Conflict(why(t));
+    const [step] = apply(t.page === undefined ? { ...doc, part: partOf({ file: DECK_FILE, layout: t.layout }) } : doc, t.block, [structuredClone(t.step)], true, () => why(t), trails, redoing);
+    return { ...t, step };
+  });
+}
+function clashOf(book, verb) {
+  return (t) => {
+    const doc = docFor(book, t), { page, n } = placeOfKey(t.page ?? "");
+    if (!doc)
+      return `${absent(page, pageIn(book, page) && n)}\uFF0C${verb}\u4E0D\u4E86`;
+    const at = { file: doc.file, layout: t.layout };
+    return `${t.block === PAGE2 ? `${at.file} \u7684${t.step.key === "section" ? "\u8282" : ` ${t.step.key}`}` : label4(partOf(at), t.step.lang, t.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
+  };
+}
+function land(root, shown, history, { home, docs = [], beside = { made: new Set, gone: [], uses: [] }, exact = (d) => patchForge(d.text, d.raw), list, names, files = [] }, known, verb, held = []) {
+  const again = (path) => new Conflict(`${path} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  const late = movedOn(root, files);
+  if (late)
+    throw again(late);
+  const now = stateNow(root), made = (list ?? []).filter((p) => p.text !== undefined), next = swapped(now, files);
+  docs = [...docs, ...aligned(root, docs, shown).filter((d) => !files.some((f) => f.path === d.file) && !beside.gone.includes(d.file))];
+  const raws = new Map([...next.raws, ...docs.map((d) => [d.file, d.raw]), ...made.map((p) => [p.file, parseRaw(p.text, p.file)])]);
+  mustStand(now, { ...next, raws, pages: list?.map((p) => p.file) ?? next.pages }, known ?? [], verb, held);
+  const later = swapFiles(root, files);
+  if (later)
+    throw again(later);
+  const texts = docs.map(exact), revs = Object.fromEntries(docs.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
+  keepIn(root, [...beside.gone, ...beside.uses.map(([page]) => recordOf(page))]);
+  for (const file of beside.gone)
+    rmSync9(join20(root, file));
+  const records = beside.uses.map(([page, n]) => writeUse(root, page, n));
+  const wrote = list ? putPages(root, shown, history, list, names) : files.some((f) => isPage(f.path)) ? repaged(root, shown, history, now.pages) : undefined;
+  const at = (file) => wrote?.moves[file] ?? file, moved = Object.fromEntries(Object.entries(revs).map(([file, rev]) => [at(file), rev]));
+  return { rev: moved[at(home)] ?? "", files: [...Object.keys(moved), ...made.map((p) => at(p.file)), ...beside.gone, ...records, ...files.map((f) => f.path)], revs: moved, cuts: docs.flatMap((d, k) => beside.made.has(d.key) ? [] : [cutIn(d.key, d.text, texts[k])]), ...wrote };
+}
+function settle(c, forward, before, { cuts, pages: after }) {
+  const patch = patchIn2(c), lists = c.pages ?? patch?.pages, own = forward ? cuts : cuts.map(({ cut, ...at }) => ({ ...at, cut: turned4(cut) }));
+  if (lists && after)
+    Object.assign(lists, forward ? { before, after } : { before: after, after: before });
+  if (!own.length)
+    return;
+  if (c.sheet)
+    c.sheet.cut = own[0].cut;
+  else
+    (patch ?? c).cuts = own;
+}
+function repaged(root, shown, history, before) {
+  const pages = pagesNow(root), moves = movedPages(before, pages);
+  refile(history, moves);
+  return { pages, moves };
+}
+function turnBack(root, home, patch, verb, trails, redoing = false) {
+  const files = patch.files ?? [];
+  if (!patch.pages && !patch.touches.length && !patch.cuts.length && !patch.variants)
+    return { home, files };
+  const book = bookNow(root), why = clashOf(book, verb), turn = patch.pages && turnedList(readPages(root), patch.pages, (name) => pageIn(book, name).raw, verb);
+  const touches = touch(book, patch.touches, why, trails, redoing);
+  const keys = new Set([...patch.touches.map((t) => docFor(book, t).key), ...patch.cuts.map(({ page = "" }) => {
+    const name = placeOfKey(page).page;
+    if (!book.has(page) && !pageIn(book, name))
+      throw new Conflict(`${absent(name)}\uFF0C${verb}\u4E0D\u4E86`);
+    return page;
+  })]);
+  const { moved, ...beside } = turnBeside(root, book, patch, verb), docs = [...new Set([...keys, ...moved])].flatMap((key) => book.get(key) ?? []);
+  return { home, docs, beside, exact: putBack2(patch.cuts, true), files, touches, ...turn ? { list: turn.list, names: turn.files } : {} };
+}
+function turnBeside(root, book, { pages, variants = [] }, verb) {
+  const was = new Map([...book].map(([key, doc]) => [key, doc.file]));
+  for (const v of variants) {
+    const { page, from, to } = v, stays = staysOn(pages, page), seat = pageIn(book, page), use = seat && variantOf(seat);
+    if (!seat && stays)
+      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+    if (seat && from !== to && use !== from)
+      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u540E\u6765\u53C8\u6362\u8FC7\u65B9\u6848\uFF0C\u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${use}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u56DE\u65B9\u6848 ${from}`);
+    if (seat && stays && from !== to && !(to in v.new) && !book.has(keyOf(page, to)))
+      throw new Conflict(`${page} \u7684\u65B9\u6848 ${to} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+    for (const n of Object.keys(v.new))
+      if (book.has(keyOf(page, Number(n))) && (stays || book.get(keyOf(page, Number(n))) !== seat))
+        throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u6709\u65B9\u6848 ${n} \u4E86\uFF0C${verb}\u4E0D\u4E86`);
+    for (const [n, text] of Object.entries(v.old)) {
+      const doc = book.get(keyOf(page, Number(n)));
+      if (!doc)
+        throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+      if (stays && Number(n) === (from === to ? use : to))
+        throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u5C31\u662F\u65B9\u6848 ${n}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u6210\u522B\u7684\u65B9\u6848`);
+      if (!sameVariant(doc.raw, text))
+        throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+    }
+    vary(book, v, stays);
+    const now = pageIn(book, page);
+    for (const n of Object.keys(v.new)) {
+      const { raw } = book.get(keyOf(page, Number(n)));
+      layoutThere(book.get("").raw, raw.layout);
+      if (now)
+        align(now.raw, raw);
+    }
+  }
+  const files = new Set([...book.values()].map((doc) => doc.file));
+  return {
+    moved: [...book].flatMap(([key, doc]) => was.get(key) === doc.file ? [] : [key]),
+    made: new Set([...book.keys()].filter((key) => !was.has(key))),
+    gone: [...was.values()].filter((file) => variantIn(file) && !files.has(file)),
+    uses: variants.flatMap(({ page, from, to }) => from === to ? [] : [[page, to]])
+  };
+}
+function undoneAsks(history) {
+  return new Set(history.applied.flatMap((c) => c.ask ? [c.ask.id] : []));
+}
+function editedSince(root, history, by, { before, after, bodies }, variants) {
+  const had = before.map(pageName), here = pagesNow(root);
+  for (const name of after.map(pageName).filter((n) => !had.includes(n))) {
+    const file = here.find((f) => pageName(f) === name), mine = history.applied.filter((c) => pageOf(c.file) === name && !(c.variants && c.by === by));
+    const kept = variants.find((v) => v.page === name)?.new ?? {}, more = variantFiles(root, name).some((f) => !(variantIn(f).n in kept));
+    if (!file || !mine.length || !more && isDeepStrictEqual8(pageRaw(root, file), JSON.parse(bodies[name])))
+      continue;
+    const what = [...new Set(mine.map((c) => c.what ?? WHAT2[c.op]))].join("\u3001");
+    throw new Conflict(`${by} \u52A0\u7684 ${name} \u8FD9\u4E00\u9875\u4E0A\uFF0C\u6709 ${mine.length} \u5904\u4F60\u5B58\u7684\u6539\u52A8\uFF08${what}\uFF09\uFF0C\u64A4\u9500\u4F1A\u8FDE\u5B83\u4EEC\u4E00\u8D77\u5220\u6389\uFF0C\u6CA1\u64A4\u3002\u60F3\u7559\u7740\u5C31\u4E0D\u64A4\uFF1B\u4E0D\u8981\u4E86\uFF0C\u5148\u5728\u6539\u52A8\u5386\u53F2\u91CC\u64A4\u6389\u8FD9 ${mine.length} \u5904\uFF0C\u518D\u64A4\u8FD9\u4E00\u53E5`);
+  }
+}
+function undoAsk(root, shown, asked, who) {
+  return allOrNothing(root, shown, asked.patch.files ?? [], () => askTurnedBack(root, shown, asked, who));
+}
+function askTurn(root, { id, ts, by, said, page, patch }, who) {
+  const history = readHistory(root);
+  if (undoneAsks(history).has(id))
+    throw new Conflict("\u8FD9\u4E00\u53E5\u5E26\u6765\u7684\u6539\u52A8\u5DF2\u7ECF\u64A4\u9500\u8FC7\u4E86");
+  const here = pagesNow(root), file = here.find((f) => pageName(f) === page) ?? DECK_FILE;
+  const later = history.applied.filter((c) => Date.parse(c.ts) >= Math.floor(Date.parse(ts) / 1000) * 1000);
+  const { change, lost } = today({ id: changeId(), ts: stamp3(), by: who, op: "ai-undo", file, lang: "", block: PAGE2, steps: [], what: `\u64A4\u9500 ${by} \u7684\u6539\u52A8`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
+  notStolen(root, lost, "\u64A4\u9500");
+  if (patch.pages)
+    editedSince(root, history, by, patch.pages, patch.variants ?? []);
+  const back = change.ask.patch;
+  return { history, here, file, change, back, turn: turnBack(root, file, back, "\u64A4\u9500", trailsIn(allToday(later).map((x) => x.change))("")) };
+}
+function askStands(root, asked) {
+  try {
+    return movedOn(root, askTurn(root, asked, "").back.files ?? []) === undefined;
+  } catch (e) {
+    if (e instanceof DeckError)
+      return false;
+    throw e;
+  }
+}
+function askTurnedBack(root, shown, asked, who) {
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "\u64A4\u9500", heldBy(change, true));
+  back.touches = turn.touches ?? back.touches;
+  settle(change, true, here, { cuts, pages: wrote.pages });
+  change.file = wrote.moves?.[file] ?? file;
+  history.applied.push(change);
+  history.undone = [];
+  writeHistory(root, history);
+  return { ...done(change.file, rev, change, history), ...wrote };
+}
+function recordRestore(root, shown, by, file, restore, moves) {
+  const history = readHistory(root);
+  refile(history, moves);
+  const change = { id: changeId(), ts: stamp3(), by, op: "restore", file, lang: "", block: PAGE2, steps: [], what: restore.page === undefined ? "\u6574\u4EFD\u9000\u56DE" : "\u9000\u56DE\u4E00\u9875", restore };
+  history.applied.push(change);
+  history.undone = [];
+  writeHistory(root, history);
+  return done(file, "", change, history);
+}
+function rewound(root, shown, history, c, forward, trails) {
+  const before = pagesNow(root), photo = c.pages?.photo;
+  if (photo !== undefined && forward)
+    photoBack(root, photo);
+  const { cuts, ...wrote } = turnedOver(root, shown, history, c, forward, trails);
+  settle(c, forward, before, { cuts, pages: wrote.pages });
+  if (photo === undefined || !forward && !photoLeft(root, history, c, photo))
+    return wrote;
+  return { ...wrote, made: [photo] };
+}
+function photoLeft(root, history, c, photo) {
+  const others = history.applied.filter((x) => x !== c && JSON.stringify(x).includes(photo)), heir = others.find((x) => x.op === "page-add" || x.op === "page-copy");
+  if (!others.length && ![...sourceTexts(root).values()].some((text) => text.includes(photo)))
+    return photoGone(root, photo);
+  if (heir) {
+    heir.pages.photo = photo;
+    delete c.pages.photo;
+  }
+  return false;
+}
+function sameBodies(root, c, verb) {
+  const name = pageName(c.file), now = bodiesOf(root, name), then = c.pages.variants ?? null;
+  const read = (held) => held && { use: held.use, bodies: Object.fromEntries(Object.entries(held.bodies).map(([n, text]) => [n, parsed(text) ?? text])) };
+  if (!isDeepStrictEqual8(read(now), read(then)))
+    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u7684\u65B9\u6848\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u4EEC\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+}
+var filesOf = (c) => [...patchIn2(c)?.files ?? [], ...c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]];
+function turnedOver(root, shown, history, c, forward, trails) {
+  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn2(c), exact = putBack2(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, held = heldBy(c, forward);
+  const to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb, held);
+  if (c.rename) {
+    const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
+    return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
+  }
+  if (c.pages) {
+    const { list, files: names, back } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb), name = pageName(c.file), leaves = !back && c.op !== "page-order";
+    if (leaves)
+      sameBodies(root, c, verb);
+    if (back)
+      layoutThere(deckRaw(root), layoutIn(c.pages.body));
+    const marks = { touches: c.pages.marks ?? [], cuts: c.cuts ?? [] };
+    const done = to({ ...turnBack(root, c.file, forward ? marks : inverse(marks), verb, undefined, forward), list, names });
+    const beside = leaves ? dropBodies(root, name) : back && c.pages.variants ? putBodies(root, name, c.pages.variants) : [];
+    return { ...done, files: [...done.files, ...beside], ...back ? { rev: shown.keep(c.file, c.pages.body) } : {} };
+  }
+  if (patch) {
+    const turn = turnBack(root, c.file, forward ? patch : inverse(patch), verb, trails, forward);
+    if (turn.touches)
+      patch.touches = forward ? turn.touches : inverse({ touches: turn.touches, cuts: [] }).touches;
+    return to(turn);
+  }
+  if (c.variants)
+    return { ...turnVariant(root, shown, c, forward, verb, c.flaws ?? []), cuts: [] };
+  if (!existsSync21(join20(root, seat.file)))
+    throw new Conflict(`${absent(pageOf(seat.file), variantIn(seat.file)?.n)}\uFF0C${verb}\u4E0D\u4E86`);
+  const doc = load4(root, seat, shown);
+  if (c.sheet) {
+    const names = layoutsIn(doc.raw), at = names.indexOf(c.layout);
+    if (at >= 0)
+      Object.assign(c.sheet, { prev: names[at - 1] ?? null, next: names[at + 1] ?? null });
+    rewindSheet(doc, pagesOf(root, shown), c, forward, verb);
+    return to({ home: c.file, docs: [doc], exact: (d) => recut(d, c.sheet.cut, forward) });
+  }
+  c.steps = rewind(root, doc, seat, forward, verb, trails);
+  return to({ home: seat.file, docs: [doc], exact });
+}
+function replay(root, shown, forward) {
+  const history = readHistory(root);
+  const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
+  const c = from.at(-1);
+  if (!c)
+    throw new Conflict(forward ? "\u6CA1\u6709\u80FD\u91CD\u505A\u7684\u6539\u52A8" : "\u6CA1\u6709\u80FD\u64A4\u9500\u7684\u6539\u52A8");
+  const trails = trailsIn(allToday(history.applied).map((x) => x.change))(c.id);
+  return allOrNothing(root, shown, filesOf(c), () => {
+    const { rev, ...wrote } = rewound(root, shown, history, c, forward, trails);
+    to.push(from.pop());
+    writeHistory(root, history);
+    return { ...done(c.file, rev, c, history), ...wrote };
+  });
+}
+function notStolen(root, lost, verb) {
+  const name = stolen(deckRaw(root), lost);
+  if (name !== undefined)
+    throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u540D\u6216\u5220\u8FC7\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u64A4\u9500\u540E\u9762\u90A3\u51E0\u6761\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+}
+var cutsIn = (c) => c.sheet ? [{ cut: c.sheet.cut }] : (patchIn2(c) ?? c).cuts ?? [];
+function recallLaid(root, history, turning) {
+  const book = bookNow(root), pages = new Set(turning.flatMap(cutsIn).map(({ page = "" }) => page));
+  for (const at of pages) {
+    let after = book.get(at)?.text ?? "";
+    for (const { cut } of history.applied.toReversed().flatMap(cutsIn).filter(({ page = "" }) => page === at)) {
+      const before = spliced(after, turned4(cut));
+      if (before === null || !parsed(before))
+        break;
+      if (!cut.laid)
+        Object.assign(cut, cutOf2(before, after));
+      after = before;
+    }
+  }
+}
+function undoOne(root, shown, id) {
+  const history = readHistory(root);
+  const at = history.applied.findIndex((x) => x.id === id);
+  if (at < 0)
+    throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
+  if (at < history.applied.length - 1)
+    recallLaid(root, history, [history.applied[at]]);
+  const trails = trailsIn(allToday(history.applied).map((x) => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
+  notStolen(root, lost, "\u64A4\u9500");
+  return allOrNothing(root, shown, filesOf(c), () => {
+    history.applied = rest;
+    history.undone.push(c);
+    const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
+    writeHistory(root, history);
+    return { ...done(c.file, rev, c, history), ...wrote };
+  });
+}
+function undoBatch2(root, shown, batch) {
+  const history = readHistory(root);
+  recallLaid(root, history, history.applied.filter((c) => c.batch === batch));
+  const now = allToday(history.applied), trails = trailsIn(now.map((x) => x.change)), deck = deckRaw(root);
+  const group = now.flatMap(({ change, lost }) => change.batch === batch ? [{ c: change, lost }] : []).reverse();
+  if (!group.length)
+    throw new Conflict("\u8FD9\u4E00\u6279\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
+  const docs = [], undone = [], gone = [], texts = new Map, seats = seatsNow(root);
+  for (const file of new Set(group.map((x) => x.c.file))) {
+    const seat = seats.of({ file, op: "text" });
+    if (!existsSync21(join20(root, seat))) {
+      gone.push({ page: pageOf(seat), ...variantIn(seat) ? { variant: variantIn(seat).n } : {}, n: group.filter((x) => x.c.file === file).length });
+      continue;
+    }
+    const doc = load4(root, { file: seat }, shown);
+    for (const { c } of group.filter((x) => x.c.file === file && stolen(deck, x.lost) === undefined)) {
+      const tried = { ...doc, part: partOf({ ...c, file: doc.file }), raw: structuredClone(doc.raw) };
+      try {
+        rewind(root, tried, { ...c, file: doc.file }, false, "\u64A4\u9500", trails(c.id));
+      } catch (e) {
+        if (!(e instanceof Conflict))
+          throw e;
+        continue;
+      }
+      doc.raw = tried.raw;
+      const sofar = { ...doc, text: texts.get(doc) ?? doc.text };
+      texts.set(doc, putBack2(c.cuts ?? [], false)(sofar));
+      c.cuts = [cutIn(doc.key, texts.get(doc), sofar.text)];
+      undone.push(c);
+      if (!docs.includes(doc))
+        docs.push(doc);
+    }
+  }
+  return allOrNothing(root, shown, [], () => {
+    const { files } = land(root, shown, history, { home: "", docs, exact: (d) => texts.get(d) }, undone.flatMap((c) => c.flaws ?? []), "\u64A4\u9500");
+    const ids = new Set(undone.map((c) => c.id));
+    history.applied = history.applied.filter((c) => !ids.has(c.id));
+    history.undone.push(...undone);
+    writeHistory(root, history);
+    const left = history.applied.filter((x) => x.batch === batch).length;
+    return { files, undone: group.length - left, left, gone };
+  });
+}
+function undo3(root, shown, body = null) {
+  if (isRaw10(body) && typeof body.id === "string")
+    return undoOne(root, shown, body.id);
+  if (isRaw10(body) && typeof body.batch === "string")
+    return undoBatch2(root, shown, body.batch);
+  return replay(root, shown, false);
+}
+var redo = (root, shown) => replay(root, shown, true);
+function plain4(v) {
+  if (typeof v === "string")
+    return v;
+  if (Array.isArray(v))
+    return v.map(plain4).join(`
+`);
+  if (!isRaw10(v))
+    return "";
+  if (Array.isArray(v.runs))
+    return v.runs.map((r) => typeof r === "string" ? r : isRaw10(r) && typeof r.text === "string" ? r.text : "").join("");
+  return typeof v.text === "string" ? v.text : "";
+}
+function cellsOf(table) {
+  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw10(row) && Array.isArray(row.tr) ? row.tr : []) : [];
+}
+function cellChange(old, now) {
+  const [a, b] = [cellsOf(old), cellsOf(now)];
+  for (const [r, row] of b.entries()) {
+    for (const [c, cell] of row.entries()) {
+      if (!same5(a[r]?.[c], cell))
+        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain4(a[r]?.[c]), new: plain4(cell) };
+    }
+  }
+  return { at: "", old: "", new: "" };
+}
+function variantLabel({ op, variants }) {
+  const { n, from } = variants;
+  return op === "variant-use" ? `\u65B9\u6848 ${from} \u2192 \u65B9\u6848 ${n}` : op === "variant-add" ? `\u65B9\u6848 ${n}\uFF0C\u7167\u65B9\u6848 ${from} \u52A0\u7684` : `\u65B9\u6848 ${n}`;
+}
+var oneLine = (name) => name.replace(/\s*\n\s*/g, " ");
+function listed6(c, langs, applied) {
+  const step = c.steps.find((s) => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ?? c.steps[0];
+  const textual = TEXT_OPS.includes(c.op);
+  const spoken = c.op === "notes" && step ? notesChanged(step).map(plain4) : null, onlyMarked = spoken !== null && spoken[0] === spoken[1];
+  const cell = textual && step?.key === "table" ? cellChange(step.old, step.new) : spoken ? { at: "", old: spoken[0], new: spoken[1] } : null;
+  const touched = new Set(c.steps.map((s) => s.lang));
+  if (c.batch) {
+    for (const x of applied)
+      if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block)
+        touched.add(x.lang);
+  }
+  const named = c.op === "transition" ? transitionName : (v) => typeof v === "string" ? v : "\u65E0";
+  return {
+    id: c.id,
+    ts: c.ts,
+    by: c.by,
+    op: c.op,
+    what: c.what ?? WHAT2[c.op],
+    label: oneLine(c.ask ? `\u300C${clip(c.ask.said)}\u300D` : c.variants ? variantLabel(c) : c.restore ? `\u5230 ${local2(c.restore.ts)} \u7684\u5B58\u6863${c.restore.left ? `\uFF0C${stayed(c.restore.left)}` : ""}` : c.rename ? `\u300C${c.rename.was}\u300D\u2192\u300C${c.layout}\u300D` : c.sheet ? `${c.sheet.of === undefined ? "" : `\u300C${c.sheet.of}\u300D\u2192`}\u300C${c.layout}\u300D` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "\u9690\u85CF\u8FD9\u4E00\u9875" : c.op === "page-show" ? "\u53D6\u6D88\u9690\u85CF" : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? step?.old === undefined ? `\u4ECE\u8FD9\u4E00\u9875\u5F00\u59CB\u300C${plain4(step?.new)}\u300D` : `\u300C${plain4(step.old)}\u300D\uFF0C\u9875\u90FD\u7559\u7740` : c.op === "page-for" ? "\u6574\u9875" : c.op === "look" ? "\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F\u7684\u989C\u8272" : spoken ? onlyMarked ? `\u8BB2\u7A3F\u300C${clip(spoken[1])}\u300D` : "" : c.block === PAGE2 ? `\u300C${named(step?.old)}\u300D\u2192\u300C${named(step?.new)}\u300D` : textual ? "" : `\u5757 ${c.op === "paste" ? c.steps.filter((s) => s.lang === c.lang).map(wholeId).join("\u3001") : c.block}`),
+    ...whereOf(partOf(c)),
+    page: whole2(c) ? "\u6574\u4EFD\u7A3F\u5B50" : partName(partOf(c)),
+    lang: c.lang,
+    block: cell?.at ? `${c.block} ${cell.at}` : c.block,
+    batch: c.batch ?? null,
+    old: cell ? cell.old : textual ? plain4(step?.old) : "",
+    new: cell ? cell.new : textual ? plain4(step?.new) : "",
+    sync: textual || spoken || c.op === "chart" && !same5((step?.old).data, (step?.new).data) ? langs.filter((l) => !touched.has(l)) : [],
+    ask: c.ask?.id ?? null
+  };
+}
+function lostIds(root, all, langs) {
+  const docs = new Map;
+  const out = new Set, here = pagesNow(root), seats = seatsNow(root), uses = usesNow(root), deck = deckRaw(root), trails = trailsIn(all.map((x) => x.change));
+  for (const { change: c, lost } of all) {
+    if (stolen(deck, lost) !== undefined) {
+      out.add(c.id);
+      continue;
+    }
+    if (c.pages) {
+      try {
+        rewindPages(root, here, { file: c.file, pages: c.pages }, c.op, false, "");
+        if (c.op !== "page-order" && c.op !== "page-del")
+          sameBodies(root, c, "");
+        if (c.pages.marks)
+          touch(bookNow(root), inverse({ touches: c.pages.marks, cuts: [] }).touches, () => "");
+      } catch (e) {
+        if (!(e instanceof Conflict || e instanceof BrokenFile))
+          throw e;
+        out.add(c.id);
+      }
+      continue;
+    }
+    const patch = patchIn2(c);
+    if (patch) {
+      try {
+        const back = inverse(patch), late = movedOn(root, back.files ?? []);
+        if (late)
+          throw new Conflict("");
+        const book = back.touches.length || back.variants ? bookNow(root) : null;
+        if (book)
+          touch(book, back.touches, () => "", trails(c.id));
+        if (book)
+          turnBeside(root, book, back, "");
+      } catch (e) {
+        if (!(e instanceof Conflict || e instanceof BrokenFile))
+          throw e;
+        out.add(c.id);
+      }
+      continue;
+    }
+    if (c.variants) {
+      if (stuckVariant(root, c, here))
+        out.add(c.id);
+      continue;
+    }
+    const file = seats.of(c);
+    if (!docs.has(file)) {
+      const path = join20(root, file);
+      try {
+        const text = existsSync21(path) ? readFileSync27(path, "utf8") : null;
+        docs.set(file, text === null ? null : { file, key: pageKey(file, uses), part: partOf({ file }), rev: "", text, raw: parseRaw(text, file), langs });
+      } catch (e) {
+        if (!(e instanceof BrokenFile))
+          throw e;
+        docs.set(file, null);
+      }
+    }
+    const doc = docs.get(file);
+    try {
+      if (!doc)
+        throw new Conflict("");
+      if (c.rename) {
+        const names = layoutsIn(doc.raw);
+        if (!names.includes(c.layout) || names.includes(c.rename.was))
+          throw new Conflict("");
+        continue;
+      }
+      if (c.sheet) {
+        rewindSheet({ ...doc, raw: structuredClone(doc.raw) }, [], c, false, "");
+        continue;
+      }
+      apply({ ...doc, part: partOf({ ...c, file }), raw: structuredClone(doc.raw) }, c.block, c.steps, false, () => "", trails(c.id));
+    } catch (e) {
+      if (!(e instanceof Conflict))
+        throw e;
+      out.add(c.id);
+    }
+  }
+  return out;
+}
+function stuckVariant(root, c, here) {
+  if (!here.includes(c.file))
+    return true;
+  const { n, from } = c.variants, group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k);
+  return c.op === "variant-use" ? group.use !== n || !there(from) : c.op === "variant-add" ? group.use === n || !there(n) : there(n);
+}
+function finished(root) {
+  try {
+    return reviewFile(root, "done.json").filter((x) => typeof x === "string");
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return [];
+  }
+}
+function deckTitle(root) {
+  const path = join20(root, "deck.json");
+  if (!existsSync21(path))
+    return "";
+  try {
+    const title = parseRaw(readFileSync27(path, "utf8"), "deck.json").title;
+    if (typeof title === "string")
+      return title;
+    if (isRaw10(title))
+      return Object.values(title).find((t) => typeof t === "string") ?? "";
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+  }
+  return "";
+}
+function local2(ts) {
+  const d = new Date(ts), p = (n) => String(n).padStart(2, "0");
+  return Number.isNaN(d.getTime()) ? ts : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function clip(text, n = 60) {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > n ? one.slice(0, n) + "\u2026" : one;
+}
+function changesMd(root, history) {
+  const langs = langsOf(root), files = forgeFiles(root), layouts = layoutsIn(deckRaw(root)), all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) })), lost = lostIds(root, all, langs), seen = new Set(finished(root));
+  const todo = applied.filter((c) => !seen.has(c.id)).map((c) => ({ c, l: listed6(c, langs, applied) }));
+  const sync = todo.filter((x) => x.l.sync.length && !lost.has(x.c.id));
+  const rest = todo.filter((x) => !sync.includes(x)).slice(-20);
+  const lines = (items) => {
+    const out = [];
+    const key = (c) => JSON.stringify(whole2(c) ? [] : [c.file, c.layout ?? null]);
+    const known = [JSON.stringify([]), JSON.stringify([DECK_FILE, null]), ...layouts.map((name) => JSON.stringify([DECK_FILE, name])), ...files.filter((f) => f !== DECK_FILE).map((f) => JSON.stringify([f, null]))];
+    const order = [...known, ...new Set(items.map((x) => key(x.c)).filter((k) => !known.includes(k)))];
+    const head = (c) => {
+      const part = partOf(c);
+      if (whole2(c))
+        return "### \u6574\u4EFD\u7A3F\u5B50";
+      if (part.kind === "master")
+        return `### \u6BCD\u7248\uFF08${DECK_FILE}\uFF09`;
+      if (part.kind === "layout")
+        return layouts.includes(part.name) ? `### \u7248\u5F0F ${oneLine(part.name)}\uFF08${DECK_FILE}\uFF09` : `### \u73B0\u5728\u7A3F\u5B50\u91CC\u6CA1\u6709\u7684\u7248\u5F0F ${oneLine(part.name)}\uFF08${DECK_FILE}\uFF09`;
+      return files.includes(c.file) ? `### \u7B2C ${files.indexOf(c.file)} \u9875 ${pageName(c.file)}\uFF08${c.file}\uFF09` : variantIn(c.file) && existsSync21(join20(root, c.file)) ? `### ${partName(part)}\uFF08${c.file}\uFF09` : `### \u73B0\u5728\u7A3F\u5B50\u91CC\u6CA1\u6709\u7684\u9875\u9762\uFF08${c.file}\uFF09`;
+    };
+    for (const k of order) {
+      const mine = items.filter((x) => key(x.c) === k);
+      if (!mine.length)
+        continue;
+      out.push(head(mine[0].c), "");
+      for (const { c, l } of mine) {
+        const wait = lost.has(c.id) ? "\u8FD9\u4E00\u5757\u540E\u6765\u53C8\u6539\u8FC7\uFF0C\u4EE5\u6587\u4EF6\u91CC\u73B0\u5728\u7684\u4E3A\u51C6\uFF0C" : l.sync.length ? `\u5F85\u540C\u6B65\uFF1A${l.sync.join("\u3001")}\uFF0C` : "";
+        const did = l.label ? ` ${l.label}` : `${c.op !== "notes" ? ` \u5757 ${l.block}` : c.batch ? " \u8BB2\u7A3F" : ""}\u300C${clip(l.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${clip(l.new) || "\uFF08\u7A7A\uFF09"}\u300D`;
+        out.push(`- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}\uFF08${wait}\u7F16\u53F7 ${c.id}${c.by ? `\uFF0C${c.by} \u6539` : ""}\uFF0C${local2(c.ts)}\uFF09`);
+      }
+      out.push("");
+    }
+    return out;
+  };
+  const title = deckTitle(root);
+  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8${title ? `\uFF1A${title}` : ""}`, "", "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB forge \u6587\u4EF6\u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002\u300C\u5757\u300D\u540E\u9762\u662F\u5757\u7684 id\u3002", ""];
+  if (sync.length)
+    out.push("## \u5F85\u540C\u6B65", "", '\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["c1a2b3"]\uFF09\u3002', "", ...lines(sync));
+  if (rest.length)
+    out.push("## \u522B\u7684\u6539\u52A8", "", "\u53EA\u662F\u544A\u8BC9\u4F60\u6539\u8FC7\u4EC0\u4E48\uFF0C\u4E0D\u7528\u5904\u7406\u3002\u6700\u591A\u5217\u6700\u8FD1 20 \u6761\u3002", "", ...lines(rest));
+  if (!todo.length)
+    out.push("\uFF08\u6CA1\u6709\u8981\u770B\u7684\u6539\u52A8\uFF09");
+  return out.join(`
+`).replace(/\n+$/, "") + `
+`;
+}
+function listing2(root) {
+  const history = readHistory(root), langs = langsOf(root);
+  if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES2))
+    write(join20(root, NOTES2), changesMd(root, history));
+  const all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) }));
+  return { changes: applied.map((c) => listed6(c, langs, applied)), done: finished(root), gone: [...lostIds(root, all, langs)] };
+}
+function swapRuns(runs, find, to) {
+  const texts = runs.map((r) => typeof r === "string" ? r : isRaw10(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
+  const sizes = texts.map((t) => t === null ? 1 : t.length);
+  const starts = sizes.map((_, k) => sizes.slice(0, k).reduce((a, b) => a + b, 0));
+  const joined = texts.map((t) => t ?? "\x00").join("");
+  const owner = (pos) => starts.findIndex((at, k) => pos >= at && pos < at + sizes[k]);
+  const out = [...texts];
+  const hits = [];
+  for (let k = joined.indexOf(find);k >= 0; k = joined.indexOf(find, k + find.length))
+    hits.push(k);
+  for (const s of hits.reverse()) {
+    const e = s + find.length, i = owner(s), j = owner(e - 1);
+    if (i === j)
+      out[i] = out[i].slice(0, s - starts[i]) + to + out[i].slice(e - starts[i]);
+    else {
+      out[i] = out[i].slice(0, s - starts[i]) + to;
+      for (let k = i + 1;k < j; k++)
+        out[k] = "";
+      out[j] = out[j].slice(e - starts[j]);
+    }
+  }
+  const kept = runs.flatMap((r, k) => out[k] === texts[k] ? [r] : out[k] === "" ? [] : [typeof r === "string" ? out[k] : { ...r, text: out[k] }]);
+  return kept.length ? kept : [{ text: "" }];
+}
+function swapText(v, find, to) {
+  if (typeof v === "string")
+    return v.split(find).join(to);
+  if (Array.isArray(v))
+    return v.map((x) => swapText(x, find, to));
+  if (!isRaw10(v))
+    return v;
+  if (Array.isArray(v.runs))
+    return { ...v, runs: swapRuns(v.runs, find, to) };
+  return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
+}
+function walk3(list) {
+  return (list ?? []).flatMap((b) => isRaw10(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
+}
+function textKeyOf(block) {
+  if ("tbox" in block)
+    return "tbox";
+  if ("preset" in block)
+    return "text" in block ? "text" : null;
+  return SHAPES3.find((k) => (k in block)) ?? null;
+}
+function noteSwaps({ raw, part }, lang, find, to) {
+  const was = notesIn2(raw, lang), now = was.map((note) => swapText(note, find, to)), left = now.filter((note) => plain4(note).trim());
+  const spots = was.flatMap((old, note) => same5(old, now[note]) ? [] : [{ cell: null, note, old, now: now[note] }]);
+  return spots.length ? [{ op: "notes", part, lang, id: PAGE2, spots, steps: [turnStep(lang, raw[lang], "notes", left.length ? left : undefined)] }] : [];
+}
+function swapsIn(doc, langs, find, to) {
+  const parts = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name) => ({ kind: "layout", name }))] : [doc.part];
+  return parts.flatMap((part) => langs.flatMap((lang) => [...walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
+    const spots = [], steps = [];
+    const swap = (cell, old) => {
+      const now = swapText(old, find, to);
+      if (!same5(now, old))
+        spots.push({ cell, note: null, old, now });
+      return now;
+    };
+    const key = textKeyOf(block);
+    if (key !== null)
+      steps.push(keyStep(lang, block, key, swap(null, block[key])));
+    if (Array.isArray(block.table)) {
+      const table = block.table.map((row, r) => {
+        const cells = (list) => list.map((cell, c) => swap([r, c], cell));
+        return Array.isArray(row) ? cells(row) : isRaw10(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
+      });
+      steps.push(keyStep(lang, block, "table", table));
+    }
+    return spots.length ? [{ op: "text", part, lang, id: block.id, spots, steps: steps.filter((s) => !same5(s.old, s.new)) }] : [];
+  }), ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []]));
+}
+function asked3(root, body) {
+  const { find, to = "" } = body;
+  if (typeof find !== "string" || !find)
+    throw new Conflict("\u8981\u67E5\u627E\u7684\u5B57\u662F\u7A7A\u7684");
+  if (typeof to !== "string")
+    throw new BadRequest("to \u8981\u5199\u6210\u6587\u5B57");
+  if (to && !to.trim())
+    throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
+  const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
+  return { find, to, langs: all.filter((l) => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}` };
+}
+var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id, cell, note, old: plain4(old), new: plain4(now), value: now }));
+function findAll2(root, body, shown) {
+  if (!isRaw10(body))
+    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
+  const { find, to, langs, batch, what } = asked3(root, body), ops = body.ops ?? [], texts = typedIn(body);
+  if (!Array.isArray(ops))
+    throw new BadRequest("ops \u8981\u5199\u6210\u5217\u8868 [\u2026]");
+  const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
+  if (failed)
+    throw new Conflict(failed.error);
+  typeIn(texts);
+  const here = new Set(pages().map(pageName)), aside = body.variants === true ? variantFiles(root).filter((file) => here.has(variantIn(file).page) && rawIn2(root, file) !== null) : [];
+  return { hits: [DECK_FILE, ...pages(), ...aside].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+}
+function replaceAll2(root, body, shown) {
+  if (!isRaw10(body))
+    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
+  const { find, to, langs, batch, what } = asked3(root, body), { by = "" } = body;
+  if (typeof by !== "string")
+    throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
+  const swap = () => swapAll(root, { find, to, langs, batch, what, by }, body.write === true ? readHistory(root) : null, shown);
+  return body.write === true ? allOrNothing(root, shown, [], swap) : swap();
+}
+function swapAll(root, { find, to, langs, batch, what, by }, history, shown) {
+  const hits = [], made = [], files = [], seats = seatsNow(root);
+  for (const file of forgeFiles(root)) {
+    const doc = load4(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
+    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `\u7B2C ${cell[0] + 1} \u884C\u7B2C ${cell[1] + 1} \u683C` : "" })));
+    if (!history || !swaps.length)
+      continue;
+    const changes = swaps.map(({ op, part, lang, id, steps }) => ({ id: changeId(), ts: stamp3(), by, op, ...whereOf(part), file: seats.held(file, op), lang, block: id, steps, batch, what }));
+    let text = doc.text;
+    for (const c of changes) {
+      const was = text;
+      const part = partOf({ ...c, file });
+      apply({ ...doc, part }, c.block, c.steps, true, (lang) => label4(part, lang, c.block));
+      text = patchForge(was, doc.raw);
+      c.cuts = [cutIn(doc.key, was, text)];
+    }
+    store(root, doc, shown, text);
+    made.push(...changes);
+    files.push(file);
+  }
+  if (!history || !made.length)
+    return { hits, batch: null, files };
+  history.applied.push(...made);
+  history.undone = [];
+  writeHistory(root, history);
+  return { hits, batch, files };
+}
+
+// src/forge/asks.ts
+var AI = join21("review", "ai");
+var COMMENTS = join21("review", "comments.json");
+var REPLIES = join21("review", "replies.json");
+var ALIVE_MS = 6000;
+var BUSY_MS = 30 * 60000;
+var BEAT_MS = 1500;
+var SAID = object2({ by: text3, ts: text3, text: text3 });
+var PLACE = object2({ e: text3, text: maybe(text3) });
+var THREAD = object2({ id: text3, kind: text3, lang: text3, quote: maybe(text3), at: maybe(PLACE), area: maybe(raw), variant: maybe(number4), msgs: list4(SAID) });
+var TO = object2({ id: text3, by: text3 });
+var ASK = object2({ id: text3, ts: text3, page: textOrNull, thread: THREAD, to: maybe(TO) });
+var TAKE = object2({ ask: text3, by: textOrNull, ts: text3, before: maybe(raw) });
+var DONE = object2({ ask: text3, by: text3, ts: text3, text: text3, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list4(text3)), left: list4(text3) });
+var KEPT3 = object2({ ts: text3, after: textOrNull, keep: number4, drop: number4, add: list4(text3) });
+var LATEST = object2({ snapshot: text3, changes: list4(text3) });
+var CHECKED = object2({ ask: text3, found: list4(text3), error: maybe(text3) });
+var WAITER = object2({ id: text3, by: text3, since: text3, beat: text3 });
+var HAND = object2({ id: text3, msgs: list4(SAID), to: maybe(text3), again: maybe(oneOf([true])) });
+var now = () => new Date().toISOString();
+var seq2 = 0;
+var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
+var pathOf = (root, folder, id) => join21(root, AI, folder, `${id}.json`);
+function draft(root, folder, id, data) {
+  keepIn(root, [join21(AI, ".gitignore"), join21(AI, folder)]);
+  mkdirSync12(join21(root, AI, folder), { recursive: true });
+  const ignore = join21(root, AI, ".gitignore");
+  if (!existsSync22(ignore))
+    writeFileSync17(ignore, `*
+`);
+  const tmp = join21(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
+  writeFileSync17(tmp, JSON.stringify(data, null, 1) + `
+`);
+  return tmp;
+}
+function putNew(root, folder, id, data) {
+  const tmp = draft(root, folder, id, data);
+  try {
+    linkSync(tmp, pathOf(root, folder, id));
+    return true;
+  } catch (e) {
+    if (!(e instanceof Error && ("code" in e) && e.code === "EEXIST"))
+      throw e;
+    return false;
+  } finally {
+    rmSync10(tmp, { force: true });
+  }
+}
+function put2(root, folder, id, data) {
+  renameSync11(draft(root, folder, id, data), pathOf(root, folder, id));
+}
+function idsIn2(root, folder) {
+  const dir = join21(root, AI, folder);
+  return existsSync22(dir) ? readdirSync15(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
+}
+function shaped(path, shape, name) {
+  let said;
+  try {
+    said = readFileSync28(path, "utf8");
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT")
+      return null;
+    throw e;
+  }
+  const data = parseRaw(said, name), fault = shape.fault(data);
+  if (fault)
+    throw new BrokenFile(`${name} \u5199\u574F\u4E86${fault.at}${fault.says}\u3002\u8FD9\u4E2A\u6587\u4EF6\u7531\u7A0B\u5E8F\u5199\uFF0C\u5220\u6389\u5B83\u518D\u8BD5`);
+  return data;
+}
+function get3(root, folder, id, shape) {
+  return shaped(pathOf(root, folder, id), shape, join21(AI, folder, `${id}.json`));
+}
+var askOf = (root, id) => get3(root, "asks", id, ASK);
+var takeOf = (root, id) => get3(root, "taken", id, TAKE);
+var doneOf = (root, id) => get3(root, "done", id, DONE);
+var inOrder = (a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.id < b.id ? -1 : 1;
+function turnOf(root, ask) {
+  return { ask, take: takeOf(root, ask.id), done: doneOf(root, ask.id) };
+}
+function turns2(root) {
+  return idsIn2(root, "asks").map((id) => askOf(root, id)).sort(inOrder).map((ask) => turnOf(root, ask)).filter((t) => t.take?.by !== null);
+}
+var stateOf2 = ({ take, done }) => done ? done.failed ? "failed" : "done" : take ? "taken" : "waiting";
+function live(root) {
+  return idsIn2(root, "waiting").flatMap((id) => get3(root, "waiting", id, WAITER) ?? []).filter((w) => Date.now() - Date.parse(w.beat) < ALIVE_MS).sort((a, b) => inOrder({ ts: a.since, id: a.id }, { ts: b.since, id: b.id }));
+}
+function beat(root, me) {
+  put2(root, "waiting", me.id, { ...me, beat: now() });
+}
+function leave(root, id) {
+  rmSync10(pathOf(root, "waiting", id), { force: true });
+}
+function sweep(root) {
+  keepIn(root, [join21(AI, "waiting")]);
+  const here = new Set(live(root).map((w) => w.id));
+  for (const id of idsIn2(root, "waiting"))
+    if (!here.has(id))
+      leave(root, id);
+}
+function threadsIn(root) {
+  const path = join21(root, COMMENTS);
+  if (!existsSync22(path))
+    return [];
+  const state = parseRaw(readFileSync28(path, "utf8"), COMMENTS);
+  const some = (v) => Array.isArray(v) ? v.filter(raw.fits) : [];
+  return [
+    ...some(state.all).map((thread) => ({ page: null, thread })),
+    ...Object.entries(raw.fits(state.pages) ? state.pages : {}).flatMap(([page, p]) => some(raw.fits(p) ? p.marks : undefined).map((thread) => ({ page, thread })))
+  ];
+}
+function hand(root, body) {
+  const fault = HAND.fault(body);
+  if (fault)
+    throw new BadRequest(`${fault.at}${fault.says}`);
+  const { id, msgs, to, again: repeat } = body;
+  const found = threadsIn(root).find((t) => t.thread.id === id);
+  if (!found)
+    throw new Conflict("\u8FD9\u6761\u6279\u6CE8\u8FD8\u6CA1\u5B58\u4E0A\uFF0C\u5B58\u597D\u518D\u4EA4\u7ED9 AI");
+  const broken = THREAD.fault(found.thread);
+  if (broken)
+    throw new BadRequest(`\u8FD9\u6761\u6279\u6CE8${broken.at}${broken.says}`);
+  const thread = found.thread;
+  const said = (list) => list.map((m) => [m.by, m.ts, m.text]);
+  if (!msgs.length || !isDeepStrictEqual9(said(thread.msgs), said(msgs)))
+    throw new Conflict("\u8FD9\u6761\u6279\u6CE8\u521A\u88AB\u6539\u8FC7\uFF0C\u548C\u4F60\u770B\u5230\u7684\u4E0D\u4E00\u6837\u3002\u770B\u8FC7\u65B0\u7684\u518D\u4EA4\u7ED9 AI");
+  const waiter = to === undefined ? undefined : live(root).find((w) => w.id === to);
+  if (to !== undefined && !waiter)
+    throw new Conflict("\u4F60\u9009\u7684\u90A3\u4E2A AI \u4E0D\u5728\u7B49\u4E86\uFF0C\u6362\u4E00\u4E2A\uFF0C\u6216\u8005\u4E0D\u6307\u5B9A");
+  const last = turns2(root).findLast((t) => t.ask.thread.id === id);
+  const again = last && isDeepStrictEqual9(said(last.ask.thread.msgs), said(msgs));
+  if (again && !repeat && (last.take || to === undefined || last.ask.to?.id === to))
+    return viewOf2(root, last);
+  const dropped = last && !last.take && putNew(root, "taken", last.ask.id, { ask: last.ask.id, by: null, ts: now() });
+  if (again && !last.take && !dropped)
+    return viewOf2(root, turnOf(root, last.ask));
+  const ask = { id: newId("a"), ts: now(), page: found.page, thread, ...waiter ? { to: { id: waiter.id, by: waiter.by } } : {} };
+  put2(root, "asks", ask.id, ask);
+  return viewOf2(root, { ask, take: null, done: null });
+}
+function chosen(ask, here) {
+  const { to } = ask;
+  return to ? here.find((w) => w.id === to.id) ?? here.findLast((w) => w.by === to.by) : here.at(-1);
+}
+function wanted(root, ask) {
+  const thread = threadsIn(root).find((t) => t.thread.id === ask.thread.id)?.thread;
+  return thread !== undefined && thread.resolved !== true && thread.to !== "people";
+}
+function nextFor(root, me) {
+  const taken = new Set(idsIn2(root, "taken")), open = idsIn2(root, "asks").filter((id) => !taken.has(id));
+  if (!open.length)
+    return;
+  const here = live(root);
+  return open.map((id) => askOf(root, id)).sort(inOrder).find((ask) => chosen(ask, here)?.id === me && wanted(root, ask));
+}
+function take2(root, ask, by, before) {
+  return putNew(root, "taken", ask, { ask, by, ts: now(), ...before ? { before } : {} });
+}
+var fresh2 = ({ take, done }) => !done && take !== null && Date.now() - Date.parse(take.ts) < BUSY_MS;
+function workerNow(root) {
+  const names = new Set(turns2(root).filter(fresh2).map((t) => t.take.by));
+  return names.size === 1 ? [...names][0] : undefined;
+}
+function find3(root, id) {
+  const all = turns2(root), exact = all.find((t) => t.ask.id === id);
+  if (exact)
+    return exact;
+  return all.findLast((t) => t.ask.thread.id === id && !t.done) ?? (threadsIn(root).some((t) => t.thread.id === id) ? "thread" : null);
+}
+function dropKept(root, ask) {
+  const dir = join21(AI, "kept", ask);
+  keepIn(root, [dir]);
+  rmSync10(join21(root, dir), { recursive: true, force: true });
+}
+var keyed2 = (history) => historyIn(history).applied.map((c) => [sha1(JSON.stringify({ ...c, file: keyInHistory(c.file) })), c]);
+function turnedList2(was, now) {
+  const most = Math.min(was.length, now.length);
+  let keep = 0, tail = 0;
+  while (keep < most && was[keep] === now[keep])
+    keep++;
+  while (tail < most - keep && was.at(-1 - tail) === now.at(-1 - tail))
+    tail++;
+  return { keep, drop: was.length - keep - tail, add: now.slice(keep, now.length - tail) };
+}
+function noteKept(root, snapshot, history, ts) {
+  try {
+    const dir = join21(root, AI, "kept"), noted = existsSync22(dir) ? readdirSync15(dir) : [], open = turns2(root).filter((t) => !t.done && t.take?.before);
+    for (const id of noted)
+      if (!open.some((t) => t.ask.id === id))
+        dropKept(root, id);
+    const changes = keyed2(history), now = changes.map(([key]) => key);
+    for (const { ask, take } of open) {
+      if (take.ts > ts)
+        continue;
+      const folder = `kept/${ask.id}`, start = keyed2(take.before[HISTORY]).map(([key]) => key);
+      const last = get3(root, folder, "latest", LATEST) ?? { snapshot: null, changes: start }, stored = new Set([...start, ...last.changes]);
+      for (const [key, change] of changes)
+        if (!stored.has(key))
+          putNew(root, `${folder}/changes`, key, change);
+      if (putNew(root, folder, snapshot, { ts, after: last.snapshot, ...turnedList2(last.changes, now) }))
+        put2(root, folder, "latest", { snapshot, changes: now });
+      if (doneOf(root, ask.id))
+        dropKept(root, ask.id);
+    }
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+  }
+}
+function keptFor(root, { ask, take }) {
+  const folder = `kept/${ask.id}`, start = new Map(keyed2(take.before?.[HISTORY]));
+  return (snapshot) => {
+    const notes = [];
+    for (let at = snapshot;at !== null; at = notes.at(-1).after) {
+      const note = get3(root, folder, at, KEPT3);
+      if (!note)
+        return;
+      notes.push(note);
+    }
+    const keys = notes.reduceRight((list, { keep, drop, add }) => list.toSpliced(keep, drop, ...add), [...start.keys()]);
+    const applied = keys.flatMap((key) => start.get(key) ?? get3(root, `${folder}/changes`, key, json2) ?? []);
+    return applied.length === keys.length ? { ts: notes[0].ts, applied } : undefined;
+  };
+}
+function around2(root, { ask, take }) {
+  const others = turns2(root).filter((t) => t.ask.id !== ask.id && t.take);
+  return {
+    kept: keptFor(root, { ask, take }),
+    finished: others.flatMap((t) => t.done?.patch && t.done.ts > take.ts ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }] : []),
+    busy: new Set(others.flatMap((t) => fresh2(t) && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))
+  };
+}
+function finish2(root, { ask, take }, said) {
+  putNew(root, "done", ask.id, { ask: ask.id, ts: now(), ...said });
+  put2(root, "taken", ask.id, { ask: ask.id, by: take.by, ts: take.ts });
+  dropKept(root, ask.id);
+  return doneOf(root, ask.id);
+}
+var listIn = (all, thread) => Array.isArray(all[thread]) ? all[thread] : [];
+function repliesNow(root) {
+  const out = { ...reviewFile(root, "replies.json") };
+  for (const { ask, done } of turns2(root)) {
+    if (!done)
+      continue;
+    const had = listIn(out, ask.thread.id), entry = { by: done.by, ts: done.ts, text: done.text };
+    if (!had.some((r) => isObj(r) && r.ts === entry.ts && r.text === entry.text))
+      out[ask.thread.id] = [...had, entry];
+  }
+  return out;
+}
+function writeReplies(root, more) {
+  const all = repliesNow(root);
+  if (more)
+    all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
+  const tmp = join21(root, `${REPLIES}.${process.pid}.tmp`);
+  keepIn(root, ["review"]);
+  mkdirSync12(join21(root, "review"), { recursive: true });
+  writeFileSync17(tmp, dump(all, { indent: 2 }) + `
+`);
+  renameSync11(tmp, join21(root, REPLIES));
+}
+function wordsOf(block) {
+  return walk3([block]).map((b) => {
+    const key = textKeyOf(b);
+    return key === null ? cellsOf(b.table).map((row) => row.map(plain4).join(" | ")).join(`
+`) : plain4(b[key]);
+  }).filter(Boolean).join(`
+`);
+}
+var sizeOf3 = (v) => Array.isArray(v) ? v.slice(2) : [];
+var wholeWords = (v) => raw.fits(v) ? wordsOf(v) : "";
+var samePlace = (a, b) => a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang;
+function didTo(t, all) {
+  const { key, old, new: now, lang } = t.step;
+  const one = (kind, what, more = {}) => ({ page: t.page ?? null, layout: t.layout ?? null, lang, block: t.block, cell: null, kind, what, keys: key === undefined ? [] : [key], old: "", new: "", ...more });
+  if (t.block === PAGE2) {
+    if (key === "layout")
+      return [one("layout", "\u6362\u7248\u5F0F", { old: plain4(old), new: plain4(now) })];
+    if (t.page === undefined || !raw.fits(old) || !raw.fits(now))
+      return [one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", { old: plain4(old), new: plain4(now) })];
+    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", { lang: key, keys: [k], old: plain4(old[k]), new: plain4(now[k]) }));
+  }
+  if (key === undefined) {
+    if (!all.some((x) => x !== t && x.step.key === undefined && samePlace(x, t)))
+      return [now === undefined ? one("delete", "\u5220\u6389", { old: wholeWords(old) }) : one("add", "\u52A0\u4E0A", { new: wholeWords(now) })];
+    return now === undefined ? [] : [one("order", "\u8C03\u524D\u540E")];
+  }
+  if (key === "table") {
+    const [a, b] = [cellsOf(old), cellsOf(now)];
+    if (a.length !== b.length || a.some((row, r) => row.length !== b[r].length))
+      return [one("text", "\u6539\u8868\u683C", { old: wholeWords({ table: old ?? [] }), new: wholeWords({ table: now ?? [] }) })];
+    return a.flatMap((row, r) => row.flatMap((cell, c) => isDeepStrictEqual9(cell, b[r][c]) ? [] : [one("text", "\u6539\u5B57", { cell: [r, c], old: plain4(cell), new: plain4(b[r][c]) })]));
+  }
+  if (key === "bbox")
+    return [isDeepStrictEqual9(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")];
+  if (["tbox", "text", ...SHAPES3].includes(key) && plain4(old) !== plain4(now))
+    return [one("text", "\u6539\u5B57", { old: plain4(old), new: plain4(now) })];
+  return [one("style", "\u6539\u6837\u5F0F")];
+}
+function pagesDid({ before, after }) {
+  const [was, now] = [before.map(pageName), after.map(pageName)];
+  const one = (page, kind, what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind, what, keys: [], old: "", new: "" });
+  const made = now.filter((n) => !was.includes(n)), gone = was.filter((n) => !now.includes(n));
+  const turned = !isDeepStrictEqual9(was.filter((n) => !gone.includes(n)), now.filter((n) => !made.includes(n)));
+  return [...made.map((n) => one(n, "page-add", "\u52A0\u4E86\u4E00\u9875")), ...gone.map((n) => one(n, "page-del", "\u5220\u4E86\u4E00\u9875")), ...turned ? [one(null, "page-order", "\u8C03\u4E86\u9875\u7684\u987A\u5E8F")] : []];
+}
+function variantsDid({ page, from, to, old, new: made }, pages) {
+  const one = (what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind: "variant", what, keys: [], old: "", new: "" });
+  return [...Object.keys(made).map((n) => one(`\u52A0\u4E86\u65B9\u6848 ${n}`)), ...staysOn(pages, page) && from !== to ? [one(`\u6362\u6210\u7528\u65B9\u6848 ${to}`)] : [], ...Object.keys(old).map((n) => one(`\u5220\u4E86\u65B9\u6848 ${n}`))];
+}
+function didIn(patch) {
+  const out = [];
+  for (const did of [...patch.touches.flatMap((t) => didTo(t, patch.touches)), ...patch.pages ? pagesDid(patch.pages) : []]) {
+    const styled = did.kind === "style" && out.find((d) => d.kind === "style" && d.page === did.page && d.layout === did.layout && d.block === did.block && d.lang === did.lang);
+    if (styled)
+      styled.keys.push(...did.keys);
+    else
+      out.push(did);
+  }
+  const named = out.map((did) => {
+    if (did.page === null)
+      return did;
+    const { page, n } = placeOfKey(did.page);
+    return n === 1 ? did : { ...did, page, variant: n };
+  });
+  return [...named, ...(patch.variants ?? []).flatMap((v) => variantsDid(v, patch.pages))];
+}
+function undoneNow(root) {
+  try {
+    return undoneAsks(readHistory(root));
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return new Set;
+  }
+}
+function viewOf2(root, turn, undone = undoneNow(root)) {
+  const { ask, take, done } = turn, patch = done?.patch, checked = done && get3(root, "checked", ask.id, CHECKED);
+  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined || patch.variants !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
+  return {
+    id: ask.id,
+    thread: ask.thread.id,
+    page: ask.page,
+    said: ask.thread.msgs.at(-1).text,
+    msgs: ask.thread.msgs.length,
+    ts: ask.ts,
+    to: ask.to ?? null,
+    state: stateOf2(turn),
+    by: done?.by ?? take?.by ?? null,
+    taken: take?.ts ?? null,
+    finished: done?.ts ?? null,
+    reply: done?.text ?? null,
+    did: patch ? didIn(patch) : null,
+    left: done?.left ?? [],
+    layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null,
+    undone: undone.has(ask.id),
+    undoable,
+    gone: some && !undoable
+  };
+}
+function overview(root) {
+  const undone = undoneNow(root);
+  return { waiting: live(root).map(({ beat: _, ...w }) => w), asks: turns2(root).map((t) => viewOf2(root, t, undone)) };
+}
+function askedOf(root, id) {
+  const turn = turns2(root).find((t) => t.ask.id === id), patch = turn?.done?.patch;
+  if (!turn?.done || !patch)
+    throw new Conflict("\u6CA1\u6709\u8BB0\u4E0B\u8FD9\u4E00\u53E5\u6539\u4E86\u4EC0\u4E48\uFF0C\u64A4\u4E0D\u4E86\u3002\u8981\u6539\u56DE\u53BB\u5C31\u518D\u5199\u4E00\u53E5\u7ED9 AI");
+  return askedIn(turn, patch);
+}
+var askedIn = ({ ask, done }, patch) => ({ id: ask.id, ts: done.ts, by: done.by, said: ask.thread.msgs.at(-1).text, page: ask.page, patch });
+function unchecked(root) {
+  const seen = new Set(idsIn2(root, "checked")), ids = idsIn2(root, "done").filter((id) => !seen.has(id));
+  return { ids, changed: ids.some((id) => pagesIn2(root, id).length > 0) };
+}
+var pagesIn2 = (root, id) => didIn(doneOf(root, id)?.patch ?? { touches: [], cuts: [] }).map((d) => d.page);
+function noteLayout(root, ids, found, error) {
+  for (const id of ids) {
+    const pages = pagesIn2(root, id), mine = found.filter((line) => pages.some((page) => page === null || line.includes(` \u9875 ${page}\uFF08`)));
+    put2(root, "checked", id, { ask: id, found: mine, ...error === undefined ? {} : { error } });
+  }
+}
+function rev2(root) {
+  const asks = idsIn2(root, "asks");
+  const files = [REPLIES, join21("review", "done.json"), ...asks.length ? [HISTORY] : []];
+  const seen = [[...stamps(files.map((f) => join21(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
+  return seen.some((part) => part.length) ? sha1(JSON.stringify(seen)) : "";
+}
+
+// src/forge/kept.ts
+function historyText(root) {
+  const path = join22(root, HISTORY);
+  return existsSync23(path) ? readFileSync29(path, "utf8") : undefined;
+}
+function moment(root) {
+  const history = historyText(root), tree = treeNow(root), ts = new Date().toISOString();
+  return historyText(root) === history ? { tree, history, ts } : moment(root);
+}
+function keepMoment(root, seen, keptAt) {
+  const now = historyText(root) === seen.history ? seen : moment(root);
+  return keep2(root, now.tree, keptAt, (id) => noteKept(root, id, now.history, now.ts));
 }
 
 // src/forge/web/morph.ts
@@ -33480,8 +37461,8 @@ function guideLines(guides) {
 }
 
 // src/forge/build.ts
-var BUNDLED = basename11(import.meta.dir) === "skeleton";
-var FRONT = BUNDLED ? import.meta.dir : join18(import.meta.dir, "..", "..", "skill", "skeleton");
+var BUNDLED = basename12(import.meta.dir) === "skeleton";
+var FRONT = BUNDLED ? import.meta.dir : join23(import.meta.dir, "..", "..", "skill", "skeleton");
 var FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var AWAY = new HTMLRewriter().on("[data-off]", { element: (el) => void el.remove() });
@@ -33490,12 +37471,12 @@ var DEV_SCRIPT = ["guides.js", "versions.js"];
 var WEB = "window.DECK.web={{WEB}};";
 var ODD_NAME = /["'()&<>\s]/;
 function front(name) {
-  return readText(join18(FRONT, name)).replace(/\n+$/, "");
+  return readText(join23(FRONT, name)).replace(/\n+$/, "");
 }
 async function pack2() {
   if (BUNDLED)
     return { js: front("forge-edit.js"), css: front("forge-edit.css") };
-  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join18(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join23(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
   const output = (ext) => outputs.find((o) => o.path.endsWith(ext)).text().then((text) => text.trimEnd());
   return { js: `(function () {
 'use strict';
@@ -33525,7 +37506,7 @@ function notesOf(deck, pages, view) {
   }
   return out;
 }
-function listing2(deck) {
+function listing3(deck) {
   const out = [], seenBody = new Map, seenAll = new Map;
   const first = (seen, key, vid) => {
     if (!seen.has(key))
@@ -33544,7 +37525,7 @@ function listing2(deck) {
   return out;
 }
 function assetUrl(root) {
-  const assets = join18(root, "assets") + sep2;
+  const assets = join23(root, "assets") + sep2;
   return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep2).join("/") : dataUri(path);
 }
 function withFile(html, page) {
@@ -33588,13 +37569,13 @@ function drawer(deck, spare = {}) {
   };
 }
 var pageHtml = (deck, file, spare = {}) => drawer(deck, spare)(file);
-function seated(root, file, given, pages) {
+function seated2(root, file, given, pages) {
   const { page, n } = variantIn(file), name = pages.find((f) => pageName(f) === page), home = `pages/${name}`;
   if (!name)
     throw new DeckError(`${file} \u662F ${page} \u7684\u65B9\u6848 ${n}\uFF0C\u53EF\u662F\u7A3F\u5B50\u91CC\u6CA1\u6709 ${page} \u8FD9\u4E00\u9875\u4E86`);
   const read = (path) => {
     const held = given.get(path);
-    return held ? structuredClone(held) : loadDeck(root, true, new Map, [basename11(path)]).pages[0].raw;
+    return held ? structuredClone(held) : loadDeck(root, true, new Map, [basename12(path)]).pages[0].raw;
   };
   const raw = read(file);
   align(read(home), raw);
@@ -33603,13 +37584,13 @@ function seated(root, file, given, pages) {
 function fileHtml(root, file, given = new Map, pages = pageFiles2(root), spare = {}) {
   if (!variantIn(file))
     return pageHtml(loadDeck(root, false, given, pages), file, spare);
-  const { home, deck } = seated(root, file, given, pages), html = pageHtml(deck, home, spare), at = (path) => `data-file="${escape2(path)}"`;
+  const { home, deck } = seated2(root, file, given, pages), html = pageHtml(deck, home, spare), at = (path) => `data-file="${escape2(path)}"`;
   return { ...html, secs: html.secs.map((sec) => sec.replace(at(home), () => at(file))) };
 }
 function stampBeside(root) {
   return variantFiles(root).flatMap((file) => {
     try {
-      return saveIds(loadDeck(root, true, new Map, [basename11(file)]));
+      return saveIds(loadDeck(root, true, new Map, [basename12(file)]));
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
@@ -33642,11 +37623,11 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
     byLang.set(lang, web.sections.map((html, k) => final ? showing ? withEffects(html, pages[k]) : html : withFile(html, pages[k])));
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
   }
-  const versions = final ? [] : listing2(deck);
+  const versions = final ? [] : listing3(deck);
   const withNotes = showing && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config = {
-    id: basename11(root),
+    id: basename12(root),
     size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
@@ -33726,8 +37707,8 @@ function audiencesIn2(deck) {
   return out;
 }
 function skeletonVersion(root) {
-  const file = join18(root, "skeleton", "VERSION");
-  return existsSync20(file) ? readFileSync26(file, "utf8").trim() : "dev";
+  const file = join23(root, "skeleton", "VERSION");
+  return existsSync24(file) ? readFileSync30(file, "utf8").trim() : "dev";
 }
 function oursOf(deck, name, { view, withNotes, notes, held }) {
   if (withNotes && notes.size)
@@ -33807,3577 +37788,29 @@ function archiving(say, job) {
     return null;
   }
 }
-async function put2(deck, view, name, say) {
-  const [out, info] = await assemble2(deck, view), tmp = join18(deck.root, `.${name}.tmp`);
-  writeFileSync16(tmp, out);
-  renameSync9(tmp, join18(deck.root, name));
+async function put3(deck, view, name, say) {
+  const [out, info] = await assemble2(deck, view), tmp = join23(deck.root, `.${name}.tmp`);
+  writeFileSync18(tmp, out);
+  renameSync12(tmp, join23(deck.root, name));
   report2(deck, name, out, info, say);
   return info;
 }
 async function web(deck, view, say) {
-  const name = outputName(deck.root, deck.config, view.file), info = await put2(deck, view, name, say);
-  return { file: join18(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
+  const name = outputName(deck.root, deck.config, view.file), info = await put3(deck, view, name, say);
+  return { file: join23(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
 }
 async function build(root, say = (line) => console.log(line), keptAt = KEPT_AT_BUILD) {
   const deck = loadDeck(root);
   requireImported(deck);
-  const written = stampIds(deck, say), tree = whyUnavailable(root) ? null : archiving(say, () => treeNow(root)), info = await put2(deck, null, "index.html", say);
-  if (tree && archiving(say, () => keep2(root, tree, keptAt)))
+  const written = stampIds(deck, say), seen = whyUnavailable(root) ? null : archiving(say, () => moment(root)), info = await put3(deck, null, "index.html", say);
+  if (seen && archiving(say, () => keepMoment(root, seen, keptAt)))
     say("\u5B58\u6863\uFF1A\u6E90\u6587\u4EF6\u548C\u4E0A\u4E00\u4EFD\u4E0D\u4E00\u6837\uFF0C\u7559\u4E86\u4E00\u4EFD");
   return { deck, info, written };
 }
 
 // src/forge/check.ts
-import { readFileSync as readFileSync29, statSync as statSync12, writeFileSync as writeFileSync18 } from "fs";
-import { join as join22, resolve as resolve7 } from "path";
-
-// src/forge/edit.ts
-import { existsSync as existsSync22, mkdirSync as mkdirSync11, readFileSync as readFileSync28, renameSync as renameSync11, rmSync as rmSync9, statSync as statSync11, writeFileSync as writeFileSync17 } from "fs";
-import { isAbsolute as isAbsolute4, join as join21 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
-
-// src/forge/kit.ts
-var [WIDTH2, HEIGHT] = [960, 540];
-var TEXTS = { title: "24pt, bold, #tx1", subtitle: "14pt, #tx2", body: "12pt, #tx1", label: "11pt, bold, #accent1", figure: "30pt, bold, #accent1", small: "9pt, #tx2" };
-var PHOTO = {
-  src: "assets/photo-here.svg",
-  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080"><rect width="960" height="1080" fill="currentColor" fill-opacity="0.25"/><path d="M0 1080L330 640L540 880L700 700L960 1000V1080Z" fill="currentColor" fill-opacity="0.35"/><circle cx="690" cy="430" r="80" fill="currentColor" fill-opacity="0.35"/></svg>
-`
-};
-var flush = { margin: [0, 0, 0, 0] };
-var prose = { ...flush, line_spacing: 1.3 };
-var words = (id, tbox, bbox, st, more = flush) => ({ id, tbox, bbox, st, ...more });
-var plate = (id, bbox, fill) => ({ id, rect: "", bbox, fill });
-var rule3 = (id, x, y, width) => ({ id, line: `0,0->${width},0`, bbox: [x, y, width, 0], stroke: "#40tx2", line_width: 0.75 });
-var heading = (title, sub) => [words("title", title, [56, 52, 848, 36], "@title"), words("sub", sub, [56, 92, 848, 24], "@subtitle")];
-var spaced2 = (list) => list.map((text) => ({ text, space_after: 12 }));
-var SAMPLES = [
-  {
-    name: "cover",
-    title: { zh: "\u5C01\u9762", en: "Cover" },
-    ground: { master: false, bg_color: "#accent1" },
-    blocks: ({ blank, ground }) => {
-      const ink = ground ? ", #bg1" : "";
-      return [
-        words("client", blank("\u5BA2\u6237\u540D\u79F0", "Client name"), [56, 64, 600, 26], `@subtitle${ink}`),
-        words("title", blank("\u63D0\u6848\u7684\u540D\u5B57\u5199\u5728\u8FD9\u91CC", "Name of the proposal"), [56, 212, 848, 58], `@title, 40pt${ink}`),
-        words("sub", blank("\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u4EFD\u63D0\u6848\u89E3\u51B3\u4EC0\u4E48\u95EE\u9898", "One sentence on the problem this proposal solves"), [56, 282, 848, 28], `@subtitle, 16pt${ink}`),
-        words("date", blank("\u516C\u53F8\u540D\u79F0  2027 \u5E74 1 \u6708", "Company name  January 2027"), [56, 460, 600, 20], `@small, 11pt${ink}`)
-      ];
-    }
-  },
-  {
-    name: "agenda",
-    title: { zh: "\u76EE\u5F55", en: "Agenda" },
-    blocks: ({ say, blank }) => [
-      words("title", say("\u76EE\u5F55", "Agenda"), [56, 52, 240, 36], "@title"),
-      ...[say("\u73B0\u5728\u7684\u60C5\u51B5", "Where we are now"), say("\u6211\u4EEC\u7684\u5224\u65AD", "What we think"), say("\u5177\u4F53\u600E\u4E48\u505A", "What we will do"), say("\u65F6\u95F4\u548C\u5206\u5DE5", "Timing and roles"), say("\u62A5\u4EF7", "Price")].flatMap((head, k) => {
-        const n = k + 1, y = 56 + k * 84;
-        return [
-          words(`n${n}`, `${n}`, [344, y, 48, 40], "@figure"),
-          words(`h${n}`, head, [408, y + 2, 496, 24], "@body, 16pt, bold"),
-          words(`d${n}`, blank("\u7528\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u4E00\u90E8\u5206\u8BB2\u4EC0\u4E48", "One sentence on what this part covers"), [408, y + 28, 496, 20], "@body, #tx2"),
-          ...k < 4 ? [rule3(`r${n}`, 344, y + 66, 560)] : []
-        ];
-      })
-    ]
-  },
-  {
-    name: "section",
-    title: { zh: "\u7AE0\u8282\u9875", en: "Section" },
-    ground: { bg_color: "#bg2" },
-    blocks: ({ blank }) => [
-      words("num", "1", [56, 172, 120, 104], "@figure, 80pt"),
-      words("title", blank("\u8FD9\u4E00\u90E8\u5206\u7684\u540D\u5B57", "Name of this part"), [200, 188, 704, 46], "@title, 32pt"),
-      words("sub", blank("\u8FD9\u4E00\u90E8\u5206\u8981\u56DE\u7B54\u7684\u95EE\u9898\uFF0C\u5199\u6210\u4E00\u53E5\u8BDD", "The question this part answers, in one sentence"), [200, 242, 704, 28], "@subtitle, 16pt")
-    ]
-  },
-  {
-    name: "points",
-    title: { zh: "\u7ED3\u8BBA\u52A0\u4F9D\u636E", en: "Point and reasons" },
-    blocks: ({ blank }) => [
-      ...heading(blank("\u4E00\u53E5\u8BDD\u5199\u51FA\u8FD9\u4E00\u9875\u7684\u7ED3\u8BBA", "State the point of this page in one sentence"), blank("\u4E0B\u9762\u4E09\u6761\u662F\u4F9D\u636E", "Three reasons below")),
-      ...[blank("\u7B2C\u4E00\u6761\u4F9D\u636E", "First reason"), blank("\u7B2C\u4E8C\u6761\u4F9D\u636E", "Second reason"), blank("\u7B2C\u4E09\u6761\u4F9D\u636E", "Third reason")].flatMap((head, k) => {
-        const n = k + 1, y = 148 + k * 112;
-        return [
-          rule3(`r${n}`, 56, y, 848),
-          words(`h${n}`, head, [56, y + 20, 240, 26], "@body, 16pt, bold"),
-          words(`b${n}`, blank("\u7528\u4E00\u4E24\u53E5\u8BDD\u628A\u8FD9\u6761\u4F9D\u636E\u8BF4\u5B8C\u6574\uFF0C\u5199\u6E05\u6570\u5B57\u4ECE\u54EA\u91CC\u6765\u3001\u8BF4\u660E\u4E86\u4EC0\u4E48\u3002", "Give the whole reason in one or two sentences: where the number comes from and what it shows."), [328, y + 20, 576, 72], "@body, 14pt", prose)
-        ];
-      })
-    ]
-  },
-  {
-    name: "compare",
-    title: { zh: "\u4E24\u680F\u5BF9\u6BD4", en: "Two columns" },
-    blocks: ({ say, blank }) => [
-      ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u4E24\u8FB9\u5DEE\u5728\u54EA", "Say in one sentence how the two sides differ"), blank("\u5DE6\u8FB9\u662F\u73B0\u5728\uFF0C\u53F3\u8FB9\u662F\u4EE5\u540E", "Now on the left, later on the right")),
-      plate("left-bg", [56, 140, 412, 324], "#bg2"),
-      words("left-head", say("\u73B0\u5728", "Now"), [80, 160, 364, 26], "@body, 16pt, bold, #tx2"),
-      words("left-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u95EE\u9898", "First problem"), blank("\u7B2C\u4E8C\u4E2A\u95EE\u9898", "Second problem"), blank("\u7B2C\u4E09\u4E2A\u95EE\u9898", "Third problem")]), [80, 204, 364, 236], "@body, 14pt", prose),
-      plate("right-bg", [492, 140, 412, 324], "#accent1"),
-      words("right-head", say("\u4EE5\u540E", "Later"), [516, 160, 364, 26], "@body, 16pt, bold, #bg1"),
-      words("right-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u53D8\u5316", "First change"), blank("\u7B2C\u4E8C\u4E2A\u53D8\u5316", "Second change"), blank("\u7B2C\u4E09\u4E2A\u53D8\u5316", "Third change")]), [516, 204, 364, 236], "@body, 14pt, #bg1", prose)
-    ]
-  },
-  {
-    name: "columns",
-    title: { zh: "\u4E09\u680F", en: "Three columns" },
-    blocks: ({ blank }) => [
-      ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u8FD9\u4E09\u4EF6\u4E8B\u5408\u8D77\u6765\u7684\u610F\u601D", "Say in one sentence what the three add up to"), blank("\u4E09\u4EF6\u5E76\u5217\u7684\u4E8B\uFF0C\u4E00\u680F\u4E00\u4EF6", "Three things side by side, one per column")),
-      ...[blank("\u7B2C\u4E00\u4EF6\u4E8B", "First thing"), blank("\u7B2C\u4E8C\u4EF6\u4E8B", "Second thing"), blank("\u7B2C\u4E09\u4EF6\u4E8B", "Third thing")].flatMap((head, k) => {
-        const n = k + 1, x = 56 + k * 288;
-        return [
-          plate(`c${n}-bg`, [x, 140, 272, 324], "#bg2"),
-          words(`c${n}-num`, `${n}`, [x + 20, 160, 232, 40], "@figure"),
-          words(`c${n}-head`, head, [x + 20, 212, 232, 26], "@body, 16pt, bold"),
-          words(`c${n}-body`, blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u8BF4\u6E05\u8FD9\u4EF6\u4E8B\u505A\u4EC0\u4E48\u3001\u8C01\u6765\u505A\u3001\u505A\u5B8C\u6709\u4EC0\u4E48\u4E0D\u540C\u3002", "Two or three sentences: what it is, who does it, and what is different when it is done."), [x + 20, 248, 232, 196], "@body, 14pt", prose)
-        ];
-      })
-    ]
-  },
-  {
-    name: "chart",
-    title: { zh: "\u56FE\u8868\u52A0\u7ED3\u8BBA", en: "Chart and point" },
-    blocks: ({ say, blank }) => {
-      const [before, after] = [say("\u53BB\u5E74", "Last year"), say("\u4ECA\u5E74", "This year")], sums = blank([[8, 9], [9, 11], [10, 14], [11, 16]]);
-      return [
-        ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u56FE\u91CC\u6700\u8BE5\u770B\u7684\u90A3\u4E2A\u53D8\u5316", "Say in one sentence which change to look at"), blank("\u5355\u4F4D\u5199\u5728\u8FD9\u91CC", "Unit goes here")),
-        {
-          id: "chart",
-          bbox: [56, 132, 560, 340],
-          st: "10pt, #tx2",
-          chart: {
-            type: "bar",
-            series: [{ value: before, fill: "#66tx2" }, { value: after, fill: "#accent1" }],
-            legend: { show: true, position: "bottom" },
-            data: { table: [[say("\u5B63\u5EA6", "Quarter"), before, after], ...[say("\u4E00\u5B63\u5EA6", "Q1"), say("\u4E8C\u5B63\u5EA6", "Q2"), say("\u4E09\u5B63\u5EA6", "Q3"), say("\u56DB\u5B63\u5EA6", "Q4")].map((quarter, k) => [quarter, ...sums[k]])] }
-          }
-        },
-        words("fig", "+32%", [648, 152, 256, 44], "@figure"),
-        words("fig-head", blank("\u8FD9\u4E2A\u6570\u662F\u4EC0\u4E48", "What this number is"), [648, 202, 256, 20], "@label"),
-        words("fig-body", blank("\u7528\u4E00\u4E24\u53E5\u8BDD\u8BF4\u8FD9\u4E2A\u53D8\u5316\u4ECE\u54EA\u91CC\u6765\uFF0C\u5BF9\u8FD9\u4EFD\u63D0\u6848\u610F\u5473\u7740\u4EC0\u4E48\u3002", "One or two sentences: where the change comes from and what it means for this proposal."), [648, 232, 256, 120], "@body, 14pt", prose)
-      ];
-    }
-  },
-  {
-    name: "picture",
-    title: { zh: "\u56FE\u7247\u52A0\u8BF4\u660E", en: "Picture and text" },
-    photo: true,
-    blocks: ({ blank, photo }) => [
-      { id: "photo", image: photo, bbox: [0, 0, 480, 540], fill: "#tx2" },
-      words("title", blank("\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u5F20\u56FE\u8981\u8BA9\u4EBA\u770B\u89C1\u4EC0\u4E48", "Say what to see in this picture"), [528, 152, 376, 72], "@title"),
-      words("body", blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u5199\u56FE\u91CC\u770B\u4E0D\u51FA\u6765\u7684\u90A3\u90E8\u5206\uFF1A\u5728\u54EA\u91CC\u3001\u4EC0\u4E48\u65F6\u5019\u3001\u7ED3\u679C\u600E\u4E48\u6837\u3002", "Two or three sentences on what the picture does not show: where, when, and how it turned out."), [528, 240, 376, 120], "@body, 14pt", prose),
-      words("source", blank("\u56FE\u7247\u6765\u6E90\u5199\u5728\u8FD9\u91CC", "Picture source goes here"), [528, 372, 376, 18], "@small")
-    ]
-  }
-];
-var right = (text) => ({ text, alignment: "right" });
-var priced = (cells, more = {}) => ({ tr: cells.map((text, k) => k ? right(text) : text), ...more });
-var COMPONENTS = [
-  {
-    name: "text-box",
-    title: { zh: "\u6587\u5B57\u76D2", en: "Text box" },
-    block: ({ blank }) => ({
-      id: "text-box",
-      group: [
-        plate("text-box-bg", [56, 140, 412, 180], "#bg2"),
-        words("text-box-head", blank("\u5C0F\u6807\u9898", "Heading"), [76, 158, 372, 26], "@body, 16pt, bold"),
-        words("text-box-body", blank("\u7528\u4E24\u4E09\u53E5\u8BDD\u5199\u6E05\u4E00\u4EF6\u4E8B\u3002\u5B57\u591A\u4E86\u5C31\u628A\u6846\u62C9\u5927\uFF0C\u6216\u8005\u62C6\u6210\u4E24\u4E2A\u3002", "Two or three sentences on one thing. If the text grows, make the box larger or split it in two."), [76, 192, 372, 110], "@body, 14pt", prose)
-      ]
-    })
-  },
-  {
-    name: "number-card",
-    title: { zh: "\u6570\u5B57\u5361", en: "Number card" },
-    block: ({ blank }) => ({
-      id: "number-card",
-      group: [
-        plate("number-card-bg", [56, 140, 272, 180], "#bg2"),
-        plate("number-card-bar", [56, 140, 272, 4], "#accent1"),
-        words("number-card-fig", "12", [76, 164, 232, 60], "@figure, 44pt"),
-        words("number-card-head", blank("\u8FD9\u4E2A\u6570\u662F\u4EC0\u4E48", "What this number is"), [76, 232, 232, 20], "@label"),
-        words("number-card-body", blank("\u4E00\u53E5\u8BDD\u5199\u5B83\u4ECE\u54EA\u91CC\u6765\u3002", "One sentence on where it comes from."), [76, 258, 232, 44], "@body", prose)
-      ]
-    })
-  },
-  {
-    name: "timeline",
-    title: { zh: "\u65F6\u95F4\u7EBF", en: "Timeline" },
-    block: ({ say, blank }) => ({
-      id: "timeline",
-      group: [
-        { id: "timeline-line", line: "0,0->848,0", bbox: [56, 236, 848, 0], stroke: "#tx2", line_width: 1.5 },
-        ...[[say("1 \u6708", "January"), say("\u786E\u8BA4\u65B9\u6848", "Agree the plan")], [say("2 \u6708", "February"), say("\u5C0F\u8303\u56F4\u8BD5", "Run a small trial")], [say("3 \u6708", "March"), say("\u6309\u7ED3\u679C\u6539", "Adjust to results")], [say("4 \u6708", "April"), say("\u5168\u9762\u94FA\u5F00", "Roll out fully")]].flatMap(([when, what], k) => {
-          const n = k + 1, x = 56 + k * 216;
-          return [
-            { id: `timeline-dot${n}`, circle: "", bbox: [x, 229, 14, 14], fill: "#accent1" },
-            words(`timeline-when${n}`, when, [x, 194, 200, 22], "@body, 14pt, bold, #accent1"),
-            words(`timeline-what${n}`, what, [x, 260, 200, 24], "@body, 16pt, bold"),
-            words(`timeline-more${n}`, blank("\u5199\u8FD9\u4E00\u6B65\u4EA4\u51FA\u4EC0\u4E48", "What this step delivers"), [x, 288, 200, 40], "@body", prose)
-          ];
-        })
-      ]
-    })
-  },
-  {
-    name: "process",
-    title: { zh: "\u6D41\u7A0B", en: "Process" },
-    block: ({ say, blank }) => ({
-      id: "process",
-      group: [say("\u4E86\u89E3", "Learn"), say("\u8BBE\u8BA1", "Design"), say("\u8BD5\u884C", "Pilot"), say("\u63A8\u5E7F", "Roll out")].flatMap((name, k) => {
-        const n = k + 1, x = 56 + k * 214;
-        return [
-          { id: `process-step${n}`, [k ? "chevron" : "home_plate"]: name, bbox: [x, 180, 206, 64], tip_depth: 0.1, fill: k ? "#bg2" : "#accent1", st: `@body, 16pt, bold, ${k ? "#tx1" : "#bg1"}`, alignment: "center", v_alignment: "center" },
-          words(`process-more${n}`, blank("\u5199\u8FD9\u4E00\u6B65\u505A\u4EC0\u4E48\u3001\u8C01\u8D1F\u8D23", "What happens here and who leads it"), [x + 8, 260, 182, 44], "@body", prose)
-        ];
-      })
-    })
-  },
-  {
-    name: "price-table",
-    title: { zh: "\u62A5\u4EF7\u8868", en: "Price table" },
-    block: ({ say, blank }) => ({
-      id: "price-table",
-      bbox: [56, 140, 848, 220],
-      col_widths: [368, 160, 160, 160],
-      row_heights: [44, 44, 44, 44, 44],
-      st: "@body, 14pt",
-      v_alignment: "center",
-      bw_bottom: 0.75,
-      stroke: "#40tx2",
-      table: [
-        priced([say("\u9879\u76EE", "Item"), say("\u6570\u91CF", "Quantity"), say("\u5355\u4EF7\uFF08\u5143\uFF09", "Unit price (CNY)"), say("\u5C0F\u8BA1\uFF08\u5143\uFF09", "Subtotal (CNY)")], { fill: "#accent1", st: "bold, #bg1" }),
-        priced([blank("\u7B2C\u4E00\u9879\u670D\u52A1", "First service"), "1", "80,000", "80,000"]),
-        priced([blank("\u7B2C\u4E8C\u9879\u670D\u52A1", "Second service"), "3", "20,000", "60,000"]),
-        priced([blank("\u7B2C\u4E09\u9879\u670D\u52A1", "Third service"), "12", "5,000", "60,000"]),
-        priced([say("\u5408\u8BA1", "Total"), "", "", "200,000"], { fill: "#bg2", st: "bold" })
-      ]
-    })
-  },
-  {
-    name: "quote",
-    title: { zh: "\u5F15\u8BED", en: "Quote" },
-    block: ({ blank }) => ({
-      id: "quote",
-      group: [
-        plate("quote-bar", [56, 176, 4, 138], "#accent1"),
-        words("quote-words", blank("\u628A\u5BA2\u6237\u6216\u4E13\u5BB6\u8BF4\u8FC7\u7684\u4E00\u53E5\u539F\u8BDD\u653E\u5728\u8FD9\u91CC\uFF0C\u4E00\u5B57\u4E0D\u6539\u3002\u4E24\u884C\u4EE5\u5185\u6700\u597D\u8BFB\uFF0C\u518D\u957F\u5C31\u53EA\u7559\u6700\u8981\u7D27\u7684\u90A3\u534A\u53E5\u3002", "Put one sentence a client or an expert said here, word for word. Two lines read best."), [84, 176, 760, 92], "@body, 24pt", { ...flush, line_spacing: 1.4 }),
-        words("quote-who", blank("\u59D3\u540D\uFF0C\u804C\u52A1\uFF0C\u4EC0\u4E48\u65F6\u5019\u5728\u54EA\u91CC\u8BF4\u7684", "Name, title, when and where it was said"), [84, 290, 760, 24], "@body, 14pt, #tx2")
-      ]
-    })
-  }
-];
-var inked2 = (accent) => ({ title: "tx1", subtitle: "tx2", body: "tx1", label: accent, figure: accent, small: "tx2" });
-var LOOKS = [
-  {
-    name: "green",
-    title: { zh: "\u58A8\u7EFF", en: "Green" },
-    styles: inked2("accent1"),
-    colors: { tx1: "#1F2328", bg1: "#FFFFFF", tx2: "#5B6470", bg2: "#F2F4F1", accent1: "#2F6B4F", accent2: "#C9A227", accent3: "#4E7CA8", accent4: "#B5523B", accent5: "#7A8F3A", accent6: "#6B5B95", hlink: "#2F6B4F", folHlink: "#6B5B95" }
-  },
-  {
-    name: "navy",
-    title: { zh: "\u6DF1\u84DD", en: "Navy" },
-    styles: inked2("accent1"),
-    colors: { tx1: "#1B2430", bg1: "#FFFFFF", tx2: "#566272", bg2: "#EEF2F7", accent1: "#1F4E79", accent2: "#E08A3C", accent3: "#3E8E9C", accent4: "#B4443C", accent5: "#6E8B3D", accent6: "#7A5C99", hlink: "#1F4E79", folHlink: "#7A5C99" }
-  },
-  {
-    name: "mono",
-    title: { zh: "\u9ED1\u767D", en: "Black and white" },
-    styles: inked2("accent2"),
-    colors: { tx1: "#1A1A1A", bg1: "#FFFFFF", tx2: "#5E5E5E", bg2: "#F3F3F3", accent1: "#262626", accent2: "#C8372D", accent3: "#7F7F7F", accent4: "#A65E2E", accent5: "#5C7A4A", accent6: "#4A6078", hlink: "#C8372D", folHlink: "#4A6078" }
-  }
-];
-
-// src/forge/kitfit.ts
-var LEAST2 = 8;
-var SIZE3 = /^\d+(?:\.\d+)?pt$/i;
-var SCALED = new Set(["space_after", "line_width", "bw_bottom"]);
-var tokensOf = (st) => typeof st === "string" ? st.split(",").map((t) => t.trim()).filter(Boolean) : [];
-var isSize = (token) => SIZE3.test(token);
-var isColor = (token) => token.startsWith("#");
-var stylesIn2 = (deck) => isRaw2(deck.styles) ? deck.styles : {};
-var langsIn3 = (deck) => deck.langs;
-var wordingIn = (lang) => {
-  const pick = (zh, en = zh) => /^zh\b/i.test(lang) ? zh : en;
-  return { say: pick, blank: pick };
-};
-var round5 = (n) => Math.round(n * 100) / 100;
-function sizeAt(size, by) {
-  return `${by === 1 ? parseFloat(size) : Math.max(LEAST2, Math.floor(parseFloat(size) * by * 2) / 2)}pt`;
-}
-function dressed2(st, styles, by) {
-  const tokens = tokensOf(st), name = tokens.find((t) => t.startsWith("@"))?.slice(1), base = tokensOf(TEXTS[name]);
-  const given = tokens.findLast(isSize), more = tokens.filter((t) => !t.startsWith("@") && !isSize(t)), wanted = given ?? base.find(isSize), size = wanted === undefined ? [] : [sizeAt(wanted, by)];
-  if (name === undefined)
-    return [...size, ...more].join(", ");
-  if (typeof styles[name] !== "string")
-    return [...size, ...base.filter((t) => !isSize(t) && !more.includes(t) && !(isColor(t) && more.some(isColor))), ...more].join(", ");
-  const follows = given === undefined && (by === 1 || tokensOf(styles[name]).findLast(isSize) === size[0]);
-  return [`@${name}`, ...follows ? [] : size, ...more].join(", ");
-}
-function resized(node, styles, by) {
-  if (Array.isArray(node))
-    return node.map((x) => resized(x, styles, by));
-  if (!isRaw2(node))
-    return node;
-  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "st" ? dressed2(v, styles, by) : SCALED.has(key) ? round5(v * by) : resized(v, styles, by)]));
-}
-function unstretched(block, sx, sy) {
-  if (Array.isArray(block.group))
-    return { ...block, group: block.group.map((b) => unstretched(b, sx, sy)) };
-  const [x, y, w, h] = block.bbox;
-  if ("circle" in block) {
-    const side = Math.min(w, h);
-    return { ...block, bbox: [round5(x + (w - side) / 2), round5(y + (h - side) / 2), side, side] };
-  }
-  if (!("image" in block))
-    return block;
-  const ratio = w / sx / (h / sy), wide = Math.max(w, h * ratio), tall = wide / ratio;
-  return { ...block, bbox: [round5(x + (w - wide) / 2), round5(y + (h - tall) / 2), round5(wide), round5(tall)], clip: { rect: "", bbox: [x, y, w, h] } };
-}
-function fitted(deck, blocks) {
-  const [width, height] = [deck.width, deck.height], [sx, sy] = [width / WIDTH2, height / HEIGHT], by = Math.min(sx, sy);
-  const sized = resized(blocks, stylesIn2(deck), by);
-  if (width === WIDTH2 && height === HEIGHT)
-    return sized;
-  const placed = sized.map((b) => ({ ...b, ...reframe(b, [0, 0, WIDTH2, HEIGHT], [0, 0, width, height]) }));
-  return sx === sy ? placed : placed.map((b) => unstretched(b, sx, sy));
-}
-function pageFrom(deck, { ground, blocks }, layout, photo = PHOTO.src) {
-  const own = layout === null ? ground : undefined;
-  const side = (lang) => ({ blocks: fitted(deck, blocks({ ...wordingIn(lang), ground: own !== undefined, photo })) });
-  return { ...layout === null ? {} : { layout }, ...own, ...Object.fromEntries(langsIn3(deck).map((lang) => [lang, side(lang)])) };
-}
-function piecesFrom(deck, { block }) {
-  return Object.fromEntries(langsIn3(deck).map((lang) => [lang, fitted(deck, [block(wordingIn(lang))])]));
-}
-function blanksIn2(lang) {
-  const { say, blank } = wordingIn(lang), left = new Set;
-  const wording = {
-    say,
-    blank: (zh, en) => {
-      const given = blank(zh, en);
-      left.add(JSON.stringify(given));
-      return given;
-    }
-  };
-  for (const { blocks } of SAMPLES)
-    blocks({ ...wording, ground: true, photo: PHOTO.src });
-  for (const { block } of COMPONENTS)
-    block(wording);
-  return (found) => left.has(JSON.stringify(found));
-}
-function dressedIn(deck, { colors, styles }) {
-  const inks = Object.entries(styles).flatMap(([name, ink]) => {
-    const st = stylesIn2(deck)[name];
-    return typeof st === "string" ? [[name, [...tokensOf(st).filter((t) => !isColor(t)), `#${ink}`].join(", ")]] : [];
-  });
-  return { theme: { colors: { ...colors } }, styles: Object.fromEntries(inks) };
-}
-
-// src/forge/newblock.ts
-import { join as join19 } from "path";
-
-// src/forge/style.ts
-var SHAPED = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
-var WORDED = [...SHAPED, "table"];
-var LINED = [...SHAPED, "line", "lines", "path"];
-var SIZE4 = /^\d+(?:\.\d+)?pt$/i;
-var isNum3 = (v) => typeof v === "number" && Number.isFinite(v);
-var between2 = (low, high, unit = "") => leaf(` ${low} \u5230 ${high} \u7684\u6570${unit}`, (v) => isNum3(v) && v >= low && v <= high);
-var RADIUS = leaf("\u4E0D\u5C0F\u4E8E 0 \u7684\u6570\uFF0C\u5355\u4F4D pt", (v) => isNum3(v) && v >= 0);
-var PAINT = leaf('\u989C\u8272\uFF0C\u5982 "#accent1"\uFF1B\u4E0D\u8981\u8FB9\u7EBF\u5199 null', (v) => v === null || typeof v === "string" && isPaint(v));
-var SPACING = leaf(' 0.1 \u5230 100 \u7684\u6570\uFF0C\u6216 "20pt"', (v) => isNum3(v) && v >= 0.1 && v <= 100 || typeof v === "string" && SIZE4.test(v));
-function isPaint(v) {
-  try {
-    return parsePaint(v) !== null;
-  } catch (e) {
-    if (e instanceof ValueError)
-      return false;
-    throw e;
-  }
-}
-var tokensOf2 = (st) => typeof st === "string" ? st.split(",").map((t) => t.trim()).filter(Boolean) : [];
-var unsized = (st) => tokensOf2(st).filter((t) => !SIZE4.test(t));
-function sizeIn(st, styles) {
-  const size = tokensOf2(st).flatMap((t) => t.startsWith("@") ? tokensOf2(styles[t.slice(1).trim()]) : [t]).findLast((t) => SIZE4.test(t));
-  return size === undefined ? null : parseFloat(size);
-}
-function sized2(st, size) {
-  const tokens = unsized(st);
-  return tokens.toSpliced(tokens.findLastIndex((t) => t.startsWith("@")) + 1, 0, `${size}pt`).join(", ");
-}
-var without2 = (node, key) => Object.fromEntries(Object.entries(node).filter(([k]) => k !== key));
-function following(node, size, styles) {
-  if (typeof node.st !== "string")
-    return node;
-  const rest = unsized(node.st).join(", ");
-  return sizeIn(rest, styles) !== null ? { ...node, st: sized2(rest, size) } : rest ? { ...node, st: rest } : without2(node, "st");
-}
-function each(node, change) {
-  if (Array.isArray(node))
-    return node.map((x) => each(x, change));
-  return isRaw2(node) ? change(Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]))) : node;
-}
-function inside3(block, change) {
-  const kind = blockType(block), key = kind === "preset" ? "text" : kind;
-  return block[key] === undefined ? {} : { [key]: each(block[key], change) };
-}
-function own(key, absent) {
-  const read = (block) => block[key] ?? absent;
-  return { read, write: (block, value) => read(block) === value ? {} : { [key]: value } };
-}
-function worded(key) {
-  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside3(block, (node) => without2(node, key)) }) };
-}
-var fontSize = {
-  read: (block, styles) => sizeIn(block.st, styles),
-  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) }, ...inside3(block, (node) => following(node, value, styles)) })
-};
-var stroke = own("stroke", "none");
-var radius = own("corner_radius", 0);
-var clipOf2 = (block) => isRaw2(block.clip) ? block.clip : {};
-var corner = {
-  read: (block, styles) => radius.read("image" in block ? clipOf2(block) : block, styles),
-  write: (block, value, styles) => {
-    if (!("image" in block))
-      return radius.write(block, value, styles);
-    const clip = clipOf2(block), changed = radius.write(clip, value, styles);
-    if (["circle", "ellipse", "path"].some((k) => (k in clip)))
-      throw new Conflict("\u8FD9\u5F20\u56FE\u5DF2\u7ECF\u88C1\u6210\u522B\u7684\u5F62\u72B6\u4E86\uFF0C\u6CA1\u6709\u5706\u89D2\u80FD\u6539");
-    return Object.keys(changed).length ? { clip: { rect: "", ...clip, ...changed } } : {};
-  }
-};
-var STYLES2 = {
-  font_size: { what: "\u6539\u5B57\u53F7", on: WORDED, value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"), ...fontSize },
-  alignment: { what: "\u6539\u5BF9\u9F50", on: WORDED, value: oneOf(["left", "center", "right", "justify", "distributed"]), ...worded("alignment") },
-  line_spacing: { what: "\u6539\u884C\u8DDD", on: WORDED, value: SPACING, ...worded("line_spacing") },
-  corner_radius: { what: "\u6539\u5706\u89D2", on: ["rect", "image"], value: RADIUS, ...corner },
-  opacity: { what: "\u6539\u900F\u660E\u5EA6", on: [...LINED, "image"], value: between2(0, 1), ...own("opacity", 1) },
-  stroke: { what: "\u6539\u8FB9\u7EBF\u989C\u8272", on: LINED, value: PAINT, read: stroke.read, write: (block, value, styles) => stroke.write(block, value ?? "none", styles) },
-  line_width: { what: "\u6539\u8FB9\u7EBF\u7C97\u7EC6", on: LINED, value: between2(0.1, 1584, "\uFF0C\u5355\u4F4D pt"), ...own("line_width", null) },
-  dash: { what: "\u6539\u865A\u5B9E", on: LINED, value: oneOf(["solid", "dashed", "dotted"]), ...own("dash", "solid") }
-};
-
-// src/forge/newblock.ts
-var KINDS5 = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset", "line", "table", "image", "html"];
-var COUNT = leaf("1 \u5230 20 \u7684\u6574\u6570", (v) => Number.isInteger(v) && v >= 1 && v <= 20);
-var OWNERS = { corner_radius: "rect", name: "preset", src: "image", html: "html", rows: "table", cols: "table" };
-var NEW = rule2(object2({ kind: oneOf(KINDS5), bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)), corner_radius: maybe(RADIUS), name: maybe(text3), src: maybe(text3), html: maybe(text3), rows: maybe(COUNT), cols: maybe(COUNT) }), (v) => {
-  for (const [key, kind] of Object.entries(OWNERS))
-    if (v[key] !== undefined && v.kind !== kind)
-      return { at: `\u7684 ${key} `, says: `\u591A\u4E86\uFF0Ckind \u662F ${kind} \u65F6\u624D\u5199` };
-  if (v.kind === "preset" && !PRESETS.has(v.name ?? ""))
-    return { at: "\u7684 name ", says: "\u8981\u5199\u9884\u8BBE\u5F62\u72B6\u7684\u540D\u5B57\uFF0C\u5982 star5" };
-  if (v.kind === "html" && !v.html)
-    return { at: "\u7684 html ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u7F51\u9875\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/web/demo.html" };
-  return v.kind === "image" && !v.src ? { at: "\u7684 src ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u56FE\u7247\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png" } : null;
-});
-var PICTURE = [300, 200];
-var ROW = 36;
-var NUDGE = 12;
-var FILLED = { fill: "#accent1", st: "#bg1", alignment: "center", v_alignment: "center" };
-var DRAWN = { stroke: "#accent1", line_width: 2 };
-var LINE_PRESETS = ["arc", "lineInv", "leftBrace", "rightBrace", "leftBracket", "rightBracket", "bracePair", "bracketPair"];
-var SQUARE = [150, 150];
-var WIDE = [300, 100];
-var SIZES = {
-  tbox: [300, 30],
-  line: [300, 0],
-  rect: WIDE,
-  trapezoid: WIDE,
-  chevron: WIDE,
-  home_plate: WIDE,
-  arrow: WIDE,
-  circle: SQUARE,
-  ellipse: SQUARE,
-  arc: SQUARE,
-  barc: SQUARE,
-  pie: SQUARE,
-  preset: SQUARE,
-  html: [480, 270]
-};
-var round6 = (n) => Math.round(n * 100) / 100;
-function addedWhat({ kind }) {
-  return kind === "tbox" ? "\u52A0\u6587\u5B57\u6846" : kind === "line" ? "\u52A0\u7EBF" : kind === "table" ? "\u52A0\u8868\u683C" : kind === "image" ? "\u52A0\u56FE\u7247" : kind === "html" ? "\u52A0\u7F51\u9875\u5757" : "\u52A0\u5F62\u72B6";
-}
-function pictureSize(path) {
-  try {
-    const info = identify(imageBytes(path, [0, 0, ...PICTURE]));
-    if (!info)
-      return PICTURE;
-    const scale = Math.min(PICTURE[0] / info.width, PICTURE[1] / info.height);
-    return [round6(info.width * scale), round6(info.height * scale)];
-  } catch (e) {
-    if (e instanceof OSError || e instanceof ValueError)
-      return PICTURE;
-    throw e;
-  }
-}
-function sizeOf2(root, { kind, rows = 3, src }) {
-  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join19(root, src)) : SIZES[kind];
-}
-function placed4(deck, [width, height], others) {
-  const at = (n) => [round6((deck.width - width) / 2) + n, round6((deck.height - height) / 2) + n, width, height];
-  const covered = ([x, y]) => others.some((b) => Array.isArray(b.bbox) && b.bbox[0] === x && b.bbox[1] === y);
-  let n = 0;
-  while (covered(at(n)))
-    n += NUDGE;
-  return at(n);
-}
-function body(v, bbox) {
-  const [, , width, height] = bbox;
-  switch (v.kind) {
-    case "tbox":
-      return { tbox: "", bbox };
-    case "line":
-      return { line: `0,0->${width},${height}`, bbox, ...DRAWN };
-    case "arc":
-      return { arc: "", bbox, ...DRAWN };
-    case "image":
-      return { image: v.src, bbox };
-    case "html":
-      return { html: v.html, bbox };
-    case "preset":
-      return { preset: v.name, bbox, ...LINE_PRESETS.includes(v.name) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 } };
-    case "table": {
-      const { rows = 3, cols = 3 } = v, blank = () => Array.from({ length: cols }, () => "");
-      return {
-        table: Array.from({ length: rows }, (_, k) => k ? { tr: blank() } : { tr: blank(), fill: "#accent1", st: "bold, #bg1" }),
-        bbox,
-        col_widths: Array.from({ length: cols }, () => round6(width / cols)),
-        row_heights: Array.from({ length: rows }, () => round6(height / rows)),
-        v_alignment: "center",
-        bw_bottom: 0.75,
-        stroke: "#40tx2"
-      };
-    }
-    default:
-      return { [v.kind]: "", bbox, ...v.corner_radius === undefined ? {} : { corner_radius: v.corner_radius }, ...FILLED };
-  }
-}
-function newBlock(root, id, v, deck, others) {
-  return { id, ...body(v, v.bbox ?? placed4(deck, sizeOf2(root, v), others)) };
-}
-function idsWithin(node) {
-  if (Array.isArray(node))
-    return node.flatMap(idsWithin);
-  if (!isRaw2(node))
-    return [];
-  return [...typeof node.id === "string" ? [node.id] : [], ...Object.values(node).flatMap(idsWithin)];
-}
-
-// src/forge/paste.ts
-import { isAbsolute as isAbsolute3 } from "path";
-var TRIAL = "\u7C98\u8D34\u7684\u5185\u5BB9";
-function listsOf(fits) {
-  return (v) => isRaw2(v) && Object.values(v).every((list) => Array.isArray(list) && list.every((x) => x === null || fits(x)));
-}
-var PIECES = leaf(' {"zh": [{\u2026}, \u2026], "en": [{\u2026}, \u2026]}\uFF0C\u67D0\u79CD\u8BED\u8A00\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null', listsOf(isRaw2));
-var FRAMES3 = leaf(' {"zh": [[\u5DE6, \u4E0A, \u5BBD, \u9AD8], \u2026]}\uFF0C\u548C blocks \u5BF9\u5F97\u4E0A\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570', listsOf(isFrame));
-var PASTED = rule2(object2({ blocks: PIECES, frames: maybe(FRAMES3) }), ({ blocks }) => {
-  const lists = Object.values(blocks), count = lists[0]?.length ?? 0;
-  if (!count)
-    return { at: "\u7684 blocks ", says: "\u662F\u7A7A\u7684\uFF0C\u81F3\u5C11\u8981\u6709\u4E00\u5757" };
-  if (lists.some((list) => list.length !== count))
-    return { at: "\u7684 blocks ", says: "\u6BCF\u79CD\u8BED\u8A00\u7684\u5757\u6570\u8981\u4E00\u6837\uFF0C\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null" };
-  return lists[0].every((_, k) => lists.some((list) => list[k])) ? null : { at: "\u7684 blocks ", says: "\u6709\u4E00\u5757\u54EA\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199" };
-});
-var idIn = (block) => typeof block.id === "string" && block.id ? block.id : undefined;
-var slot2 = (block, at) => JSON.stringify(at.length > 1 && idIn(block) !== undefined ? [at[0], block.id] : at);
-function slotsIn(block, at) {
-  const members = Array.isArray(block.group) ? block.group : [];
-  return [[slot2(block, at), idIn(block)], ...members.flatMap((b, n) => isRaw2(b) ? slotsIn(b, [...at, n]) : [])];
-}
-function slotsOf({ blocks }) {
-  const lists = Object.values(blocks), slots = new Map(lists[0].map((_, k) => [JSON.stringify([k]), undefined]));
-  for (const [at, id] of lists.flatMap((list) => list.flatMap((block, k) => block ? slotsIn(block, [k]) : [])))
-    slots.set(at, slots.get(at) ?? id);
-  return slots;
-}
-function idsFor(value, here, fresh) {
-  const used = new Set(here);
-  return [...slotsOf(value).values()].map((id) => {
-    const own = id === undefined || used.has(id) ? fresh() : id;
-    used.add(own);
-    return own;
-  });
-}
-function renamed2(block, at, names) {
-  const { id: _, ...rest } = block;
-  return { id: names.get(slot2(block, at)), ...rest, ...Array.isArray(rest.group) ? { group: rest.group.map((b, n) => isRaw2(b) ? renamed2(b, [...at, n], names) : b) } : {} };
-}
-function seated2(block, to) {
-  const from = frameOf(block);
-  return !from || !to || from.every((n, axis) => Math.abs(n - to[axis]) < 0.01) ? block : { ...block, ...reframe(block, from, to) };
-}
-function piecesFor({ blocks, frames = {} }, ids, langs, here, onPage) {
-  const sources = Object.keys(blocks), names = new Map([...slotsOf({ blocks }).keys()].map((at, n) => [at, ids[n]]));
-  const count = blocks[sources[0]].length;
-  return Object.fromEntries(langs.map((lang) => [lang, Array.from({ length: count }, (_, k) => {
-    const from = blocks[lang]?.[k] ? lang : (lang in blocks) && lang !== here ? undefined : sources.find((l) => blocks[l][k]);
-    if (from === undefined)
-      return [];
-    const block = renamed2(seated2(blocks[from][k], frames[from]?.[k]), [k], names);
-    return [structuredClone(onPage ? block : still2(block))];
-  }).flat()]));
-}
-function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
-  const shelf = onDisk(root), file = `pages/${TRIAL}.forge`, sides = Object.fromEntries(Object.entries(pieces).map(([lang, blocks]) => [lang, { blocks }]));
-  const lost = filesUsed(shelf, sides).find((path) => isAbsolute3(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
-  try {
-    const trial = loadDeck(root, false, new Map([[DECK_FILE, structuredClone(deck)], [file, structuredClone({ master: false, ...Object.fromEntries(langs.map((lang) => [lang, { blocks: [] }])), ...sides })]]), [`${TRIAL}.forge`]);
-    const fault = faultsIn(shelf, trial).find((f) => f.page === TRIAL)?.why;
-    if (fault ?? lost)
-      return `\u6CA1\u7C98\u8D34\uFF1A${fault ?? `\u7A3F\u5B50\u76EE\u5F55\u91CC\u627E\u4E0D\u5230 ${lost}`}`;
-    const torn = cantDraw(trial);
-    if (torn !== null)
-      return `\u6CA1\u7C98\u8D34\uFF0C\u8FD9\u6837\u7684\u5757\u753B\u4E0D\u51FA\u6765\uFF1A${torn.replaceAll(file, TRIAL)}`;
-  } catch (e) {
-    if (!(e instanceof DeckError))
-      throw e;
-    return `\u6CA1\u7C98\u8D34\uFF1A${e.message.replaceAll(file, TRIAL)}`;
-  }
-  if (!page)
-    return Object.values(pieces).flat().some(marked4) ? "\u6CA1\u7C98\u8D34\uFF1A\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837\uFF0C\u8FD9\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684" : null;
-  return seenByNone({ ...sides, for: page.for ?? null }, langs, audiences(versions)).length ? "\u6CA1\u7C98\u8D34\uFF1A\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684\uFF0C\u8FD9\u4E00\u9875\u4E0D\u7ED9\u4ED6\u4EEC\u770B\uFF0C\u7C98\u4E0A\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230" : null;
-}
-var marked4 = (block) => Array.isArray(block.for) && block.for.length > 0 || Array.isArray(block.group) && block.group.filter(isRaw2).some(marked4);
-
-// src/forge/pages.ts
-import { existsSync as existsSync21, readdirSync as readdirSync14, readFileSync as readFileSync27, renameSync as renameSync10, rmSync as rmSync8 } from "fs";
-import { basename as basename12, join as join20 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
-
-// src/forge/patch.ts
-import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
-var PAGE2 = "";
-var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json2), new: maybe(json2) }), (s) => {
-  if (s.key !== undefined)
-    return null;
-  if (s.old === undefined && s.new === undefined)
-    return { at: "\u7684 key ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u6210\u4E00\u4E32\u5B57" };
-  const part = ["old", "new"].find((k) => s[k] !== undefined && !raw.fits(s[k]));
-  return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
-});
-var CUT = object2({ at: number4, old: text3, new: text3, laid: maybe(object2({ old: list4(text3), new: list4(text3) })) });
-var CUTS = list4(object2({ page: maybe(text3), cut: CUT }));
-var TOUCH2 = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
-var TURNED2 = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
-  const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
-  return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
-});
-var BODIES = rule2(raw, (bodies) => object2(Object.fromEntries(Object.keys(bodies).map((n) => [n, source]))).fault(bodies));
-var VARIED = object2({ page: text3, from: number4, to: number4, old: BODIES, new: BODIES });
-var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
-var PATCH = object2({ touches: list4(TOUCH2), cuts: CUTS, pages: maybe(TURNED2), variants: maybe(list4(VARIED)), files: maybe(FILES), flaws: maybe(list4(text3)) });
-var isRaw8 = (v) => raw.fits(v);
-function cutOf2(before, after) {
-  const top = Math.min(before.length, after.length);
-  let at = 0, tail = 0;
-  while (at < top && before[at] === after[at])
-    at++;
-  while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
-    tail++;
-  const laid = { old: laidIn(before, after), new: laidIn(after, before) };
-  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail), ...laid.old.length || laid.new.length ? { laid } : {} };
-}
-var turned4 = ({ at, old, new: now, laid }) => ({ at, old: now, new: old, ...laid ? { laid: { old: laid.new, new: laid.old } } : {} });
-function spliced(text, cut) {
-  return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
-}
-function neighbours(blocks, k) {
-  const idAt = (at) => at < 0 || at >= blocks.length ? null : typeof blocks[at].id === "string" ? blocks[at].id : undefined;
-  return { prev: idAt(k - 1), next: idAt(k + 1) };
-}
-var flip = ({ old, new: now, ...rest }) => ({ ...rest, ...now === undefined ? {} : { old: now }, ...old === undefined ? {} : { new: old } });
-var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
-function staysOn(pages, page) {
-  const on = (files) => files.some((file) => pageName(file) === page);
-  return !pages || on(pages.before) === on(pages.after);
-}
-function inverse({ touches, cuts, pages, variants, files, flaws }) {
-  return {
-    touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
-    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned4(cut) })),
-    ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
-    ...variants ? { variants: variants.map(({ page, from, to, old, new: now }) => ({ page, from: to, to: from, old: now, new: old })) } : {},
-    ...files ? { files: flipped2(files) } : {},
-    ...flaws ? { flaws } : {}
-  };
-}
-function sidesOf(doc, page, langs) {
-  const layers = page !== undefined ? [[{ page }, (lang) => isRaw8(doc[lang]) ? doc[lang].blocks : undefined]] : [["master", doc.master], ...Object.entries(isRaw8(doc.layouts) ? doc.layouts : {})].map(([name, layer], k) => [k ? { layout: name } : {}, (lang) => isRaw8(layer) ? layer[lang] : undefined]);
-  return layers.flatMap(([spot, blocksIn]) => langs.flatMap((lang) => {
-    const blocks = blocksIn(lang);
-    return Array.isArray(blocks) ? [{ spot, lang, blocks }] : [];
-  }));
-}
-function steady(was, now) {
-  const shared = now.filter((id) => was.includes(id)), at = shared.map((id) => was.indexOf(id));
-  const best = [], from = [];
-  at.forEach((x, k) => {
-    from[k] = -1;
-    best[k] = 1;
-    for (let j = 0;j < k; j++)
-      if (at[j] < x && best[j] + 1 > best[k])
-        [best[k], from[k]] = [best[j] + 1, j];
-  });
-  const out = new Set;
-  for (let k = best.indexOf(Math.max(...best));k >= 0; k = from[k])
-    out.add(shared[k]);
-  return out;
-}
-var keyed = (lang, key, old, now) => ({ lang, key, ...old === undefined ? {} : { old }, ...now === undefined ? {} : { new: now } });
-function compare2(spot, lang, was, now, parent2, found) {
-  const old = new Map(was.map((b) => [b.id, b])), here = new Map(now.map((b) => [b.id, b]));
-  const kept = steady([...old.keys()], [...here.keys()]), inside = parent2 === undefined ? {} : { in: parent2 };
-  for (const b of now) {
-    const id = b.id, a = old.get(id);
-    if (!a)
-      continue;
-    const nested = Array.isArray(a.group) && Array.isArray(b.group);
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (key === "group" && nested)
-        compare2(spot, lang, a.group, b.group, id, found);
-      else if (!isDeepStrictEqual6(a[key], b[key]))
-        found.keys.push({ ...spot, block: id, step: keyed(lang, key, a[key], b[key]) });
-    }
-  }
-  was.forEach((b, k) => {
-    const id = b.id;
-    if (!kept.has(id))
-      found.outs.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b } });
-  });
-  now.forEach((b, k) => {
-    const id = b.id;
-    if (!kept.has(id))
-      found.ins.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(now, k), ...inside, new: b } });
-  });
-}
-function trimmed(a, b) {
-  const was = {}, now = {};
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (isDeepStrictEqual6(a[key], b[key]))
-      continue;
-    const [x, y] = isRaw8(a[key]) && isRaw8(b[key]) ? trimmed(a[key], b[key]) : [a[key], b[key]];
-    if (x !== undefined)
-      was[key] = x;
-    if (y !== undefined)
-      now[key] = y;
-  }
-  return [was, now];
-}
-function keySteps(spot, was, now) {
-  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({ ...spot, block: PAGE2, step: keyed("", key, was[key], now[key]) }));
-}
-var sideKey = ({ spot, lang }) => JSON.stringify([spot.layout ?? null, lang]);
-function wholeKeys(page, before, after) {
-  const changed = (a, b) => Object.fromEntries(Object.entries(a).filter(([key, v]) => !isDeepStrictEqual6(v, b[key])));
-  return keySteps(page === undefined ? {} : { page }, changed(before, after), changed(after, before));
-}
-function touchesOf(page, before, after, langs) {
-  const [was, now] = [structuredClone(before), structuredClone(after)];
-  const olds = new Map(sidesOf(was, page, langs).map((s) => [sideKey(s), s]));
-  const found = { keys: [], outs: [], ins: [] };
-  for (const side of sidesOf(now, page, langs)) {
-    const old = olds.get(sideKey(side));
-    if (!old)
-      continue;
-    compare2(side.spot, side.lang, [...old.blocks], [...side.blocks], undefined, found);
-    old.blocks.length = 0;
-    side.blocks.length = 0;
-  }
-  return [...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)), ...found.keys, ...found.outs, ...found.ins];
-}
-
-// src/forge/pages.ts
-var DIR2 = "pages/";
-var EXT = ".forge";
-var PAGES = object2({ before: list4(text3), after: list4(text3), body: maybe(source), of: maybe(text3), sample: maybe(text3), photo: maybe(text3), moved: maybe(list4(text3)), section: maybe(text3), marks: maybe(list4(TOUCH2)), variants: maybe(object2({ use: number4, bodies: raw })) });
-var short = (file) => file.slice(DIR2.length);
-var sameList2 = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
-function pagesNow(root) {
-  return pageFiles2(root).map((f) => DIR2 + f);
-}
-function readPages(root) {
-  const now = pagesNow(root), clash = duplicates(now);
-  if (clash)
-    throw new Conflict(clash);
-  return now;
-}
-function numberedPages(files) {
-  return [...renumber(files.map(pageName), new Map(files.map((f) => [pageName(f), short(f)])), EXT).values()].map((f) => DIR2 + f);
-}
-function movedPages(before, after) {
-  const alone = (files, file) => files.filter((f) => pageName(f) === pageName(file)).length === 1;
-  return Object.fromEntries(before.filter((f) => !after.includes(f) && alone(before, f) && alone(after, f)).map((f) => [f, after.find((x) => pageName(x) === pageName(f))]));
-}
-function pagesSeen(root, seen) {
-  const now = readPages(root), changed = listChanged(seen, now);
-  if (changed)
-    throw new Conflict(`\u7A3F\u5B50\u7684\u9875\u5728\u8FD9\u671F\u95F4\u53D8\u4E86\uFF08${changed}\uFF09\uFF0C\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
-  return now;
-}
-function namesUsed(root, history) {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver2(root), ...variantFiles(root).map(pageOf), ...history.filter((c) => c.file.startsWith(DIR2)).map((c) => pageOf(c.file))])];
-}
-function apart(node, taken) {
-  if (Array.isArray(node))
-    return node.map((x) => apart(x, taken));
-  if (!isRaw2(node))
-    return node;
-  const free = (id, n) => taken.has(`${id}-${n}`) ? free(id, n + 1) : `${id}-${n}`;
-  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "id" && taken.has(v) ? free(v, 2) : apart(v, taken)]));
-}
-function newPage(deck, layout, name, photo) {
-  const sample = SAMPLES.find((s) => s.name === name);
-  if (!sample)
-    return { ...layout === null ? {} : { layout }, ...Object.fromEntries(deck.langs.map((l) => [l, { blocks: [] }])) };
-  const under = layout !== null && isRaw2(deck.layouts) ? deck.layouts[layout] : null;
-  return apart(pageFrom(deck, sample, layout, photo), new Set(idsWithin([deck.master ?? null, under ?? null])));
-}
-function photoFor(root, name) {
-  if (!SAMPLES.find((s) => s.name === name)?.photo)
-    return;
-  const folder = join20(root, "assets"), had = existsSync21(folder) ? readdirSync14(folder) : [], src = storedImage(root, "", basename12(PHOTO.src), "image/svg+xml", Buffer.from(PHOTO.svg));
-  return { src, made: !had.includes(basename12(src)) };
-}
-function photoBack(root, src) {
-  if (!existsSync21(join20(root, src)))
-    storedImage(root, src, basename12(src), "image/svg+xml", Buffer.from(PHOTO.svg));
-}
-function photoGone(root, src) {
-  const at = join20(root, src);
-  if (strays(root, src) || !existsSync21(at) || readFileSync27(at, "utf8") !== PHOTO.svg)
-    return false;
-  rmSync8(at);
-  return true;
-}
-function leftOver(root, langs, pages) {
-  checkLeft(configOf(root, langs), pages.map((p) => [p.hidden === true, Array.isArray(p.for) ? p.for : null]));
-}
-function stepAside(root, list) {
-  const folded = (file) => pageName(file).normalize().toLowerCase();
-  const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
-  for (const [from, to] of aside)
-    renameSync10(join20(root, from), join20(root, to));
-  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync10(join20(root, to), join20(root, from))) };
-}
-function writePages(root, list, files) {
-  keepIn(root, ["pages"]);
-  const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
-  let target;
-  try {
-    target = writeList(root, list.map((p) => {
-      const name = pageName(p.file);
-      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
-    }), EXT, named, isPageFile);
-  } catch (e) {
-    aside.back();
-    throw e;
-  }
-  const now = list.map((p) => DIR2 + target.get(pageName(p.file)));
-  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]])) };
-}
-function sameJson(a, b) {
-  try {
-    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return false;
-  }
-}
-function reordered(here, now, want, later) {
-  const names = now.map(pageName), slots = here.flatMap((f, k) => names.includes(pageName(f)) ? [k] : []);
-  if (!sameList2(slots.map((k) => pageName(here[k])), names))
-    throw later("\u9875\u7684\u987A\u5E8F");
-  const out = here.map((file) => ({ file })), byName = new Map(here.map((f) => [pageName(f), f]));
-  want.forEach((f, k) => out[slots[k]] = { file: byName.get(pageName(f)) });
-  return out;
-}
-function rewindPages(root, here, { file, pages }, op, forward, verb) {
-  const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before], name = pageName(file);
-  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  const files = sameList2(here, now) ? want : undefined;
-  if (op === "page-order")
-    return { list: reordered(here, now, want, later), files, back: false };
-  const at = here.findIndex((f) => pageName(f) === name), list = here.map((f) => ({ file: f }));
-  if (op !== "page-del" === forward) {
-    if (at >= 0)
-      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${name}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
-    const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find((n) => names.includes(n));
-    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body, like: file });
-    return { list, files, back: true };
-  }
-  if (at < 0)
-    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-  if (!sameJson(readFileSync27(join20(root, here[at]), "utf8"), pages.body))
-    throw later(`${name} \u8FD9\u4E00\u9875`);
-  list.splice(at, 1);
-  return { list, files, back: false };
-}
-function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
-  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  const names = here.map(pageName), nowNames = now.map(pageName), wantNames = want.map(pageName);
-  const gone = nowNames.filter((n) => !wantNames.includes(n)), back = want.filter((f) => !nowNames.includes(pageName(f)));
-  for (const name of gone)
-    if (!names.includes(name) || !isDeepStrictEqual7(rawOf(name), JSON.parse(bodies[name])))
-      throw later(`${name} \u8FD9\u4E00\u9875`);
-  for (const f of back)
-    if (names.includes(pageName(f)))
-      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${pageName(f)}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
-  const stay = (files) => files.filter((f) => nowNames.includes(pageName(f)) && wantNames.includes(pageName(f)));
-  const left = here.filter((f) => !gone.includes(pageName(f)));
-  const list = sameList2(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file) => ({ file })) : reordered(left, stay(now), stay(want), later);
-  for (const file of back) {
-    const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find((n) => list.some((p) => pageName(p.file) === n));
-    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)], like: file });
-  }
-  return { list, files: sameList2(here, now) ? [...want] : undefined };
-}
-function pagesLabel(op, pages) {
-  return op === "page-del" ? "\u5220\u6389\u8FD9\u4E00\u9875" : op === "page-copy" ? `\u7167 ${pages.of} \u590D\u5236` : op === "page-order" ? `\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86${pages.section === undefined ? ` ${pages.moved.join("\u3001")}` : `\u300C${pages.section}\u300D\u8FD9\u4E00\u8282`}` : pages.sample === undefined ? "\u65B0\u5EFA\u7A7A\u767D\u9875" : `\u7167\u6837\u9875\u300C${pages.sample}\u300D\u65B0\u5EFA`;
-}
-function layoutIn(body) {
-  return JSON.parse(body).layout;
-}
-
-// src/forge/rows.ts
-var COVERED = { merged: true };
-var isRaw9 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var cellsIn2 = (row) => Array.isArray(row) ? row : isRaw9(row) && Array.isArray(row.tr) ? row.tr : [];
-var isEmpty = (v) => (isRaw9(v) ? v.runs ?? v.text ?? "" : v) === "";
-var isLines = (v) => Array.isArray(v) && !(v.length > 0 && v.every((x) => typeof x === "number"));
-function partsOf(line) {
-  if (!isRaw9(line))
-    return Array.isArray(line) ? line : [line];
-  return Array.isArray(line.tr) ? line.tr : [typeof line.id === "string" ? line.id : line.runs ?? line.text ?? line];
-}
-function likeness(a, b) {
-  if (same4(a, b))
-    return Infinity;
-  const others = partsOf(b);
-  return partsOf(a).filter((part, k) => !isEmpty(part) && same4(part, others[k])).length;
-}
-function shifted(was, now) {
-  const top = Math.min(was.length, now.length), run = (a, b) => same4(was[a], was[b]) || same4(now[a], now[b]);
-  const spots = Array.from({ length: top }, (_, k) => k).filter((k) => !same4(was[k], now[k]));
-  let [lo, hi] = [spots[0] ?? top, Infinity];
-  if (was.length === now.length) {
-    if (!spots.some((k) => spots.some((j) => j !== k && likeness(was[k], now[j]) > likeness(was[k], now[k]))))
-      return null;
-    for (hi = spots.at(-1);hi + 1 < top && run(hi, hi + 1); hi++)
-      ;
-  }
-  while (lo > 0 && run(lo - 1, lo))
-    lo--;
-  return [lo, hi];
-}
-function columnsOf(table) {
-  const grid = table.map(cellsIn2), width = grid[0]?.length ?? 0;
-  return width && grid.every((row) => row.length === width) ? Array.from({ length: width }, (_, c) => grid.map((row) => row[c])) : null;
-}
-function shiftOf(was, now) {
-  const rows = shifted(was, now), [a, b] = rows ? [null, null] : [columnsOf(was), columnsOf(now)];
-  return { rows, columns: a && b ? shifted(a, b) : null };
-}
-function astray(now, from, to, own, later) {
-  const changed = from.flatMap((line, k) => same4(line, to[k]) ? [] : [k]), inside = (k, [lo, hi]) => k >= lo && k <= hi;
-  if (later.some((range) => range && (own ? range[0] <= own[1] && own[0] <= range[1] : changed.some((k) => inside(k, range)))))
-    return true;
-  return own !== null && from.some((line, k) => inside(k, own) && !same4(line, now[k]));
-}
-function strayed(now, from, to, trail) {
-  const later = trail ? [shiftOf(from, trail.first), ...trail.shifts, shiftOf(trail.last, now)] : [shiftOf(from, now)], own = shiftOf(from, to);
-  if (astray(now, from, to, own.rows, later.map((s) => s.rows)))
-    return true;
-  const [a, b, c] = own.rows ? [null, null, null] : [columnsOf(now), columnsOf(from), columnsOf(to)];
-  return a !== null && b !== null && c !== null && astray(a, b, c, own.columns, later.map((s) => s.columns));
-}
-var spanOf = (cell, key) => isRaw9(cell) ? Math.max(Number(cell[key] ?? 1) || 1, 1) : 1;
-var isCovered = (cell) => isRaw9(cell) && Boolean(cell.merged);
-function spansIn(table) {
-  const grid = table.map(cellsIn2), width = grid[0]?.length ?? 0;
-  const spans = grid.flatMap((cells, row) => cells.flatMap((cell, column) => {
-    const [down, across] = [spanOf(cell, "rowspan"), spanOf(cell, "colspan")];
-    return !isCovered(cell) && (down > 1 || across > 1) ? [{ row, column, down, across }] : [];
-  }));
-  const under = spans.flatMap(({ row, column, down, across }) => Array.from({ length: down * across - 1 }, (_, k) => [row + Math.floor((k + 1) / across), column + (k + 1) % across]));
-  const covered = grid.flat().filter(isCovered).length;
-  if (!spans.length && !covered)
-    return [];
-  const fits = grid.every((cells) => cells.length === width) && under.every(([r, c]) => isCovered(grid[r]?.[c])) && new Set(under.map(String)).size === under.length && under.length === covered;
-  return fits ? spans : null;
-}
-function withCells(row, cells) {
-  return isRaw9(row) ? { ...row, tr: cells } : cells;
-}
-function tall(cell, down) {
-  const { rowspan: _, ...rest } = cell;
-  return down > 1 ? { ...rest, rowspan: down } : rest;
-}
-function putCell(table, row, column, cell) {
-  return table.map((line, r) => r === row ? withCells(line, cellsIn2(line).with(column, cell)) : line);
-}
-function rowIn(table, at, row, spans) {
-  if (!spans.length)
-    return table.toSpliced(at, 0, row);
-  const across = spans.filter((s) => s.row < at && at < s.row + s.down);
-  let reach = 0;
-  const cells = cellsIn2(row).map((cell, c) => {
-    if (across.some((s) => c >= s.column && c < s.column + s.across))
-      return COVERED;
-    if (isCovered(cell))
-      return c < reach ? cell : "";
-    reach = c + spanOf(cell, "colspan");
-    return isRaw9(cell) ? tall(cell, 1) : cell;
-  });
-  return across.reduce((made, s) => putCell(made, s.row, s.column, tall(cellsIn2(made[s.row])[s.column], s.down + 1)), [...table]).toSpliced(at, 0, withCells(row, cells));
-}
-function rowOut(table, at, spans) {
-  const across = spans.filter((s) => s.down > 1 && s.row <= at && at < s.row + s.down);
-  return across.reduce((made, s) => putCell(made, s.row === at ? at + 1 : s.row, s.column, tall(cellsIn2(made[s.row])[s.column], s.down - 1)), [...table]).toSpliced(at, 1);
-}
-function tearsSpan(at, to, spans) {
-  return spans.some(({ row, down }) => {
-    const top = row > at ? row - 1 : row;
-    return down > 1 && (at >= row && at < row + down || to > top && to < top + down);
-  });
-}
-
-// src/forge/stayed.ts
-var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7528\uFF0C\u6CA1\u52A8`;
-
-// src/forge/transition.ts
-var FOLLOW = "\u8DDF\u6574\u4EFD\u7A3F";
-var TRANSITION_NAMES = { none: "\u65E0", fade: "\u6DE1\u5165", push: "\u63A8\u5165", morph: "\u5E73\u6ED1" };
-var isTransition = (v) => typeof v === "string" && Object.hasOwn(TRANSITION_NAMES, v);
-function transitionName(own) {
-  return own === undefined || own === null ? FOLLOW : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
-}
-
-// src/forge/edit.ts
-var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look", "variant-add", "variant-use", "variant-del"];
-var RECORDED = [...OPS, "ai-undo", "restore"];
-var HISTORY = join21("review", "changes.json");
-var NOTES2 = join21("review", "changes.md");
-var AT_THE_TIME = "at the time";
-var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
-var JOINABLE = ["bbox", "fill", "set", "line", "for", "page-for", "look"];
-var SHEETS = ["layout-add", "layout-copy", "layout-del"];
-var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
-var HIDES = ["page-hide", "page-show"];
-var VARIED2 = ["variant-add", "variant-use", "variant-del"];
-var SHARING = [...HIDES, "page-section", "page-for", "transition"];
-var ON_PAGE = [...SHARING, ...LISTS2, ...VARIED2, "ai-undo", "restore"];
-var PAGED = ["layout", "transition", "rename", ...SHEETS, ...LISTS2, ...HIDES, ...VARIED2, "page-section", "page-for", "look"];
-var MARKS = ["for", "page-for"];
-var COUNTED = [...HIDES, "page-for"];
-var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", paste: "\u7C98\u8D34", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", chart: "\u6539\u56FE\u8868", layout: "\u6362\u7248\u5F0F", transition: "\u6539\u5207\u6362", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", "page-section": "\u6539\u8282", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", look: "\u6362\u98CE\u683C", "variant-add": "\u52A0\u65B9\u6848", "variant-use": "\u6362\u65B9\u6848", "variant-del": "\u5220\u65B9\u6848", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
-var ROW_VERB = { "row-add": "\u52A0", "row-del": "\u5220", "row-move": "\u632A" };
-var CLASH = Symbol("clash");
-var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
-var KEPT2 = 16;
-var NOTE_LIST = list4(object2({ text: rule2(text3, (t) => t.trim() ? null : { at: "", says: "\u662F\u7A7A\u7684\uFF0C\u8981\u5220\u8FD9\u4E00\u6761\u5C31\u4E0D\u5199\u5B83" }), for: maybe(list4(text3)) }));
-var READERS2 = leaf('\u7ED9\u8C01\u770B\u7684\u5217\u8868\uFF0C\u5982 ["internal"]\uFF1B\u90FD\u80FD\u770B\u5199 null', (v) => v === null || Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string"));
-var SHEET2 = object2({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text3), first: maybe(oneOf([true])), cut: CUT });
-var VARIANT = object2({ n: number4, from: maybe(number4), body: maybe(source) });
-var RENAMED = object2({ was: text3, from: maybe(json2) });
-var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
-var RESTORED = object2({ id: text3, ts: text3, page: maybe(text3), left: maybe(list4(text3)), patch: PATCH });
-var CHANGE = rule2(object2({
-  file: leaf(` ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`, (v) => typeof v === "string" && isSource(v)),
-  layout: maybe(text3),
-  id: text3,
-  ts: text3,
-  by: text3,
-  op: oneOf(RECORDED),
-  lang: text3,
-  block: text3,
-  steps: list4(STEP),
-  cuts: maybe(CUTS),
-  batch: maybe(text3),
-  what: maybe(text3),
-  rename: maybe(RENAMED),
-  sheet: maybe(SHEET2),
-  pages: maybe(PAGES),
-  variants: maybe(VARIANT),
-  ask: maybe(TURNED_BACK),
-  restore: maybe(RESTORED),
-  flaws: maybe(list4(text3))
-}), (c) => {
-  const ops = { rename: ["rename"], sheet: SHEETS, pages: LISTS2, variants: VARIED2, ask: ["ai-undo"], restore: ["restore"] };
-  const extra = ["rename", "sheet", "pages", "variants", "ask", "restore"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
-  if (extra)
-    return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
-  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS2.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : null;
-});
-var patchIn2 = (c) => (c.ask ?? c.restore)?.patch;
-var whole2 = (c) => c.op === "look" || c.restore !== undefined && c.restore.page === undefined;
-var isSource = (file) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
-var isRaw10 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var same5 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function partOf(at) {
-  if (at.file !== DECK_FILE)
-    return { kind: "page", file: at.file };
-  return at.layout === undefined ? { kind: "master" } : { kind: "layout", name: at.layout };
-}
-function partName(part) {
-  const aside = part.kind === "page" ? variantIn(part.file) : null;
-  return aside ? `${aside.page} \u7684\u65B9\u6848 ${aside.n}` : part.kind === "page" ? pageName(part.file) : part.kind === "master" ? "\u6BCD\u7248" : `\u7248\u5F0F ${part.name}`;
-}
-function placeOf2(part) {
-  return part.kind === "page" ? part.file : part.kind === "master" ? `${DECK_FILE} \u7684\u6BCD\u7248` : `${DECK_FILE} \u7684\u7248\u5F0F\u300C${part.name}\u300D`;
-}
-var label4 = (part, lang, id) => `${placeOf2(part)} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
-var whereOf = (part) => part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name };
-function revOf(file, text, uses) {
-  const n = file === DECK_FILE ? 1 : placeAt(file, uses).n;
-  return n === 1 ? sha1(text) : `${sha1(text)}~${n}`;
-}
-
-class Shown {
-  root;
-  texts = new Map;
-  constructor(root) {
-    this.root = root;
-  }
-  keep(file, text) {
-    const uses = usesNow(this.root), rev = revOf(file, text, uses), key = pageKey(file, uses);
-    const kept = this.texts.get(key) ?? new Map;
-    kept.delete(rev);
-    kept.set(rev, text);
-    if (kept.size > KEPT2)
-      kept.delete(kept.keys().next().value);
-    this.texts.set(key, kept);
-    return rev;
-  }
-  text(file, rev) {
-    return this.texts.get(pageKey(file, usesNow(this.root)))?.get(rev);
-  }
-  held() {
-    const kept = [...this.texts].map(([name, texts]) => [name, new Map(texts)]);
-    return () => {
-      this.texts.clear();
-      for (const [name, texts] of kept)
-        this.texts.set(name, texts);
-    };
-  }
-}
-function parseRaw(text, file) {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    throw new BrokenFile(`${file} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
-  }
-  if (!isRaw10(data))
-    throw new BrokenFile(`${file} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
-  return data;
-}
-function deckRaw(root) {
-  return parseRaw(readFileSync28(join21(root, DECK_FILE), "utf8"), DECK_FILE);
-}
-function langsOf(root) {
-  const langs = deckRaw(root).langs;
-  return Array.isArray(langs) ? langs.filter((l) => typeof l === "string") : [];
-}
-function layoutsIn(raw) {
-  return isRaw10(raw.layouts) ? Object.keys(raw.layouts) : [];
-}
-function forgeFiles(root) {
-  return [DECK_FILE, ...pagesNow(root)];
-}
-function seatsNow(root) {
-  const uses = usesNow(root), home = new Map(pagesNow(root).map((f) => [pageName(f), f]));
-  return {
-    of: ({ file, op }) => {
-      if (file === DECK_FILE || ON_PAGE.includes(op))
-        return file;
-      const { page, n } = placeAt(file, () => 1);
-      return uses(page) === n ? home.get(page) ?? file : variantFile(page, n);
-    },
-    held: (file, op) => {
-      if (file === DECK_FILE || ON_PAGE.includes(op))
-        return file;
-      const { page, n } = placeAt(file, uses);
-      return n === 1 ? home.get(page) ?? file : variantFile(page, n);
-    }
-  };
-}
-function checkFile(root, file) {
-  if (!isSource(file))
-    throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
-  if (!existsSync22(join21(root, file)))
-    throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
-}
-function load4(root, at, shown) {
-  checkFile(root, at.file);
-  const text = readFileSync28(join21(root, at.file), "utf8");
-  return { file: at.file, key: pageKey(at.file, usesNow(root)), part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
-}
-function recut(doc, cut, forward, alike = same5) {
-  const turn = forward ? cut : turned4(cut), text = spliced(doc.text, turn);
-  try {
-    if (text !== null && alike(JSON.parse(text), doc.raw))
-      return text;
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-  }
-  return patchForge(doc.text, doc.raw, likeIn(turn.laid?.new ?? []));
-}
-var pageKey = (file, uses) => file === DECK_FILE ? "" : keyAt(file, uses);
-function putBack2(cuts, forward) {
-  const byPage = new Map(cuts.map((c) => [c.page ?? "", c.cut]));
-  return (doc) => {
-    const cut = byPage.get(doc.key);
-    return cut ? recut(doc, cut, forward, isDeepStrictEqual8) : patchForge(doc.text, doc.raw);
-  };
-}
-function cutIn(key, before, after) {
-  return { ...key ? { page: key } : {}, cut: cutOf2(before, after) };
-}
-function readable(root, file, shown) {
-  try {
-    return [load4(root, { file }, shown)];
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return [];
-  }
-}
-function aligned(root, docs, shown) {
-  return docs.filter((d) => d.part.kind === "page" && !variantIn(d.file)).flatMap((page) => variantFiles(root, pageName(page.file)).flatMap((file) => {
-    const known = docs.find((d) => d.file === file), doc = known ?? readable(root, file, shown)[0];
-    return doc && align(page.raw, doc.raw) && !known ? [doc] : [];
-  }));
-}
-function store(root, doc, shown, text = patchForge(doc.text, doc.raw)) {
-  keepIn(root, [doc.file]);
-  write(join21(root, doc.file), text);
-  return shown.keep(doc.file, text);
-}
-function blocksOf(raw, part, lang) {
-  const holder = part.kind === "page" ? raw[lang] : part.kind === "master" ? raw.master : isRaw10(raw.layouts) ? raw.layouts[part.name] : undefined;
-  const list = isRaw10(holder) ? part.kind === "page" ? holder.blocks : holder[lang] : undefined;
-  return Array.isArray(list) ? list : null;
-}
-function find2(list, id, parent2) {
-  for (const [k, b] of (list ?? []).entries()) {
-    if (!isRaw10(b))
-      continue;
-    if (b.id === id)
-      return { list, k, in: parent2 };
-    const got = Array.isArray(b.group) ? find2(b.group, id, b.id) : null;
-    if (got)
-      return got;
-  }
-  return null;
-}
-function blockIn(doc, lang, id) {
-  const spot = find2(blocksOf(doc.raw, doc.part, lang), id);
-  return spot?.list[spot.k];
-}
-var anywhere = () => false;
-function merge2(now, from, to, stray = strayed) {
-  if (isLines(now) && isLines(from) && isLines(to) && stray(now, from, to))
-    return CLASH;
-  if (same5(now, from))
-    return to;
-  if (Array.isArray(now) && Array.isArray(from) && Array.isArray(to) && now.length === from.length && from.length === to.length) {
-    const out = [];
-    for (const [k, x] of now.entries()) {
-      const got = same5(from[k], to[k]) ? x : merge2(x, from[k], to[k], anywhere);
-      if (got === CLASH || got === undefined)
-        return CLASH;
-      out.push(got);
-    }
-    return out;
-  }
-  if (isRaw10(now) && isRaw10(from) && isRaw10(to)) {
-    const out = { ...now };
-    for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
-      if (same5(from[k], to[k]))
-        continue;
-      const got = mergeKey(k, now[k], from[k], to[k], stray);
-      if (got === CLASH)
-        return CLASH;
-      if (got === undefined)
-        delete out[k];
-      else
-        out[k] = got;
-    }
-    return out;
-  }
-  return CLASH;
-}
-function noteAt(notes, note, k) {
-  for (const alike of [same5, (a, b) => isRaw10(a) && isRaw10(b) && a.text === b.text]) {
-    const hits = notes.flatMap((x, at) => alike(x, note) ? [at] : []);
-    if (hits.includes(k))
-      return k;
-    if (hits.length)
-      return hits.length === 1 ? hits[0] : -1;
-  }
-  return -1;
-}
-function mergeNotes(now, from, to) {
-  if (same5(now, from))
-    return to;
-  if (!Array.isArray(now) || !Array.isArray(from) || !Array.isArray(to) || from.length !== to.length)
-    return CLASH;
-  const out = [...now], taken = new Set;
-  for (const [k, note] of from.entries()) {
-    if (same5(note, to[k]))
-      continue;
-    const at = noteAt(now, note, k), got = at < 0 || taken.has(at) ? CLASH : merge2(now[at], note, to[k]);
-    if (got === CLASH || got === undefined)
-      return CLASH;
-    taken.add(at);
-    out[at] = got;
-  }
-  return out;
-}
-var mergeKey = (key, ...sides) => (key === "notes" ? mergeNotes : merge2)(...sides);
-function putAfter(o, prev, key, value) {
-  const rest = Object.entries(o).filter(([k]) => k !== key), at = rest.findIndex(([k]) => k === prev) + 1;
-  for (const k of Object.keys(o))
-    delete o[k];
-  Object.assign(o, Object.fromEntries(rest.toSpliced(at, 0, [key, value])));
-}
-function slotFor(list, step) {
-  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw10(b) && b.id === id) : -1;
-  if (at(step.next) >= 0)
-    return at(step.next);
-  if (at(step.prev) >= 0)
-    return at(step.prev) + 1;
-  if (step.prev === null)
-    return 0;
-  if (step.next === null)
-    return list.length;
-  return Math.min(step.at ?? list.length, list.length);
-}
-function wholeId(step) {
-  const id = step.key === undefined ? (step.new ?? step.old).id : undefined;
-  return typeof id === "string" ? id : undefined;
-}
-var placeOn = (page, layout, block, lang, key) => JSON.stringify([page ?? null, layout ?? null, block, lang, key]);
-function touchesIn(c) {
-  const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
-  return patchIn2(c)?.touches ?? c.steps.map((step) => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
-}
-function heldBy(c, forward) {
-  const side = forward ? "new" : "old", bodies = [c.pages?.body, ...Object.values(patchIn2(c)?.pages?.bodies ?? {})];
-  return [
-    ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) => key === undefined ? value : { id: block, [key]: value }),
-    ...bodies.flatMap((text) => text === undefined ? [] : [parsed(text)]),
-    c.sheet?.body ?? null
-  ];
-}
-function trailsIn(changes) {
-  const lists = new Map;
-  const keep = (id, place, list) => {
-    if (!isLines(list))
-      return;
-    const past = lists.get(place) ?? [], last = past.at(-1);
-    past.push({ id, list, shift: last ? shiftOf(last.list, list) : null });
-    lists.set(place, past);
-  };
-  for (const c of changes.toSorted((a, b) => a.id < b.id ? -1 : 1))
-    for (const { page, layout, block, step } of touchesIn(c))
-      for (const side of ["old", "new"]) {
-        for (const [key, value] of step.key === undefined ? Object.entries(step[side] ?? {}) : [[step.key, step[side]]])
-          keep(c.id, placeOn(page, layout, block, step.lang, key), value);
-      }
-  return (after) => (place) => {
-    const later = lists.get(place)?.filter((x) => x.id > after) ?? [];
-    return later.length ? { first: later[0].list, last: later.at(-1).list, shifts: later.slice(1).map((x) => x.shift) } : undefined;
-  };
-}
-var NO_TRAILS = () => {
-  return;
-};
-function apply(doc, id, steps, forward, moved, trails = NO_TRAILS, redoing = forward) {
-  const page = doc.part.kind === "page" ? doc.key : undefined, layout = doc.part.kind === "layout" ? doc.part.name : undefined;
-  const [from, to] = forward ? ["old", "new"] : ["new", "old"];
-  const placed = [...steps];
-  for (const step of forward ? steps : [...steps].reverse()) {
-    const blocks = blocksOf(doc.raw, doc.part, step.lang);
-    const spot = find2(blocks, wholeId(step) ?? id);
-    const block = id === PAGE2 ? doc.raw : spot?.list[spot.k];
-    if (step.key !== undefined) {
-      const node = id === PAGE2 && step.lang ? doc.raw[step.lang] : block;
-      const trail = trails(placeOn(page, layout, id, step.lang, step.key));
-      const got = isRaw10(node) ? mergeKey(step.key, node[step.key], step[from], step[to], redoing ? anywhere : (now, was, want) => strayed(now, was, want, trail)) : CLASH;
-      if (got === CLASH || redoing && step.key !== "notes" && isLines(got) && isLines(step[from]) && isLines(step[to]) && strayed(got, step[to], step[from], trail))
-        throw new Conflict(moved(step.lang));
-      const o = node, { key, prev } = step;
-      if (got === undefined)
-        delete o[key];
-      else if (prev === null || prev !== undefined && prev in o)
-        putAfter(o, prev, key, got);
-      else if (key in o || o !== doc.raw)
-        o[key] = got;
-      else
-        putAfter(o, null, key, got);
-      continue;
-    }
-    if (!same5(block, step[from]))
-      throw new Conflict(moved(step.lang));
-    if (spot && step[to] === undefined)
-      placed[steps.indexOf(step)] = { ...step, at: spot.k, ...neighbours(spot.list, spot.k) };
-    if (spot)
-      spot.list.splice(spot.k, 1);
-    if (step[to] === undefined)
-      continue;
-    const parent2 = step.in === undefined ? blocks : blockIn(doc, step.lang, step.in)?.group;
-    if (!parent2)
-      throw new Conflict(moved(step.lang));
-    parent2.splice(slotFor(parent2, step), 0, step[to]);
-  }
-  return placed;
-}
-function onTop(doc, id, step) {
-  const block = id === PAGE2 ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
-  const node = step.key === undefined ? undefined : id === PAGE2 && step.lang ? doc.raw[step.lang] : block;
-  const { old: _, ...rest } = step, old = step.key === undefined ? block : isRaw10(node) ? node[step.key] : undefined;
-  return { ...rest, ...old === undefined ? {} : { old } };
-}
-function keyStep(lang, block, key, value) {
-  return key in block ? { lang, key, old: block[key], new: value } : { lang, key, new: value };
-}
-function turnStep(lang, node, key, value) {
-  if (value !== undefined)
-    return keyStep(lang, node, key, value);
-  const keys = Object.keys(node);
-  return { lang, key, prev: keys[keys.indexOf(key) - 1] ?? null, old: node[key] };
-}
-function synced(doc, edit, block, key, value) {
-  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
-    const twin = blockIn(doc, l, edit.id);
-    return twin && same5(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
-  });
-  return [keyStep(edit.lang, block, key, value), ...twins];
-}
-function pictureSteps(doc, edit, block, src) {
-  return synced(doc, edit, block, "image", src).flatMap((step) => {
-    const turned = blockIn(doc, step.lang, edit.id);
-    return [step, ..."vector" in turned && !same5(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : []];
-  });
-}
-function styleSteps(doc, edit, block, deck) {
-  const { what, on, read, write } = STYLES2[edit.key], value = edit.value, kind = blockType(block);
-  if (!on.some((k) => k === kind))
-    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u80FD${what}`);
-  if (kind === "line" && value === null)
-    throw new Conflict("\u7EBF\u4E0D\u80FD\u6CA1\u6709\u989C\u8272\u3002\u8981\u53BB\u6389\u6574\u6761\u7EBF\uFF0C\u7528 delete");
-  const styles = isRaw10(deck.styles) ? deck.styles : {}, now = read(block, styles);
-  return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
-    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
-    if (!twin || blockType(twin) !== kind || read(twin, styles) !== now)
-      return [];
-    return Object.entries(write(twin, value, styles)).map(([key, to]) => keyStep(lang, twin, key, to));
-  });
-}
-function frameSteps(doc, edit, block, to) {
-  const from = frameOf(block);
-  if (!from)
-    throw new Conflict(`\u5757 ${edit.id} \u6CA1\u6709\u80FD\u7B97\u51FA\u6765\u7684\u4F4D\u7F6E\uFF0C\u632A\u4E0D\u4E86`);
-  return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
-    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
-    if (!twin || twin !== block && !same5(frameOf(twin), from))
-      return [];
-    return Object.entries(reframe(twin, from, to)).map(([key, value]) => keyStep(lang, twin, key, value));
-  });
-}
-function textKey(block) {
-  if ("tbox" in block)
-    return "tbox";
-  if ("preset" in block)
-    return "text";
-  const shape = SHAPES3.find((k) => (k in block));
-  if (!shape)
-    throw new Conflict(`\u5757 ${block.id} \u4E0D\u662F\u5B57\u4E5F\u4E0D\u662F\u5F62\u72B6\uFF0C\u6CA1\u6709\u5B57\u80FD\u6539`);
-  return shape;
-}
-function isText2(v) {
-  if (typeof v === "string")
-    return true;
-  if (Array.isArray(v))
-    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw10(p));
-  return isRaw10(v) && (Array.isArray(v.runs) || typeof v.text === "string");
-}
-function paras(v) {
-  if (Array.isArray(v))
-    return v;
-  if (typeof v === "string")
-    return v.split(`
-`).map((text) => ({ text }));
-  return v === undefined ? [] : [v];
-}
-function slot3(edit, size, adding, key = "at") {
-  const at = edit[key];
-  const top = adding ? size : size - 1;
-  if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top)
-    throw new BadRequest(`${key} \u8981\u5199 0 \u5230 ${top} \u7684\u6574\u6570`);
-  return at;
-}
-function moved(list, at, to) {
-  const out = [...list];
-  out.splice(to, 0, out.splice(at, 1)[0]);
-  return out;
-}
-function blankLike(like, empty) {
-  return isRaw10(like) ? empty(like) : { text: "" };
-}
-function paraSteps(edit, block, adding) {
-  const key = textKey(block);
-  const list = paras(block[key]);
-  const at = slot3(edit, list.length, adding);
-  if (edit.op === "para-move")
-    return [keyStep(edit.lang, block, key, moved(list, at, slot3(edit, list.length, false, "to")))];
-  const next = [...list];
-  if (adding) {
-    const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
-    if (!isText2(value) || Array.isArray(value))
-      throw new BadRequest('value \u8981\u5199\u4E00\u6BB5\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
-    next.splice(at, 0, typeof value === "string" ? { text: value } : value);
-  } else {
-    if (list.length === 1)
-      throw new Conflict("\u53EA\u5269\u4E00\u6BB5\u4E86\u3002\u8981\u5220\u6574\u5757\uFF0C\u7528 delete");
-    next.splice(at, 1);
-  }
-  return [keyStep(edit.lang, block, key, next)];
-}
-function spansFor(edit, rows) {
-  const spans = spansIn(rows);
-  if (!spans)
-    throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u91CC\uFF0C\u5408\u5E76\u7684\u683C\u548C\u88AB\u5B83\u76D6\u4F4F\u7684\u683C\u5BF9\u4E0D\u4E0A\uFF0C\u6CA1${ROW_VERB[edit.op]}\u3002\u5148\u8BA9 AI \u628A\u5408\u5E76\u7684\u683C\u6539\u597D`);
-  return spans;
-}
-function tableSteps(edit, lang, block, at, adding) {
-  const rows = block.table, spans = spansFor(edit, rows);
-  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
-  const like = Math.max(at - (adding ? 1 : 0), 0);
-  const nextHeights = heights && [...heights];
-  let nextRows, grow = 0;
-  if (adding) {
-    const was = rows[like], given = lang === edit.lang ? edit.value : undefined;
-    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw10(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
-    if (!Array.isArray(value) && !(isRaw10(value) && Array.isArray(value.tr)))
-      throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A["\u2026", "\u2026"] \u6216 {"tr": ["\u2026", "\u2026"]}');
-    nextRows = rowIn(rows, at, value, spans);
-    if (spans.length)
-      spansFor(edit, nextRows);
-    if (nextHeights)
-      nextHeights.splice(at, 0, grow = heights[like]);
-  } else {
-    nextRows = rowOut(rows, at, spans);
-    if (nextHeights)
-      grow = -nextHeights.splice(at, 1)[0];
-  }
-  const steps = [keyStep(lang, block, "table", nextRows)];
-  if (!nextHeights)
-    return steps;
-  steps.push(keyStep(lang, block, "row_heights", nextHeights));
-  const box = block.bbox;
-  if (Array.isArray(box) && typeof box[3] === "number")
-    steps.push(keyStep(lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
-  return steps;
-}
-function rowMove(edit, lang, block, at, to) {
-  const rows = block.table;
-  if (tearsSpan(at, to, spansFor(edit, rows)))
-    throw new Conflict("\u8FD9\u6837\u632A\u4F1A\u628A\u4E0A\u4E0B\u5408\u5E76\u7684\u683C\u62C6\u5F00\uFF0C\u6CA1\u632A\u3002\u5148\u8BA9 AI \u628A\u90A3\u4E00\u683C\u62C6\u6210\u4E0D\u5408\u5E76\u7684\uFF0C\u518D\u632A");
-  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
-  return [keyStep(lang, block, "table", moved(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []];
-}
-function rowSteps(doc, edit, adding) {
-  const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
-    const block = blockIn(doc, lang, edit.id);
-    if (block && !Array.isArray(block.table))
-      throw new Conflict(`${label4(doc.part, lang, edit.id)} \u4E0D\u662F\u8868\u683C`);
-    return block ? [{ lang, block, size: block.table.length }] : [];
-  });
-  const size = tables[0].size;
-  if (tables.some((t) => t.size !== size))
-    throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${ROW_VERB[edit.op]}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
-  const at = slot3(edit, size, adding);
-  if (edit.op === "row-move") {
-    const to = slot3(edit, size, false, "to");
-    return tables.flatMap((t) => rowMove(edit, t.lang, t.block, at, to));
-  }
-  if (!adding && size === 1)
-    throw new Conflict("\u53EA\u5269\u4E00\u884C\u4E86\u3002\u8981\u5220\u6574\u4E2A\u8868\u683C\uFF0C\u7528 delete");
-  return tables.flatMap((t) => tableSteps(edit, t.lang, t.block, at, adding));
-}
-function chartSteps(doc, edit, block) {
-  const change = edit, mine = chartIn(block);
-  if (!("chart" in block))
-    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u56FE\u8868`);
-  refuse([whyNotChart(mine, change)].filter((why) => why !== null));
-  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
-    const twin = blockIn(doc, l, edit.id), other = chartIn(twin), how = twin ? twinOf(change, mine, other) : "apart";
-    if (how === "torn")
-      throw new Conflict(`\u5757 ${edit.id} \u7684\u56FE\u8868\u5728 ${edit.lang} \u548C ${l} \u91CC\uFF0C\u7C7B\u522B\u6216\u51E0\u7EC4\u6570\u4E0D\u4E00\u6837\u591A\uFF0C\u6CA1\u6539\u3002\u5148\u8BA9 AI \u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A`);
-    if (how === "apart")
-      return [];
-    refuse([whyNotChart(other, change)].flatMap((why) => why === null ? [] : [`${l}\uFF1A${why}`]));
-    return [[l, twin, other]];
-  });
-  return [[edit.lang, block, mine], ...twins].map(([lang, b, chart]) => keyStep(lang, b, "chart", chartAfter(chart, change, lang)));
-}
-function isCell(v) {
-  return typeof v === "string" || isRaw10(v) && (Array.isArray(v.runs) || typeof v.text === "string");
-}
-function cellSteps(edit, block) {
-  const rows = block.table;
-  if (!Array.isArray(rows))
-    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u8868\u683C`);
-  const [r, c] = edit.cell;
-  const row = rows[r];
-  const cells = Array.isArray(row) ? row : isRaw10(row) && Array.isArray(row.tr) ? row.tr : null;
-  if (!cells || c >= cells.length)
-    throw new BadRequest(`\u5757 ${edit.id} \u6CA1\u6709\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`);
-  if (!isCell(edit.value))
-    throw new BadRequest('value \u8981\u5199\u4E00\u683C\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
-  const next = cells.map((x, k) => k === c ? edit.value : x);
-  return [keyStep(edit.lang, block, "table", rows.map((x, k) => k !== r ? x : Array.isArray(x) ? next : { ...x, tr: next }))];
-}
-function storeData(root, data, name, old) {
-  const comma = data.indexOf(",");
-  const bytes = comma >= 0 ? strictBase64(data.slice(comma + 1)) : null;
-  const head = data.slice(0, Math.max(comma, 0));
-  if (!head.startsWith("data:image/") || !bytes?.length)
-    throw new BadRequest("data \u8981\u5199\u56FE\u7247\u7684 data: \u7F51\u5740\uFF0C\u5982 data:image/png;base64,\u2026");
-  return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0], bytes);
-}
-function insideSrc(root, src) {
-  if (typeof src !== "string" || !src || isAbsolute4(src) || src.split(/[/\\]/).includes(".."))
-    throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
-  if (!existsSync22(join21(root, src)) || strays(root, src))
-    throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
-  return src;
-}
-function imageSrc(root, edit, old) {
-  return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
-}
-function refuse(faults) {
-  if (faults.length)
-    throw new Conflict(faults.join("\uFF1B"));
-}
-function posterSteps(root, doc, edit, block) {
-  const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
-  refuse([posterFault(onDisk(root), poster)].filter((why) => why !== null));
-  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
-    const twin = blockIn(doc, l, edit.id);
-    return twin && same5(twin.html, block.html) && same5(twin.poster, block.poster) ? [[l, twin]] : [];
-  });
-  return [[edit.lang, block], ...twins].flatMap(([lang, b]) => same5(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]);
-}
-function listsFor(doc, here) {
-  const lists = [here, ...doc.langs.filter((lang) => lang !== here)].map((lang) => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
-  const missing = lists.find(({ lang, list }) => !list && (lang === here || doc.part.kind !== "page" || isRaw10(doc.raw[lang])));
-  if (missing)
-    throw new Conflict(`${placeOf2(doc.part)} \u91CC\u6CA1\u6709 ${missing.lang} \u7684\u5757\u5217\u8868\uFF0C\u52A0\u4E0D\u4E86\u3002\u5148\u8BA9 AI \u8865\u4E0A`);
-  return lists.flatMap(({ lang, list }) => list ? [{ lang, list }] : []);
-}
-function addSteps2(root, deck, doc, edit) {
-  const lists = listsFor(doc, edit.lang);
-  const v = edit.value;
-  if (v.src !== undefined)
-    insideSrc(root, v.src);
-  const block = newBlock(root, edit.id, v, deck, lists[0].list);
-  if (block.html !== undefined)
-    refuse(blockFaults(onDisk(root), block));
-  return lists.map(({ lang, list }) => ({ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }));
-}
-function pasteSteps(root, deck, doc, edit) {
-  const lists = listsFor(doc, edit.lang), page = doc.part.kind === "page" ? doc.raw : null;
-  const pieces = piecesFor(edit.value, edit.ids, lists.map((x) => x.lang), edit.lang, page !== null);
-  const why = whyNotPaste({ root, deck, page, langs: doc.langs, versions: versionsOf(root, doc.langs) }, pieces);
-  if (why)
-    throw new Conflict(why);
-  return lists.flatMap(({ lang, list }) => {
-    const all = [...list, ...pieces[lang]];
-    return pieces[lang].map((block, k) => ({ lang, at: list.length + k, ...neighbours(all, list.length + k), new: block }));
-  });
-}
-function stepsOf(root, doc, edit, block, deck) {
-  switch (edit.op) {
-    case "text":
-      if (edit.cell)
-        return cellSteps(edit, block);
-      if (!isText2(edit.value))
-        throw new BadRequest('value \u8981\u5199\u5B57\uFF1A\u4E00\u4E32\u5B57\u3001{"runs": [\u2026]}\uFF0C\u6216\u6BB5\u7684\u5217\u8868 [\u2026]');
-      return [keyStep(edit.lang, block, textKey(block), edit.value)];
-    case "bbox": {
-      const v = edit.value;
-      if (!isFrame(v))
-        throw new BadRequest("value \u8981\u5199 [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570");
-      return frameSteps(doc, edit, block, v);
-    }
-    case "line": {
-      const v = edit.value;
-      if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n)))
-        throw new BadRequest("value \u8981\u5199\u7EBF\u7684\u4E24\u5934 [x1, y1, x2, y2]\uFF0C\u5355\u4F4D pt");
-      if (typeof block.line !== "string")
-        throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u7EBF`);
-      const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
-        const twin = blockIn(doc, l, edit.id);
-        return twin && same5(twin.line, block.line) && same5(frameOf(twin), frameOf(block)) ? [[l, twin]] : [];
-      });
-      return [[edit.lang, block], ...twins].flatMap(([lang, b]) => Object.entries(lineTo(b, v)).map(([key, value]) => keyStep(lang, b, key, value)));
-    }
-    case "fill":
-      if (edit.value !== null && (typeof edit.value !== "string" || !edit.value))
-        throw new BadRequest('value \u8981\u5199\u989C\u8272\uFF0C\u5982 "#accent1"\uFF1B\u4E0D\u586B\u8272\u5199 null');
-      if (edit.value === null && (block.fill ?? "none") === "none")
-        return [];
-      return synced(doc, edit, block, "fill", edit.value ?? "none");
-    case "set":
-      return styleSteps(doc, edit, block, deck);
-    case "image":
-      if ("html" in block)
-        return posterSteps(root, doc, edit, block);
-      if (!("image" in block))
-        throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u56FE\u7247`);
-      return pictureSteps(doc, edit, block, imageSrc(root, edit, block.image));
-    case "delete":
-      return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
-        const spot = find2(blocksOf(doc.raw, doc.part, lang), edit.id);
-        if (!spot)
-          return [];
-        return [{ lang, at: spot.k, ...neighbours(spot.list, spot.k), ...spot.in === undefined ? {} : { in: spot.in }, old: spot.list[spot.k] }];
-      });
-    case "para-add":
-    case "para-del":
-    case "para-move":
-      return paraSteps(edit, block, edit.op === "para-add");
-    case "row-add":
-    case "row-del":
-    case "row-move":
-      return rowSteps(doc, edit, edit.op === "row-add");
-    case "chart":
-      return chartSteps(doc, edit, block);
-    case "add":
-    case "paste":
-    case "layout":
-    case "transition":
-    case "rename":
-    case "layout-add":
-    case "layout-copy":
-    case "layout-del":
-    case "page-add":
-    case "page-copy":
-    case "page-del":
-    case "page-order":
-    case "page-hide":
-    case "page-show":
-    case "page-section":
-    case "for":
-    case "page-for":
-    case "notes":
-    case "look":
-    case "variant-add":
-    case "variant-use":
-    case "variant-del":
-      throw new BadRequest("\u52A0\u5757\u3001\u7248\u5F0F\u3001\u98CE\u683C\u3001\u65B9\u6848\u548C\u6574\u9875\u4E0D\u6309\u73B0\u6709\u7684\u5757\u6539");
-  }
-}
-function layoutThere(deck, name) {
-  const names = layoutsIn(deck);
-  if (typeof name === "string" && !names.includes(name))
-    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
-}
-function layoutSteps(deck, doc, edit) {
-  if (doc.part.kind !== "page")
-    throw new BadRequest(`\u6362\u7248\u5F0F\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
-  const v = edit.value;
-  if (v !== null && (typeof v !== "string" || !v))
-    throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF1B\u4E0D\u7528\u7248\u5F0F\u5199 null");
-  if (v !== null)
-    layoutThere(deck, v);
-  const old = doc.raw.layout ?? null;
-  if (same5(old, v))
-    return [];
-  return [turnStep("", doc.raw, "layout", v ?? undefined)];
-}
-function transitionSteps(doc, edit) {
-  if (doc.part.kind !== "page")
-    throw new BadRequest(`\u6539\u5207\u6362\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
-  const v = edit.value;
-  if (v !== null && !isTransition(v))
-    throw new BadRequest(`value \u8981\u5199\u5207\u6362\u7684\u540D\u5B57\uFF1A${Object.keys(TRANSITION_NAMES).join("\u3001")}\uFF1B\u8DDF\u6574\u4EFD\u7A3F\u5199 null`);
-  if (same5(doc.raw.transition ?? null, v))
-    return [];
-  return [turnStep("", doc.raw, "transition", v ?? undefined)];
-}
-var lookNamed = (name) => LOOKS.find((look) => look.name === name);
-function lookSteps(doc, edit) {
-  const { theme, styles } = dressedIn(doc.raw, lookNamed(edit.value)), was = isRaw10(doc.raw.theme) ? doc.raw.theme : {};
-  const worn = { theme: { ...was, colors: { ...isRaw10(was.colors) ? was.colors : {}, ...theme.colors } }, styles: { ...isRaw10(doc.raw.styles) ? doc.raw.styles : {}, ...styles } };
-  return Object.entries(worn).flatMap(([key, value]) => same5(doc.raw[key] ?? {}, value) ? [] : [keyStep("", doc.raw, key, value)]);
-}
-function hideSteps(doc, e) {
-  const on = e.op === "page-hide";
-  if (doc.part.kind !== "page")
-    throw new BadRequest(`\u9690\u85CF\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
-  if (doc.raw.hidden === true === on)
-    return [];
-  return [turnStep("", doc.raw, "hidden", on ? true : undefined)];
-}
-function sectionSteps(doc, e) {
-  if (doc.part.kind !== "page")
-    throw new BadRequest(`\u6539\u8282\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
-  if (e.value !== null && typeof e.value !== "string")
-    throw new BadRequest("value \u8981\u5199\u8282\u7684\u540D\u5B57\uFF1B\u5220\u6389\u8FD9\u4E00\u8282\u5199 null\uFF0C\u9875\u90FD\u7559\u7740");
-  const name = sectionName(e.value);
-  if (e.value !== null && name === null)
-    throw new Conflict("\u8282\u7684\u540D\u5B57\u662F\u7A7A\u7684\uFF0C\u5199\u4E00\u4E2A\u540D\u5B57");
-  return same5(doc.raw.section ?? null, name) ? [] : [turnStep("", doc.raw, "section", name ?? undefined)];
-}
-function versionsOf(root, langs) {
-  return versionList(configOf(root, langs).versions);
-}
-function forStep(lang, node, who) {
-  return same5(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
-}
-function markSteps(root, doc, e) {
-  const versions = versionsOf(root, doc.langs), who = e.value;
-  if (doc.part.kind !== "page")
-    throw new Conflict("\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837");
-  if (who?.some((a) => !audiences(versions).includes(a)))
-    throw new Conflict("\u4E0D\u8BA4\u8BC6\u8FD9\u4E00\u7C7B\u4EBA\uFF0C\u6309 deck.json \u91CC\u7684\u7248\u672C\u5199");
-  const why = whyNotFor({ page: doc.raw, langs: doc.langs, id: e.op === "for" ? e.id : null, who, versions, place: `${pageOf(doc.file)} \u8FD9\u4E00\u9875`, langName });
-  if (why)
-    throw new Conflict(why);
-  if (e.op === "page-for")
-    return forStep("", doc.raw, who);
-  return [e.lang, ...doc.langs.filter((l) => l !== e.lang)].flatMap((lang) => {
-    const block = blockIn(doc, lang, e.id);
-    return block ? forStep(lang, block, who) : [];
-  });
-}
-var notesIn2 = (raw, lang) => isRaw10(raw[lang]) && Array.isArray(raw[lang].notes) ? raw[lang].notes : [];
-function noteSteps(root, doc, e) {
-  const side = doc.raw[e.lang], next = e.value;
-  if (!isRaw10(side))
-    throw new Conflict(`${doc.file} \u6CA1\u6709${langName(e.lang)}\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
-  const now = notesIn2(doc.raw, e.lang), was = new Set(now.flatMap((n) => readersOf(n.for) ?? [])), versions = versionsOf(root, doc.langs), known = noteAudiences(versions);
-  const lost = next.flatMap((n) => readersOf(n.for) ?? []).find((a) => !was.has(a) && !known.includes(a));
-  if (lost !== undefined)
-    throw new Conflict(`\u6CA1\u6709\u54EA\u4E2A\u7248\u672C\u5E26\u7740\u53EA\u7ED9${readerNames(versions, [lost])}\u770B\u7684\u8BB2\u7A3F\uFF0C\u6807\u4E86\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`);
-  if (same5(now, next))
-    return [];
-  return [turnStep(e.lang, side, "notes", next.length ? next : undefined)];
-}
-function allThere(doc) {
-  const missing = doc.raw.hidden === true ? undefined : doc.langs.find((l) => !isRaw10(doc.raw[l]));
-  if (missing !== undefined)
-    throw new Conflict(`\u8FD9\u4E00\u9875\u6CA1\u6709${langName(missing)}\uFF0C\u53D6\u6D88\u9690\u85CF\u4EE5\u540E\u6574\u4EFD\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
-}
-var pageRaw = (root, file) => parseRaw(readFileSync28(join21(root, file), "utf8"), file);
-function rawIn2(root, file) {
-  try {
-    return pageRaw(root, file);
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return null;
-  }
-}
-function turned5(list, e, deck, used) {
-  const at = (file) => {
-    if (!list.includes(file))
-      throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
-    return list.indexOf(file);
-  };
-  const files = list.map((file) => ({ file }));
-  if (e.op === "page-del")
-    return files.toSpliced(at(e.file), 1);
-  if (e.op === "page-order") {
-    const want = e.value, held = [...list].sort();
-    if (!same5([...want].sort(), held) || !e.moved.every((f) => list.includes(f)))
-      throw new BadRequest("value \u8981\u5199\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF0Cmoved \u5199\u632A\u4E86\u54EA\u51E0\u9875");
-    return want.map((file) => ({ file }));
-  }
-  const name = pageName(e.file);
-  if (list.some((f) => pageName(f) === name) || used().includes(name))
-    throw new Conflict(`\u65B0\u9875\u7684\u540D\u5B57 ${name} \u5DF2\u7ECF\u7528\u8FC7\u4E86\uFF0C\u6362\u4E00\u4E2A\u540D\u5B57`);
-  if (e.op === "page-add")
-    layoutThere(deck, e.value);
-  else
-    at(e.of);
-  return files.toSpliced(at(e.after ?? e.of) + 1, 0, { file: e.file, text: "", like: e.of ?? null });
-}
-function refile(history, moves) {
-  for (const c of [...history.applied, ...history.undone])
-    c.file = moves[c.file] ?? c.file;
-}
-function putPages(root, shown, history, list, files) {
-  const wrote = writePages(root, list, files);
-  refile(history, wrote.moves);
-  return wrote;
-}
-function whyNotDelete(root) {
-  const why = whyUnavailable(root);
-  return why && `\u6CA1\u5220\uFF1A${why}\u3002\u5220\u6389\u7684\u9875\u8981\u9760\u5B58\u6863\u627E\u56DE\uFF0C\u73B0\u5728\u5148\u7528\u9690\u85CF`;
-}
-var turnsOf = (list, e, after, rawOf) => remarked(list.map((file) => ({ file, section: sectionName(rawOf(file).section) })), after.map((p) => p.file), { moved: e.moved, under: e.under });
-function mark(doc, section) {
-  const step = turnStep("", doc.raw, "section", section ?? undefined);
-  apply(doc, PAGE2, [step], true, () => doc.file);
-  return { page: pageOf(doc.file), block: PAGE2, step };
-}
-var unmarked = ({ section: _, ...raw }) => raw;
-function listEdit(root, e, was, history, shown) {
-  const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some((c) => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
-  if (unkept)
-    throw new Conflict(unkept);
-  const list = turned5(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
-  const source = e.op === "page-del" || e.op === "page-copy" ? load4(root, { file: e.of ?? e.file }, shown) : null;
-  if (source && source.rev !== e.rev)
-    throw new Conflict(`${source.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1${e.op === "page-del" ? "\u5220" : "\u590D\u5236"}\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, source.rev);
-  const kit = e.op === "page-add" ? e.kit : undefined, photo = photoFor(root, kit), sample = SAMPLES.find((s) => s.name === kit)?.title.zh;
-  const body = source && e.op === "page-copy" && "section" in source.raw ? patchForge(source.text, unmarked(source.raw)) : source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value, kit, photo?.src)) : undefined);
-  const made = list.find((p) => p.text !== undefined);
-  if (made)
-    made.text = body;
-  const raws = new Map(before.map((f) => [f, pageRaw(root, f)]));
-  leftOver(root, langs, list.map((p) => p === made ? parseRaw(body, p.file) : raws.get(p.file)));
-  const turns = turnsOf(before, e, list, (f) => raws.get(f));
-  if (e.op === "page-order" && !turns.size && same5(list.map((p) => p.file), before))
-    return done(e.file, "", null, history);
-  const marks = [], cuts = [], seen = [], beside = [];
-  for (const [at, section] of turns) {
-    const doc = load4(root, { file: at }, shown);
-    marks.push(mark(doc, section));
-    for (const d of [doc, ...aligned(root, [doc], shown)]) {
-      const text = patchForge(d.text, d.raw), rev = store(root, d, shown, text);
-      cuts.push(cutIn(d.key, d.text, text));
-      if (e.revs?.[d.file] === d.rev)
-        seen.push([d.file, rev]);
-      if (d !== doc)
-        beside.push(d.file);
-    }
-  }
-  const variants = source && bodiesOf(root, pageName(source.file));
-  if (variants && e.op === "page-copy")
-    for (const [n, text] of Object.entries(variants.bodies))
-      variants.bodies[n] = patchForge(text, unmarked(parseRaw(text, variantFile(pageName(source.file), Number(n)))));
-  const wrote = putPages(root, shown, history, list), now = (at) => wrote.moves[at] ?? at, file = now(e.file);
-  if (variants)
-    beside.push(...(e.op === "page-del" ? dropBodies : (r, page) => putBodies(r, page, variants))(root, pageName(file)));
-  const last = history.applied.at(-1), names = e.moved?.map(pageName);
-  const into = last && !marks.length && !last.pages?.marks && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same5(last.pages.moved, names) ? last : null;
-  const section = e.op === "page-order" ? movedWhole(before.map((f) => ({ file: f, section: sectionName(raws.get(f).section) })), e.moved) : null;
-  const pages = { before: into?.pages.before ?? before, after: wrote.pages, ...body === undefined ? {} : { body }, ...e.of === undefined ? {} : { of: pageName(e.of) }, ...sample === undefined ? {} : { sample }, ...photo?.made ? { photo: photo.src } : {}, ...names ? { moved: names } : {}, ...section === null ? {} : { section }, ...marks.length ? { marks } : {}, ...variants ? { variants } : {} };
-  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file, lang: "", block: PAGE2, steps: [], ...cuts.length ? { cuts } : {}, pages };
-  remember2(root, was, history, change, into, !into || !same5(pages.before, pages.after));
-  return { ...done(file, made ? shown.keep(file, body) : "", change, history), files: [...made ? [file] : [], ...[...turns.keys()].map(now), ...beside], revs: Object.fromEntries(seen.map(([at, rev]) => [now(at), rev])), ...photo === undefined ? {} : { made: [photo.src] }, ...wrote };
-}
-function newName(v) {
-  if (typeof v !== "string")
-    throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u65B0\u540D\u5B57");
-  if (!v.trim())
-    throw new Conflict("\u7248\u5F0F\u7684\u65B0\u540D\u5B57\u662F\u7A7A\u7684\uFF0C\u5199\u4E00\u4E2A\u540D\u5B57");
-  return v.trim();
-}
-function fromFor(deck, was) {
-  const layer = isRaw10(deck.raw.layouts) ? deck.raw.layouts[was] : undefined;
-  return isRaw10(layer) && layer.from === undefined && deck.raw.imported !== undefined ? was : undefined;
-}
-function pagesOf(root, shown) {
-  return [...pagesNow(root).map((file) => load4(root, { file }, shown)), ...variantFiles(root).flatMap((file) => readable(root, file, shown))];
-}
-function layoutMap(deck) {
-  return isRaw10(deck.raw.layouts) ? deck.raw.layouts : {};
-}
-function layoutHere(deck, name, verb) {
-  const names = layoutsIn(deck.raw);
-  if (!names.includes(name))
-    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u4E86\uFF0C${verb ? `${verb}\u4E0D\u4E86` : "\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539"}\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
-  return layoutMap(deck)[name];
-}
-function nameFree(deck, name, verb) {
-  if (layoutsIn(deck.raw).includes(name))
-    throw new Conflict(`\u5DF2\u7ECF\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u4E86\uFF0C${verb ? `${verb}\u4E0D\u4E86\u3002\u5148\u628A\u90A3\u4E2A\u7248\u5F0F\u6539\u4E2A\u540D` : "\u6362\u4E00\u4E2A\u540D\u5B57"}`);
-}
-function unused(docs, name, verb) {
-  const pages = docs.filter((d) => !variantIn(d.file));
-  const used = pages.flatMap((p, k) => p.raw.layout === name ? [k + 1] : []);
-  if (used.length)
-    throw new Conflict(`\u7B2C ${used.join("\u3001")} \u9875\u5728\u7528\u300C${name}\u300D\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u7ED9${used.length > 1 ? "\u5B83\u4EEC" : "\u5B83"}\u6362\u7248\u5F0F`);
-  const aside = docs.filter((d) => variantIn(d.file) && d.raw.layout === name).map((d) => partName(d.part));
-  if (aside.length)
-    throw new Conflict(`${aside.join("\u3001")}\u5728\u7528\u300C${name}\u300D\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u7ED9${aside.length > 1 ? "\u5B83\u4EEC" : "\u5B83"}\u6362\u7248\u5F0F\uFF0C\u6216\u8005\u5220\u6389`);
-}
-function idsIn(layer) {
-  return isRaw10(layer) ? Object.values(layer).flatMap((list) => Array.isArray(list) ? walk3(list).flatMap((b) => typeof b.id === "string" ? [b.id] : []) : []) : [];
-}
-function idsFree(deck, name, body, verb) {
-  const mine = idsIn(body);
-  for (const [where, layer] of [["\u6BCD\u7248", deck.raw.master], ...Object.entries(layoutMap(deck)).map(([other, l]) => [`\u7248\u5F0F\u300C${other}\u300D`, l])]) {
-    const taken = new Set(idsIn(layer)), twin = mine.find((id) => taken.has(id));
-    if (twin !== undefined)
-      throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u91CC\u7684\u5757 ${twin} \u548C${where}\u91CC\u7684\u91CD\u540D\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u90A3\u4E00\u5757\u7684 id \u6539\u6389`);
-  }
-}
-function renewed(body, taken) {
-  const made = new Map;
-  const rename = (id) => {
-    if (made.has(id))
-      return made.get(id);
-    let n = 2;
-    while (taken.has(`${id}_${n}`))
-      n++;
-    taken.add(`${id}_${n}`);
-    made.set(id, `${id}_${n}`);
-    return made.get(id);
-  };
-  const block = (b) => isRaw10(b) ? { ...b, ...typeof b.id === "string" ? { id: rename(b.id) } : {}, ...Array.isArray(b.group) ? { group: b.group.map(block) } : {} } : b;
-  return Object.fromEntries(Object.entries(structuredClone(body)).map(([k, v]) => [k, Array.isArray(v) ? v.map(block) : v]));
-}
-function putSheet(deck, name, sheet) {
-  const entries = Object.entries(layoutMap(deck)), at = (other) => entries.findIndex(([n]) => n === other);
-  const slot = at(sheet.next) >= 0 ? at(sheet.next) : at(sheet.prev) >= 0 ? at(sheet.prev) + 1 : sheet.prev === null ? 0 : entries.length;
-  entries.splice(slot, 0, [name, structuredClone(sheet.body)]);
-  deck.raw.layouts = Object.fromEntries(entries);
-}
-function pullSheet(deck, name, first) {
-  const { [name]: _, ...rest } = layoutMap(deck);
-  if (first && !Object.keys(rest).length)
-    delete deck.raw.layouts;
-  else
-    deck.raw.layouts = rest;
-}
-function shiftSheet(deck, name, sheet, present) {
-  if (present)
-    putSheet(deck, name, sheet);
-  else
-    pullSheet(deck, name, sheet.first === true);
-}
-function sheetFor(deck, pages, e) {
-  const names = layoutsIn(deck.raw), near = (k) => names[k] ?? null;
-  if (e.op === "layout-del") {
-    const body = layoutHere(deck, e.layout, null), at = names.indexOf(e.layout);
-    unused(pages, e.layout, "\u5220");
-    return { name: e.layout, sheet: { body, prev: near(at - 1), next: near(at + 1) } };
-  }
-  const name = newName(e.value);
-  const source = e.op === "layout-copy" ? layoutHere(deck, e.layout, null) : null;
-  nameFree(deck, name, null);
-  const at = e.layout !== undefined && names.includes(e.layout) ? names.indexOf(e.layout) : names.length - 1;
-  const place = { prev: near(at), next: near(at + 1), ...deck.raw.layouts === undefined ? { first: true } : {} };
-  if (!source)
-    return { name, sheet: { body: { ...deck.raw.imported === undefined ? {} : { from: null }, ...Object.fromEntries(deck.langs.map((l) => [l, []])) }, ...place } };
-  const taken = new Set([deck.raw.master, ...Object.values(layoutMap(deck)), ...pages.flatMap((p) => p.langs.map((l) => ({ [l]: blocksOf(p.raw, p.part, l) })))].flatMap(idsIn));
-  const from = fromFor(deck, e.layout), body = renewed(source, taken);
-  return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout } };
-}
-function sheetEdit(root, e, was, doc, seen, history, shown) {
-  if (e.op === "layout-del" && seen !== doc && !same5(layoutMap(seen)[e.layout], layoutHere(doc, e.layout, null)))
-    throw new Conflict(`\u7248\u5F0F\u300C${e.layout}\u300D\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5220\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-  const { name, sheet } = sheetFor(doc, pagesOf(root, shown), e), present = e.op !== "layout-del";
-  shiftSheet(doc, name, sheet, present);
-  if (seen !== doc)
-    shiftSheet(seen, name, sheet, present);
-  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: DECK_FILE, layout: name, lang: "", block: PAGE2, steps: [], sheet: { ...sheet, cut: cutOf2(doc.text, text) } };
-  remember2(root, was, history, change, null);
-  return { ...done(e.file, seen === doc ? rev : shown.keep(DECK_FILE, patchForge(seen.text, seen.raw)), change, history), files: [DECK_FILE] };
-}
-function rewindSheet(deck, pages, c, forward, verb) {
-  const { layout: name, sheet } = c, present = c.op !== "layout-del" === forward;
-  if (present) {
-    nameFree(deck, name, verb);
-    idsFree(deck, name, sheet.body, verb);
-  } else {
-    const now = layoutHere(deck, name, verb);
-    unused(pages, name, verb);
-    if (!same5(now, sheet.body))
-      throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  }
-  shiftSheet(deck, name, sheet, present);
-}
-function renameIn(docs, was, now, from, forward, verb) {
-  const [deck, ...pages] = docs;
-  const layouts = layoutMap(deck);
-  const names = Object.keys(layouts);
-  layoutHere(deck, was, verb);
-  nameFree(deck, now, verb);
-  const layer = layouts[was];
-  if (isRaw10(layer) && from !== undefined && forward && layer.from === undefined)
-    putAfter(layer, null, "from", from);
-  if (isRaw10(layer) && from !== undefined && !forward && same5(layer.from, from))
-    delete layer.from;
-  deck.raw.layouts = Object.fromEntries(names.map((name) => name === was ? [now, layer] : [name, layouts[name]]));
-  const moved = pages.filter((p) => p.raw.layout === was);
-  for (const p of moved)
-    p.raw.layout = now;
-  return [deck, ...moved];
-}
-var isBorn = (c) => c.op === "layout-add" || c.op === "layout-copy";
-function relabelled(c, to, near = to) {
-  if (c.op === "rename")
-    return c;
-  const out = structuredClone(c), swap = (step) => {
-    for (const k of ["old", "new"])
-      if (typeof step[k] === "string")
-        step[k] = to(step[k]);
-  };
-  if (out.layout !== undefined && c.op !== "layout-del")
-    out.layout = to(out.layout);
-  const body = out.pages?.body, used = body === undefined ? undefined : layoutIn(body);
-  if (typeof used === "string" && to(used) !== used)
-    out.pages.body = patchForge(body, { ...JSON.parse(body), layout: to(used) });
-  const redressed = (text) => {
-    const worn = layoutIn(text);
-    return typeof worn === "string" && to(worn) !== worn ? patchForge(text, { ...JSON.parse(text), layout: to(worn) }) : text;
-  };
-  if (out.variants?.body !== undefined)
-    out.variants.body = redressed(out.variants.body);
-  for (const bodies of [out.pages?.variants?.bodies ?? {}, ...(patchIn2(out)?.variants ?? []).flatMap((v) => [v.old, v.new])])
-    for (const [n, text] of Object.entries(bodies))
-      bodies[n] = redressed(text);
-  if (c.op === "layout")
-    out.steps.forEach(swap);
-  for (const t of patchIn2(out)?.touches ?? []) {
-    if (t.layout !== undefined)
-      t.layout = to(t.layout);
-    if (t.block === PAGE2 && t.step.key === "layout")
-      swap(t.step);
-  }
-  if (out.sheet) {
-    for (const k of ["prev", "next", "of"])
-      if (typeof out.sheet[k] === "string")
-        out.sheet[k] = near(out.sheet[k]);
-  }
-  return out;
-}
-var turnsLayout = (c) => c.op === "rename" || c.op === "layout-del";
-function fate(name, turns) {
-  let turned = false;
-  for (const c of turns) {
-    if (c.op === "layout-del" && c.layout === name)
-      return { name, turned: true, dead: true };
-    if (c.op !== "rename" || c.rename.was !== name)
-      continue;
-    [name, turned] = [c.layout, true];
-  }
-  return { name, turned, dead: false };
-}
-function today(c, turns) {
-  if (!turns.length)
-    return { change: c, lost: [] };
-  if (c.op === "rename")
-    return { change: c, lost: fate(c.layout, turns).turned ? [c.layout] : [] };
-  const lost = [], change = relabelled(c, (name) => {
-    const now = fate(name, turns);
-    if (now.dead)
-      lost.push(now.name);
-    return now.name;
-  }, (name) => fate(name, turns).name);
-  return { change, lost };
-}
-function allToday(changes) {
-  const turns = [];
-  return changes.toReversed().map((c) => {
-    const now = today(c, turns);
-    if (turnsLayout(c))
-      turns.unshift(c);
-    return now;
-  }).reverse();
-}
-function stolen(deck, lost) {
-  return lost.find((name) => layoutsIn(deck).includes(name));
-}
-function takeOut(changes, at) {
-  const c = changes[at], later = changes.slice(at + 1);
-  const rest = c.op === "rename" ? later.map((x) => relabelled(x, (name) => name === c.layout ? c.rename.was : name)) : later;
-  return { ...today(c, later.filter(turnsLayout)), rest: [...changes.slice(0, at), ...rest] };
-}
-function namedAtTheTime(list, ahead) {
-  const out = [...list];
-  for (const [k, r] of [...out.entries()].reverse()) {
-    if (!r.rename)
-      continue;
-    const [have, was] = ahead ? [r.rename.was, r.layout] : [r.layout, r.rename.was];
-    for (let j = k - 1;j >= 0; j--) {
-      const c = out[j], own = c.layout === have;
-      if (own && ahead && isBorn(c))
-        break;
-      out[j] = relabelled(c, (name) => name === have ? was : name);
-      if (own && ahead && c.op === "layout-del")
-        out[j].layout = was;
-      if (own && (ahead ? c.op === "layout-del" : isBorn(c)))
-        break;
-    }
-  }
-  return out;
-}
-function renameEdit(root, e, flaws, doc, seen, history, shown) {
-  const was = e.layout, now = newName(e.value);
-  if (was === now)
-    return done(e.file, seen.rev, null, history);
-  const from = fromFor(doc, was);
-  const changed = renameIn([doc, ...pagesOf(root, shown)], was, now, from, true, null);
-  const seenDeck = seen === doc ? null : renameIn([{ ...seen, raw: structuredClone(seen.raw) }], was, now, from, true, null)[0];
-  const texts = changed.map((d) => patchForge(d.text, d.raw)), cuts = changed.map((d, k) => cutIn(d.key, d.text, texts[k]));
-  const stored = new Map(changed.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
-  const rev = seenDeck ? shown.keep(DECK_FILE, patchForge(seenDeck.text, seenDeck.raw)) : stored.get(DECK_FILE);
-  const revs = Object.fromEntries([[DECK_FILE, rev], ...changed.slice(1).filter((p) => e.revs?.[p.file] === p.rev).map((p) => [p.file, stored.get(p.file)])]);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: "rename", file: DECK_FILE, layout: now, lang: "", block: PAGE2, steps: [], cuts, rename: { was, ...from === undefined ? {} : { from } } };
-  remember2(root, flaws, history, change, null);
-  return { ...done(e.file, rev, change, history), files: [...stored.keys()], revs };
-}
-var isCount = (v) => typeof v === "number" && Number.isInteger(v) && v > 0;
-var isFiles = (v) => Array.isArray(v) && v.every((f) => typeof f === "string" && f !== DECK_FILE && isSource(f));
-function checkPageOp(body, listed) {
-  if (!isFiles([body.file]))
-    throw new BadRequest("\u6574\u9875\u7684\u64CD\u4F5C\uFF0Cfile \u8981\u5199 pages/\u67D0\u9875.forge");
-  if (VARIED2.includes(body.op) && (variantIn(body.file) || !(isCount(body.n) || body.op === "variant-add" && body.n === undefined)))
-    throw new BadRequest("\u65B9\u6848\u7684\u64CD\u4F5C\uFF0Cfile \u8981\u5199\u9875\u9762\u6587\u4EF6\uFF1Bn \u8981\u5199\u65B9\u6848\u51E0\uFF0C\u52A0\u65B9\u6848\u65F6\u5199\u7167\u54EA\u4E00\u4E2A\u52A0\uFF0C\u4E0D\u5199\u5C31\u7167\u6B63\u5728\u7528\u7684");
-  if (listed && !isFiles(body.pages))
-    throw new BadRequest("pages \u8981\u5199\u73B0\u5728\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u5217\u8868\uFF0C\u6309\u987A\u5E8F");
-  if (body.op === "page-add" && (!isFiles([body.after]) || !(body.value === null || typeof body.value === "string" && body.value)))
-    throw new BadRequest("\u65B0\u5EFA\u9875\u8981\u5199 after\uFF1A\u653E\u5728\u54EA\u4E00\u9875\u540E\u9762\uFF1Bvalue\uFF1A\u7248\u5F0F\u7684\u540D\u5B57\uFF0C\u4E0D\u7528\u7248\u5F0F\u5199 null");
-  if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some((s) => s.name === body.kit))
-    throw new BadRequest(`kit \u8981\u5199\u6837\u9875\u7684\u540D\u5B57\uFF0C\u4E0D\u7167\u6837\u9875\u5C31\u4E0D\u5199\u3002\u6709 ${SAMPLES.map((s) => s.name).join("\u3001")}`);
-  if (body.op === "page-copy" && !(isFiles([body.of]) && (body.after === undefined || isFiles([body.after]))))
-    throw new BadRequest("\u590D\u5236\u9875\u8981\u5199 of\uFF1A\u590D\u5236\u54EA\u4E00\u9875\uFF1Bafter\uFF1A\u653E\u5728\u54EA\u4E00\u9875\u540E\u9762");
-  if (body.added !== undefined && !(body.op === "page-del" && typeof body.added === "string" && body.added))
-    throw new BadRequest("added \u53EA\u5728\u5220\u9875\u65F6\u5199\uFF0C\u5199\u52A0\u8FD9\u4E00\u9875\u7684\u90A3\u6761\u6539\u52A8\u7684\u7F16\u53F7");
-  if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && body.moved.length && (body.under === undefined || isFiles([body.under]))))
-    throw new BadRequest("\u8C03\u987A\u5E8F\u8981\u5199 value\uFF1A\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF1Bmoved\uFF1A\u632A\u4E86\u54EA\u51E0\u9875\uFF1Bunder\uFF1A\u632A\u5230\u54EA\u4E00\u8282\u7684\u6700\u524D\u9762\uFF0C\u5199\u90A3\u4E00\u8282\u91CC\u7684\u4E00\u9875\uFF0C\u4E0D\u662F\u5C31\u4E0D\u5199");
-}
-function parseEdit(body) {
-  if (!isRaw10(body))
-    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
-  if (!OPS.includes(body.op))
-    throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
-  const paged = PAGED.includes(body.op), listed = LISTS2.includes(body.op);
-  for (const k of body.op === "page-add" || body.op === "page-order" || VARIED2.includes(body.op) ? ["file"] : paged ? ["file", "rev"] : body.op === "add" || body.op === "paste" || body.op === "notes" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"])
-    if (typeof body[k] !== "string" || !body[k])
-      throw new BadRequest(`\u8981\u5199 ${k}`);
-  if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE))
-    throw new BadRequest(`layout \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF0C\u53EA\u5728 file \u662F ${DECK_FILE} \u65F6\u5199`);
-  if (SHEETS.includes(body.op) && body.file !== DECK_FILE)
-    throw new BadRequest(`\u65B0\u5EFA\u3001\u590D\u5236\u3001\u5220\u9664\u7248\u5F0F\u8981\u5199 file: ${DECK_FILE}`);
-  if ((body.op === "layout-copy" || body.op === "layout-del") && body.layout === undefined)
-    throw new BadRequest("\u8981\u5199 layout\uFF1A\u590D\u5236\u6216\u5220\u9664\u54EA\u4E2A\u7248\u5F0F");
-  if (listed || VARIED2.includes(body.op) || COUNTED.includes(body.op) || body.op === "notes")
-    checkPageOp(body, listed);
-  for (const [ops, want] of [[MARKS, READERS2], [["notes"], NOTE_LIST]]) {
-    const fault = ops.some((op) => op === body.op) ? want.fault(body.value) : null;
-    if (fault)
-      throw new BadRequest(`value ${fault.at}${fault.says}`);
-  }
-  if (body.op === "look" && (body.file !== DECK_FILE || body.layout !== undefined || !lookNamed(body.value)))
-    throw new BadRequest(`\u6362\u98CE\u683C\u8981\u5199 file: ${DECK_FILE}\uFF1Bvalue \u8981\u5199\u98CE\u683C\u7684\u540D\u5B57\uFF0C\u6709 ${LOOKS.map((l) => l.name).join("\u3001")}`);
-  if (body.op === "rename" && body.layout === undefined)
-    throw new BadRequest(`\u6539\u7248\u5F0F\u7684\u540D\u5B57\u8981\u5199 file: ${DECK_FILE} \u548C layout: \u73B0\u5728\u7684\u540D\u5B57`);
-  if (body.revs !== undefined && !(isRaw10(body.revs) && Object.values(body.revs).every((r) => typeof r === "string")))
-    throw new BadRequest('revs \u8981\u5199\u6210 {"\u6587\u4EF6": "\u7248\u672C"}');
-  if (body.by !== undefined && typeof body.by !== "string")
-    throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
-  if (body.join !== undefined && typeof body.join !== "string")
-    throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
-  for (const [k, ops] of [["batch", ["text", "notes"]], ["what", ["text", "notes", "paste"]]])
-    if (body[k] !== undefined && !(ops.some((op) => op === body.op) && typeof body[k] === "string" && body[k]))
-      throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F ${ops.join("\u3001")} \u65F6\u5199`);
-  const cell = body.cell;
-  if (cell !== undefined && body.op !== "chart" && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
-    throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
-  if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined)
-    throw new BadRequest("\u632A\u7684\u65F6\u5019\u8981\u5199 to\uFF1A\u632A\u5230\u7B2C\u51E0\u4E2A\uFF0C\u4ECE 0 \u6570");
-  if (body.op === "set") {
-    const field = typeof body.key === "string" && Object.hasOwn(STYLES2, body.key) ? STYLES2[body.key] : null;
-    if (!field)
-      throw new BadRequest(`key \u53EA\u80FD\u662F ${Object.keys(STYLES2).join("\u3001")}`);
-    const fault = field.value.fault(body.value);
-    if (fault)
-      throw new BadRequest(`value ${fault.says}`);
-  }
-  if (body.op === "chart") {
-    const fault = malformed(body);
-    if (fault)
-      throw new BadRequest(fault);
-  }
-  if (body.op === "add") {
-    const fault = NEW.fault(body.value);
-    if (fault)
-      throw new BadRequest(`value ${fault.at}${fault.says}`);
-    if (body.id !== undefined && (typeof body.id !== "string" || !body.id))
-      throw new BadRequest("id \u8981\u5199\u6210\u6587\u5B57\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77");
-  }
-  if (body.op === "paste") {
-    const fault = PASTED.fault(body.value);
-    if (fault)
-      throw new BadRequest(`value ${fault.at}${fault.says}`);
-    const { ids } = body, count = slotsOf(body.value).size;
-    if (ids !== undefined && !(Array.isArray(ids) && ids.length === count && new Set(ids).size === count && ids.every((id) => typeof id === "string" && id)))
-      throw new BadRequest(`ids \u8981\u5199 ${count} \u4E2A\u4E0D\u91CD\u7684 id\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77`);
-  }
-  return { ...body, ...paged ? { lang: "", id: PAGE2 } : body.op === "notes" ? { id: PAGE2 } : {}, by: body.by ?? "" };
-}
-function pagePart(op, lang) {
-  if (HIDES.includes(op))
-    return { name: "\u9690\u85CF", read: (raw) => raw.hidden };
-  if (op === "page-section")
-    return { name: "\u8282", read: (raw) => raw.section };
-  if (op === "transition")
-    return { name: "\u5207\u6362", read: (raw) => raw.transition };
-  if (op === "page-for")
-    return { name: "\u300C\u7ED9\u8C01\u770B\u300D", read: (raw) => raw.for };
-  if (op === "notes")
-    return { name: "\u8BB2\u7A3F", read: (raw) => notesIn2(raw, lang) };
-  if (op === "look")
-    return { name: "\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F", read: (raw) => [raw.theme ?? null, raw.styles ?? null] };
-  return { name: "\u7248\u5F0F", read: (raw) => raw.layout };
-}
-function seenDoc(doc, edit, shown) {
-  if (edit.rev === doc.rev)
-    return doc;
-  const then = shown.text(doc.file, edit.rev);
-  if (then === undefined)
-    throw new Conflict(`${doc.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u9875\u9762\u4E0A\u7684\u8FD8\u662F\u65E7\u7684\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-  const seen = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
-  if (edit.id === PAGE2) {
-    const part = pagePart(edit.op, edit.lang);
-    if (!same5(part.read(seen.raw), part.read(doc.raw)))
-      throw new Conflict(`${doc.file} \u7684${part.name}\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-    return seen;
-  }
-  for (const id of edit.ids ?? [edit.id]) {
-    const moved = doc.langs.filter((l) => !same5(blockIn(seen, l, id), blockIn(doc, l, id)));
-    if (moved.length)
-      throw new Conflict(`${label4(doc.part, moved.join("\u3001"), id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-  }
-  return seen;
-}
-var bothWays = (history) => [...history.applied, ...history.undone];
-function readHistory(root) {
-  const path = join21(root, HISTORY);
-  return atHome(pagesNow(root), historyIn(existsSync22(path) ? readFileSync28(path, "utf8") : undefined));
-}
-function atHome(here, history) {
-  for (const c of [...history.applied, ...history.undone])
-    if (!variantIn(c.file))
-      c.file = movedPages([c.file], here)[c.file] ?? c.file;
-  return history;
-}
-function historyIn(text) {
-  if (text === undefined)
-    return { layoutNames: AT_THE_TIME, applied: [], undone: [] };
-  const data = parseRaw(text, HISTORY), { applied, undone } = data;
-  if (!Array.isArray(applied) || !Array.isArray(undone))
-    throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210 {"applied": [\u2026], "undone": [\u2026]}`);
-  const history = { ...data, layoutNames: AT_THE_TIME, applied: changesIn(applied, "applied", "\u64A4\u9500"), undone: changesIn(undone, "undone", "\u91CD\u505A") };
-  return data.layoutNames === AT_THE_TIME ? history : { ...history, applied: namedAtTheTime(history.applied, false), undone: namedAtTheTime(history.undone, true) };
-}
-function changesIn(entries, where, verb) {
-  return entries.map((entry, k) => {
-    if (CHANGE.fits(entry))
-      return entry;
-    const { at, says } = CHANGE.fault(entry);
-    throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF1A${where} \u91CC\u7B2C ${k + 1} \u6761${at}${says}\u3002\u628A\u8FD9\u4E00\u6761\u6539\u597D\u518D\u8BD5\uFF1B\u6539\u4E0D\u597D\u5C31\u5220\u6389\u8FD9\u4E00\u6761\uFF0C\u90A3\u5904\u6539\u52A8\u4EE5\u540E\u4E0D\u80FD${verb}\uFF0C\u7A3F\u5B50\u4E0D\u53D8`);
-  });
-}
-function remember2(root, was, history, change, into, wanted = true) {
-  const { flaws } = flawsTurned(new Set(into?.flaws).symmetricDifference(was), flawsOf(stateNow(root)));
-  if (flaws)
-    change.flaws = flaws;
-  if (into)
-    history.applied.pop();
-  if (wanted)
-    history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
-}
-function writeHistory(root, history) {
-  keepIn(root, [HISTORY, NOTES2]);
-  mkdirSync11(join21(root, "review"), { recursive: true });
-  write(join21(root, HISTORY), JSON.stringify(history, null, 2) + `
-`);
-  write(join21(root, NOTES2), changesMd(root, history));
-}
-function returned(path, was, now) {
-  const spare = `${path}.tmp`;
-  try {
-    rmSync9(spare, { force: true });
-    if (was === null) {
-      if (now)
-        rmSync9(path);
-    } else if (!now?.equals(was)) {
-      writeFileSync17(spare, was);
-      renameSync11(spare, path);
-    }
-    return true;
-  } catch (e) {
-    if (plainMessage(e) === null)
-      throw e;
-    return false;
-  }
-}
-function allOrNothing(root, shown, files, job) {
-  keepIn(root, [HISTORY, NOTES2]);
-  const review = join21(root, "review"), probe = join21(existsSync22(review) ? review : root, ".changes.json.tmp");
-  const paths = () => new Set([...forgeFiles(root), ...variantFiles(root), ...recordFiles(root), HISTORY, NOTES2, ...files.map((f) => f.path)]);
-  const bytesOf = (path) => statSync11(join21(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync28(join21(root, path)) : null;
-  const before = new Map([...paths()].map((path) => [path, bytesOf(path)])), back = shown.held();
-  try {
-    writeFileSync17(probe, before.get(HISTORY) ?? "");
-    rmSync9(probe);
-    return job();
-  } catch (e) {
-    back();
-    const stuck = [...new Set([...before.keys(), ...paths()])].filter((path) => !returned(join21(root, path), before.get(path) ?? null, bytesOf(path)));
-    if (stuck.length)
-      throw new DeckError(`${plainMessage(e) ?? String(e)}\uFF1B${stuck.join("\u3001")} \u4E5F\u6CA1\u80FD\u9000\u56DE\u6539\u4E4B\u524D\u7684\u6837\u5B50\u3002\u5148\u770B\u78C1\u76D8\u662F\u4E0D\u662F\u6EE1\u4E86\u3001\u6587\u4EF6\u5939\u80FD\u4E0D\u80FD\u5199\uFF0C\u518D\u4ECE\u5B58\u6863\u91CC\u9000\u56DE`);
-    throw e;
-  }
-}
-var seq = 0;
-function changeId() {
-  return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
-}
-var stamp3 = () => new Date().toISOString().slice(0, 19) + "Z";
-function done(file, rev, change, history) {
-  return { file, rev, change, undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
-}
-function editState(root, shown) {
-  const history = readHistory(root), aside = variantFiles(root).filter((file) => rawIn2(root, file) !== null);
-  const texts = [...forgeFiles(root), ...aside].map((f) => [f, readFileSync28(join21(root, f), "utf8")]);
-  const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
-  const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
-  return { revs, raws, pages: pagesNow(root), variants: groupsNow(root, pagesNow(root)), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
-}
-function seenRaws(shown, { file, rev, revs = {} }) {
-  const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)]);
-  return Object.fromEntries(texts.flatMap(([f, text]) => text === undefined ? [] : [[f, parseRaw(text, f)]]));
-}
-function pageState(root, file, shown) {
-  checkFile(root, file);
-  const text = readFileSync28(join21(root, file), "utf8");
-  return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
-}
-function withId(root, e, doc, deck, pages, staged) {
-  if (e.op !== "add" && e.op !== "paste")
-    return e;
-  const layout = isRaw10(deck.layouts) && typeof doc.raw.layout === "string" ? deck.layouts[doc.raw.layout] : undefined;
-  const here = new Set([doc.raw, ...doc.part.kind === "page" ? [deck.master ?? null, layout ?? null] : pages()].flatMap(idsWithin));
-  const given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id], taken = given?.find((id) => here.has(id));
-  if (taken !== undefined)
-    throw new Conflict(`\u5DF2\u7ECF\u6709\u4E00\u5757\u7684 id \u662F ${taken}\uFF0C\u52A0\u4E0D\u4E86\u3002\u6362\u4E00\u4E2A id\uFF0C\u6216\u8005\u4E0D\u5199\uFF0C\u7531\u670D\u52A1\u8D77`, doc.rev);
-  const fresh = idMaker(root, () => [e.value ?? null, ...staged()]), ids = given ?? (e.op === "paste" ? idsFor(e.value, here, fresh) : [fresh()]);
-  return { ...e, id: ids[0], ...e.op === "paste" ? { ids } : {} };
-}
-function stepsFor(root, doc, e, deck) {
-  if (SHARING.includes(e.op) && variantIn(doc.file))
-    throw new BadRequest("\u9690\u85CF\u3001\u8282\u3001\u5207\u6362\u3001\u6574\u9875\u7ED9\u8C01\u770B\uFF0C\u4E00\u9875\u7684\u51E0\u4E2A\u65B9\u6848\u5171\u7528\uFF0Cfile \u8981\u5199\u9875\u9762\u6587\u4EF6");
-  if (e.op === "layout")
-    return layoutSteps(deck, doc, e);
-  if (e.op === "transition")
-    return transitionSteps(doc, e);
-  if (e.op === "look")
-    return lookSteps(doc, e);
-  if (HIDES.includes(e.op))
-    return hideSteps(doc, e);
-  if (e.op === "page-section")
-    return sectionSteps(doc, e);
-  if (e.op === "page-for")
-    return markSteps(root, doc, e);
-  if (!doc.langs.includes(e.lang))
-    throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
-  if (e.op === "add")
-    return addSteps2(root, deck, doc, e);
-  if (e.op === "paste")
-    return pasteSteps(root, deck, doc, e);
-  if (e.op === "notes")
-    return noteSteps(root, doc, e);
-  const block = blockIn(doc, e.lang, e.id);
-  if (!block)
-    throw new Conflict(`${label4(doc.part, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-  if (block.keep !== undefined && e.op !== "delete")
-    throw new Conflict("\u8FD9\u662F\u539F\u4EF6\uFF08\u6A21\u677F\u91CC\u642C\u4E0D\u8FC7\u6765\u7684\u4E1C\u897F\uFF09\uFF0C\u53EA\u80FD\u5220\uFF0C\u4E0D\u80FD\u632A\u3001\u4E0D\u80FD\u6539");
-  if (e.op === "for")
-    return markSteps(root, doc, e);
-  return stepsOf(root, doc, e, block, deck).filter((s) => s.key === undefined || !same5(s.old, s.new));
-}
-var PLACING = ["bbox", "line", "add", "paste"];
-function withinReach(doc, e, steps, deck) {
-  if (!PLACING.includes(e.op))
-    return;
-  const size = [deck.width, deck.height], placed = e.ids ?? [e.id];
-  const far = (block) => {
-    const box = reachOf(block);
-    return box !== null && tooFar(box, size) && placed.some((id) => find2([block], id));
-  };
-  if (new Set(steps.map((s) => s.lang)).values().some((lang) => blocksOf(doc.raw, doc.part, lang)?.some(far)))
-    throw new Conflict(TOO_FAR);
-}
-function notesChanged(s) {
-  const [was, now] = [s.old, s.new].map((v) => Array.isArray(v) ? v : []);
-  let top = 0, tail = 0;
-  while (top < Math.min(was.length, now.length) && same5(was[top], now[top]))
-    top++;
-  while (tail < Math.min(was.length, now.length) - top && same5(was.at(-1 - tail), now.at(-1 - tail)))
-    tail++;
-  return [was.slice(top, was.length - tail), now.slice(top, now.length - tail)];
-}
-function whatOf2(root, doc, e, steps) {
-  if (MARKS.includes(e.op))
-    return readerWords(versionsOf(root, doc.langs), e.value);
-  if (e.op === "notes") {
-    const [was, now] = notesChanged(steps[0]);
-    return now.length && plain4(was) === plain4(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0].for)) : undefined;
-  }
-  if (e.op === "page-section")
-    return steps[0].old === undefined ? "\u65B0\u5EFA\u8282" : steps[0].new === undefined ? "\u5220\u8282" : "\u8282\u6539\u540D";
-  if (e.op === "add")
-    return addedWhat(e.value);
-  if (e.op === "paste")
-    return `\u7C98\u8D34 ${steps.filter((s) => s.lang === e.lang).length} \u6837`;
-  if (e.op === "set")
-    return STYLES2[e.key].what;
-  if (e.op === "look")
-    return `\u6362\u6210\u300C${lookNamed(e.value).title.zh}\u300D\u98CE\u683C`;
-  if (e.op === "chart")
-    return chartWhat(steps[0].old, steps[0].new, e);
-  if (e.op === "image" && steps[0]?.key === "poster")
-    return e.value === null ? "\u53BB\u6389\u9759\u6B62\u56FE" : "\u6362\u9759\u6B62\u56FE";
-  if (e.op !== "bbox")
-    return;
-  const mine = steps.find((s) => s.lang === e.lang && s.key === "bbox");
-  const size = (v) => Array.isArray(v) ? JSON.stringify(v.slice(2)) : "";
-  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "\u6539\u5927\u5C0F" : undefined;
-}
-function resumed(before, steps) {
-  return steps.map((s) => {
-    const prev = before.find((x) => x.lang === s.lang && x.key === s.key)?.prev;
-    return prev === undefined ? s : { prev, ...s };
-  });
-}
-function joinSteps(before, steps) {
-  const out = before.map((s) => ({ ...s }));
-  for (const s of steps) {
-    const was = out.find((x) => x.lang === s.lang && x.key === s.key);
-    if (was)
-      Object.assign(was, { new: s.new }, was.prev === undefined && s.prev !== undefined ? { prev: s.prev } : {});
-    else
-      out.push(s);
-  }
-  return out.filter((s) => !same5(s.old, s.new));
-}
-function edit(root, body, shown) {
-  const given = parseEdit(body);
-  return allOrNothing(root, shown, [], () => written2(root, given, shown));
-}
-function written2(root, given, shown) {
-  const history = readHistory(root), was = flawsOf(stateNow(root));
-  if (LISTS2.includes(given.op))
-    return listEdit(root, given, was, history, shown);
-  if (VARIED2.includes(given.op))
-    return variantEdit(root, given, was, history, shown);
-  const doc = load4(root, given, shown), deck = deckRaw(root);
-  if (!PAGED.includes(given.op) && !doc.langs.includes(given.lang))
-    throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
-  const e = withId(root, given, doc, deck, () => [...pagesNow(root).map((f) => pageRaw(root, f)), ...variantFiles(root).map((f) => rawIn2(root, f)).filter(isRaw10)], () => []);
-  const seen = seenDoc(doc, e, shown);
-  if (e.op === "rename")
-    return renameEdit(root, e, was, doc, seen, history, shown);
-  if (SHEETS.includes(e.op))
-    return sheetEdit(root, e, was, doc, seen, history, shown);
-  const last = history.applied.at(-1), found = stepsFor(root, doc, e, deck), file = seatsNow(root).held(doc.file, e.op);
-  if (!found.length)
-    return done(e.file, seen.rev, null, history);
-  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf2(root, doc, e, found)) && last.file === file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
-  const steps = into ? resumed(into.steps, found) : found;
-  const moved = (lang) => label4(doc.part, lang, e.id);
-  apply(doc, e.id, steps, true, moved);
-  withinReach(doc, e, steps, deck);
-  if (HIDES.includes(e.op))
-    allThere(doc);
-  if (COUNTED.includes(e.op))
-    leftOver(root, doc.langs, readPages(root).map((f) => f === doc.file ? doc.raw : pageRaw(root, f)));
-  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
-  const beside = SHARING.includes(e.op) ? aligned(root, [doc], shown).map((d) => ({ doc: d, text: patchForge(d.text, d.raw) })) : [];
-  const revs = Object.fromEntries(beside.map((b) => [b.doc.file, store(root, b.doc, shown, b.text)]));
-  const cuts = [{ doc, text }, ...beside].flatMap((b) => {
-    const joined = into?.cuts?.find((c) => (c.page ?? "") === b.doc.key), start = !into ? b.doc.text : joined ? spliced(b.doc.text, turned4(joined.cut)) : null;
-    return start === null ? [] : [cutIn(b.doc.key, start, b.text)];
-  });
-  if (seen !== doc)
-    apply(seen, e.id, steps, true, moved);
-  const all = into ? joinSteps(into.steps, steps) : steps;
-  const what = e.what ?? whatOf2(root, doc, e, all);
-  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, ...whereOf(doc.part), file, lang: e.lang, block: e.id, steps: all, ...cuts.length ? { cuts } : {}, ...e.batch === undefined ? {} : { batch: e.batch }, ...what ? { what } : {} };
-  remember2(root, was, history, change, into, all.length > 0);
-  const said = done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
-  return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
-}
-function seatIn(group, page, n) {
-  const seat = group.all.find((v) => v.n === n);
-  if (!seat)
-    throw new Conflict(`${page} \u8FD9\u4E00\u9875\u6CA1\u6709\u65B9\u6848 ${n}\uFF0C\u6709\u7684\u662F\u65B9\u6848 ${group.all.map((v) => v.n).join("\u3001")}`);
-  return seat.file;
-}
-function variantEdit(root, e, was, history, shown) {
-  if (!readPages(root).includes(e.file))
-    throw new Conflict(`${e.file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
-  const page = pageName(e.file), group = groupOf(root, e.file), from = e.op === "variant-add" ? e.n ?? group.use : group.use;
-  const used = [...group.all.map((v) => v.n), ...history.applied.filter((c) => c.variants && pageName(c.file) === page).map((c) => c.variants.n)];
-  const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n, source = seatIn(group, page, e.op === "variant-add" ? from : n);
-  if (e.op !== "variant-add" && n === group.use) {
-    if (e.op === "variant-use")
-      return done(e.file, "", null, history);
-    throw new Conflict(`\u65B9\u6848 ${n} \u6B63\u5728\u7528\uFF0C\u4E0D\u80FD\u5220\u3002\u5148\u7528\u522B\u7684\u65B9\u6848\uFF0C\u518D\u5220\u5B83`);
-  }
-  const variants = e.op === "variant-use" ? { n, from } : { n, ...e.op === "variant-add" ? { from } : {}, body: load4(root, { file: source }, shown).text };
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: "", block: PAGE2, steps: [], variants };
-  const { rev, ...wrote } = turnVariant(root, shown, change, true, "", []);
-  remember2(root, was, history, change, null);
-  return { ...done(e.file, rev, change, history), ...wrote };
-}
-function turnVariant(root, shown, c, forward, verb, known) {
-  const page = pageName(c.file), { n, from, body } = c.variants;
-  if (!pagesNow(root).includes(c.file))
-    throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-  keepIn(root, ["pages"]);
-  const group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k), doc = load4(root, { file: c.file }, shown);
-  if (c.op === "variant-use") {
-    const [was, now] = forward ? [from, n] : [n, from];
-    if (group.use !== was)
-      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u540E\u6765\u53C8\u6362\u8FC7\u65B9\u6848\uFF0C\u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148${verb === "\u91CD\u505A" ? "\u6362\u56DE" : "\u64A4\u9500\u540E\u9762\u90A3\u51E0\u6761\uFF0C\u6216\u8005\u5148\u6362\u56DE"}\u65B9\u6848 ${was}`);
-    if (!there(now))
-      throw new Conflict(`${page} \u7684\u65B9\u6848 ${now} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-    return putInUse(root, shown, c, doc, group, now, forward, verb || "\u6362", known);
-  }
-  if (c.op === "variant-add" === forward) {
-    if (there(n))
-      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u6709\u65B9\u6848 ${n} \u4E86\uFF0C${verb}\u4E0D\u4E86`);
-    const file = variantFile(page, n), raw = parseRaw(body, file);
-    if (typeof raw.layout === "string")
-      layoutThere(deckRaw(root), raw.layout);
-    const text = align(doc.raw, raw) ? patchForge(body, raw) : body;
-    write(join21(root, file), text);
-    return { rev: doc.rev, files: [c.file, file], revs: { [file]: shown.keep(file, text) } };
-  }
-  if (!there(n))
-    throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-  if (n === group.use)
-    throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u5C31\u662F\u65B9\u6848 ${n}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u6210\u522B\u7684\u65B9\u6848`);
-  const file = variantFile(page, n);
-  if (!sameVariant(pageRaw(root, file), body))
-    throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  rmSync9(join21(root, file));
-  return { rev: doc.rev, files: [c.file, file] };
-}
-function sameVariant(now, then) {
-  const own = (raw) => Object.fromEntries(Object.entries(raw).filter(([key]) => !isShared(key)));
-  return isDeepStrictEqual8(own(now), own(JSON.parse(then)));
-}
-function putInUse(root, shown, c, doc, group, n, forward, verb, known) {
-  const page = pageName(c.file), next = load4(root, { file: seatIn(group, page, n) }, shown), aside = variantFile(page, group.use);
-  if (existsSync22(join21(root, aside)))
-    throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF0C\u53EF\u662F\u53C8\u6709\u4E00\u4E2A ${aside}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u8FD9\u4E2A\u6587\u4EF6\u632A\u8D70`);
-  if (forward) {
-    const before = next.text;
-    delete c.cuts;
-    if (align(doc.raw, next.raw)) {
-      const text = patchForge(before, next.raw);
-      store(root, next, shown, text);
-      c.cuts = [cutIn(next.key, before, text)];
-    }
-    allThere(next);
-    const now = stateNow(root);
-    mustStand(now, { ...now, raws: new Map([...now.raws, [c.file, next.raw]]) }, known, verb);
-  }
-  renameSync11(join21(root, c.file), join21(root, aside));
-  renameSync11(join21(root, next.file), join21(root, c.file));
-  const record = writeUse(root, page, n), cut = forward ? undefined : c.cuts?.[0]?.cut;
-  if (cut) {
-    const then = load4(root, { file: aside }, shown), text = spliced(then.text, turned4(cut));
-    if (text !== null)
-      store(root, then, shown, text);
-  }
-  const revs = Object.fromEntries([c.file, aside].map((file) => [file, shown.keep(file, readFileSync28(join21(root, file), "utf8"))]));
-  return { rev: revs[c.file], files: [c.file, aside, next.file, record], revs };
-}
-function desk(root, home, shown) {
-  const docs = new Map;
-  const docOf = (file) => {
-    if (typeof file !== "string")
-      throw new BadRequest("ops \u91CC\u7684 file \u8981\u5199\u6210\u6587\u5B57");
-    if (!docs.has(file))
-      docs.set(file, load4(root, { file }, shown));
-    return docs.get(file);
-  };
-  const added = [], spare = {};
-  let list = pagesNow(root);
-  const aside = () => variantFiles(root).flatMap((file) => docs.has(file) || rawIn2(root, file) ? [docOf(file)] : []);
-  const turn = (op) => {
-    const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
-    const next = turned5(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
-    if (next.some((p) => p.text !== undefined)) {
-      const raw = e.op === "page-copy" ? unmarked(structuredClone(docOf(e.of).raw)) : newPage(deck.raw, e.value, e.kit);
-      if (SAMPLES.find((s) => s.name === e.kit)?.photo)
-        spare[PHOTO.src] = PHOTO.svg;
-      docs.set(e.file, { ...deck, file: e.file, key: pageName(e.file), part: partOf(e), rev: "-", text: "", raw });
-    }
-    if (e.op === "page-del" || e.op === "page-order")
-      for (const [file, section] of turnsOf(list, e, next, (f) => docOf(f).raw))
-        mark(docOf(file), section);
-    list = next.map((p) => p.file);
-  };
-  const step = (op, at) => {
-    if (!isRaw10(op))
-      throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
-    if (LISTS2.includes(op.op))
-      return turn(op);
-    const doc = docOf(op.file ?? home);
-    const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
-    const e = withId(root, given, doc, deck, () => [...list.map(docOf), ...aside()].map((d) => d.raw), () => [...docs.values()].map((d) => d.raw));
-    if (e.op === "image" && e.data !== undefined)
-      throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
-    const pages = () => [...list.map(docOf), ...aside()];
-    if (SHEETS.includes(e.op)) {
-      const { name, sheet } = sheetFor(doc, pages(), e);
-      shiftSheet(doc, name, sheet, e.op !== "layout-del");
-      return;
-    }
-    if (e.op === "rename") {
-      const now = newName(e.value);
-      if (now !== e.layout)
-        renameIn([doc, ...pages()], e.layout, now, fromFor(doc, e.layout), true, null);
-      return;
-    }
-    const here = { ...doc, part: partOf(e) };
-    const steps = stepsFor(root, here, e, deck);
-    apply(here, e.id, steps, true, (lang) => label4(here.part, lang, e.id));
-    withinReach(here, e, steps, deck);
-    if (e.op === "add" || e.op === "paste")
-      added.push({ at, id: e.id, ...e.ids ? { ids: e.ids } : {} });
-  };
-  const run = (ops) => {
-    for (const [at, op] of ops.entries()) {
-      try {
-        step(op, at);
-      } catch (err) {
-        if (!(err instanceof Conflict || err instanceof BadRequest))
-          throw err;
-        return { at, error: err.message };
-      }
-    }
-    return null;
-  };
-  const typeIn = (texts) => {
-    for (const [at, op] of texts.entries()) {
-      try {
-        step(op, at);
-      } catch (err) {
-        if (!(err instanceof Conflict))
-          throw err;
-      }
-    }
-  };
-  return { docOf, docs, pages: () => list, added, spare, run, typeIn };
-}
-function typedIn(body) {
-  const texts = body.texts ?? [];
-  if (!Array.isArray(texts) || !texts.every((op) => isRaw10(op) && op.op === "text"))
-    throw new BadRequest('texts \u91CC\u53EA\u80FD\u5199\u6539\u5B57\uFF1A[{"op": "text", \u2026}]');
-  return texts;
-}
-function preview(root, body, shown) {
-  if (!isRaw10(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
-    throw new BadRequest("\u8981\u5199 file \u548C ops");
-  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, spare, run, typeIn } = desk(root, file, shown);
-  const failed = run(body.ops);
-  const raw = failed ? docs.get(file)?.raw ?? {} : structuredClone(docOf(file).raw);
-  if (!failed)
-    typeIn(texts);
-  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed, spare };
-}
-function storeAsset(root, body) {
-  if (!isRaw10(body) || typeof body.data !== "string")
-    throw new BadRequest("\u8981\u5199 data\uFF1A\u56FE\u7247\u7684 data: \u7F51\u5740");
-  if (body.name !== undefined && typeof body.name !== "string")
-    throw new BadRequest("name \u8981\u5199\u6210\u6587\u5B57");
-  return { src: storeData(root, body.data, body.name, body.near) };
-}
-function blocked(c, verb) {
-  return (lang) => `${c.block === PAGE2 ? `${c.file} \u7684${pagePart(c.op, c.lang).name}` : label4(partOf(c), lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
-}
-function rewind(root, doc, c, forward, verb, trails) {
-  if (c.op === "layout")
-    for (const s of c.steps)
-      layoutThere(deckRaw(root), forward ? s.new : s.old);
-  return apply(doc, c.block, c.steps, forward, blocked(c, verb), trails);
-}
-function bookOf(texts, uses) {
-  const deck = parseRaw(texts.get(DECK_FILE), DECK_FILE), langs = Array.isArray(deck.langs) ? deck.langs.filter((l) => typeof l === "string") : [];
-  const pages = new Set([...texts.keys()].filter((file) => file !== DECK_FILE && !variantIn(file)).map(pageName)), shadowed = (file) => pages.has(pageOf(file)) && variantIn(file)?.n === uses(pageOf(file));
-  return new Map([...texts].flatMap(([file, text]) => {
-    if (shadowed(file))
-      return [];
-    const key = pageKey(file, uses), raw = file === DECK_FILE ? deck : variantIn(file) ? parsed(text) : parseRaw(text, file);
-    return raw ? [[key, { file, key, part: partOf({ file }), rev: "", text, raw, langs }]] : [];
-  }));
-}
-function parsed(text) {
-  try {
-    return parseRaw(text, "");
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return null;
-  }
-}
-var bookNow = (root) => bookOf(sourceTexts(root), usesNow(root));
-var pageIn = (book, name) => [...book.values()].find((d) => d.key && !variantIn(d.file) && pageName(d.file) === name);
-var variantOf = (doc) => variantIn(doc.file)?.n ?? (doc.key === keyOf(pageOf(doc.file), 1) ? 1 : placeOfKey(doc.key).n);
-function reseat(book, page, to) {
-  const old = pageIn(book, page), next = book.get(keyOf(page, to)), moved = (doc, file) => ({ ...doc, file, part: partOf({ file }) });
-  align(old.raw, next.raw);
-  const docs = [...book.values()].map((doc) => doc === old ? moved(next, old.file) : doc === next ? moved(old, variantFile(page, variantOf(old))) : doc);
-  book.clear();
-  for (const doc of docs)
-    book.set(doc.key, doc);
-}
-function vary(book, { page, from, to, old, new: made }, stays) {
-  const leaving = stays ? undefined : pageIn(book, page);
-  if (leaving)
-    book.delete(leaving.key);
-  for (const [n, text] of Object.entries(made)) {
-    const key = keyOf(page, Number(n)), file = book.get(key)?.file ?? variantFile(page, Number(n));
-    book.set(key, { ...book.get(""), file, key, part: partOf({ file }), text, raw: parseRaw(text, file) });
-  }
-  const seat = pageIn(book, page);
-  if (seat && from !== to && variantOf(seat) !== to && book.has(keyOf(page, to)))
-    reseat(book, page, to);
-  for (const n of Object.keys(old))
-    if (book.get(keyOf(page, Number(n))) !== pageIn(book, page))
-      book.delete(keyOf(page, Number(n)));
-}
-function docFor(book, { page = "", block, step }) {
-  const doc = book.get(page);
-  return block === PAGE2 && !step.lang && isShared(step.key) ? pageIn(book, placeOfKey(page).page) ?? doc : doc;
-}
-function sourceTexts(root) {
-  return new Map([...forgeFiles(root), ...variantFiles(root)].map((file) => [file, readFileSync28(join21(root, file), "utf8")]));
-}
-function touch(book, touches, why, trails, redoing = false) {
-  return touches.map((t) => {
-    const doc = docFor(book, t);
-    if (!doc)
-      throw new Conflict(why(t));
-    const [step] = apply(t.page === undefined ? { ...doc, part: partOf({ file: DECK_FILE, layout: t.layout }) } : doc, t.block, [structuredClone(t.step)], true, () => why(t), trails, redoing);
-    return { ...t, step };
-  });
-}
-function clashOf(book, verb) {
-  return (t) => {
-    const doc = docFor(book, t), { page, n } = placeOfKey(t.page ?? "");
-    if (!doc)
-      return `${absent(page, pageIn(book, page) && n)}\uFF0C${verb}\u4E0D\u4E86`;
-    const at = { file: doc.file, layout: t.layout };
-    return `${t.block === PAGE2 ? `${at.file} \u7684${t.step.key === "section" ? "\u8282" : ` ${t.step.key}`}` : label4(partOf(at), t.step.lang, t.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
-  };
-}
-function land(root, shown, history, { home, docs = [], beside = { made: new Set, gone: [], uses: [] }, exact = (d) => patchForge(d.text, d.raw), list, names, files = [] }, known, verb, held = []) {
-  const again = (path) => new Conflict(`${path} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  const late = movedOn(root, files);
-  if (late)
-    throw again(late);
-  const now = stateNow(root), made = (list ?? []).filter((p) => p.text !== undefined), next = swapped(now, files);
-  docs = [...docs, ...aligned(root, docs, shown).filter((d) => !files.some((f) => f.path === d.file) && !beside.gone.includes(d.file))];
-  const raws = new Map([...next.raws, ...docs.map((d) => [d.file, d.raw]), ...made.map((p) => [p.file, parseRaw(p.text, p.file)])]);
-  mustStand(now, { ...next, raws, pages: list?.map((p) => p.file) ?? next.pages }, known ?? [], verb, held);
-  const later = swapFiles(root, files);
-  if (later)
-    throw again(later);
-  const texts = docs.map(exact), revs = Object.fromEntries(docs.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
-  keepIn(root, [...beside.gone, ...beside.uses.map(([page]) => recordOf(page))]);
-  for (const file of beside.gone)
-    rmSync9(join21(root, file));
-  const records = beside.uses.map(([page, n]) => writeUse(root, page, n));
-  const wrote = list ? putPages(root, shown, history, list, names) : files.some((f) => isPage(f.path)) ? repaged(root, shown, history, now.pages) : undefined;
-  const at = (file) => wrote?.moves[file] ?? file, moved = Object.fromEntries(Object.entries(revs).map(([file, rev]) => [at(file), rev]));
-  return { rev: moved[at(home)] ?? "", files: [...Object.keys(moved), ...made.map((p) => at(p.file)), ...beside.gone, ...records, ...files.map((f) => f.path)], revs: moved, cuts: docs.flatMap((d, k) => beside.made.has(d.key) ? [] : [cutIn(d.key, d.text, texts[k])]), ...wrote };
-}
-function settle(c, forward, before, { cuts, pages: after }) {
-  const patch = patchIn2(c), lists = c.pages ?? patch?.pages, own = forward ? cuts : cuts.map(({ cut, ...at }) => ({ ...at, cut: turned4(cut) }));
-  if (lists && after)
-    Object.assign(lists, forward ? { before, after } : { before: after, after: before });
-  if (!own.length)
-    return;
-  if (c.sheet)
-    c.sheet.cut = own[0].cut;
-  else
-    (patch ?? c).cuts = own;
-}
-function repaged(root, shown, history, before) {
-  const pages = pagesNow(root), moves = movedPages(before, pages);
-  refile(history, moves);
-  return { pages, moves };
-}
-function turnBack(root, home, patch, verb, trails, redoing = false) {
-  const files = patch.files ?? [];
-  if (!patch.pages && !patch.touches.length && !patch.cuts.length && !patch.variants)
-    return { home, files };
-  const book = bookNow(root), why = clashOf(book, verb), turn = patch.pages && turnedList(readPages(root), patch.pages, (name) => pageIn(book, name).raw, verb);
-  const touches = touch(book, patch.touches, why, trails, redoing);
-  const keys = new Set([...patch.touches.map((t) => docFor(book, t).key), ...patch.cuts.map(({ page = "" }) => {
-    const name = placeOfKey(page).page;
-    if (!book.has(page) && !pageIn(book, name))
-      throw new Conflict(`${absent(name)}\uFF0C${verb}\u4E0D\u4E86`);
-    return page;
-  })]);
-  const { moved, ...beside } = turnBeside(root, book, patch, verb), docs = [...new Set([...keys, ...moved])].flatMap((key) => book.get(key) ?? []);
-  return { home, docs, beside, exact: putBack2(patch.cuts, true), files, touches, ...turn ? { list: turn.list, names: turn.files } : {} };
-}
-function turnBeside(root, book, { pages, variants = [] }, verb) {
-  const was = new Map([...book].map(([key, doc]) => [key, doc.file]));
-  for (const v of variants) {
-    const { page, from, to } = v, stays = staysOn(pages, page), seat = pageIn(book, page), use = seat && variantOf(seat);
-    if (!seat && stays)
-      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-    if (seat && from !== to && use !== from)
-      throw new Conflict(`${page} \u8FD9\u4E00\u9875\u540E\u6765\u53C8\u6362\u8FC7\u65B9\u6848\uFF0C\u73B0\u5728\u7528\u7684\u662F\u65B9\u6848 ${use}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u56DE\u65B9\u6848 ${from}`);
-    if (seat && stays && from !== to && !(to in v.new) && !book.has(keyOf(page, to)))
-      throw new Conflict(`${page} \u7684\u65B9\u6848 ${to} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-    for (const n of Object.keys(v.new))
-      if (book.has(keyOf(page, Number(n))) && (stays || book.get(keyOf(page, Number(n))) !== seat))
-        throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u6709\u65B9\u6848 ${n} \u4E86\uFF0C${verb}\u4E0D\u4E86`);
-    for (const [n, text] of Object.entries(v.old)) {
-      const doc = book.get(keyOf(page, Number(n)));
-      if (!doc)
-        throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-      if (stays && Number(n) === (from === to ? use : to))
-        throw new Conflict(`${page} \u73B0\u5728\u7528\u7684\u5C31\u662F\u65B9\u6848 ${n}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6362\u6210\u522B\u7684\u65B9\u6848`);
-      if (!sameVariant(doc.raw, text))
-        throw new Conflict(`${page} \u7684\u65B9\u6848 ${n} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-    }
-    vary(book, v, stays);
-    const now = pageIn(book, page);
-    for (const n of Object.keys(v.new)) {
-      const { raw } = book.get(keyOf(page, Number(n)));
-      layoutThere(book.get("").raw, raw.layout);
-      if (now)
-        align(now.raw, raw);
-    }
-  }
-  const files = new Set([...book.values()].map((doc) => doc.file));
-  return {
-    moved: [...book].flatMap(([key, doc]) => was.get(key) === doc.file ? [] : [key]),
-    made: new Set([...book.keys()].filter((key) => !was.has(key))),
-    gone: [...was.values()].filter((file) => variantIn(file) && !files.has(file)),
-    uses: variants.flatMap(({ page, from, to }) => from === to ? [] : [[page, to]])
-  };
-}
-function undoneAsks(history) {
-  return new Set(history.applied.flatMap((c) => c.ask ? [c.ask.id] : []));
-}
-function editedSince(root, history, by, { before, after, bodies }, variants) {
-  const had = before.map(pageName), here = pagesNow(root);
-  for (const name of after.map(pageName).filter((n) => !had.includes(n))) {
-    const file = here.find((f) => pageName(f) === name), mine = history.applied.filter((c) => pageOf(c.file) === name && !(c.variants && c.by === by));
-    const kept = variants.find((v) => v.page === name)?.new ?? {}, more = variantFiles(root, name).some((f) => !(variantIn(f).n in kept));
-    if (!file || !mine.length || !more && isDeepStrictEqual8(pageRaw(root, file), JSON.parse(bodies[name])))
-      continue;
-    const what = [...new Set(mine.map((c) => c.what ?? WHAT2[c.op]))].join("\u3001");
-    throw new Conflict(`${by} \u52A0\u7684 ${name} \u8FD9\u4E00\u9875\u4E0A\uFF0C\u6709 ${mine.length} \u5904\u4F60\u5B58\u7684\u6539\u52A8\uFF08${what}\uFF09\uFF0C\u64A4\u9500\u4F1A\u8FDE\u5B83\u4EEC\u4E00\u8D77\u5220\u6389\uFF0C\u6CA1\u64A4\u3002\u60F3\u7559\u7740\u5C31\u4E0D\u64A4\uFF1B\u4E0D\u8981\u4E86\uFF0C\u5148\u5728\u6539\u52A8\u5386\u53F2\u91CC\u64A4\u6389\u8FD9 ${mine.length} \u5904\uFF0C\u518D\u64A4\u8FD9\u4E00\u53E5`);
-  }
-}
-function undoAsk(root, shown, asked, who) {
-  return allOrNothing(root, shown, asked.patch.files ?? [], () => askTurnedBack(root, shown, asked, who));
-}
-function askTurn(root, { id, ts, by, said, page, patch }, who) {
-  const history = readHistory(root);
-  if (undoneAsks(history).has(id))
-    throw new Conflict("\u8FD9\u4E00\u53E5\u5E26\u6765\u7684\u6539\u52A8\u5DF2\u7ECF\u64A4\u9500\u8FC7\u4E86");
-  const here = pagesNow(root), file = here.find((f) => pageName(f) === page) ?? DECK_FILE;
-  const later = history.applied.filter((c) => Date.parse(c.ts) >= Math.floor(Date.parse(ts) / 1000) * 1000);
-  const { change, lost } = today({ id: changeId(), ts: stamp3(), by: who, op: "ai-undo", file, lang: "", block: PAGE2, steps: [], what: `\u64A4\u9500 ${by} \u7684\u6539\u52A8`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
-  notStolen(root, lost, "\u64A4\u9500");
-  if (patch.pages)
-    editedSince(root, history, by, patch.pages, patch.variants ?? []);
-  const back = change.ask.patch;
-  return { history, here, file, change, back, turn: turnBack(root, file, back, "\u64A4\u9500", trailsIn(allToday(later).map((x) => x.change))("")) };
-}
-function askStands(root, asked) {
-  try {
-    return movedOn(root, askTurn(root, asked, "").back.files ?? []) === undefined;
-  } catch (e) {
-    if (e instanceof DeckError)
-      return false;
-    throw e;
-  }
-}
-function askTurnedBack(root, shown, asked, who) {
-  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "\u64A4\u9500", heldBy(change, true));
-  back.touches = turn.touches ?? back.touches;
-  settle(change, true, here, { cuts, pages: wrote.pages });
-  change.file = wrote.moves?.[file] ?? file;
-  history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
-  return { ...done(change.file, rev, change, history), ...wrote };
-}
-function recordRestore(root, shown, by, file, restore, moves) {
-  const history = readHistory(root);
-  refile(history, moves);
-  const change = { id: changeId(), ts: stamp3(), by, op: "restore", file, lang: "", block: PAGE2, steps: [], what: restore.page === undefined ? "\u6574\u4EFD\u9000\u56DE" : "\u9000\u56DE\u4E00\u9875", restore };
-  history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
-  return done(file, "", change, history);
-}
-function rewound(root, shown, history, c, forward, trails) {
-  const before = pagesNow(root), photo = c.pages?.photo;
-  if (photo !== undefined && forward)
-    photoBack(root, photo);
-  const { cuts, ...wrote } = turnedOver(root, shown, history, c, forward, trails);
-  settle(c, forward, before, { cuts, pages: wrote.pages });
-  if (photo === undefined || !forward && !photoLeft(root, history, c, photo))
-    return wrote;
-  return { ...wrote, made: [photo] };
-}
-function photoLeft(root, history, c, photo) {
-  const others = history.applied.filter((x) => x !== c && JSON.stringify(x).includes(photo)), heir = others.find((x) => x.op === "page-add" || x.op === "page-copy");
-  if (!others.length && ![...sourceTexts(root).values()].some((text) => text.includes(photo)))
-    return photoGone(root, photo);
-  if (heir) {
-    heir.pages.photo = photo;
-    delete c.pages.photo;
-  }
-  return false;
-}
-function sameBodies(root, c, verb) {
-  const name = pageName(c.file), now = bodiesOf(root, name), then = c.pages.variants ?? null;
-  const read = (held) => held && { use: held.use, bodies: Object.fromEntries(Object.entries(held.bodies).map(([n, text]) => [n, parsed(text) ?? text])) };
-  if (!isDeepStrictEqual8(read(now), read(then)))
-    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u7684\u65B9\u6848\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u4EEC\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-}
-var filesOf = (c) => [...patchIn2(c)?.files ?? [], ...c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]];
-function turnedOver(root, shown, history, c, forward, trails) {
-  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn2(c), exact = putBack2(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, held = heldBy(c, forward);
-  const to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb, held);
-  if (c.rename) {
-    const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
-    return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
-  }
-  if (c.pages) {
-    const { list, files: names, back } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb), name = pageName(c.file), leaves = !back && c.op !== "page-order";
-    if (leaves)
-      sameBodies(root, c, verb);
-    if (back)
-      layoutThere(deckRaw(root), layoutIn(c.pages.body));
-    const marks = { touches: c.pages.marks ?? [], cuts: c.cuts ?? [] };
-    const done = to({ ...turnBack(root, c.file, forward ? marks : inverse(marks), verb, undefined, forward), list, names });
-    const beside = leaves ? dropBodies(root, name) : back && c.pages.variants ? putBodies(root, name, c.pages.variants) : [];
-    return { ...done, files: [...done.files, ...beside], ...back ? { rev: shown.keep(c.file, c.pages.body) } : {} };
-  }
-  if (patch) {
-    const turn = turnBack(root, c.file, forward ? patch : inverse(patch), verb, trails, forward);
-    if (turn.touches)
-      patch.touches = forward ? turn.touches : inverse({ touches: turn.touches, cuts: [] }).touches;
-    return to(turn);
-  }
-  if (c.variants)
-    return { ...turnVariant(root, shown, c, forward, verb, c.flaws ?? []), cuts: [] };
-  if (!existsSync22(join21(root, seat.file)))
-    throw new Conflict(`${absent(pageOf(seat.file), variantIn(seat.file)?.n)}\uFF0C${verb}\u4E0D\u4E86`);
-  const doc = load4(root, seat, shown);
-  if (c.sheet) {
-    const names = layoutsIn(doc.raw), at = names.indexOf(c.layout);
-    if (at >= 0)
-      Object.assign(c.sheet, { prev: names[at - 1] ?? null, next: names[at + 1] ?? null });
-    rewindSheet(doc, pagesOf(root, shown), c, forward, verb);
-    return to({ home: c.file, docs: [doc], exact: (d) => recut(d, c.sheet.cut, forward) });
-  }
-  c.steps = rewind(root, doc, seat, forward, verb, trails);
-  return to({ home: seat.file, docs: [doc], exact });
-}
-function replay(root, shown, forward) {
-  const history = readHistory(root);
-  const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
-  const c = from.at(-1);
-  if (!c)
-    throw new Conflict(forward ? "\u6CA1\u6709\u80FD\u91CD\u505A\u7684\u6539\u52A8" : "\u6CA1\u6709\u80FD\u64A4\u9500\u7684\u6539\u52A8");
-  const trails = trailsIn(allToday(history.applied).map((x) => x.change))(c.id);
-  return allOrNothing(root, shown, filesOf(c), () => {
-    const { rev, ...wrote } = rewound(root, shown, history, c, forward, trails);
-    to.push(from.pop());
-    writeHistory(root, history);
-    return { ...done(c.file, rev, c, history), ...wrote };
-  });
-}
-function notStolen(root, lost, verb) {
-  const name = stolen(deckRaw(root), lost);
-  if (name !== undefined)
-    throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u540D\u6216\u5220\u8FC7\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u64A4\u9500\u540E\u9762\u90A3\u51E0\u6761\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-}
-var cutsIn = (c) => c.sheet ? [{ cut: c.sheet.cut }] : (patchIn2(c) ?? c).cuts ?? [];
-function recallLaid(root, history, turning) {
-  const book = bookNow(root), pages = new Set(turning.flatMap(cutsIn).map(({ page = "" }) => page));
-  for (const at of pages) {
-    let after = book.get(at)?.text ?? "";
-    for (const { cut } of history.applied.toReversed().flatMap(cutsIn).filter(({ page = "" }) => page === at)) {
-      const before = spliced(after, turned4(cut));
-      if (before === null || !parsed(before))
-        break;
-      if (!cut.laid)
-        Object.assign(cut, cutOf2(before, after));
-      after = before;
-    }
-  }
-}
-function undoOne(root, shown, id) {
-  const history = readHistory(root);
-  const at = history.applied.findIndex((x) => x.id === id);
-  if (at < 0)
-    throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
-  if (at < history.applied.length - 1)
-    recallLaid(root, history, [history.applied[at]]);
-  const trails = trailsIn(allToday(history.applied).map((x) => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
-  notStolen(root, lost, "\u64A4\u9500");
-  return allOrNothing(root, shown, filesOf(c), () => {
-    history.applied = rest;
-    history.undone.push(c);
-    const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
-    writeHistory(root, history);
-    return { ...done(c.file, rev, c, history), ...wrote };
-  });
-}
-function undoBatch2(root, shown, batch) {
-  const history = readHistory(root);
-  recallLaid(root, history, history.applied.filter((c) => c.batch === batch));
-  const now = allToday(history.applied), trails = trailsIn(now.map((x) => x.change)), deck = deckRaw(root);
-  const group = now.flatMap(({ change, lost }) => change.batch === batch ? [{ c: change, lost }] : []).reverse();
-  if (!group.length)
-    throw new Conflict("\u8FD9\u4E00\u6279\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
-  const docs = [], undone = [], gone = [], texts = new Map, seats = seatsNow(root);
-  for (const file of new Set(group.map((x) => x.c.file))) {
-    const seat = seats.of({ file, op: "text" });
-    if (!existsSync22(join21(root, seat))) {
-      gone.push({ page: pageOf(seat), ...variantIn(seat) ? { variant: variantIn(seat).n } : {}, n: group.filter((x) => x.c.file === file).length });
-      continue;
-    }
-    const doc = load4(root, { file: seat }, shown);
-    for (const { c } of group.filter((x) => x.c.file === file && stolen(deck, x.lost) === undefined)) {
-      const tried = { ...doc, part: partOf({ ...c, file: doc.file }), raw: structuredClone(doc.raw) };
-      try {
-        rewind(root, tried, { ...c, file: doc.file }, false, "\u64A4\u9500", trails(c.id));
-      } catch (e) {
-        if (!(e instanceof Conflict))
-          throw e;
-        continue;
-      }
-      doc.raw = tried.raw;
-      const sofar = { ...doc, text: texts.get(doc) ?? doc.text };
-      texts.set(doc, putBack2(c.cuts ?? [], false)(sofar));
-      c.cuts = [cutIn(doc.key, texts.get(doc), sofar.text)];
-      undone.push(c);
-      if (!docs.includes(doc))
-        docs.push(doc);
-    }
-  }
-  return allOrNothing(root, shown, [], () => {
-    const { files } = land(root, shown, history, { home: "", docs, exact: (d) => texts.get(d) }, undone.flatMap((c) => c.flaws ?? []), "\u64A4\u9500");
-    const ids = new Set(undone.map((c) => c.id));
-    history.applied = history.applied.filter((c) => !ids.has(c.id));
-    history.undone.push(...undone);
-    writeHistory(root, history);
-    const left = history.applied.filter((x) => x.batch === batch).length;
-    return { files, undone: group.length - left, left, gone };
-  });
-}
-function undo3(root, shown, body = null) {
-  if (isRaw10(body) && typeof body.id === "string")
-    return undoOne(root, shown, body.id);
-  if (isRaw10(body) && typeof body.batch === "string")
-    return undoBatch2(root, shown, body.batch);
-  return replay(root, shown, false);
-}
-var redo = (root, shown) => replay(root, shown, true);
-function plain4(v) {
-  if (typeof v === "string")
-    return v;
-  if (Array.isArray(v))
-    return v.map(plain4).join(`
-`);
-  if (!isRaw10(v))
-    return "";
-  if (Array.isArray(v.runs))
-    return v.runs.map((r) => typeof r === "string" ? r : isRaw10(r) && typeof r.text === "string" ? r.text : "").join("");
-  return typeof v.text === "string" ? v.text : "";
-}
-function cellsOf(table) {
-  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw10(row) && Array.isArray(row.tr) ? row.tr : []) : [];
-}
-function cellChange(old, now) {
-  const [a, b] = [cellsOf(old), cellsOf(now)];
-  for (const [r, row] of b.entries()) {
-    for (const [c, cell] of row.entries()) {
-      if (!same5(a[r]?.[c], cell))
-        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain4(a[r]?.[c]), new: plain4(cell) };
-    }
-  }
-  return { at: "", old: "", new: "" };
-}
-function variantLabel({ op, variants }) {
-  const { n, from } = variants;
-  return op === "variant-use" ? `\u65B9\u6848 ${from} \u2192 \u65B9\u6848 ${n}` : op === "variant-add" ? `\u65B9\u6848 ${n}\uFF0C\u7167\u65B9\u6848 ${from} \u52A0\u7684` : `\u65B9\u6848 ${n}`;
-}
-var oneLine = (name) => name.replace(/\s*\n\s*/g, " ");
-function listed6(c, langs, applied) {
-  const step = c.steps.find((s) => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ?? c.steps[0];
-  const textual = TEXT_OPS.includes(c.op);
-  const spoken = c.op === "notes" && step ? notesChanged(step).map(plain4) : null, onlyMarked = spoken !== null && spoken[0] === spoken[1];
-  const cell = textual && step?.key === "table" ? cellChange(step.old, step.new) : spoken ? { at: "", old: spoken[0], new: spoken[1] } : null;
-  const touched = new Set(c.steps.map((s) => s.lang));
-  if (c.batch) {
-    for (const x of applied)
-      if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block)
-        touched.add(x.lang);
-  }
-  const named = c.op === "transition" ? transitionName : (v) => typeof v === "string" ? v : "\u65E0";
-  return {
-    id: c.id,
-    ts: c.ts,
-    by: c.by,
-    op: c.op,
-    what: c.what ?? WHAT2[c.op],
-    label: oneLine(c.ask ? `\u300C${clip(c.ask.said)}\u300D` : c.variants ? variantLabel(c) : c.restore ? `\u5230 ${local2(c.restore.ts)} \u7684\u5B58\u6863${c.restore.left ? `\uFF0C${stayed(c.restore.left)}` : ""}` : c.rename ? `\u300C${c.rename.was}\u300D\u2192\u300C${c.layout}\u300D` : c.sheet ? `${c.sheet.of === undefined ? "" : `\u300C${c.sheet.of}\u300D\u2192`}\u300C${c.layout}\u300D` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "\u9690\u85CF\u8FD9\u4E00\u9875" : c.op === "page-show" ? "\u53D6\u6D88\u9690\u85CF" : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? step?.old === undefined ? `\u4ECE\u8FD9\u4E00\u9875\u5F00\u59CB\u300C${plain4(step?.new)}\u300D` : `\u300C${plain4(step.old)}\u300D\uFF0C\u9875\u90FD\u7559\u7740` : c.op === "page-for" ? "\u6574\u9875" : c.op === "look" ? "\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F\u7684\u989C\u8272" : spoken ? onlyMarked ? `\u8BB2\u7A3F\u300C${clip(spoken[1])}\u300D` : "" : c.block === PAGE2 ? `\u300C${named(step?.old)}\u300D\u2192\u300C${named(step?.new)}\u300D` : textual ? "" : `\u5757 ${c.op === "paste" ? c.steps.filter((s) => s.lang === c.lang).map(wholeId).join("\u3001") : c.block}`),
-    ...whereOf(partOf(c)),
-    page: whole2(c) ? "\u6574\u4EFD\u7A3F\u5B50" : partName(partOf(c)),
-    lang: c.lang,
-    block: cell?.at ? `${c.block} ${cell.at}` : c.block,
-    batch: c.batch ?? null,
-    old: cell ? cell.old : textual ? plain4(step?.old) : "",
-    new: cell ? cell.new : textual ? plain4(step?.new) : "",
-    sync: textual || spoken || c.op === "chart" && !same5((step?.old).data, (step?.new).data) ? langs.filter((l) => !touched.has(l)) : [],
-    ask: c.ask?.id ?? null
-  };
-}
-function lostIds(root, all, langs) {
-  const docs = new Map;
-  const out = new Set, here = pagesNow(root), seats = seatsNow(root), uses = usesNow(root), deck = deckRaw(root), trails = trailsIn(all.map((x) => x.change));
-  for (const { change: c, lost } of all) {
-    if (stolen(deck, lost) !== undefined) {
-      out.add(c.id);
-      continue;
-    }
-    if (c.pages) {
-      try {
-        rewindPages(root, here, { file: c.file, pages: c.pages }, c.op, false, "");
-        if (c.op !== "page-order" && c.op !== "page-del")
-          sameBodies(root, c, "");
-        if (c.pages.marks)
-          touch(bookNow(root), inverse({ touches: c.pages.marks, cuts: [] }).touches, () => "");
-      } catch (e) {
-        if (!(e instanceof Conflict || e instanceof BrokenFile))
-          throw e;
-        out.add(c.id);
-      }
-      continue;
-    }
-    const patch = patchIn2(c);
-    if (patch) {
-      try {
-        const back = inverse(patch), late = movedOn(root, back.files ?? []);
-        if (late)
-          throw new Conflict("");
-        const book = back.touches.length || back.variants ? bookNow(root) : null;
-        if (book)
-          touch(book, back.touches, () => "", trails(c.id));
-        if (book)
-          turnBeside(root, book, back, "");
-      } catch (e) {
-        if (!(e instanceof Conflict || e instanceof BrokenFile))
-          throw e;
-        out.add(c.id);
-      }
-      continue;
-    }
-    if (c.variants) {
-      if (stuckVariant(root, c, here))
-        out.add(c.id);
-      continue;
-    }
-    const file = seats.of(c);
-    if (!docs.has(file)) {
-      const path = join21(root, file);
-      try {
-        const text = existsSync22(path) ? readFileSync28(path, "utf8") : null;
-        docs.set(file, text === null ? null : { file, key: pageKey(file, uses), part: partOf({ file }), rev: "", text, raw: parseRaw(text, file), langs });
-      } catch (e) {
-        if (!(e instanceof BrokenFile))
-          throw e;
-        docs.set(file, null);
-      }
-    }
-    const doc = docs.get(file);
-    try {
-      if (!doc)
-        throw new Conflict("");
-      if (c.rename) {
-        const names = layoutsIn(doc.raw);
-        if (!names.includes(c.layout) || names.includes(c.rename.was))
-          throw new Conflict("");
-        continue;
-      }
-      if (c.sheet) {
-        rewindSheet({ ...doc, raw: structuredClone(doc.raw) }, [], c, false, "");
-        continue;
-      }
-      apply({ ...doc, part: partOf({ ...c, file }), raw: structuredClone(doc.raw) }, c.block, c.steps, false, () => "", trails(c.id));
-    } catch (e) {
-      if (!(e instanceof Conflict))
-        throw e;
-      out.add(c.id);
-    }
-  }
-  return out;
-}
-function stuckVariant(root, c, here) {
-  if (!here.includes(c.file))
-    return true;
-  const { n, from } = c.variants, group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k);
-  return c.op === "variant-use" ? group.use !== n || !there(from) : c.op === "variant-add" ? group.use === n || !there(n) : there(n);
-}
-function finished(root) {
-  try {
-    return reviewFile(root, "done.json").filter((x) => typeof x === "string");
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return [];
-  }
-}
-function deckTitle(root) {
-  const path = join21(root, "deck.json");
-  if (!existsSync22(path))
-    return "";
-  try {
-    const title = parseRaw(readFileSync28(path, "utf8"), "deck.json").title;
-    if (typeof title === "string")
-      return title;
-    if (isRaw10(title))
-      return Object.values(title).find((t) => typeof t === "string") ?? "";
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-  }
-  return "";
-}
-function local2(ts) {
-  const d = new Date(ts), p = (n) => String(n).padStart(2, "0");
-  return Number.isNaN(d.getTime()) ? ts : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-function clip(text, n = 60) {
-  const one = text.replace(/\s+/g, " ").trim();
-  return one.length > n ? one.slice(0, n) + "\u2026" : one;
-}
-function changesMd(root, history) {
-  const langs = langsOf(root), files = forgeFiles(root), layouts = layoutsIn(deckRaw(root)), all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) })), lost = lostIds(root, all, langs), seen = new Set(finished(root));
-  const todo = applied.filter((c) => !seen.has(c.id)).map((c) => ({ c, l: listed6(c, langs, applied) }));
-  const sync = todo.filter((x) => x.l.sync.length && !lost.has(x.c.id));
-  const rest = todo.filter((x) => !sync.includes(x)).slice(-20);
-  const lines = (items) => {
-    const out = [];
-    const key = (c) => JSON.stringify(whole2(c) ? [] : [c.file, c.layout ?? null]);
-    const known = [JSON.stringify([]), JSON.stringify([DECK_FILE, null]), ...layouts.map((name) => JSON.stringify([DECK_FILE, name])), ...files.filter((f) => f !== DECK_FILE).map((f) => JSON.stringify([f, null]))];
-    const order = [...known, ...new Set(items.map((x) => key(x.c)).filter((k) => !known.includes(k)))];
-    const head = (c) => {
-      const part = partOf(c);
-      if (whole2(c))
-        return "### \u6574\u4EFD\u7A3F\u5B50";
-      if (part.kind === "master")
-        return `### \u6BCD\u7248\uFF08${DECK_FILE}\uFF09`;
-      if (part.kind === "layout")
-        return layouts.includes(part.name) ? `### \u7248\u5F0F ${oneLine(part.name)}\uFF08${DECK_FILE}\uFF09` : `### \u73B0\u5728\u7A3F\u5B50\u91CC\u6CA1\u6709\u7684\u7248\u5F0F ${oneLine(part.name)}\uFF08${DECK_FILE}\uFF09`;
-      return files.includes(c.file) ? `### \u7B2C ${files.indexOf(c.file)} \u9875 ${pageName(c.file)}\uFF08${c.file}\uFF09` : variantIn(c.file) && existsSync22(join21(root, c.file)) ? `### ${partName(part)}\uFF08${c.file}\uFF09` : `### \u73B0\u5728\u7A3F\u5B50\u91CC\u6CA1\u6709\u7684\u9875\u9762\uFF08${c.file}\uFF09`;
-    };
-    for (const k of order) {
-      const mine = items.filter((x) => key(x.c) === k);
-      if (!mine.length)
-        continue;
-      out.push(head(mine[0].c), "");
-      for (const { c, l } of mine) {
-        const wait = lost.has(c.id) ? "\u8FD9\u4E00\u5757\u540E\u6765\u53C8\u6539\u8FC7\uFF0C\u4EE5\u6587\u4EF6\u91CC\u73B0\u5728\u7684\u4E3A\u51C6\uFF0C" : l.sync.length ? `\u5F85\u540C\u6B65\uFF1A${l.sync.join("\u3001")}\uFF0C` : "";
-        const did = l.label ? ` ${l.label}` : `${c.op !== "notes" ? ` \u5757 ${l.block}` : c.batch ? " \u8BB2\u7A3F" : ""}\u300C${clip(l.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${clip(l.new) || "\uFF08\u7A7A\uFF09"}\u300D`;
-        out.push(`- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}\uFF08${wait}\u7F16\u53F7 ${c.id}${c.by ? `\uFF0C${c.by} \u6539` : ""}\uFF0C${local2(c.ts)}\uFF09`);
-      }
-      out.push("");
-    }
-    return out;
-  };
-  const title = deckTitle(root);
-  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8${title ? `\uFF1A${title}` : ""}`, "", "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB forge \u6587\u4EF6\u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002\u300C\u5757\u300D\u540E\u9762\u662F\u5757\u7684 id\u3002", ""];
-  if (sync.length)
-    out.push("## \u5F85\u540C\u6B65", "", '\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["c1a2b3"]\uFF09\u3002', "", ...lines(sync));
-  if (rest.length)
-    out.push("## \u522B\u7684\u6539\u52A8", "", "\u53EA\u662F\u544A\u8BC9\u4F60\u6539\u8FC7\u4EC0\u4E48\uFF0C\u4E0D\u7528\u5904\u7406\u3002\u6700\u591A\u5217\u6700\u8FD1 20 \u6761\u3002", "", ...lines(rest));
-  if (!todo.length)
-    out.push("\uFF08\u6CA1\u6709\u8981\u770B\u7684\u6539\u52A8\uFF09");
-  return out.join(`
-`).replace(/\n+$/, "") + `
-`;
-}
-function listing3(root) {
-  const history = readHistory(root), langs = langsOf(root);
-  if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES2))
-    write(join21(root, NOTES2), changesMd(root, history));
-  const all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) }));
-  return { changes: applied.map((c) => listed6(c, langs, applied)), done: finished(root), gone: [...lostIds(root, all, langs)] };
-}
-function swapRuns(runs, find, to) {
-  const texts = runs.map((r) => typeof r === "string" ? r : isRaw10(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
-  const sizes = texts.map((t) => t === null ? 1 : t.length);
-  const starts = sizes.map((_, k) => sizes.slice(0, k).reduce((a, b) => a + b, 0));
-  const joined = texts.map((t) => t ?? "\x00").join("");
-  const owner = (pos) => starts.findIndex((at, k) => pos >= at && pos < at + sizes[k]);
-  const out = [...texts];
-  const hits = [];
-  for (let k = joined.indexOf(find);k >= 0; k = joined.indexOf(find, k + find.length))
-    hits.push(k);
-  for (const s of hits.reverse()) {
-    const e = s + find.length, i = owner(s), j = owner(e - 1);
-    if (i === j)
-      out[i] = out[i].slice(0, s - starts[i]) + to + out[i].slice(e - starts[i]);
-    else {
-      out[i] = out[i].slice(0, s - starts[i]) + to;
-      for (let k = i + 1;k < j; k++)
-        out[k] = "";
-      out[j] = out[j].slice(e - starts[j]);
-    }
-  }
-  const kept = runs.flatMap((r, k) => out[k] === texts[k] ? [r] : out[k] === "" ? [] : [typeof r === "string" ? out[k] : { ...r, text: out[k] }]);
-  return kept.length ? kept : [{ text: "" }];
-}
-function swapText(v, find, to) {
-  if (typeof v === "string")
-    return v.split(find).join(to);
-  if (Array.isArray(v))
-    return v.map((x) => swapText(x, find, to));
-  if (!isRaw10(v))
-    return v;
-  if (Array.isArray(v.runs))
-    return { ...v, runs: swapRuns(v.runs, find, to) };
-  return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
-}
-function walk3(list) {
-  return (list ?? []).flatMap((b) => isRaw10(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
-}
-function textKeyOf(block) {
-  if ("tbox" in block)
-    return "tbox";
-  if ("preset" in block)
-    return "text" in block ? "text" : null;
-  return SHAPES3.find((k) => (k in block)) ?? null;
-}
-function noteSwaps({ raw, part }, lang, find, to) {
-  const was = notesIn2(raw, lang), now = was.map((note) => swapText(note, find, to)), left = now.filter((note) => plain4(note).trim());
-  const spots = was.flatMap((old, note) => same5(old, now[note]) ? [] : [{ cell: null, note, old, now: now[note] }]);
-  return spots.length ? [{ op: "notes", part, lang, id: PAGE2, spots, steps: [turnStep(lang, raw[lang], "notes", left.length ? left : undefined)] }] : [];
-}
-function swapsIn(doc, langs, find, to) {
-  const parts = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name) => ({ kind: "layout", name }))] : [doc.part];
-  return parts.flatMap((part) => langs.flatMap((lang) => [...walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
-    const spots = [], steps = [];
-    const swap = (cell, old) => {
-      const now = swapText(old, find, to);
-      if (!same5(now, old))
-        spots.push({ cell, note: null, old, now });
-      return now;
-    };
-    const key = textKeyOf(block);
-    if (key !== null)
-      steps.push(keyStep(lang, block, key, swap(null, block[key])));
-    if (Array.isArray(block.table)) {
-      const table = block.table.map((row, r) => {
-        const cells = (list) => list.map((cell, c) => swap([r, c], cell));
-        return Array.isArray(row) ? cells(row) : isRaw10(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
-      });
-      steps.push(keyStep(lang, block, "table", table));
-    }
-    return spots.length ? [{ op: "text", part, lang, id: block.id, spots, steps: steps.filter((s) => !same5(s.old, s.new)) }] : [];
-  }), ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []]));
-}
-function asked3(root, body) {
-  const { find, to = "" } = body;
-  if (typeof find !== "string" || !find)
-    throw new Conflict("\u8981\u67E5\u627E\u7684\u5B57\u662F\u7A7A\u7684");
-  if (typeof to !== "string")
-    throw new BadRequest("to \u8981\u5199\u6210\u6587\u5B57");
-  if (to && !to.trim())
-    throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
-  const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
-  return { find, to, langs: all.filter((l) => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}` };
-}
-var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id, cell, note, old: plain4(old), new: plain4(now), value: now }));
-function findAll2(root, body, shown) {
-  if (!isRaw10(body))
-    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
-  const { find, to, langs, batch, what } = asked3(root, body), ops = body.ops ?? [], texts = typedIn(body);
-  if (!Array.isArray(ops))
-    throw new BadRequest("ops \u8981\u5199\u6210\u5217\u8868 [\u2026]");
-  const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
-  if (failed)
-    throw new Conflict(failed.error);
-  typeIn(texts);
-  const here = new Set(pages().map(pageName)), aside = body.variants === true ? variantFiles(root).filter((file) => here.has(variantIn(file).page) && rawIn2(root, file) !== null) : [];
-  return { hits: [DECK_FILE, ...pages(), ...aside].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
-}
-function replaceAll2(root, body, shown) {
-  if (!isRaw10(body))
-    throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
-  const { find, to, langs, batch, what } = asked3(root, body), { by = "" } = body;
-  if (typeof by !== "string")
-    throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
-  const swap = () => swapAll(root, { find, to, langs, batch, what, by }, body.write === true ? readHistory(root) : null, shown);
-  return body.write === true ? allOrNothing(root, shown, [], swap) : swap();
-}
-function swapAll(root, { find, to, langs, batch, what, by }, history, shown) {
-  const hits = [], made = [], files = [], seats = seatsNow(root);
-  for (const file of forgeFiles(root)) {
-    const doc = load4(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
-    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `\u7B2C ${cell[0] + 1} \u884C\u7B2C ${cell[1] + 1} \u683C` : "" })));
-    if (!history || !swaps.length)
-      continue;
-    const changes = swaps.map(({ op, part, lang, id, steps }) => ({ id: changeId(), ts: stamp3(), by, op, ...whereOf(part), file: seats.held(file, op), lang, block: id, steps, batch, what }));
-    let text = doc.text;
-    for (const c of changes) {
-      const was = text;
-      const part = partOf({ ...c, file });
-      apply({ ...doc, part }, c.block, c.steps, true, (lang) => label4(part, lang, c.block));
-      text = patchForge(was, doc.raw);
-      c.cuts = [cutIn(doc.key, was, text)];
-    }
-    store(root, doc, shown, text);
-    made.push(...changes);
-    files.push(file);
-  }
-  if (!history || !made.length)
-    return { hits, batch: null, files };
-  history.applied.push(...made);
-  history.undone = [];
-  writeHistory(root, history);
-  return { hits, batch, files };
-}
+import { readFileSync as readFileSync31, statSync as statSync12, writeFileSync as writeFileSync19 } from "fs";
+import { join as join24, resolve as resolve7 } from "path";
 
 // src/forge/web/fonts.ts
 var LAST_RESORT = ".LastResort";
@@ -37512,7 +37945,7 @@ function strayLinks(root) {
   return stray.length ? [`${stray.join("\u3001")} \u662F\u94FE\u63A5\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\uFF0C\u6216\u8005\u6307\u7684\u6587\u4EF6\u5DF2\u7ECF\u4E0D\u5728\u3002\u628A\u7A3F\u5B50\u62F7\u7ED9\u522B\u4EBA\u65F6\u5E26\u4E0D\u4E0A\u5B83\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB assets/\uFF0C\u4E0D\u8981\u4E86\u5C31\u5220\u6389`] : [];
 }
 function originalLost(root, block, picture) {
-  const original = isRaw2(block.vector) && statSync12(picture, { throwIfNoEntry: false })?.isFile() ? originalOf(block, readFileSync29(picture), { env: { baseDir: root, assetDirs: [], deckRoot: root } }) : null;
+  const original = isRaw3(block.vector) && statSync12(picture, { throwIfNoEntry: false })?.isFile() ? originalOf(block, readFileSync31(picture), { env: { baseDir: root, assetDirs: [], deckRoot: root } }) : null;
   return original && "lost" in original ? [`\u7684\u539F\u56FE${original.file ? ` ${original.file} ${LOST3[original.lost]}` : "\u6CA1\u5199\u6587\u4EF6\u540D"}\uFF0C\u8F6C PPTX \u65F6\u653E\u7684\u662F PNG`] : [];
 }
 function leftIn(root, block, blank) {
@@ -37522,11 +37955,11 @@ function leftIn(root, block, blank) {
   const texts = Array.isArray(table) ? table.flatMap((row) => cellsIn2(row).map((cell) => plainText(cell))) : [textOf3(block) ?? ""];
   const words = [...new Set(texts.flatMap((text) => text.split(`
 `)).filter(blank))];
-  const rows = isRaw2(chart) && isRaw2(chart.data) && Array.isArray(chart.data.table) ? chart.data.table.slice(1).map((row) => cellsIn2(row).slice(1)) : [];
+  const rows = isRaw3(chart) && isRaw3(chart.data) && Array.isArray(chart.data.table) ? chart.data.table.slice(1).map((row) => cellsIn2(row).slice(1)) : [];
   return [
     ...words.length ? [`\u7684${words.map((word) => `\u300C${word}\u300D`).join("")}\u662F\u5360\u4F4D\u7684\u5B57\uFF0C\u8FD8\u6CA1\u6362`] : [],
     ...blank(rows) ? ["\u7684\u6570\u5B57\u662F\u6837\u9875\u91CC\u7684\u4F8B\u5B50\uFF0C\u8FD8\u6CA1\u6362"] : [],
-    ...picture.endsWith(".svg") && statSync12(picture, { throwIfNoEntry: false })?.isFile() && readFileSync29(picture, "utf8") === PHOTO.svg ? ["\u662F\u5360\u4F4D\u7684\u56FE\uFF0C\u8FD8\u6CA1\u6362"] : [],
+    ...picture.endsWith(".svg") && statSync12(picture, { throwIfNoEntry: false })?.isFile() && readFileSync31(picture, "utf8") === PHOTO.svg ? ["\u662F\u5360\u4F4D\u7684\u56FE\uFF0C\u8FD8\u6CA1\u6362"] : [],
     ...originalLost(root, block, picture)
   ].map((what) => `\u5757 ${block.id} ${what}`);
 }
@@ -37548,7 +37981,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience))
       byAudience.set(v.audience, vid);
-  const script = readText(join22(FRONT, "layout.js"));
+  const script = readText(join24(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.within(work.path);
   const changed = drift(deck), kept = keptLine(deck), asked = new Map;
@@ -37561,8 +37994,8 @@ async function check(root, lang, say = (line) => console.log(line)) {
       const cut = { ...cutOf(deck, { vid }), parked: false };
       const [html, info] = await assemble2(deck, cut, false);
       lines.push(...info.warnings);
-      const page = join22(work.path, `check-${audience}.html`);
-      writeFileSync18(page, html);
+      const page = join24(work.path, `check-${audience}.html`);
+      writeFileSync19(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load(chrome, s, page, l, script);
         await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
@@ -37593,8 +38026,8 @@ async function check(root, lang, say = (line) => console.log(line)) {
 }
 
 // src/forge/export.ts
-import { existsSync as existsSync23 } from "fs";
-import { basename as basename14, join as join25 } from "path";
+import { existsSync as existsSync25 } from "fs";
+import { basename as basename14, join as join27 } from "path";
 import { parentPort as parentPort2, Worker as Worker3, workerData } from "worker_threads";
 
 // src/forge/order.ts
@@ -37602,8 +38035,8 @@ var KINDS6 = { pptx: "PPTX", pdf: "PDF", web: "\u7F51\u9875" };
 var phrase = (before, kind, after = "") => kind === "web" ? [before, KINDS6.web, after].join("") : [before, KINDS6[kind], after].filter(Boolean).join(" ");
 
 // src/forge/pdf.ts
-import { renameSync as renameSync12, writeFileSync as writeFileSync19 } from "fs";
-import { join as join23 } from "path";
+import { renameSync as renameSync13, writeFileSync as writeFileSync20 } from "fs";
+import { join as join25 } from "path";
 
 // src/deck/topdf.ts
 var WIDE_IN = [40 / 3, 7.5];
@@ -37639,8 +38072,8 @@ async function pdf(deck, view, langs, say, output, keep = false) {
     const [width, height] = info.size;
     for (const w of info.warnings)
       say("\u6CE8\u610F\uFF0C" + w);
-    const page = join23(scratch.path, "print.html");
-    writeFileSync19(page, html);
+    const page = join25(scratch.path, "print.html");
+    writeFileSync20(page, html);
     const chrome = Chrome.within(scratch.path);
     try {
       const s = await openPage(chrome);
@@ -37660,9 +38093,9 @@ async function pdf(deck, view, langs, say, output, keep = false) {
           printBackground: true,
           preferCSSPageSize: false
         }, s, 600);
-        const out = output !== undefined ? purePath2(output) : join23(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
-        writeFileSync19(out + ".tmp", Buffer.from(printed.data, "base64"));
-        renameSync12(out + ".tmp", out);
+        const out = output !== undefined ? purePath2(output) : join25(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
+        writeFileSync20(out + ".tmp", Buffer.from(printed.data, "base64"));
+        renameSync13(out + ".tmp", out);
         const ours = oursInside(deck.config.versions, info.held.get(l));
         say(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
@@ -37684,7 +38117,7 @@ async function pdf(deck, view, langs, say, output, keep = false) {
 }
 
 // src/forge/pptx.ts
-import { basename as basename13, join as join24 } from "path";
+import { basename as basename13, join as join26 } from "path";
 async function pptx(deck, view, langs, say, output, assetDirs = []) {
   const { root } = deck, web = await readyWeb(deck), template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   for (const m of web)
@@ -37698,7 +38131,7 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
       for (const name of asIs)
         layouts[name].as_is = true;
     }
-    const own = exportName(root, deck.config, view.file, lang, ".pptx"), file = output ?? join24(root, own);
+    const own = exportName(root, deck.config, view.file, lang, ".pptx"), file = output ?? join26(root, own);
     if (output === undefined)
       keepIn(root, [own]);
     else
@@ -37717,7 +38150,7 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
 }
 
 // src/forge/export.ts
-var ENTRY = import.meta.path.endsWith(".ts") ? join25(import.meta.dir, "cli.ts") : import.meta.path;
+var ENTRY = import.meta.path.endsWith(".ts") ? join27(import.meta.dir, "cli.ts") : import.meta.path;
 var quiet = () => {};
 var failure = (e) => e instanceof ForgeError ? `\u8F6C PPTX \u51FA\u9519\uFF1A${e.message}` : plainMessage(e);
 function orderIn(deck, body) {
@@ -37780,7 +38213,7 @@ class Exporter {
     if (end?.state !== "done")
       throw new DeckError("\u8FD8\u6CA1\u6709\u5BFC\u51FA\u597D\u7684\u6587\u4EF6");
     const { file } = end.made, name = basename14(file);
-    if (!existsSync23(file))
+    if (!existsSync25(file))
       throw new DeckError(`${name} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u4E86\uFF0C\u518D\u5BFC\u51FA\u4E00\u6B21`);
     if (await Bun.spawn(["open", "-R", file], { env: process.env, stdout: "ignore", stderr: "ignore" }).exited !== 0)
       throw new DeckError(`\u8BBF\u8FBE\u6CA1\u6253\u5F00\u3002\u6587\u4EF6\u5728 ${file}`);
@@ -37789,25 +38222,25 @@ class Exporter {
 }
 
 // src/forge/newdeck.ts
-import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync25, mkdirSync as mkdirSync13, readdirSync as readdirSync16, readFileSync as readFileSync32, rmdirSync, rmSync as rmSync11, statSync as statSync13, writeFileSync as writeFileSync22 } from "fs";
-import { basename as basename16, dirname as dirname9, join as join28, resolve as resolve9 } from "path";
+import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync27, mkdirSync as mkdirSync14, readdirSync as readdirSync17, readFileSync as readFileSync34, rmdirSync, rmSync as rmSync12, statSync as statSync13, writeFileSync as writeFileSync23 } from "fs";
+import { basename as basename16, dirname as dirname9, join as join30, resolve as resolve9 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
 // src/deck/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync24, readdirSync as readdirSync15, readFileSync as readFileSync30, realpathSync as realpathSync6, rmSync as rmSync10, writeFileSync as writeFileSync20 } from "fs";
+import { cpSync as cpSync2, existsSync as existsSync26, readdirSync as readdirSync16, readFileSync as readFileSync32, realpathSync as realpathSync6, rmSync as rmSync11, writeFileSync as writeFileSync21 } from "fs";
 import { homedir as homedir5 } from "os";
-import { basename as basename15, dirname as dirname7, join as join26, resolve as resolve8 } from "path";
+import { basename as basename15, dirname as dirname7, join as join28, resolve as resolve8 } from "path";
 var SKIP = new Set([".DS_Store"]);
 function resolved2(raw) {
   const full = resolve8(raw === "~" || raw.startsWith("~/") ? homedir5() + raw.slice(1) : raw);
   let known = full;
-  while (!existsSync24(known))
+  while (!existsSync26(known))
     known = dirname7(known);
-  return join26(realpathSync6(known), full.slice(known.length));
+  return join28(realpathSync6(known), full.slice(known.length));
 }
 function versionOf(skill) {
-  const file = join26(skill, "VERSION");
-  return existsSync24(file) ? strip(readFileSync30(file, "utf8")) : "dev";
+  const file = join28(skill, "VERSION");
+  return existsSync26(file) ? strip(readFileSync32(file, "utf8")) : "dev";
 }
 function run(args, cwd) {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -37815,14 +38248,14 @@ function run(args, cwd) {
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
 function copySkeleton(skill, deck) {
-  cpSync2(join26(skill, "skeleton"), join26(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename15(src)) });
-  writeFileSync20(join26(deck, "skeleton", "VERSION"), versionOf(skill) + `
+  cpSync2(join28(skill, "skeleton"), join28(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename15(src)) });
+  writeFileSync21(join28(deck, "skeleton", "VERSION"), versionOf(skill) + `
 `);
 }
 
 // src/forge/importdeck.ts
-import { mkdirSync as mkdirSync12, readFileSync as readFileSync31, writeFileSync as writeFileSync21 } from "fs";
-import { dirname as dirname8, join as join27 } from "path";
+import { mkdirSync as mkdirSync13, readFileSync as readFileSync33, writeFileSync as writeFileSync22 } from "fs";
+import { dirname as dirname8, join as join29 } from "path";
 
 // src/pptx/slide-chart.ts
 var KINDS7 = { barChart: "bar", lineChart: "line", areaChart: "area", pieChart: "pie", doughnutChart: "doughnut" };
@@ -37989,7 +38422,7 @@ function seriesOf(series, at, name, plot, kind, look, warn) {
     spec.position = position;
   if (sum && format && ["0", "false"].includes(format.getAttribute("sourceLinked") ?? ""))
     spec.format = format.getAttribute("formatCode");
-  Object.assign(spec, wordsOf(labels, look));
+  Object.assign(spec, wordsOf2(labels, look));
   out.labels = Object.keys(spec).length ? spec : true;
   return out;
 }
@@ -38038,7 +38471,7 @@ function legendOf(legend, usual, look) {
   if (!legend)
     return usual ? { show: false } : null;
   const position = LEGEND3[value2(legend, "c:legendPos", "r")];
-  const spec = { ...usual ? {} : { show: true }, ...position ? { position } : {}, ...wordsOf(legend, look) };
+  const spec = { ...usual ? {} : { show: true }, ...position ? { position } : {}, ...wordsOf2(legend, look) };
   return Object.keys(spec).length ? spec : null;
 }
 function axisOf(axis, look) {
@@ -38052,7 +38485,7 @@ function axisOf(axis, look) {
     const edge = numeric(value2(scaling, `c:${name}`, ""));
     return edge === null ? [] : [[name, edge]];
   }) : [];
-  const words = wordsOf(axis, look), grid = axis.localName === "valAx" ? gridOf2(axis, look.reader) : null;
+  const words = wordsOf2(axis, look), grid = axis.localName === "valAx" ? gridOf2(axis, look.reader) : null;
   return { ...grid ? { grid } : {}, ...hidden ? { show: false } : {}, ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}, ...words.st ? { labels: words } : {}, ...Object.fromEntries(limits) };
 }
 function fontOf(holder) {
@@ -38062,7 +38495,7 @@ function fontOf(holder) {
 function styleOf(own, { base, reader }, sz = DEFAULT_SZ) {
   return runSt(own, [base, undefined, make(base.ownerDocument, "a:defRPr", { sz })], null, 1, reader).text;
 }
-function wordsOf(holder, look) {
+function wordsOf2(holder, look) {
   const own = fontOf(holder);
   const st = own && styleOf(own, look);
   return st && st !== styleOf(undefined, look) ? { st } : {};
@@ -38103,7 +38536,7 @@ var FORCED = "!!";
 var MORPHS = morphClasses();
 var TEXTUAL = ["tbox", "rect", "ellipse"];
 var KINDS8 = new Map(Object.entries(ENTERS).map(([kind, preset]) => [preset, kind]));
-var FROM = new Map(Object.entries(SIDES2).map(([side, subtype]) => [subtype, side]));
+var FROM = new Map(Object.entries(SIDES).map(([side, subtype]) => [subtype, side]));
 var PLAIN = "fade";
 var PUSHED = "l";
 var whole3 = (element, name) => Number(element.getAttribute(name));
@@ -38231,7 +38664,7 @@ function plansOf(all, drawn, say) {
 }
 
 // src/pptx/slide-table.ts
-import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
+import { isDeepStrictEqual as isDeepStrictEqual10 } from "util";
 var SIDES5 = [["left", "a:lnL"], ["right", "a:lnR"], ["top", "a:lnT"], ["bottom", "a:lnB"]];
 var EDGES2 = [["bw_left", "a:left"], ["bw_right", "a:right"], ["bw_top", "a:top"], ["bw_bottom", "a:bottom"], ["bw_inside_h", "a:insideH"], ["bw_inside_v", "a:insideV"]];
 var FLAGGED = {
@@ -38292,7 +38725,7 @@ function readTable(frame, table, scope, reader) {
 }
 function lift(nodes) {
   const real = nodes.filter((node) => !node.merged);
-  const keys = SHARED3.filter((key) => real.length && real.every((node) => node[key] !== undefined && isDeepStrictEqual9(node[key], real[0][key])));
+  const keys = SHARED3.filter((key) => real.length && real.every((node) => node[key] !== undefined && isDeepStrictEqual10(node[key], real[0][key])));
   const shared = Object.fromEntries(keys.map((key) => [key, real[0][key]]));
   return { shared, rest: nodes.map((node) => Object.fromEntries(Object.entries(node).filter(([key]) => !(key in shared)))) };
 }
@@ -38334,7 +38767,7 @@ function levels(cell, { bold, italic, color, font, eaFont }) {
 function undressed(paragraph, worn) {
   const plain = (st) => {
     const own = parseSt(st);
-    const kept = String(st).split(", ").filter((token) => !Object.entries(parseSt(token)).every(([key, value]) => isDeepStrictEqual9(worn[key], value)));
+    const kept = String(st).split(", ").filter((token) => !Object.entries(parseSt(token)).every(([key, value]) => isDeepStrictEqual10(worn[key], value)));
     return [...kept, ...["bold", "italic"].filter((flag) => worn[flag] && !own[flag]).map((flag) => `-${flag}`)].join(", ");
   };
   return { ...paragraph, st: plain(paragraph.st), runs: paragraph.runs.map((run) => ({ ...run, st: plain(run.st) })) };
@@ -38672,7 +39105,7 @@ function stranger(bytes) {
   }
 }
 function openSource(path, given, convert) {
-  const bytes = readFileSync31(path);
+  const bytes = readFileSync33(path);
   try {
     return Presentation.open(bytes, path, convert);
   } catch (cause) {
@@ -38726,21 +39159,21 @@ function readSource(presentation, given, lang) {
 }
 function layoutsOnPages({ presentation, slides }) {
   const used = new Set(slides.map((slide) => slide.layout));
-  return new Set(listed4(presentation).flatMap(([layout, from]) => used.has(layout.part) ? [refKey(from)] : []));
+  return new Set(listed3(presentation).flatMap(([layout, from]) => used.has(layout.part) ? [refKey(from)] : []));
 }
 function importSlides(root, { presentation, slides }, changedLayers, print = (line) => console.log(line)) {
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
-  const deck = JSON.parse(readFileSync31(join27(root, DECK_FILE), "utf8"));
+  const deck = JSON.parse(readFileSync33(join29(root, DECK_FILE), "utf8"));
   const lang = deck.langs[0];
-  const named = new Map(Object.entries(isRaw2(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [refKey(layer.from), name]));
-  const layouts = new Map(listed4(presentation).map(([layout, from]) => [layout.part, named.get(refKey(from))]));
+  const named = new Map(Object.entries(isRaw3(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [refKey(layer.from), name]));
+  const layouts = new Map(listed3(presentation).map(([layout, from]) => [layout.part, named.get(refKey(from))]));
   for (const slide of slides)
     for (const [key, image] of slide.images) {
-      const file = join27(root, ...key.split("/"));
-      mkdirSync12(dirname8(file), { recursive: true });
-      writeFileSync21(file, image.bytes);
+      const file = join29(root, ...key.split("/"));
+      mkdirSync13(dirname8(file), { recursive: true });
+      writeFileSync22(file, image.bytes);
     }
-  mkdirSync12(join27(root, "pages"), { recursive: true });
+  mkdirSync13(join29(root, "pages"), { recursive: true });
   const names = pageNames(slides.map((slide) => slide.title)), sections = readSections(presentation), starts = startsIn(sections);
   writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf2(slide, layouts.get(slide.layout), lang, starts.get(k))) })));
   report3(slides, changedLayers, say, sections, starts.size);
@@ -38795,10 +39228,10 @@ var NEW_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.j
 var SHELL_DIR = "assets/tpl";
 var UPGRADE_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js upgrade <\u7A3F\u5B50\u76EE\u5F55>";
 function readJson2(path) {
-  return JSON.parse(readFileSync32(path, "utf8"));
+  return JSON.parse(readFileSync34(path, "utf8"));
 }
 function keepLangs(deck, langs) {
-  const path = join28(deck, DECK_FILE);
+  const path = join30(deck, DECK_FILE);
   const raw = readJson2(path);
   const offered = raw.langs;
   const missing = langs.filter((l) => !offered.includes(l));
@@ -38809,24 +39242,24 @@ function keepLangs(deck, langs) {
   raw.langs = langs;
   if (raw.master)
     raw.master = Object.fromEntries(langs.map((l) => [l, raw.master[l]]));
-  writeFileSync22(path, formatForge(raw));
-  for (const file of readdirSync16(join28(deck, "pages"))) {
-    const page = join28(deck, "pages", file);
-    writeFileSync22(page, formatForge(only(readJson2(page))));
+  writeFileSync23(path, formatForge(raw));
+  for (const file of readdirSync17(join30(deck, "pages"))) {
+    const page = join30(deck, "pages", file);
+    writeFileSync23(page, formatForge(only(readJson2(page))));
   }
 }
 async function allOrNothing2(deck, make) {
   const parents = [];
-  for (let dir = dirname9(deck);!existsSync25(dir); dir = dirname9(dir))
+  for (let dir = dirname9(deck);!existsSync27(dir); dir = dirname9(dir))
     parents.push(dir);
-  const given = existsSync25(deck);
+  const given = existsSync27(deck);
   try {
     return await make();
   } catch (error) {
-    for (const made of given ? readdirSync16(deck).map((name) => join28(deck, name)) : [deck])
-      rmSync11(made, { recursive: true, force: true });
+    for (const made of given ? readdirSync17(deck).map((name) => join30(deck, name)) : [deck])
+      rmSync12(made, { recursive: true, force: true });
     for (const dir of parents)
-      if (existsSync25(dir) && !readdirSync16(dir).length)
+      if (existsSync27(dir) && !readdirSync17(dir).length)
         rmdirSync(dir);
     throw error;
   }
@@ -38841,7 +39274,7 @@ async function create(skill, argv) {
   if (langs !== null && !langs.length)
     throw new UsageError(`${NEW_USAGE}
 --langs \u91CC\u4E00\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199\u3002\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7B2C\u4E00\u79CD\u662F\u9ED8\u8BA4\u8BED\u8A00\uFF0C\u5982 --langs zh,en`);
-  if (existsSync25(deck) && readdirSync16(deck).length)
+  if (existsSync27(deck) && readdirSync17(deck).length)
     throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
@@ -38851,7 +39284,7 @@ async function create(skill, argv) {
       throw new UsageError(`${NEW_USAGE}
 \u4ECE PPTX \u5BFC\u5165\u7684\u7A3F\u5B50\u53EA\u6709\u4E00\u79CD\u8BED\u8A00\uFF0C--langs \u53EA\u5199\u5B83\u7684\u90A3\u4E00\u79CD\uFF0C\u5982 --langs en`);
     const lang = langs?.[0] ?? "zh", given = values.from, source = resolve9(given);
-    if (!existsSync25(source) || !statSync13(source).isFile())
+    if (!existsSync27(source) || !statSync13(source).isFile())
       throw new DeckError(`\u627E\u4E0D\u5230\u539F\u7A3F\uFF1A${given}`);
     const pictures = new Pictures, presentation = openSource(source, given, pictures.convert);
     let read = readSource(presentation, given, lang);
@@ -38864,25 +39297,25 @@ async function create(skill, argv) {
       return made.compare;
     });
     console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join28(deck, "index.html")} \u5BF9\u7740\u539F\u7A3F\u770B\u4E00\u904D\u3002\u6539\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+\u6253\u5F00 ${join30(deck, "index.html")} \u5BF9\u7740\u539F\u7A3F\u770B\u4E00\u904D\u3002\u6539\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
     await compare();
     return;
   }
   await allOrNothing2(deck, async () => {
-    cpSync3(join28(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename16(src)) });
+    cpSync3(join30(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename16(src)) });
     copySkeleton(skill, deck);
     if (langs !== null)
       keepLangs(deck, langs);
-    const cfgPath = join28(deck, "deck.json");
-    writeFileSync22(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title }, null, 2) + `
+    const cfgPath = join30(deck, "deck.json");
+    writeFileSync23(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title }, null, 2) + `
 `);
     await started(skill, deck, "\u5E26\u793A\u8303\u9875");
   });
   console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join28(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+\u6253\u5F00 ${join30(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
 }
 async function started(skill, deck, what) {
-  writeFileSync22(join28(deck, ".gitignore"), `.DS_Store
+  writeFileSync23(join30(deck, ".gitignore"), `.DS_Store
 `);
   run(["git", "init", "-q"], deck);
   await build(deck);
@@ -38891,13 +39324,13 @@ async function started(skill, deck, what) {
 }
 async function importDeck(skill, deck, title, lang, source, given, read, pictures) {
   const [width, height] = read.presentation.slideSize().map((size) => size / EMU_PER_PT);
-  const shell = join28(deck, SHELL_DIR, basename16(source));
-  mkdirSync13(join28(deck, SHELL_DIR), { recursive: true });
+  const shell = join30(deck, SHELL_DIR, basename16(source));
+  mkdirSync14(join30(deck, SHELL_DIR), { recursive: true });
   copyFileSync2(source, shell);
   copySkeleton(skill, deck);
-  writeFileSync22(join28(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
+  writeFileSync23(join30(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
 `);
-  writeFileSync22(join28(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
+  writeFileSync23(join30(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
   const template = await importTemplate(deck, shell, false, pictures, (line) => console.log(line.replaceAll(`${deck}/`, "")), true).catch((cause) => {
     throw unread2(given, "\u6BCD\u7248\u548C\u7248\u5F0F", cause);
   });
@@ -38912,8 +39345,8 @@ async function upgrade(skill, argv) {
     throw new UsageError(`${UPGRADE_USAGE}
 \u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
   const deck = resolved2(positionals[0]);
-  const skel = join28(deck, "skeleton");
-  if (!existsSync25(join28(skel, "VERSION")) || !existsSync25(join28(deck, DECK_FILE)))
+  const skel = join30(deck, "skeleton");
+  if (!existsSync27(join30(skel, "VERSION")) || !existsSync27(join30(deck, DECK_FILE)))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0)
@@ -38921,352 +39354,20 @@ async function upgrade(skill, argv) {
   if (status.stdout.toString().trim())
     throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
 ` + status.stdout.toString());
-  const old = readFileSync32(join28(skel, "VERSION"), "utf8").trim();
-  rmSync11(skel, { recursive: true, force: true });
+  const old = readFileSync34(join30(skel, "VERSION"), "utf8").trim();
+  rmSync12(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck);
   console.log(`\u9AA8\u67B6 ${old} \u2192 ${versionOf(skill)}\uFF0Cindex.html \u5DF2\u91CD\u62FC\u3002\u6253\u5F00\u770B\u4E00\u773C\uFF0C\u6CA1\u95EE\u9898\u518D\u63D0\u4EA4\u3002`);
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync32, mkdirSync as mkdirSync17, readdirSync as readdirSync20, readFileSync as readFileSync38, statSync as statSync16 } from "fs";
-import { basename as basename20, join as join36, relative as relative4 } from "path";
-
-// src/forge/asks.ts
-import { existsSync as existsSync26, linkSync, mkdirSync as mkdirSync14, readdirSync as readdirSync17, readFileSync as readFileSync33, renameSync as renameSync13, rmSync as rmSync12, writeFileSync as writeFileSync23 } from "fs";
-import { join as join29 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual10 } from "util";
-var AI = join29("review", "ai");
-var COMMENTS = join29("review", "comments.json");
-var REPLIES = join29("review", "replies.json");
-var ALIVE_MS = 6000;
-var BUSY_MS = 30 * 60000;
-var BEAT_MS = 1500;
-var SAID = object2({ by: text3, ts: text3, text: text3 });
-var PLACE = object2({ e: text3, text: maybe(text3) });
-var THREAD = object2({ id: text3, kind: text3, lang: text3, quote: maybe(text3), at: maybe(PLACE), area: maybe(raw), variant: maybe(number4), msgs: list4(SAID) });
-var TO = object2({ id: text3, by: text3 });
-var ASK = object2({ id: text3, ts: text3, page: textOrNull, thread: THREAD, to: maybe(TO) });
-var TAKE = object2({ ask: text3, by: textOrNull, ts: text3, before: maybe(raw) });
-var DONE = object2({ ask: text3, by: text3, ts: text3, text: text3, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list4(text3)), left: list4(text3) });
-var CHECKED = object2({ ask: text3, found: list4(text3), error: maybe(text3) });
-var WAITER = object2({ id: text3, by: text3, since: text3, beat: text3 });
-var HAND = object2({ id: text3, msgs: list4(SAID), to: maybe(text3), again: maybe(oneOf([true])) });
-var now = () => new Date().toISOString();
-var seq2 = 0;
-var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-var pathOf = (root, folder, id) => join29(root, AI, folder, `${id}.json`);
-function draft(root, folder, id, data) {
-  keepIn(root, [join29(AI, ".gitignore"), join29(AI, folder)]);
-  mkdirSync14(join29(root, AI, folder), { recursive: true });
-  const ignore = join29(root, AI, ".gitignore");
-  if (!existsSync26(ignore))
-    writeFileSync23(ignore, `*
-`);
-  const tmp = join29(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
-  writeFileSync23(tmp, JSON.stringify(data, null, 1) + `
-`);
-  return tmp;
-}
-function putNew(root, folder, id, data) {
-  const tmp = draft(root, folder, id, data);
-  try {
-    linkSync(tmp, pathOf(root, folder, id));
-    return true;
-  } catch (e) {
-    if (!(e instanceof Error && ("code" in e) && e.code === "EEXIST"))
-      throw e;
-    return false;
-  } finally {
-    rmSync12(tmp, { force: true });
-  }
-}
-function put3(root, folder, id, data) {
-  renameSync13(draft(root, folder, id, data), pathOf(root, folder, id));
-}
-function idsIn2(root, folder) {
-  const dir = join29(root, AI, folder);
-  return existsSync26(dir) ? readdirSync17(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
-}
-function shaped(path, shape, name) {
-  let said;
-  try {
-    said = readFileSync33(path, "utf8");
-  } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "ENOENT")
-      return null;
-    throw e;
-  }
-  const data = parseRaw(said, name), fault = shape.fault(data);
-  if (fault)
-    throw new BrokenFile(`${name} \u5199\u574F\u4E86${fault.at}${fault.says}\u3002\u8FD9\u4E2A\u6587\u4EF6\u7531\u7A0B\u5E8F\u5199\uFF0C\u5220\u6389\u5B83\u518D\u8BD5`);
-  return data;
-}
-function get3(root, folder, id, shape) {
-  return shaped(pathOf(root, folder, id), shape, join29(AI, folder, `${id}.json`));
-}
-var askOf = (root, id) => get3(root, "asks", id, ASK);
-var takeOf = (root, id) => get3(root, "taken", id, TAKE);
-var doneOf = (root, id) => get3(root, "done", id, DONE);
-var inOrder = (a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.id < b.id ? -1 : 1;
-function turnOf(root, ask) {
-  return { ask, take: takeOf(root, ask.id), done: doneOf(root, ask.id) };
-}
-function turns2(root) {
-  return idsIn2(root, "asks").map((id) => askOf(root, id)).sort(inOrder).map((ask) => turnOf(root, ask)).filter((t) => t.take?.by !== null);
-}
-var stateOf2 = ({ take, done }) => done ? done.failed ? "failed" : "done" : take ? "taken" : "waiting";
-function live(root) {
-  return idsIn2(root, "waiting").flatMap((id) => get3(root, "waiting", id, WAITER) ?? []).filter((w) => Date.now() - Date.parse(w.beat) < ALIVE_MS).sort((a, b) => inOrder({ ts: a.since, id: a.id }, { ts: b.since, id: b.id }));
-}
-function beat(root, me) {
-  put3(root, "waiting", me.id, { ...me, beat: now() });
-}
-function leave(root, id) {
-  rmSync12(pathOf(root, "waiting", id), { force: true });
-}
-function sweep(root) {
-  keepIn(root, [join29(AI, "waiting")]);
-  const here = new Set(live(root).map((w) => w.id));
-  for (const id of idsIn2(root, "waiting"))
-    if (!here.has(id))
-      leave(root, id);
-}
-function threadsIn(root) {
-  const path = join29(root, COMMENTS);
-  if (!existsSync26(path))
-    return [];
-  const state = parseRaw(readFileSync33(path, "utf8"), COMMENTS);
-  const some = (v) => Array.isArray(v) ? v.filter(raw.fits) : [];
-  return [
-    ...some(state.all).map((thread) => ({ page: null, thread })),
-    ...Object.entries(raw.fits(state.pages) ? state.pages : {}).flatMap(([page, p]) => some(raw.fits(p) ? p.marks : undefined).map((thread) => ({ page, thread })))
-  ];
-}
-function hand(root, body) {
-  const fault = HAND.fault(body);
-  if (fault)
-    throw new BadRequest(`${fault.at}${fault.says}`);
-  const { id, msgs, to, again: repeat } = body;
-  const found = threadsIn(root).find((t) => t.thread.id === id);
-  if (!found)
-    throw new Conflict("\u8FD9\u6761\u6279\u6CE8\u8FD8\u6CA1\u5B58\u4E0A\uFF0C\u5B58\u597D\u518D\u4EA4\u7ED9 AI");
-  const broken = THREAD.fault(found.thread);
-  if (broken)
-    throw new BadRequest(`\u8FD9\u6761\u6279\u6CE8${broken.at}${broken.says}`);
-  const thread = found.thread;
-  const said = (list) => list.map((m) => [m.by, m.ts, m.text]);
-  if (!msgs.length || !isDeepStrictEqual10(said(thread.msgs), said(msgs)))
-    throw new Conflict("\u8FD9\u6761\u6279\u6CE8\u521A\u88AB\u6539\u8FC7\uFF0C\u548C\u4F60\u770B\u5230\u7684\u4E0D\u4E00\u6837\u3002\u770B\u8FC7\u65B0\u7684\u518D\u4EA4\u7ED9 AI");
-  const waiter = to === undefined ? undefined : live(root).find((w) => w.id === to);
-  if (to !== undefined && !waiter)
-    throw new Conflict("\u4F60\u9009\u7684\u90A3\u4E2A AI \u4E0D\u5728\u7B49\u4E86\uFF0C\u6362\u4E00\u4E2A\uFF0C\u6216\u8005\u4E0D\u6307\u5B9A");
-  const last = turns2(root).findLast((t) => t.ask.thread.id === id);
-  const again = last && isDeepStrictEqual10(said(last.ask.thread.msgs), said(msgs));
-  if (again && !repeat && (last.take || to === undefined || last.ask.to?.id === to))
-    return viewOf2(root, last);
-  const dropped = last && !last.take && putNew(root, "taken", last.ask.id, { ask: last.ask.id, by: null, ts: now() });
-  if (again && !last.take && !dropped)
-    return viewOf2(root, turnOf(root, last.ask));
-  const ask = { id: newId("a"), ts: now(), page: found.page, thread, ...waiter ? { to: { id: waiter.id, by: waiter.by } } : {} };
-  put3(root, "asks", ask.id, ask);
-  return viewOf2(root, { ask, take: null, done: null });
-}
-function chosen(ask, here) {
-  const { to } = ask;
-  return to ? here.find((w) => w.id === to.id) ?? here.findLast((w) => w.by === to.by) : here.at(-1);
-}
-function wanted(root, ask) {
-  const thread = threadsIn(root).find((t) => t.thread.id === ask.thread.id)?.thread;
-  return thread !== undefined && thread.resolved !== true && thread.to !== "people";
-}
-function nextFor(root, me) {
-  const taken = new Set(idsIn2(root, "taken")), open = idsIn2(root, "asks").filter((id) => !taken.has(id));
-  if (!open.length)
-    return;
-  const here = live(root);
-  return open.map((id) => askOf(root, id)).sort(inOrder).find((ask) => chosen(ask, here)?.id === me && wanted(root, ask));
-}
-function take2(root, ask, by, before) {
-  return putNew(root, "taken", ask, { ask, by, ts: now(), ...before ? { before } : {} });
-}
-var fresh2 = ({ take, done }) => !done && take !== null && Date.now() - Date.parse(take.ts) < BUSY_MS;
-function workerNow(root) {
-  const names = new Set(turns2(root).filter(fresh2).map((t) => t.take.by));
-  return names.size === 1 ? [...names][0] : undefined;
-}
-function find3(root, id) {
-  const all = turns2(root), exact = all.find((t) => t.ask.id === id);
-  if (exact)
-    return exact;
-  return all.findLast((t) => t.ask.thread.id === id && !t.done) ?? (threadsIn(root).some((t) => t.thread.id === id) ? "thread" : null);
-}
-function around2(root, { ask, take }) {
-  const others = turns2(root).filter((t) => t.ask.id !== ask.id && t.take);
-  return {
-    finished: others.flatMap((t) => t.done?.patch && t.done.ts > take.ts ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }] : []),
-    busy: new Set(others.flatMap((t) => fresh2(t) && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))
-  };
-}
-function finish2(root, { ask, take }, said) {
-  putNew(root, "done", ask.id, { ask: ask.id, ts: now(), ...said });
-  put3(root, "taken", ask.id, { ask: ask.id, by: take.by, ts: take.ts });
-  return doneOf(root, ask.id);
-}
-var listIn = (all, thread) => Array.isArray(all[thread]) ? all[thread] : [];
-function repliesNow(root) {
-  const out = { ...reviewFile(root, "replies.json") };
-  for (const { ask, done } of turns2(root)) {
-    if (!done)
-      continue;
-    const had = listIn(out, ask.thread.id), entry = { by: done.by, ts: done.ts, text: done.text };
-    if (!had.some((r) => isObj(r) && r.ts === entry.ts && r.text === entry.text))
-      out[ask.thread.id] = [...had, entry];
-  }
-  return out;
-}
-function writeReplies(root, more) {
-  const all = repliesNow(root);
-  if (more)
-    all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
-  const tmp = join29(root, `${REPLIES}.${process.pid}.tmp`);
-  keepIn(root, ["review"]);
-  mkdirSync14(join29(root, "review"), { recursive: true });
-  writeFileSync23(tmp, dump(all, { indent: 2 }) + `
-`);
-  renameSync13(tmp, join29(root, REPLIES));
-}
-function wordsOf2(block) {
-  return walk3([block]).map((b) => {
-    const key = textKeyOf(b);
-    return key === null ? cellsOf(b.table).map((row) => row.map(plain4).join(" | ")).join(`
-`) : plain4(b[key]);
-  }).filter(Boolean).join(`
-`);
-}
-var sizeOf3 = (v) => Array.isArray(v) ? v.slice(2) : [];
-var wholeWords = (v) => raw.fits(v) ? wordsOf2(v) : "";
-var samePlace = (a, b) => a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang;
-function didTo(t, all) {
-  const { key, old, new: now, lang } = t.step;
-  const one = (kind, what, more = {}) => ({ page: t.page ?? null, layout: t.layout ?? null, lang, block: t.block, cell: null, kind, what, keys: key === undefined ? [] : [key], old: "", new: "", ...more });
-  if (t.block === PAGE2) {
-    if (key === "layout")
-      return [one("layout", "\u6362\u7248\u5F0F", { old: plain4(old), new: plain4(now) })];
-    if (t.page === undefined || !raw.fits(old) || !raw.fits(now))
-      return [one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", { old: plain4(old), new: plain4(now) })];
-    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", { lang: key, keys: [k], old: plain4(old[k]), new: plain4(now[k]) }));
-  }
-  if (key === undefined) {
-    if (!all.some((x) => x !== t && x.step.key === undefined && samePlace(x, t)))
-      return [now === undefined ? one("delete", "\u5220\u6389", { old: wholeWords(old) }) : one("add", "\u52A0\u4E0A", { new: wholeWords(now) })];
-    return now === undefined ? [] : [one("order", "\u8C03\u524D\u540E")];
-  }
-  if (key === "table") {
-    const [a, b] = [cellsOf(old), cellsOf(now)];
-    if (a.length !== b.length || a.some((row, r) => row.length !== b[r].length))
-      return [one("text", "\u6539\u8868\u683C", { old: wholeWords({ table: old ?? [] }), new: wholeWords({ table: now ?? [] }) })];
-    return a.flatMap((row, r) => row.flatMap((cell, c) => isDeepStrictEqual10(cell, b[r][c]) ? [] : [one("text", "\u6539\u5B57", { cell: [r, c], old: plain4(cell), new: plain4(b[r][c]) })]));
-  }
-  if (key === "bbox")
-    return [isDeepStrictEqual10(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")];
-  if (["tbox", "text", ...SHAPES3].includes(key) && plain4(old) !== plain4(now))
-    return [one("text", "\u6539\u5B57", { old: plain4(old), new: plain4(now) })];
-  return [one("style", "\u6539\u6837\u5F0F")];
-}
-function pagesDid({ before, after }) {
-  const [was, now] = [before.map(pageName), after.map(pageName)];
-  const one = (page, kind, what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind, what, keys: [], old: "", new: "" });
-  const made = now.filter((n) => !was.includes(n)), gone = was.filter((n) => !now.includes(n));
-  const turned = !isDeepStrictEqual10(was.filter((n) => !gone.includes(n)), now.filter((n) => !made.includes(n)));
-  return [...made.map((n) => one(n, "page-add", "\u52A0\u4E86\u4E00\u9875")), ...gone.map((n) => one(n, "page-del", "\u5220\u4E86\u4E00\u9875")), ...turned ? [one(null, "page-order", "\u8C03\u4E86\u9875\u7684\u987A\u5E8F")] : []];
-}
-function variantsDid({ page, from, to, old, new: made }, pages) {
-  const one = (what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind: "variant", what, keys: [], old: "", new: "" });
-  return [...Object.keys(made).map((n) => one(`\u52A0\u4E86\u65B9\u6848 ${n}`)), ...staysOn(pages, page) && from !== to ? [one(`\u6362\u6210\u7528\u65B9\u6848 ${to}`)] : [], ...Object.keys(old).map((n) => one(`\u5220\u4E86\u65B9\u6848 ${n}`))];
-}
-function didIn(patch) {
-  const out = [];
-  for (const did of [...patch.touches.flatMap((t) => didTo(t, patch.touches)), ...patch.pages ? pagesDid(patch.pages) : []]) {
-    const styled = did.kind === "style" && out.find((d) => d.kind === "style" && d.page === did.page && d.layout === did.layout && d.block === did.block && d.lang === did.lang);
-    if (styled)
-      styled.keys.push(...did.keys);
-    else
-      out.push(did);
-  }
-  const named = out.map((did) => {
-    if (did.page === null)
-      return did;
-    const { page, n } = placeOfKey(did.page);
-    return n === 1 ? did : { ...did, page, variant: n };
-  });
-  return [...named, ...(patch.variants ?? []).flatMap((v) => variantsDid(v, patch.pages))];
-}
-function undoneNow(root) {
-  try {
-    return undoneAsks(readHistory(root));
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return new Set;
-  }
-}
-function viewOf2(root, turn, undone = undoneNow(root)) {
-  const { ask, take, done } = turn, patch = done?.patch, checked = done && get3(root, "checked", ask.id, CHECKED);
-  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined || patch.variants !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
-  return {
-    id: ask.id,
-    thread: ask.thread.id,
-    page: ask.page,
-    said: ask.thread.msgs.at(-1).text,
-    msgs: ask.thread.msgs.length,
-    ts: ask.ts,
-    to: ask.to ?? null,
-    state: stateOf2(turn),
-    by: done?.by ?? take?.by ?? null,
-    taken: take?.ts ?? null,
-    finished: done?.ts ?? null,
-    reply: done?.text ?? null,
-    did: patch ? didIn(patch) : null,
-    left: done?.left ?? [],
-    layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null,
-    undone: undone.has(ask.id),
-    undoable,
-    gone: some && !undoable
-  };
-}
-function overview(root) {
-  const undone = undoneNow(root);
-  return { waiting: live(root).map(({ beat: _, ...w }) => w), asks: turns2(root).map((t) => viewOf2(root, t, undone)) };
-}
-function askedOf(root, id) {
-  const turn = turns2(root).find((t) => t.ask.id === id), patch = turn?.done?.patch;
-  if (!turn?.done || !patch)
-    throw new Conflict("\u6CA1\u6709\u8BB0\u4E0B\u8FD9\u4E00\u53E5\u6539\u4E86\u4EC0\u4E48\uFF0C\u64A4\u4E0D\u4E86\u3002\u8981\u6539\u56DE\u53BB\u5C31\u518D\u5199\u4E00\u53E5\u7ED9 AI");
-  return askedIn(turn, patch);
-}
-var askedIn = ({ ask, done }, patch) => ({ id: ask.id, ts: done.ts, by: done.by, said: ask.thread.msgs.at(-1).text, page: ask.page, patch });
-function unchecked(root) {
-  const seen = new Set(idsIn2(root, "checked")), ids = idsIn2(root, "done").filter((id) => !seen.has(id));
-  return { ids, changed: ids.some((id) => pagesIn2(root, id).length > 0) };
-}
-var pagesIn2 = (root, id) => didIn(doneOf(root, id)?.patch ?? { touches: [], cuts: [] }).map((d) => d.page);
-function noteLayout(root, ids, found, error) {
-  for (const id of ids) {
-    const pages = pagesIn2(root, id), mine = found.filter((line) => pages.some((page) => page === null || line.includes(` \u9875 ${page}\uFF08`)));
-    put3(root, "checked", id, { ask: id, found: mine, ...error === undefined ? {} : { error } });
-  }
-}
-function rev2(root) {
-  const asks = idsIn2(root, "asks");
-  const files = [REPLIES, join29("review", "done.json"), ...asks.length ? [HISTORY] : []];
-  const seen = [[...stamps(files.map((f) => join29(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
-  return seen.some((part) => part.length) ? sha1(JSON.stringify(seen)) : "";
-}
+import { existsSync as existsSync33, mkdirSync as mkdirSync17, readdirSync as readdirSync20, readFileSync as readFileSync39, statSync as statSync16 } from "fs";
+import { basename as basename20, join as join37, relative as relative4 } from "path";
 
 // src/forge/bring.ts
-import { closeSync, existsSync as existsSync27, mkdirSync as mkdirSync15, openSync, rmSync as rmSync13, statSync as statSync14, writeFileSync as writeFileSync24 } from "fs";
-import { basename as basename17, dirname as dirname10, extname as extname2, join as join30, posix as posix5 } from "path";
+import { closeSync, existsSync as existsSync28, mkdirSync as mkdirSync15, openSync, rmSync as rmSync13, statSync as statSync14, writeFileSync as writeFileSync24 } from "fs";
+import { basename as basename17, dirname as dirname10, extname as extname2, join as join31, posix as posix5 } from "path";
 var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 var PATIENCE = 1e4;
 var MEGABYTE = 1024 * 1024;
@@ -39287,7 +39388,7 @@ function lend(root, file) {
     return path;
   };
   const files = filesUsed(shelf, HTML.test(checked(file)) ? { html: file } : { image: file }).filter(inAssets).map(checked);
-  if (files.reduce((sum, path) => sum + statSync14(join30(root, path)).size, 0) > MOST * MEGABYTE)
+  if (files.reduce((sum, path) => sum + statSync14(join31(root, path)).size, 0) > MOST * MEGABYTE)
     throw new Conflict(TOO_BIG);
   return { files: Object.fromEntries(files.map((path) => [path, Buffer.from(shelf.read(path)).toString("base64")])) };
 }
@@ -39322,9 +39423,9 @@ var lent = (files) => {
   return { root: "", has: (path) => all.has(folded(path)), read: (path) => all.get(folded(path)), stamp: () => "", strays: () => false };
 };
 async function borrow(from, file) {
-  const { ok, body } = await answerOf(from, file), given = isRaw2(body) && isRaw2(body.files) ? Object.entries(body.files) : [];
+  const { ok, body } = await answerOf(from, file), given = isRaw3(body) && isRaw3(body.files) ? Object.entries(body.files) : [];
   if (!ok || !given.some(([path]) => path === file))
-    throw refused(isRaw2(body) && typeof body.error === "string" ? body.error : `\u90A3\u8FB9\u6CA1\u7ED9 ${file}`);
+    throw refused(isRaw3(body) && typeof body.error === "string" ? body.error : `\u90A3\u8FB9\u6CA1\u7ED9 ${file}`);
   const files = new Map(given.map(([path, data]) => {
     if (HIDDEN.test(path))
       throw refused(`\u6587\u4EF6\u540D ${JSON.stringify(path)} \u91CC\u6709\u770B\u4E0D\u89C1\u7684\u5B57\u7B26\u3002\u5728\u90A3\u4EFD\u7A3F\u5B50\u91CC\u6539\u4E2A\u540D\uFF0C\u518D\u590D\u5236\u4E00\u6B21`);
@@ -39348,8 +39449,8 @@ async function gather2(root, body) {
   if (!NEARBY.test(from))
     throw refused("\u53EA\u80FD\u4ECE\u8FD9\u53F0\u7535\u8111\u4E0A\u5F00\u7740\u7684\u7A3F\u5B50\u7C98\u8FC7\u6765");
   const own = deckRaw(root).styles;
-  const looks = new Map([...Object.entries(styles).filter((x) => typeof x[1] === "string"), ...Object.keys(isRaw2(own) ? own : {}).map((name) => [name, `@${name}`])]);
-  const dressed = expandTree(blocks, looks, () => "\u6CA1\u7C98\u8D34"), files = named2(dressed), originals = new Set(files.flatMap(([key, path]) => key === ORIGINAL ? [path] : [])), behind = new Set;
+  const looks = new Map([...Object.entries(styles).filter((x) => typeof x[1] === "string"), ...Object.keys(isRaw3(own) ? own : {}).map((name) => [name, `@${name}`])]);
+  const dressed = expandTree(blocks, looks, () => "\u6CA1\u7C98\u8D34"), files = named4(dressed), originals = new Set(files.flatMap(([key, path]) => key === ORIGINAL ? [path] : [])), behind = new Set;
   for (const [key, path] of files) {
     if (key === ORIGINAL) {
       if (!inAssets(path) || !METAFILE.test(path))
@@ -39383,7 +39484,7 @@ async function gather2(root, body) {
   }
   return { blocks: behind.size ? leaving(dressed, behind) : dressed, loads };
 }
-var leaving = (node, behind) => Array.isArray(node) ? node.map((x) => leaving(x, behind)) : isRaw2(node) ? Object.fromEntries(Object.entries(node).flatMap(([key, v]) => key === ORIGINAL && isRaw2(v) && typeof v.file === "string" && behind.has(v.file) ? [] : [[key, leaving(v, behind)]])) : node;
+var leaving = (node, behind) => Array.isArray(node) ? node.map((x) => leaving(x, behind)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).flatMap(([key, v]) => key === ORIGINAL && isRaw3(v) && typeof v.file === "string" && behind.has(v.file) ? [] : [[key, leaving(v, behind)]])) : node;
 function elsewhere(file, n) {
   const extension = extname2(file), stem = basename17(file, extension);
   if (n === 1)
@@ -39399,7 +39500,7 @@ function place3(root, loads) {
   };
   const fits = ({ path, bytes }) => {
     const had = held(path);
-    return had ? bytes.equals(had) : !existsSync27(join30(root, path));
+    return had ? bytes.equals(had) : !existsSync28(join31(root, path));
   };
   for (const [file, files] of loads) {
     for (let n = 1;!at.has(file); n++) {
@@ -39417,14 +39518,14 @@ function place3(root, loads) {
   return { at, fresh: [...fresh.values()], used: [...used.values()] };
 }
 function firstNew(folder) {
-  return existsSync27(dirname10(folder)) ? folder : firstNew(dirname10(folder));
+  return existsSync28(dirname10(folder)) ? folder : firstNew(dirname10(folder));
 }
 function store2(root, fresh) {
   const made = [];
   try {
     for (const { path, bytes } of fresh) {
-      const full = join30(root, path), folder = dirname10(full);
-      if (!existsSync27(folder))
+      const full = join31(root, path), folder = dirname10(full);
+      if (!existsSync28(folder))
         made.unshift(firstNew(folder));
       mkdirSync15(folder, { recursive: true });
       const file = openSync(full, "wx");
@@ -39441,7 +39542,7 @@ function store2(root, fresh) {
     throw e;
   }
 }
-var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw2(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)])) : node;
+var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)])) : node;
 function unload(root, { blocks, loads }) {
   try {
     const { at, fresh, used } = place3(root, loads);
@@ -39455,11 +39556,11 @@ function unload(root, { blocks, loads }) {
 }
 
 // src/forge/drawn.ts
-import { existsSync as existsSync28, readFileSync as readFileSync34 } from "fs";
-import { join as join31 } from "path";
+import { existsSync as existsSync29, readFileSync as readFileSync35 } from "fs";
+import { join as join32 } from "path";
 function revsOf(root, files) {
   const uses = usesNow(root);
-  return Object.fromEntries(files.map((file) => [file, revOf(file, readFileSync34(join31(root, file), "utf8"), uses)]));
+  return Object.fromEntries(files.map((file) => [file, revOf(file, readFileSync35(join32(root, file), "utf8"), uses)]));
 }
 
 class Contents {
@@ -39474,7 +39575,7 @@ class Contents {
     const known = this.known.get(path);
     if (known?.stamp === stamp)
       return known.sha;
-    const at = join31(this.root, path), sha = existsSync28(at) ? sha1(readFileSync34(at)) : "", now = stamps([at]).get(at);
+    const at = join32(this.root, path), sha = existsSync29(at) ? sha1(readFileSync35(at)) : "", now = stamps([at]).get(at);
     if (now !== stamp)
       return now ?? "";
     this.known.set(path, { stamp, sha });
@@ -39509,8 +39610,8 @@ class Drawing {
 }
 
 // src/forge/lent.ts
-import { existsSync as existsSync29, readdirSync as readdirSync18, readFileSync as readFileSync35, rmdirSync as rmdirSync2, rmSync as rmSync14, statSync as statSync15 } from "fs";
-import { dirname as dirname11, join as join32 } from "path";
+import { existsSync as existsSync30, readdirSync as readdirSync18, readFileSync as readFileSync36, rmdirSync as rmdirSync2, rmSync as rmSync14, statSync as statSync15 } from "fs";
+import { dirname as dirname11, join as join33 } from "path";
 var REFERS = /\.(html?|css|js)$/i;
 
 class Lent {
@@ -39545,7 +39646,7 @@ class Lent {
       this.files.delete(key);
       if (shelf.stamp(path) !== stamp || shelf.strays(path))
         continue;
-      rmSync14(join32(this.root, path));
+      rmSync14(join33(this.root, path));
       this.sweep(dirname11(path));
       gone.push(path);
     }
@@ -39565,9 +39666,9 @@ class Lent {
     return true;
   }
   texts() {
-    const config = join32(this.root, CONFIG_FILE);
+    const config = join33(this.root, CONFIG_FILE);
     try {
-      return [...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)), readHistory(this.root), ...existsSync29(config) ? [parseRaw(readFileSync35(config, "utf8"), CONFIG_FILE)] : []];
+      return [...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)), readHistory(this.root), ...existsSync30(config) ? [parseRaw(readFileSync36(config, "utf8"), CONFIG_FILE)] : []];
     } catch (e) {
       if (!(e instanceof BrokenFile))
         throw e;
@@ -39579,7 +39680,7 @@ class Lent {
     return new Set(assetsIn(this.root).files.filter((path) => REFERS.test(path) && from(path)).flatMap((path) => pack(shelf, path).files.map(folded)));
   }
   sweep(folder) {
-    const at = join32(this.root, folder);
+    const at = join33(this.root, folder);
     if (folder === "assets" || readdirSync18(at).length || statSync15(at).birthtimeMs < this.began)
       return;
     rmdirSync2(at);
@@ -39588,15 +39689,15 @@ class Lent {
 }
 
 // src/forge/note-diff.ts
-import { readFileSync as readFileSync36 } from "fs";
-import { basename as basename18, join as join33 } from "path";
+import { readFileSync as readFileSync37 } from "fs";
+import { basename as basename18, join as join34 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual11 } from "util";
-var notesOf3 = (page) => Object.values(page).map((side) => isRaw2(side) ? side.notes ?? [] : []);
-var drawnOf = (page) => Object.entries(page).map(([key, side]) => [key, isRaw2(side) ? { ...side, notes: [] } : side]);
+var notesOf3 = (page) => Object.values(page).map((side) => isRaw3(side) ? side.notes ?? [] : []);
+var drawnOf = (page) => Object.entries(page).map(([key, side]) => [key, isRaw3(side) ? { ...side, notes: [] } : side]);
 function pageIn2(bytes) {
   try {
     const page = JSON.parse(bytes.toString());
-    return isRaw2(page) ? page : null;
+    return isRaw3(page) ? page : null;
   } catch {
     return null;
   }
@@ -39608,7 +39709,7 @@ function noteDiff(root, id, pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live)
       continue;
-    const [before, after] = [pageIn2(gitBytes(root, ["show", `${id}:${old}`])), pageIn2(readFileSync36(join33(root, live)))];
+    const [before, after] = [pageIn2(gitBytes(root, ["show", `${id}:${old}`])), pageIn2(readFileSync37(join34(root, live)))];
     if (!before || !after || isDeepStrictEqual11(notesOf3(before), notesOf3(after)))
       continue;
     out[name] = isDeepStrictEqual11(drawnOf(before), drawnOf(after)) ? "only" : "also";
@@ -39617,9 +39718,9 @@ function noteDiff(root, id, pages) {
 }
 
 // src/forge/past.ts
-import { copyFileSync as copyFileSync3, existsSync as existsSync30, mkdirSync as mkdirSync16, mkdtempSync as mkdtempSync3, readdirSync as readdirSync19, rmSync as rmSync15 } from "fs";
+import { copyFileSync as copyFileSync3, existsSync as existsSync31, mkdirSync as mkdirSync16, mkdtempSync as mkdtempSync3, readdirSync as readdirSync19, rmSync as rmSync15 } from "fs";
 import { tmpdir as tmpdir5 } from "os";
-import { dirname as dirname12, join as join34 } from "path";
+import { dirname as dirname12, join as join35 } from "path";
 var HELD = /^deck-then-(\d+)-/;
 var open2 = new Set;
 var closeAll = () => open2.forEach((past) => past.close());
@@ -39634,7 +39735,7 @@ function sweep2() {
   for (const name of readdirSync19(tmpdir5())) {
     const pid = HELD.exec(name)?.[1];
     if (pid !== undefined && !running(Number(pid)))
-      rmSync15(join34(tmpdir5(), name), { recursive: true, force: true });
+      rmSync15(join35(tmpdir5(), name), { recursive: true, force: true });
   }
 }
 async function drawable(what, job) {
@@ -39659,14 +39760,14 @@ class Past {
     this.close();
     if (!open2.size)
       sweep2();
-    const tmp = mkdtempSync3(join34(tmpdir5(), `deck-then-${process.pid}-`)), dir = join34(tmp, "deck");
+    const tmp = mkdtempSync3(join35(tmpdir5(), `deck-then-${process.pid}-`)), dir = join35(tmp, "deck");
     try {
       mkdirSync16(dir);
       layOut(this.root, id, dir);
       const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
       for (const { file } of deck.config.fonts) {
-        const [there, here] = [join34(dir, file), join34(this.root, file)];
-        if (existsSync30(there) || !existsSync30(here) || linkedOut(this.root, file))
+        const [there, here] = [join35(dir, file), join35(this.root, file)];
+        if (existsSync31(there) || !existsSync31(here) || linkedOut(this.root, file))
           continue;
         mkdirSync16(dirname12(there), { recursive: true });
         copyFileSync3(here, there);
@@ -39709,17 +39810,17 @@ import { basename as basename19 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual13 } from "util";
 
 // src/forge/worked.ts
-import { existsSync as existsSync31, readFileSync as readFileSync37 } from "fs";
-import { join as join35 } from "path";
+import { existsSync as existsSync32, readFileSync as readFileSync38 } from "fs";
+import { join as join36 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual12 } from "util";
 var quiet2 = () => "";
 function snapshot(root) {
-  const history = join35(root, HISTORY), config = join35(root, "deck.json");
+  const history = join36(root, HISTORY), config = join36(root, "deck.json");
   return {
     ...Object.fromEntries(sourceTexts(root)),
-    ...Object.fromEntries(recordFiles(root).map((file) => [file, readFileSync37(join35(root, file), "utf8")])),
-    ...existsSync31(history) ? { [HISTORY]: readFileSync37(history, "utf8") } : {},
-    ...existsSync31(config) ? { "deck.json": readFileSync37(config, "utf8") } : {}
+    ...Object.fromEntries(recordFiles(root).map((file) => [file, readFileSync38(join36(root, file), "utf8")])),
+    ...existsSync32(history) ? { [HISTORY]: readFileSync38(history, "utf8") } : {},
+    ...existsSync32(config) ? { "deck.json": readFileSync38(config, "utf8") } : {}
   };
 }
 var bookFrom = (texts) => bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))), usesIn(texts));
@@ -39738,7 +39839,7 @@ function arranged2(book, files) {
   for (const doc of docs)
     book.set(doc.key, doc);
 }
-function patched(book, patch, trails) {
+function patched(book, patch, trails, uses = () => 1) {
   touch(book, patch.touches, quiet2, trails);
   const { before, after, bodies } = patch.pages ?? { before: [], after: [], bodies: {} }, [was, now] = [before.map(pageName), after.map(pageName)];
   for (const name of was)
@@ -39750,7 +39851,7 @@ function patched(book, patch, trails) {
     return;
   for (const file of after)
     if (!was.includes(pageName(file)))
-      addPage(book, file, bodies[pageName(file)], { use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? 1, bodies: {} });
+      addPage(book, file, bodies[pageName(file)], { use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? uses(pageName(file)), bodies: {} });
   arranged2(book, after);
 }
 function put4(book, file, key, text) {
@@ -39762,14 +39863,16 @@ function addPage(book, file, text, variants) {
   for (const [n, body] of Object.entries(variants?.bodies ?? {}))
     put4(book, variantFile(name, Number(n)), keyOf(name, Number(n)), body);
 }
-function turnVariant2(book, { op, file, variants }, forward) {
+var wordsIn2 = (doc) => patchForge(doc.text, doc.raw);
+function turnVariant2(book, { op, file, variants }, forward, alone) {
   const page = pageName(file), { n, from, body } = variants;
   if (op !== "variant-use") {
     const making = op === "variant-add" === forward;
     if (making && book.has(keyOf(page, n)))
       throw new Conflict("");
+    const source = forward && from !== undefined ? alone?.get(keyOf(page, from)) : undefined;
     if (making)
-      put4(book, variantFile(page, n), keyOf(page, n), body);
+      put4(book, variantFile(page, n), keyOf(page, n), source ? wordsIn2(source) : body);
     else if (!book.delete(keyOf(page, n)))
       throw new Conflict("");
     return;
@@ -39779,7 +39882,135 @@ function turnVariant2(book, { op, file, variants }, forward) {
     throw new Conflict("");
   reseat(book, page, now);
 }
-function replay2(book, c, forward, trails) {
+var swapsOf = (patch, back) => ((back ? inverse(patch) : patch).files ?? []).filter((f) => isText(f.path));
+var listed7 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
+function laidOver(root, texts, files) {
+  const given = new Set(files.map((f) => f.path));
+  return { ...Object.fromEntries(Object.entries(texts).filter(([file]) => !given.has(file))), ...Object.fromEntries([...swappedIn(root, files)].map(([path, { bytes }]) => [path, Buffer.from(bytes).toString()])) };
+}
+var pageAt = (path) => isPage(path) ? pageName(path) : asideOf(path);
+var orderIn2 = (texts) => Object.keys(texts).filter(isPage).sort(byCodePoint);
+function keysOf(texts, paths) {
+  return paths.flatMap((path) => path === DECK_FILE ? [""] : isPage(path) || variantIn(path) ? [keyAt(path, usesIn(texts))] : []);
+}
+function laid(book, then, keys, order) {
+  const given = bookFrom(then), homes = new Map(pagesOn(book).map((doc) => [pageName(doc.file), doc.file]));
+  const pages = new Set([...keys].flatMap((key) => [given.get(key), book.get(key)]).flatMap((doc) => doc?.key ? [pageOf(doc.file)] : []));
+  for (const key of keys) {
+    const doc = given.get(key);
+    if (doc)
+      book.set(key, { ...doc, raw: structuredClone(doc.raw) });
+    else
+      book.delete(key);
+  }
+  for (const page of pages) {
+    const use = usesIn(then)(page), home = homes.get(page) ?? pageIn(given, page)?.file;
+    if (!home || !book.has(keyOf(page, use)))
+      continue;
+    for (const doc of [...book.values()].filter((d) => d.key && pageOf(d.file) === page)) {
+      const file = variantOf(doc) === use ? home : variantFile(page, variantOf(doc));
+      book.set(doc.key, { ...doc, file, part: partOf({ file }) });
+    }
+  }
+  arranged2(book, order);
+}
+function textsOf({ book, texts }) {
+  const pages = pagesOn(book), names = pages.map((doc) => pageName(doc.file)), homes = new Map(numberedPages(pages.map((doc) => doc.file)).map((file) => [pageName(file), file]));
+  const read = new Set([...bookFrom(texts).values()].map((doc) => doc.file));
+  return Object.fromEntries([
+    ...Object.entries(texts).filter(([file]) => !read.has(file) && !(isRecord(file) && names.includes(asideOf(file)))),
+    ...[...book.values()].map((doc) => [onPage2(doc) && homes.get(pageName(doc.file)) || doc.file, wordsIn2(doc)]),
+    ...pages.filter((doc) => variantOf(doc) !== 1).map((doc) => [recordOf(pageName(doc.file)), JSON.stringify({ use: variantOf(doc) })])
+  ]);
+}
+function meets(a, b) {
+  return a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang && (a.step.key === b.step.key || a.step.key === undefined || b.step.key === undefined);
+}
+var takesOut = ({ step }) => step.key === undefined && step.new === undefined;
+function reordered2(was, now) {
+  const blocks = changedIn(was, now).filter((t) => t.step.key === undefined);
+  return blocks.filter((t) => takesOut(t) && blocks.some((other) => !takesOut(other) && meets(other, t)));
+}
+function restoring(ts, restore, today, trails, snapshotOf) {
+  const { page, patch } = restore, lists = page === undefined || patch.pages !== undefined, touched = new Set(patch.touches.map((t) => t.page ?? ""));
+  const then = () => snapshotOf(restore.id).texts, brought = (path) => page === undefined ? isText(path) : pageAt(path) === page;
+  const orderOn = (book) => {
+    const here = pagesOn(book).map((doc) => doc.file), list = orderIn2(then());
+    return page === undefined ? list : pageIn(book, page) ? here : placed5(here, list, list.find((file) => pageName(file) === page), "").map((p) => p.file);
+  };
+  const put = (book, keys, alone, over = []) => {
+    const here = new Map(book);
+    laid(book, then(), keys, orderOn(book));
+    for (const key of keys) {
+      const [was, now, own] = [here, book, alone].map((side) => side?.get(key)), late = was && own ? changedIn(own, was) : [];
+      if (!was || !now || !(late.length || over.length))
+        continue;
+      const turned = own ? changedIn(own, now) : [], met = (list, t) => list.some((other) => meets(other, t));
+      touch(book, changedIn(now, was).filter((t) => met(over, t) || met(late, t) && !met(turned, t)), quiet2);
+    }
+  };
+  const uncover = (book, side, key, held = () => true) => {
+    const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
+    const places = covered?.places.filter((t) => (t.page ?? "") === key && held(t)) ?? [];
+    if (here && there && places.length)
+      touch(book, changedIn(here, there).filter((t) => places.some((other) => meets(other, t))), quiet2);
+    return places.length > 0;
+  };
+  const changed = (t) => patch.touches.some((other) => meets(other, t));
+  const whole = { ts, lists: false, firm: true, run: ({ book }, forward) => {
+    const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter((key) => !touched.has(key));
+    return keys.map((key) => uncover(book, forward ? "under" : "made", key)).includes(true);
+  } };
+  const beside = { ts, lists, run: (deck, forward, alone) => {
+    if (!forward)
+      throw new Conflict("");
+    const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
+    const swept = (path) => brought(path) && (page === undefined || isPage(path) || isRecord(path) || keys.has(keyInHistory(path)));
+    put(book, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
+    deck.texts = Object.fromEntries([...Object.entries(texts).filter(([path]) => !swept(path)), ...files.map((path) => [path, then()[path]])]);
+  } };
+  return [beside, whole, ...[...touched].map((key) => {
+    let over = [];
+    return { ts, lists, firm: true, force: ({ book }) => put(book, new Set([key])), run: ({ book }, forward, alone) => {
+      if (!forward) {
+        const back = inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k])), cuts: [] }).touches, out = back.filter(takesOut);
+        const [given, here] = [out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined, book.get(key)];
+        if (given && here && reordered2(given, here).some((t) => out.some((other) => other.layout === t.layout && other.step.lang === t.step.lang)))
+          throw new Conflict("");
+        touch(book, back, quiet2, trails);
+        return void uncover(book, "made", key, changed);
+      }
+      const here = book.get(key), { theirs } = snapshotOf(restore.id);
+      let tries = copied(new Map(here ? [[key, here]] : []));
+      over = patch.touches.filter((t) => {
+        if (!here || (t.page ?? "") !== key || theirs.some((other) => meets(other, t)))
+          return false;
+        const next = tried(copied(tries), (made) => touch(made, [t], quiet2, trails));
+        if (next)
+          tries = next;
+        return !next;
+      });
+      put(book, new Set([key]), alone, over);
+      return uncover(book, "under", key, changed) || over.length > 0;
+    } };
+  })];
+}
+function unrestored(root, deck, { id, patch }, forward) {
+  const { book } = deck, files = swapsOf(patch, forward), paths = files.map((f) => f.path), now = textsIn(root, id);
+  const moved = new Set(paths.filter(isPage).map(pageName)), was = laidOver(root, Object.fromEntries(Object.entries(now).filter(([path]) => !isPage(path) || !moved.has(pageName(path)))), swapsOf(patch, true));
+  const then = forward ? was : now;
+  patched(book, forward ? inverse(patch) : patch, undefined, usesIn(then));
+  laid(book, then, new Set([was, now].flatMap((texts) => keysOf(texts, paths))), files.some(listed7) ? orderIn2(then) : pagesOn(book).map((doc) => doc.file));
+  deck.texts = laidOver(root, deck.texts, files);
+}
+function copiedPage({ body, of, variants }, alone) {
+  const source = alone && of !== undefined ? pageIn(alone, of) : undefined;
+  if (!alone || !source)
+    return { body, ...variants ? { variants } : {} };
+  const words = (doc) => wordsIn2({ ...doc, raw: unmarked(doc.raw) }), asides = [...alone.values()].filter((doc) => variantIn(doc.file)?.page === of);
+  return { body: words(source), ...asides.length ? { variants: { use: variantOf(source), bodies: Object.fromEntries(asides.map((doc) => [String(variantOf(doc)), words(doc)])) } } : {} };
+}
+function replay2(book, c, forward, trails, alone) {
   const deck = book.get(""), pages = [...book.values()].filter((d) => d !== deck);
   const patch = patchIn2(c);
   if (patch)
@@ -39790,21 +40021,25 @@ function replay2(book, c, forward, trails) {
     return;
   }
   if (c.sheet)
-    return rewindSheet(deck, pages, c, forward, "");
+    return rewindSheet(deck, pages, forward && alone ? { ...c, sheet: { ...c.sheet, body: copiedSheet(book, c.sheet, alone) } } : c, forward, "");
   if (c.pages) {
+    const marks = { touches: c.pages.marks ?? [], cuts: [] };
+    touch(book, (forward ? marks : inverse(marks)).touches, quiet2, trails);
     if (c.pages.body !== undefined) {
       const name = pageName(c.file);
-      if (c.op !== "page-del" === forward)
-        addPage(book, c.file, c.pages.body, c.pages.variants);
-      else
+      if (c.op !== "page-del" === forward) {
+        const { body, variants } = copiedPage(c.pages, forward ? alone : undefined);
+        addPage(book, c.file, body, variants);
+      } else
         for (const doc of [...book.values()])
           if (doc.key && pageOf(doc.file) === name)
             book.delete(doc.key);
     }
-    return arranged2(book, forward ? c.pages.after : c.pages.before);
+    const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map((doc) => doc.file).filter((file) => !moved.includes(pageName(file)));
+    return arranged2(book, want.filter((file) => moved.includes(pageName(file))).reduce((list, file) => placed5(list, want, file, "").map((p) => p.file), here));
   }
   if (c.variants)
-    return turnVariant2(book, c, forward);
+    return turnVariant2(book, c, forward, alone);
   apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet2, trails);
 }
 function docOf(book, c) {
@@ -39820,11 +40055,8 @@ function forced(book, c, forward) {
   for (const step of steps)
     apply(doc, c.block, [onTop(doc, c.block, step)], true, quiet2);
 }
-function reach(c) {
-  const patch = patchIn2(c);
-  return { lists: (c.pages ?? patch?.pages) !== undefined, config: patch?.files?.some((f) => f.path === "deck.json") === true };
-}
-function byUser(was, now, since, theirs) {
+var listsPages = (c) => (c.pages ?? patchIn2(c)?.pages) !== undefined;
+function byUser(root, was, now, since, theirs, snapshotOf) {
   const key = (c) => JOINABLE.includes(c.op) ? c.id + JSON.stringify(c.steps) : c.id;
   const before = new Set(was.applied.map(key)), after = new Set(now.applied.map(key)), trails = trailsIn(now.applied);
   const undone = [];
@@ -39834,47 +40066,59 @@ function byUser(was, now, since, theirs) {
       continue;
     const { change, rest } = takeOut(left, left.findIndex((x) => x.id === c.id));
     left = rest;
-    undone.push({ ts: since, ...reach(c), run: (book, forward) => replay2(book, change, !forward), force: (book) => forced(book, change, false) });
+    const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed7) === true;
+    undone.push({ ts: since, lists, run: (deck, forward) => restore ? unrestored(root, deck, restore, forward) : replay2(deck.book, change, !forward), force: ({ book }) => forced(book, change, false) });
   }
   return [...undone, ...now.applied.flatMap((c, at) => {
     if (before.has(key(c)) || theirs.has(c.id))
       return [];
-    const { change } = takeOut(now.applied, at);
-    return [{ ts: Date.parse(c.ts), ...reach(c), run: (book, forward) => replay2(book, forward ? c : change, forward, trails(c.id)), force: (book) => forced(book, c, true) }];
+    const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
+    if (c.restore)
+      return restoring(ts, c.restore, change.restore.patch, trails(c.id), snapshotOf);
+    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay2(book, forward ? c : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, c, true) }];
   })];
 }
-function tried(book, run) {
-  const next = copied(book);
+function tried(next, run) {
   try {
     run(next);
     return next;
   } catch (e) {
-    if (!(e instanceof Conflict || e instanceof BrokenFile))
+    if (!(e instanceof Conflict || e instanceof BrokenFile || e instanceof ArchiveError))
       throw e;
     return null;
   }
 }
-function without3(effects, before, after) {
+var again = ({ book, texts }) => ({ book: copied(book), texts });
+function byItself(alone, { run, force, firm }) {
+  return (firm ? null : tried(again(alone), (deck) => run(deck, true, alone.book))) ?? tried(again(alone), (deck) => force?.(deck)) ?? alone;
+}
+function without3(effects, first, last) {
+  let [before, after, alone] = [first, last, first];
   const late = [];
   for (const effect of effects) {
-    const next = tried(before, (book) => effect.run(book, true));
-    if (next)
-      before = next;
-    else
+    let rest = true;
+    const next = tried(again(before), (deck) => rest = effect.run(deck, true, alone.book)) ?? before;
+    alone = before === alone && !rest ? next : byItself(alone, effect);
+    before = next;
+    if (rest)
       late.unshift(effect);
   }
   const stuck = [];
   for (const effect of late) {
-    const next = tried(after, (book) => effect.run(book, false));
+    const next = tried(again(after), (deck) => effect.run(deck, false, alone.book));
     if (next)
       after = next;
-    else
-      stuck.unshift(effect);
+    else if (effect.force)
+      stuck.push(effect);
   }
-  for (const { force } of stuck)
-    if (force)
-      before = tried(before, force) ?? before;
-  return [before, after];
+  return stuck.length ? without3(effects.map((effect) => stuck.includes(effect) ? pressed(effect) : effect), first, last) : { before, after, alone };
+}
+function pressed({ force, firm: _, ...effect }) {
+  return { ...effect, run: (deck, forward) => {
+    if (!forward)
+      throw new Conflict("");
+    force(deck);
+  } };
 }
 function changedIn(was, now) {
   if (isDeepStrictEqual12(was.raw, now.raw))
@@ -39882,7 +40126,7 @@ function changedIn(was, now) {
   const page = was.key || undefined, langs = [...new Set([...was.langs, ...now.langs])];
   const own = (list) => variantIn(was.file) || variantIn(now.file) ? list.filter((t) => t.block !== PAGE2 || t.step.lang || !isShared(t.step.key)) : list;
   const touches = touchesOf(page, was.raw, now.raw, langs), key = page ?? "";
-  const made = tried(new Map([[key, { ...was, langs }]]), (book) => touch(book, touches, quiet2));
+  const made = tried(copied(new Map([[key, { ...was, langs }]])), (book) => touch(book, touches, quiet2));
   return made && isDeepStrictEqual12(made.get(key).raw, now.raw) ? own(touches) : own(wholeKeys(page, was.raw, now.raw));
 }
 function turnedPages(was, now, original, moved) {
@@ -39916,17 +40160,36 @@ function variedIn(was, now, busy) {
   });
   return { variants, strays: [...unread, ...loose] };
 }
-function worked(before, now, since, finished, busy, by) {
+function worked(root, before, now, since, finished, busy, by, kept = () => {
+  return;
+}) {
   const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
-  const old = new Set(then.applied.map((c) => c.id)), others = finished.flatMap((f) => f.own ?? []);
-  const own = history.applied.filter((c) => c.variants && c.by === by && !old.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map((c) => c.id);
-  const user = byUser(then, history, Date.parse(since), new Set([...own, ...others]));
-  const done = finished.map((f) => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, config: false, run: (book, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
-  const effects = [...user, ...done].sort((a, b) => a.ts - b.ts);
-  const [was, is] = without3(effects, first, last);
+  const earlier = new Set(then.applied.map((c) => c.id)), others = finished.flatMap((f) => f.own ?? []);
+  const ownIn = (applied) => applied.filter((c) => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map((c) => c.id), own = ownIn(history.applied);
+  const done = finished.map((f) => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
+  const snapshots = new Map;
+  const upTo = (applied, end = Infinity) => [...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf), ...done.filter((e) => e.ts <= end)].sort((a, b) => a.ts - b.ts);
+  const snapshotOf = (id) => {
+    const known = snapshots.get(id);
+    if (known)
+      return known;
+    const real = textsIn(root, id), record = kept(id), made = { real, ...record ? unworked(real, record) : { texts: real, theirs: [] } };
+    snapshots.set(id, made);
+    return made;
+  };
+  const unworked = (texts, { ts, applied }) => {
+    const real = bookFrom(texts), { before: under, after: made, alone } = without3(upTo(applied, Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
+    const places = [...under.book].flatMap(([key, doc]) => {
+      const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
+      return wrote.length ? changedIn(doc, after).filter((t) => wrote.some((other) => meets(other, t))) : [];
+    });
+    return { covered: { places, under: under.book, made: made.book }, texts: textsOf(alone), theirs: [...alone.book].flatMap(([key, doc]) => real.has(key) ? changedIn(doc, real.get(key)) : []) };
+  };
+  const effects = upTo(history.applied);
+  const { before: { book: was, texts: old }, after: { book: is, texts: made } } = without3(effects, { book: first, texts: before }, { book: last, texts: now });
   const stays = (page) => pageIn(was, page) !== undefined === (pageIn(is, page) !== undefined);
   const shared = [...was.keys()].filter((name) => is.has(name) && !busy.has(pageOf(is.get(name).file)) && (stays(pageOf(is.get(name).file)) || variantIn(was.get(name).file) && variantIn(is.get(name).file)));
-  const { variants, strays } = variedIn({ book: was, disk: first, texts: before }, { book: is, disk: last, texts: now }, busy);
+  const { variants, strays } = variedIn({ book: was, disk: bookFrom(old), texts: old }, { book: is, disk: bookFrom(made), texts: made }, busy);
   const reseated = variants.flatMap(({ page }) => [[pageIn(was, page), pageIn(is, page)]]).flatMap(([a, b]) => a && b ? resettled(a, b) : []);
   const touches = [...shared.flatMap((name) => changedIn(was.get(name), is.get(name))), ...reseated];
   const names = new Set(touches.map((t) => t.page));
@@ -39935,7 +40198,7 @@ function worked(before, now, since, finished, busy, by) {
     return a && b ? [{ ...page === undefined ? {} : { page }, cut: cutOf2(a.text, b.text) }] : [];
   });
   const pages = turnedPages(was, is, first, effects.some((e) => e.lists));
-  return { patch: { touches, cuts, ...pages ? { pages } : {} }, variants, own, left: [...before["deck.json"] === now["deck.json"] || user.some((e) => e.config) ? [] : ["deck.json"], ...strays] };
+  return { patch: { touches, cuts, ...pages ? { pages } : {} }, variants, own, left: [...old["deck.json"] === made["deck.json"] ? [] : ["deck.json"], ...strays] };
 }
 
 // src/forge/restore.ts
@@ -39960,21 +40223,16 @@ function sameUse(before, after) {
   return pagesOf2(after).map(pageName).every((name) => !had.includes(name) || was(name) === now(name));
 }
 var pagesOnly = (texts) => Object.fromEntries(Object.entries(texts).filter(([file]) => !variantIn(file)));
-function patchOf(before, after, files) {
+function patchOf(root, before, after, files) {
   const rest = files.filter((f) => f.path !== DECK_FILE && !isPage(f.path));
   try {
     if (readable2(before) && readable2(after) && sameUse(before, after))
-      return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch, cuts: cutsIn2(before, after), ...rest.length ? { files: rest } : {} };
+      return { ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch, cuts: cutsIn2(before, after), ...rest.length ? { files: rest } : {} };
   } catch (e) {
     if (!(e instanceof BrokenFile))
       throw e;
   }
   return { touches: [], cuts: [], files };
-}
-function placed5(here, then, file, body) {
-  const list = here.map((f) => ({ file: f })), names = here.map(pageName);
-  const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
-  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 function filesBack(root, id, was, here, then, raws, own) {
   const [old, held] = [filesIn(root, id), filesIn(root, was)], twins = new Map([...held.keys()].map((path) => [folded(path), path]));
@@ -40002,7 +40260,7 @@ function turned6(root, before, after, files) {
   return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), shelf: swapped(was, files).shelf }));
 }
 function putBack3(root, before, after, files, file) {
-  const patch = { ...patchOf(before, after, files), ...turned6(root, before, after, files) };
+  const patch = { ...patchOf(root, before, after, files), ...turned6(root, before, after, files) };
   still3(swapFiles(root, files) === undefined);
   return { file, moves: movedPages(pagesOf2(before), pagesOf2(after)), patch };
 }
@@ -40014,15 +40272,6 @@ async function wholeBack(root, past, id, was) {
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   const files = between(root, was, id);
   return { files, land: () => putBack3(root, before, after, files, DECK_FILE) };
-}
-function inUse(texts, page) {
-  try {
-    return [usesIn(texts)(page)];
-  } catch (e) {
-    if (!(e instanceof BrokenFile))
-      throw e;
-    return [];
-  }
 }
 async function pageBack(root, past, id, was, page) {
   const deck = await past.deck(id), then = deck.pages.map((p) => `pages/${p.file}`), file = then.find((f) => pageName(f) === page);
@@ -40060,18 +40309,18 @@ async function pageBack(root, past, id, was, page) {
     still3(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(beside).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k], p.text ?? before[p.file]])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, files), ...flaws }, ...told };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(root, before, after, files), ...flaws }, ...told };
   } };
 }
 async function restore2(root, past, asked, shown) {
   if (!ASKED2.fits(asked))
     throw new BadRequest("\u8981\u5199 id\uFF1A\u54EA\u4E00\u4EFD\u5B58\u6863\uFF1B\u53EA\u9000\u4E00\u9875\u518D\u5199 page\uFF1A\u9875\u7684\u540D\u5B57\uFF1Bby \u5199\u6210\u6587\u5B57");
-  const { id, page, by = "" } = asked, was = treeNow(root);
+  const { id, page, by = "" } = asked, seen = moment(root), was = seen.tree;
   onTheLine(root, id);
   readHistory(root);
   const { files, land } = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
   still3(treeNow(root) === was);
-  keep2(root, was, KEPT_BEFORE_RESTORE);
+  keepMoment(root, seen, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
     return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...page === undefined ? {} : { page }, ...left ? { left } : {}, patch }, moves);
@@ -40086,11 +40335,11 @@ var EXPORTS = ["/api/export", "/api/export/reveal"];
 var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const folder = join36(root, "pages");
-  const pages = existsSync32(folder) ? readdirSync20(folder).filter((f) => f.endsWith(".forge")).map((f) => join36(folder, f)) : [];
-  pages.push(...recordFiles(root).map((f) => join36(root, f)));
-  const assets = assetsIn(root).files.map((path) => join36(root, path));
-  return stamps([join36(root, "deck.json"), join36(root, DECK_FILE), ...pages, ...assets]);
+  const folder = join37(root, "pages");
+  const pages = existsSync33(folder) ? readdirSync20(folder).filter((f) => f.endsWith(".forge")).map((f) => join37(folder, f)) : [];
+  pages.push(...recordFiles(root).map((f) => join37(root, f)));
+  const assets = assetsIn(root).files.map((path) => join37(root, path));
+  return stamps([join37(root, "deck.json"), join37(root, DECK_FILE), ...pages, ...assets]);
 }
 function besideNow(root) {
   const groups = groupsNow(root, pagesNow(root)), files = variantFiles(root);
@@ -40165,8 +40414,8 @@ class ForgeService {
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
-    this.review = join36(root, "review");
-    this.index = join36(root, "index.html");
+    this.review = join37(root, "review");
+    this.index = join37(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -40177,7 +40426,7 @@ class ForgeService {
     return String(statSync16(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join36(this.root, f));
+    const paths = files.map((f) => join37(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -40205,13 +40454,13 @@ class ForgeService {
       const { deck, info, written } = await build(this.root, quiet3, keptAt);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join36(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join37(this.root, f))))
         before.set(p, v);
       const beside = besideNow(this.root), { fonts } = deck.config;
       if (beside.raws.size && fonts.length)
-        this.fonts = await fontFaces(this.root, readFileSync38(this.index, "utf8") + JSON.stringify([...beside.raws.values()]), fonts);
+        this.fonts = await fontFaces(this.root, readFileSync39(this.index, "utf8") + JSON.stringify([...beside.raws.values()]), fonts);
       const whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
-      this.drawing = Drawing.of(deck, info, whole, (path) => this.contents.of(path, before.get(join36(this.root, path))), beside);
+      this.drawing = Drawing.of(deck, info, whole, (path) => this.contents.of(path, before.get(join37(this.root, path))), beside);
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -40224,7 +40473,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync32(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync33(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -40249,8 +40498,8 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join36(this.review, "comments.json");
-    return existsSync32(f) ? sha1(readFileSync38(f)) : "";
+    const f = join37(this.review, "comments.json");
+    return existsSync33(f) ? sha1(readFileSync39(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
@@ -40292,9 +40541,9 @@ class ForgeService {
         throw new BadRequest("\u8981\u6709 state \u548C md");
       keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync17(this.review, { recursive: true });
-      write(join36(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      write(join37(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write(join36(this.review, "review.md"), body.md);
+      write(join37(this.review, "review.md"), body.md);
       return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch((e) => {
       if (e instanceof BadRequest)
@@ -40450,7 +40699,7 @@ class ForgeService {
         if (isObj(body) && Array.isArray(body.drop))
           return this.takeBack(body.drop.filter((src) => typeof src === "string"));
         const from = Date.now(), { src } = storeAsset(this.root, body);
-        this.lent.hold(statSync16(join36(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
+        this.lent.hold(statSync16(join37(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
         this.wrote([src]);
         return { src };
       });
@@ -40486,7 +40735,7 @@ class ForgeService {
     if (req.method !== "GET")
       return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html")
-      return reply(200, Buffer.concat([readFileSync38(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
+      return reply(200, Buffer.concat([readFileSync39(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
 `)]), "text/html; charset=utf-8");
     if (path === "/api/review")
       return this.reviewState();
@@ -40507,7 +40756,7 @@ class ForgeService {
     if (path === "/api/lend")
       return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u62FF" });
     if (path === "/api/changes")
-      return this.changeSource(req, () => ({ ...listing3(this.root), local }));
+      return this.changeSource(req, () => ({ ...listing2(this.root), local }));
     if (ARCHIVED.includes(path))
       return local ? this.archived(url) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B" });
     if (path === "/api/page")
@@ -40554,7 +40803,7 @@ async function serve(root, port, lan) {
 
 // src/forge/variant.ts
 var OPS2 = { add: "variant-add", use: "variant-use", delete: "variant-del" };
-function pageAt(root, wanted) {
+function pageAt2(root, wanted) {
   const pages = readPages(root), named = pages.findIndex((f) => pageName(f) === wanted || f === wanted || f === `pages/${wanted}`);
   const at = named >= 0 ? named : /^\d+$/.test(wanted) ? Number(wanted) - 1 : -1, file = pages[at];
   if (!file)
@@ -40569,7 +40818,7 @@ function countOf(wanted, group) {
   return n;
 }
 function variant(root, verb, wanted, which, by, say) {
-  const { file, at } = pageAt(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
+  const { file, at } = pageAt2(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}\u53EA\u6709\u4E00\u4E2A\u65B9\u6848` : `${page}\u6709 ${before.all.length} \u4E2A\u65B9\u6848`);
     for (const { n, file: held } of before.all)
@@ -40588,8 +40837,8 @@ function variant(root, verb, wanted, which, by, say) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync33 } from "fs";
-import { join as join37, relative as relative5 } from "path";
+import { existsSync as existsSync34 } from "fs";
+import { join as join38, relative as relative5 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -40606,11 +40855,11 @@ function blockIn2(root, ask, id, group) {
   const side = (holder, lang) => typeof holder === "object" && holder !== null ? holder[lang] : undefined;
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
   if (own)
-    return { where: `\u5757 ${id}`, words: wordsOf2(own) };
+    return { where: `\u5757 ${id}`, words: wordsOf(own) };
   for (const [name, layer] of [["\u6BCD\u7248", deck.master], ...Object.entries(deck.layouts ?? {}).map(([n, l]) => [`\u7248\u5F0F\u300C${oneLine2(n)}\u300D`, l])]) {
     const block = within(side(layer, lang));
     if (block)
-      return { where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`, words: wordsOf2(block) };
+      return { where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`, words: wordsOf(block) };
   }
   return null;
 }
@@ -40679,7 +40928,7 @@ function gone(pid) {
   }
 }
 async function wait(root, by, self2) {
-  if (!existsSync33(join37(root, DECK_FILE)))
+  if (!existsSync34(join38(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
   const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner2();
   const quit = () => {
@@ -40764,8 +41013,8 @@ function workOf(root, turn) {
   if (!before)
     return { left: [] };
   try {
-    const { finished, busy } = around2(root, turn);
-    const now = snapshot(root), { patch, variants, own, left } = worked(before, now, ts, finished, busy, by);
+    const { finished, busy, kept } = around2(root, turn);
+    const now = snapshot(root), { patch, variants, own, left } = worked(root, before, now, ts, finished, busy, by, kept);
     return { patch: { ...patch, ...variants.length ? { variants } : {}, ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, ...own.length ? { own } : {}, left };
   } catch (e) {
     if (!(e instanceof BrokenFile))
@@ -40808,8 +41057,8 @@ function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename21(import.meta.dir) === "skeleton" ? dirname13(import.meta.dir) : join38(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync34(join38(skill, "template")))
+  const skill = basename21(import.meta.dir) === "skeleton" ? dirname13(import.meta.dir) : join39(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync35(join39(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -40822,15 +41071,15 @@ function deckRoot(positionals) {
   if (basename21(import.meta.dir) !== "skeleton")
     return realpathSync7(process.cwd());
   const deck = dirname13(import.meta.dir);
-  if (existsSync34(join38(deck, "template")))
+  if (existsSync35(join39(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync7(deck);
 }
 function version() {
   for (const dir of [import.meta.dir, dirname13(import.meta.dir)]) {
-    const file = join38(dir, "VERSION");
-    if (existsSync34(file))
-      return readFileSync39(file, "utf8").trim();
+    const file = join39(dir, "VERSION");
+    if (existsSync35(file))
+      return readFileSync40(file, "utf8").trim();
   }
   return "dev";
 }
