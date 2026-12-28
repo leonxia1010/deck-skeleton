@@ -13,7 +13,7 @@ import { type Asked, askStands, cellsOf, type Change, HISTORY, historyIn, parseR
 import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
 import { json, list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
 import { keyInHistory, placeOfKey } from "./variants.ts";
-import type { Finished, Kept, Texts } from "./worked.ts";
+import type { Finished, Kept, Records, Texts } from "./worked.ts";
 
 const AI = join("review", "ai");
 const COMMENTS = join("review", "comments.json");
@@ -248,12 +248,16 @@ export function noteKept(root: string, snapshot: string, history: string | undef
   }
 }
 
-function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): (snapshot: string) => Kept | undefined {
-  const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY]));
-  return snapshot => {
+function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): Records {
+  const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY])), read = new Map<string, Shaped<typeof KEPT> | null>();
+  const noteOf = (snapshot: string) => {
+    if (!read.has(snapshot)) read.set(snapshot, get(root, folder, snapshot, KEPT));
+    return read.get(snapshot)!;
+  };
+  const of = (snapshot: string): Kept | undefined => {
     const notes: Shaped<typeof KEPT>[] = [];
     for (let at: string | null = snapshot; at !== null; at = notes.at(-1)!.after) {
-      const note = get(root, folder, at, KEPT);
+      const note = noteOf(at);
       if (!note) return undefined;
       notes.push(note);
     }
@@ -261,9 +265,15 @@ function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): (snap
     const applied = keys.flatMap(key => start.get(key) ?? get(root, `${folder}/changes`, key, json as Shape<Change>) ?? []);
     return applied.length === keys.length ? { ts: notes[0]!.ts, applied } : undefined;
   };
+  const beside = (moment: number): (Kept | undefined)[] => {
+    let last = get(root, folder, "latest", LATEST)?.snapshot ?? null, next: string | null = null;
+    while (last !== null && Date.parse(noteOf(last)?.ts ?? "") > moment) [next, last] = [last, noteOf(last)!.after];
+    return [last, next].map(snapshot => (snapshot === null ? undefined : of(snapshot)));
+  };
+  return { of, beside };
 }
 
-export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: (snapshot: string) => Kept | undefined } {
+export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: Records } {
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
     kept: keptFor(root, { ask, take }),

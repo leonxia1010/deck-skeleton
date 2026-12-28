@@ -8,7 +8,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
-import { apply, type Book, bookOf, type Change, copiedSheet, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, unmarked, variantOf, vary } from "./edit.ts";
+import { apply, bornAt, type Book, bookOf, type Change, copiedSheet, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, recopied, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, unmarked, variantOf, vary } from "./edit.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages, placed } from "./pages.ts";
 import { cutOf, type Files, inverse, PAGE, type Patch, staysOn, type Touch, touchesOf, type Varied, wholeKeys } from "./patch.ts";
@@ -17,6 +17,7 @@ import { asideOf, type Bodies, isRecord, isShared, keyAt, keyInHistory, keyOf, p
 export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: Change[] };
+export type Records = { of: (snapshot: string) => Kept | undefined; beside: (moment: number) => (Kept | undefined)[] };
 type Deck = { book: Book; texts: Texts };
 type Snapshot = { real: Texts; texts: Texts; theirs: Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
 type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true };
@@ -259,7 +260,7 @@ function forced(book: Book, c: Change, forward: boolean): void {
 
 const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;
 
-function byUser(root: string, was: History, now: Pick<History, "applied">, since: number, theirs: ReadonlySet<string>, snapshotOf: (id: string) => Snapshot): Effect[] {
+function byUser(root: string, was: History, now: Pick<History, "applied">, since: number, theirs: ReadonlySet<string>, snapshotOf: (id: string) => Snapshot, then: (moment: number) => Book | undefined): Effect[] {
   const key = (c: Change) => (JOINABLE.includes(c.op) ? c.id + JSON.stringify(c.steps) : c.id);
   const before = new Set(was.applied.map(key)), after = new Set(now.applied.map(key)), trails = trailsIn(now.applied);
   const undone: Effect[] = [];
@@ -275,7 +276,8 @@ function byUser(root: string, was: History, now: Pick<History, "applied">, since
     if (before.has(key(c)) || theirs.has(c.id)) return [];
     const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
     if (c.restore) return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
-    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? c : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, c, true) }];
+    const own = { ...c, steps: recopied(c, then) };
+    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true) }];
   })];
 }
 
@@ -363,17 +365,26 @@ function variedIn(was: Side, now: Side, busy: ReadonlySet<string>): { variants: 
   return { variants, strays: [...unread, ...loose] };
 }
 
-export function worked(root: string, before: Texts, now: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>, by?: string, kept: (snapshot: string) => Kept | undefined = () => undefined): { patch: Patch; variants: Varied[]; own: string[]; left: string[] } {
+export function worked(root: string, before: Texts, now: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>, by?: string, kept: Records = { of: () => undefined, beside: () => [] }): { patch: Patch; variants: Varied[]; own: string[]; left: string[] } {
   const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
   const earlier = new Set(then.applied.map(c => c.id)), others = finished.flatMap(f => f.own ?? []);
   const ownIn = (applied: readonly Change[]) => applied.filter(c => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map(c => c.id), own = ownIn(history.applied);
   const done = finished.map((f): Effect => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
   const snapshots = new Map<string, Snapshot>();
-  const upTo = (applied: Change[], end = Infinity) => [...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf), ...done.filter(e => e.ts <= end)].sort((a, b) => a.ts - b.ts);
+  const moments = new Map<string, Book>();
+  const aloneAt = (moment: number, applied: readonly Change[]): Book | undefined => {
+    if (moment < Date.parse(since)) return undefined;
+    const [last = { ts: since, applied: then.applied }, next] = kept.beside(moment), known = new Set(last.applied.map(c => c.id));
+    const fresh = new Map([...applied, ...(next?.applied ?? [])].filter(c => !known.has(c.id) && bornAt(c) >= Date.parse(last.ts)).map(c => [c.id, c]));
+    const made = [...last.applied, ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))].filter(c => bornAt(c) < moment), key = JSON.stringify(made.map(c => [c.id, c.ts]));
+    if (!moments.has(key)) moments.set(key, upTo(made, moment).reduce(byItself, { book: first, texts: before }).book);
+    return moments.get(key)!;
+  };
+  const upTo = (applied: Change[], end = Infinity): Effect[] => [...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf, moment => aloneAt(moment, applied)), ...done.filter(e => e.ts <= end)].sort((a, b) => a.ts - b.ts);
   const snapshotOf = (id: string): Snapshot => {
     const known = snapshots.get(id);
     if (known) return known;
-    const real = textsIn(root, id), record = kept(id), made = { real, ...(record ? unworked(real, record) : { texts: real, theirs: [] }) };
+    const real = textsIn(root, id), record = kept.of(id), made = { real, ...(record ? unworked(real, record) : { texts: real, theirs: [] }) };
     snapshots.set(id, made);
     return made;
   };

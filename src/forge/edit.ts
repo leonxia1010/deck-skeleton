@@ -20,7 +20,7 @@ import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { TOO_FAR, tooFar } from "./offpage.ts";
-import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
+import { idsFor, type Origin, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
 import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNow, pagesSeen, PAGES, photoBack, photoFor, photoGone, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, staysOn, STEP, type Step, type Touch, turned as turnedCut, type Varied } from "./patch.ts";
 import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trail } from "./rows.ts";
@@ -73,17 +73,18 @@ const READERS = leaf("给谁看的列表，如 [\"internal\"]；都能看写 nul
 
 const SHEET = object({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text), first: maybe(oneOf([true])), cut: CUT });
 const VARIANT = object({ n: number, from: maybe(number), body: maybe(source) });
+const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
 const RESTORED = object({ id: text, ts: text, page: maybe(text), left: maybe(list(text)), patch: PATCH });
 const CHANGE = rule(
   object({
     file: leaf(` ${DECK_FILE} 或 pages/某页.forge`, (v): v is string => typeof v === "string" && isSource(v)), layout: maybe(text),
-    id: text, ts: text, by: text, op: oneOf(RECORDED), lang: text, block: text, steps: list(STEP), cuts: maybe(CUTS), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET), pages: maybe(PAGES), variants: maybe(VARIANT), ask: maybe(TURNED_BACK), restore: maybe(RESTORED), flaws: maybe(list(text)),
+    id: text, ts: text, by: text, op: oneOf(RECORDED), lang: text, block: text, steps: list(STEP), cuts: maybe(CUTS), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET), pages: maybe(PAGES), variants: maybe(VARIANT), copied: maybe(COPIED), ask: maybe(TURNED_BACK), restore: maybe(RESTORED), flaws: maybe(list(text)),
   }),
   c => {
-    const ops = { rename: ["rename"] as readonly Recorded[], sheet: SHEETS, pages: LISTS, variants: VARIED, ask: ["ai-undo"] as readonly Recorded[], restore: ["restore"] as readonly Recorded[] };
-    const extra = (["rename", "sheet", "pages", "variants", "ask", "restore"] as const).find(k => c[k] !== undefined && !ops[k].includes(c.op));
+    const ops = { rename: ["rename"] as readonly Recorded[], sheet: SHEETS, pages: LISTS, variants: VARIED, copied: ["paste"] as readonly Recorded[], ask: ["ai-undo"] as readonly Recorded[], restore: ["restore"] as readonly Recorded[] };
+    const extra = (["rename", "sheet", "pages", "variants", "copied", "ask", "restore"] as const).find(k => c[k] !== undefined && !ops[k].includes(c.op));
     if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
     return c.op === "rename" ? object({ layout: text, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object({ layout: text, sheet: SHEET }).fault(c)
       : c.op === "variant-use" ? object({ variants: object({ n: number, from: number }) }).fault(c)
@@ -659,6 +660,65 @@ function pasteSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
   return lists.flatMap(({ lang, list }) => {
     const all = [...list, ...pieces[lang]!];
     return pieces[lang]!.map((block, k) => ({ lang, at: list.length + k, ...neighbours(all, list.length + k), new: block }));
+  });
+}
+
+function copiedFrom({ op, value, ids }: Edit): Change["copied"] {
+  const { of, ...given } = (op === "paste" ? value : {}) as Pasted, blocks = Object.entries(given.blocks ?? {});
+  if (!of?.some(Boolean)) return undefined;
+  const origins = of.map((from, k) => {
+    if (!from) return null;
+    const { n, was, file, ...rest } = from;
+    return { ...rest, file: n === undefined ? file : variantFile(pageName(file), n), ...(was && blocks.some(([lang, list]) => !same(was[lang] ?? null, list[k]!)) ? { was } : {}) };
+  });
+  return { value: { ...given, of: origins }, ids: ids! };
+}
+
+function typedOver(own: Raw, was: Raw, shown: Raw): Raw {
+  const out = { ...own };
+  for (const key of new Set([...Object.keys(was), ...Object.keys(shown)])) {
+    if (same(was[key], shown[key])) continue;
+    const got = mergeKey(key, own[key], was[key], shown[key]), value = got === CLASH ? shown[key] : got;
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out;
+}
+
+const shifted = (frame: Frame, from: Frame, to: Frame) => frame.map((v, k) => Math.round((v + to[k]! - from[k]!) * 100) / 100) as Frame;
+
+type Piece = { block: Raw | null; frame: Frame | null };
+
+function ownPiece(own: Raw | undefined, { block: shown, frame }: Piece, was: Raw | null, beside: Piece | undefined): Piece {
+  if (!own) return { block: null, frame: null };
+  const block = shown && was ? typedOver(own, was, shown) : own, here = frameOf(block), from = shown ? { block: shown, frame } : beside, there = from?.block && frameOf(from.block);
+  return { block, frame: here && there && from.frame ? shifted(from.frame, there, here) : frame };
+}
+
+export function recopied(c: Change, then: (at: number) => Book | undefined): Step[] {
+  if (!c.copied) return c.steps;
+  const { value: { blocks, frames = {}, of }, ids } = c.copied, langs = Object.keys(blocks);
+  const ownIn = (from: Origin): Map<string, Raw> => {
+    const doc = then(Math.min(from.at, bornAt(c)))?.get(from.file === DECK_FILE ? "" : keyInHistory(from.file));
+    return new Map(langs.flatMap(lang => {
+      const block = doc && blockIn({ ...doc, part: partOf(from) }, lang, from.id);
+      return block ? [[lang, block] as const] : [];
+    }));
+  };
+  const pieces = of!.map((from, k) => {
+    const own = from ? ownIn(from) : new Map<string, Raw>(), shown = new Map(langs.map(lang => [lang, { block: blocks[lang]![k]!, frame: frames[lang]?.[k] ?? null }]));
+    const beside = [...shown.values()].find(({ block }) => block);
+    return own.size ? new Map(langs.map(lang => [lang, ownPiece(own.get(lang), shown.get(lang)!, from!.was ? (from!.was[lang] as Raw | null) : shown.get(lang)!.block, beside)])) : shown;
+  });
+  const side = <K extends keyof Piece>(key: K) => Object.fromEntries(langs.map(lang => [lang, pieces.map(piece => piece.get(lang)![key])]));
+  const value = { blocks: side("block"), frames: side("frame") };
+  if (same(value.blocks, blocks)) return c.steps;
+  const given = new Map([...slotsOf({ blocks }).keys()].map((slot, k) => [slot, ids[k]!])), names = [...slotsOf(value)].map(([slot, id], k) => given.get(slot) ?? `${ids[0]}_${id ?? k}`);
+  const brought = langs.filter(lang => !blocks[lang]!.some(Boolean) && value.blocks[lang]!.some(Boolean));
+  const now = piecesFor(value, names, [...new Set([...c.steps.map(s => s.lang), ...brought])], c.lang, c.file !== DECK_FILE);
+  return Object.entries(now).flatMap(([lang, list]) => {
+    const { at = 0, prev } = c.steps.find(s => s.lang === lang) ?? {};
+    return list.map((block, k) => ({ lang, at: at + k, prev: k ? (list[k - 1]!.id as string) : prev, next: (list[k + 1]?.id as string | undefined) ?? null, new: block }));
   });
 }
 
@@ -1331,6 +1391,10 @@ function changeId(): string {
   return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
 }
 
+export function bornAt({ id, ts }: Change): number {
+  return /^c[0-9a-z]{10}$/.test(id) ? parseInt(id.slice(1, -2), 36) : Date.parse(ts);
+}
+
 const stamp = () => new Date().toISOString().slice(0, 19) + "Z";
 
 export type Done = { file: string; rev: string; change: Change | null; undo: Change | null; redo: Change | null; files?: string[]; made?: string[]; revs?: Record<string, string>; pages?: string[]; moves?: Record<string, string> };
@@ -1476,8 +1540,8 @@ function written(root: string, given: Edit, shown: Shown): Done {
   });
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
   const all = into ? joinSteps(into.steps, steps) : steps;
-  const what = e.what ?? whatOf(root, doc, e, all);
-  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), file, lang: e.lang, block: e.id, steps: all, ...(cuts.length ? { cuts } : {}), ...(e.batch === undefined ? {} : { batch: e.batch }), ...(what ? { what } : {}) };
+  const what = e.what ?? whatOf(root, doc, e, all), copied = copiedFrom(e);
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), file, lang: e.lang, block: e.id, steps: all, ...(cuts.length ? { cuts } : {}), ...(e.batch === undefined ? {} : { batch: e.batch }), ...(what ? { what } : {}), ...(copied ? { copied } : {}) };
   remember(root, was, history, change, into, all.length > 0);
   const said = done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
   return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
