@@ -73,7 +73,7 @@ if [ "$MODE" = "--dry-run" ]; then
     echo "安装目录还不存在，会新建并放进这些文件："
     (cd "$TMP/$SKILL" && find . -type f | sort)
   fi
-  if [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  if [ "${LINK%/}" != "${INSTALL%/}" ] && [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; then
     echo "会新建软链：$LINK -> $INSTALL"
   fi
   exit 0
@@ -88,6 +88,7 @@ if [ -L "$LINK" ] || [ -e "$LINK" ]; then
     echo "注意：$LINK 已存在，但指向的不是安装目录，没有改它" >&2
   fi
 else
+  mkdir -p "$(dirname "$LINK")"
   ln -s "$INSTALL" "$LINK"
   echo "已建软链：$LINK -> $INSTALL"
 fi
