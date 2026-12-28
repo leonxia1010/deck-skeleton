@@ -38,7 +38,7 @@ export function newPageDlg(): void {
       for (const [sample, pic] of frames) {
         const page = await tryOut(pageToAdd(layout, sample.name), host.current().lang).catch(() => null);
         if (mine !== turn || !pic.isConnected) return;
-        pic.replaceChildren(...(page ? [page] : []));
+        pic.replaceChildren(...(page ? [host.apart(page)] : []));
       }
     }
     function addSamples(): void {
@@ -83,7 +83,7 @@ function frame(look = ""): HTMLElement {
 }
 function layoutPic(name: Layout): HTMLElement {
   const pic = frame(), layer = [...(layersIn(host.current().lang) as HTMLElement[])].find(s => (name === null ? s.dataset.layer === "master" : s.dataset.name === name));
-  if (layer) pic.append(layer.cloneNode(true));
+  if (layer) pic.append(host.apart(layer.cloneNode(true) as HTMLElement));
   return pic;
 }
 function fit(grid: HTMLElement): void {

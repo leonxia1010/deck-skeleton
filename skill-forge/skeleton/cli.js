@@ -31155,6 +31155,7 @@ function picture3(source, document2, ctx, web) {
   }
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document2.width)};height:${px(document2.height)};max-width:none;pointer-events:none">`;
 }
+var inName = (said) => said.replace(/[^A-Za-z0-9]/gu, (odd) => `_${odd.codePointAt(0).toString(16)}_`);
 function section2(document2, index, look, options, warnings) {
   const panel = document2.panels[index];
   if (panel === undefined)
@@ -31162,7 +31163,8 @@ function section2(document2, index, look, options, warnings) {
   const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
-  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1], spare: options.spare ?? {} };
+  const lang = options.lang ?? document2.lang ?? "", name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
+  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${inName(lang)}-${inName(name)}-`, mirror: [1, 1], spare: options.spare ?? {} };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
   const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(blocks.map((block) => ({ ...block, _master: true, ...options.marks ? marks : {} })), macroWarning, path), child(ctx, {}, path), web);
@@ -31171,8 +31173,6 @@ function section2(document2, index, look, options, warnings) {
   const body = [ground?.bg_image ? picture3(ground.bg_image, document2, ctx, web) : "", ...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-  const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
-  const lang = options.lang ?? document2.lang ?? "";
   const attributes = [`class="slide"`, `data-page="${escapeHtml(name)}"`];
   if (lang)
     attributes.push(`lang="${escapeHtml(lang)}"`);

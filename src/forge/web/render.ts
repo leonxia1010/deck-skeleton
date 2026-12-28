@@ -80,13 +80,16 @@ function picture(source: string, document: Document, ctx: Context, web: Web): st
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document.width)};height:${px(document.height)};max-width:none;pointer-events:none">`;
 }
 
+const inName = (said: string) => said.replace(/[^A-Za-z0-9]/gu, odd => `_${odd.codePointAt(0)!.toString(16)}_`);
+
 function section(document: Document, index: number, look: Look, options: WebOptions, warnings: string[]): string {
   const panel = document.panels[index];
   if (panel === undefined) throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document.panels.length}`);
   const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
-  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1], spare: options.spare ?? {} };
+  const lang = options.lang ?? document.lang ?? "", name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
+  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${inName(lang)}-${inName(name)}-`, mirror: [1, 1], spare: options.spare ?? {} };
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
   const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>
@@ -95,8 +98,6 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const ground: Pick<Layer, "bg_color" | "bg_image"> | undefined = [panel, layout, document.master].find(l => l && (l.bg_color !== null || l.bg_image !== null)) ?? undefined;
   const body = [ground?.bg_image ? picture(ground.bg_image, document, ctx, web) : "", ...under, renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-  const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
-  const lang = options.lang ?? document.lang ?? "";
   const attributes = [`class="slide"`, `data-page="${escapeHtml(name)}"`];
   if (lang) attributes.push(`lang="${escapeHtml(lang)}"`);
   const audience = panel.extra.for;
