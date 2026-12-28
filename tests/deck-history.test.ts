@@ -194,7 +194,7 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     { how: "跟着目录名", name: NAME, set: {}, stem: NAME },
     { how: "写在 deck.json 的 output 里", name: NAME, set: { output: "给客户.html" }, stem: "给客户" },
     { how: "跟着目录名，目录名里的字母和声调是分开存的", name: "Café".normalize("NFD"), set: {}, stem: "Café".normalize("NFD") },
-  ])("交付版的名字$how：工作版、交付版和自己加的版本都不再记进 git，文件还在", ({ name, set, stem }) => {
+  ])("工作版、交付版和自己加的版本都不再记进 git，文件还在。交付版的名字$how", ({ name, set, stem }) => {
     const dir = copied(old, name), built = [WORK, `${stem}.html`, `${stem}-board.html`];
     withOwnPage(edition, dir, set);
     expect(webPages(tracked(dir))).toHaveLength(edition.sources.length + 1 + built.length);
