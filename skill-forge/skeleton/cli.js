@@ -32723,10 +32723,67 @@ function forgeMotion(morph, morphMs, morphClass) {
     const head = Math.max(0, ...heads.map((e) => e instanceof SVGMarkerElement ? e.markerWidth.baseVal.value / 2 : 0));
     return (parseFloat(drawn.strokeWidth) / 2 + head) * grown(m);
   }
+  function tips(n) {
+    const m = n instanceof SVGPathElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
+    if (!m || !drawn || drawn.stroke === "none" || drawn.strokeLinejoin !== "miter")
+      return [];
+    const half = parseFloat(drawn.strokeWidth) / 2, most = parseFloat(drawn.strokeMiterlimit), out = [], d = n.getAttribute("d") ?? "";
+    if (/[a-df-zST]/.test(d))
+      return [];
+    let sides = [], start = [0, 0], at = [0, 0];
+    const minus = (a, b) => [a[0] - b[0], a[1] - b[1]], heading = (...ways) => ways.find((way) => way[0] || way[1]) ?? [0, 0];
+    const go = (to, leave = minus(to, at), arrive = leave) => {
+      if (to[0] !== at[0] || to[1] !== at[1])
+        sides.push({ to, leave, arrive });
+      at = to;
+    };
+    const arc = ([rx, ry, turn, large, sweep, x, y]) => {
+      const cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), [dx, dy] = [(at[0] - x) / 2, (at[1] - y) / 2], [px, py] = [cos * dx + sin * dy, cos * dy - sin * dx];
+      const grow = Math.max(1, Math.hypot(px / rx, py / ry)), [a, b] = [Math.abs(rx) * grow, Math.abs(ry) * grow];
+      const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, a * a * b * b / (a * a * py * py + b * b * px * px) - 1)), [cx, cy] = [k * a * py / b, -k * b * px / a];
+      const along = (qx, qy) => [-a * qy / b, b * qx / a].map((v) => sweep ? v : -v), back = ([tx, ty]) => [cos * tx - sin * ty, sin * tx + cos * ty];
+      return [back(along(px - cx, py - cy)), back(along(-px - cx, -py - cy))];
+    };
+    const close = (closed) => {
+      if (closed)
+        go(start);
+      sides.forEach((b, k) => {
+        const a = k ? sides[k - 1] : closed ? sides.at(-1) : b;
+        if (a === b)
+          return;
+        const unit = (way) => way.map((v) => v / Math.hypot(...way));
+        const [u, v] = [unit(a.arrive), unit(b.leave)], away = minus(u, v), far = Math.hypot(...away), reach = half / Math.sqrt((1 + u[0] * v[0] + u[1] * v[1]) / 2);
+        if (!far || !(reach <= half * most))
+          return;
+        const tip = new DOMPoint(a.to[0] + away[0] / far * reach, a.to[1] + away[1] / far * reach).matrixTransform(m);
+        out.push(new DOMRect(tip.x, tip.y, 0, 0));
+      });
+      sides = [];
+    };
+    for (const [, command, rest] of d.matchAll(/([MLHVCQAZ])([^MLHVCQAZ]*)/g)) {
+      const given = (rest.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? []).map(Number), size = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, A: 7 }[command] ?? 1;
+      if (command === "Z")
+        close(true);
+      for (let k = 0;command !== "Z" && k + size <= given.length; k += size) {
+        const p = given.slice(k, k + size), to = command === "H" ? [p[0], at[1]] : command === "V" ? [at[0], p[0]] : p.slice(-2), [first, last] = [p.slice(0, 2), p.slice(-4, -2)];
+        if (command === "M" && !k) {
+          close(false);
+          start = at = to;
+        } else if (command === "Q" || command === "C")
+          go(to, heading(minus(first, at), minus(last, at), minus(to, at)), heading(minus(to, last), minus(to, first), minus(to, at)));
+        else if (command === "A")
+          go(to, ...arc(p));
+        else
+          go(to);
+      }
+    }
+    close(false);
+    return out;
+  }
   function drawn(nodes) {
     return nodes.flatMap((n) => {
       const r = n.getBoundingClientRect(), by = edge(n);
-      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
+      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by), ...tips(n)] : [];
     });
   }
   function hull(parts) {
@@ -32811,7 +32868,7 @@ function forgeMotion(morph, morphMs, morphClass) {
     land();
     at = next;
     paint();
-    if (!animate || at !== was + 1)
+    if (!animate || at !== was + 1 || calm.matches)
       return;
     D.settle();
     items(here).filter((item) => item.step === list[at - 1]).forEach(enter);
@@ -32906,7 +32963,7 @@ function forgeMotion(morph, morphMs, morphClass) {
     paint();
     const back = index === place - 1 && from?.dataset.transition === "morph";
     const effect = index === place + 1 ? el.dataset.transition : back ? "morph" : undefined;
-    if (from && effect && live() && !(effect === "morph" && calm.matches))
+    if (from && effect && live() && !calm.matches)
       turn(el, { from, effect, had });
     if (from)
       clear(from);
