@@ -4,6 +4,7 @@ import { assetsIn } from "../deck/assets.ts";
 import { readText } from "../deck/build.ts";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
+import { originalOf } from "../pptx/blocks/image.ts";
 import { plainText } from "../pptx/text.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, loadDeck, type Raw } from "./deck.ts";
@@ -20,11 +21,18 @@ import { type Asked, fontLines, fontsAsked } from "./web/fonts.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
 
+const LOST = { missing: "找不到", outside: "不是稿子目录里的路径", unreadable: "读不出来", strange: "不是 EMF、WMF 图片" } as const;
+
 type Found = { page: string; n: number; found: { kind: string; text: string }[] };
 
 function strayLinks(root: string): string[] {
   const { stray } = assetsIn(root);
   return stray.length ? [`${stray.join("、")} 是链接，指到稿子目录外面，或者指的文件已经不在。把稿子拷给别人时带不上它。把文件本身放进 assets/，不要了就删掉`] : [];
+}
+
+function originalLost(root: string, block: Raw, picture: string): string[] {
+  const original = isRaw(block.vector) && statSync(picture, { throwIfNoEntry: false })?.isFile() ? originalOf(block, readFileSync(picture), { env: { baseDir: root, assetDirs: [], deckRoot: root } }) : null;
+  return original && "lost" in original ? [`的原图${original.file ? ` ${original.file} ${LOST[original.lost]}` : "没写文件名"}，转 PPTX 时放的是 PNG`] : [];
 }
 
 function leftIn(root: string, block: Raw, blank: (left: Json) => boolean): string[] {
@@ -37,6 +45,7 @@ function leftIn(root: string, block: Raw, blank: (left: Json) => boolean): strin
     ...(words.length ? [`的${words.map(word => `「${word}」`).join("")}是占位的字，还没换`] : []),
     ...(blank(rows) ? ["的数字是样页里的例子，还没换"] : []),
     ...(picture.endsWith(".svg") && statSync(picture, { throwIfNoEntry: false })?.isFile() && readFileSync(picture, "utf8") === PHOTO.svg ? ["是占位的图，还没换"] : []),
+    ...originalLost(root, block, picture),
   ].map(what => `块 ${block.id} ${what}`);
 }
 

@@ -11,6 +11,7 @@ path = "lib.rs"
 [dependencies]
 resvg = { version = "=0.48.1", default-features = false, features = ["raster-images", "text"] }
 image-webp = "=0.2.4"
+tiff = { version = "=0.11.3", default-features = false, features = ["deflate", "lzw"] }
 zlib-rs = { version = "=0.6.9", default-features = false, features = ["rust-allocator"] }
 
 [profile.release]

@@ -361,11 +361,14 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
   });
 
   test("网页块里影子 DOM 做的输入框：打字时按方向键不翻页；点影子里的按钮以后照样翻", async () => {
-    const html = `<!doctype html><meta charset="utf-8"><body style="margin:0"><x-in></x-in><script>document.querySelector("x-in").attachShadow({ mode: "open" }).innerHTML = '<input style="display:block;width:300px;height:100px"><button style="width:300px;height:100px">点</button>'; parent.postMessage({ demo: "live" }, "*")</script>`;
+    const html = `<!doctype html><meta charset="utf-8"><body style="margin:0"><x-in></x-in><script>document.querySelector("x-in").attachShadow({ mode: "open" }).innerHTML = '<input style="display:block;width:300px;height:100px"><button style="width:300px;height:100px">点</button>'; addEventListener("pointerdown", () => parent.postMessage({ demo: "down" }, "*"), true); parent.postMessage({ demo: "live" }, "*")</script>`;
     await open(built(deck([page([demo()]), page([card()])], { [HTML]: html })));
     await until("画出来", () => run(`heard.includes("live") && ${HERE}.querySelector(".fz-web img").getClientRects().length === 0`));
     const [x, y, k] = await run(`(() => { const r = ${HERE}.querySelector(".fz-web").getBoundingClientRect(); return [r.left, r.top, r.width / 600]; })()`);
-    await click(x + 100 * k, y + 50 * k);
+    await until("点进输入框", async () => {
+      await click(x + 100 * k, y + 50 * k);
+      return run(`heard.includes("down")`);
+    });
     await press("ArrowRight", 39);
     await Bun.sleep(200);
     expect(await run(`DECK.current().name`)).toBe("p1");

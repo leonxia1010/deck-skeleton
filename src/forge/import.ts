@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
-import { type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
+import { type Convert, type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot, WEB_IMAGES } from "../pptx/layer.ts";
 import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
@@ -13,9 +13,10 @@ import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
 import { type ColorMap, readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
-import { type Compared, compareTemplate, findOffice, secondsFor } from "./compare.ts";
+import { type Compared, compareTemplate, findOffice, LONG_WAIT, secondsFor, spoken } from "./compare.ts";
 import { DECK_FILE, type Deck, type From, type Json, type Layer, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
+import { CONVERTED, converting, type Pictures } from "./pictures.ts";
 import { pageOf, variantFiles, variantIn } from "./variants.ts";
 
 const NEEDED = "母版、版式和它们用的图、字体";
@@ -29,7 +30,6 @@ type Change = { label: string; gone: number; added: number; mine: string[]; piec
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 export const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const ONE_BY_ONE = 10;
-const LONG_WAIT = 90;
 const STOPPABLE = "不想等就按 Ctrl+C 停掉，稿子不受影响";
 const round = (value: number) => Math.round(value * 100) / 100;
 const refOf = (name: string, nth: number): From => (nth === 1 ? name : { name, nth });
@@ -114,9 +114,9 @@ function layerName(where: string): string {
   return name === "master" ? "母版" : `版式「${name.slice("layouts.".length)}」`;
 }
 
-function open(path: string, given: string): Template {
+function open(path: string, given: string, convert?: Convert): Template {
   try {
-    return openTemplate(path);
+    return openTemplate(path, convert);
   } catch (error) {
     if (error instanceof ForgeError) throw new DeckError(`打不开模板 ${given}：${error.message}`);
     throw error;
@@ -174,8 +174,10 @@ function bareIds(blocks: Json): Json {
   return Array.isArray(blocks) ? blocks.map(b => (isRaw(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "id").map(([k, v]) => [k, k === "group" ? bareIds(v) : v])) : b)) : blocks;
 }
 
+export const withoutOriginals = <T extends Raw>(blocks: readonly T[]): T[] => blocks.map(({ vector: _, ...b }) => (Array.isArray(b.group) ? { ...b, group: withoutOriginals(b.group as Raw[]) } : b) as Raw as T);
+
 export function untouched(deck: Deck, template: string): string[] {
-  const { presentation } = openTemplate(template);
+  const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(
     listed(presentation)
@@ -183,7 +185,16 @@ export function untouched(deck: Deck, template: string): string[] {
       .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
   );
   const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
-  return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));
+  const onDisk = (p: Piece) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
+  return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p) && onDisk(p)) ? [name] : []));
+}
+
+function holds(root: string, key: string, { bytes }: LayerImage): boolean {
+  try {
+    return readFileSync(join(root, ...key.split("/"))).equals(Buffer.from(bytes));
+  } catch {
+    return false;
+  }
 }
 
 function pagesBeside(root: string): Page[] {
@@ -314,23 +325,29 @@ function turned(name: string, before: Json | undefined, now: Raw, deck: Deck): s
   return [`版式「${name}」的主题色换了用法（多半是深浅对调），用它的页跟着变：${pages.join("、")}。写主题色名字的块会变，写死颜色的块不变，逐页看一遍`];
 }
 
-export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): Imported {
+export function readLayers(presentation: Presentation, langs: readonly string[]): { theme: Theme; master: Piece; layouts: Piece[] } {
+  const theme = themeOf(presentation, langs);
+  return { theme, master: piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true), layouts: listed(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)) };
+}
+
+export async function importTemplate(root: string, given: string, replace: boolean, pictures: Pictures, print: Say = line => console.log(line), ownCopy = false): Promise<Imported> {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
   readIn(root, path);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
-  const { presentation, macros, dropped } = open(path, given);
+  const { presentation, macros, dropped } = open(path, given, pictures.convert);
   const whole = readFileSync(path), slim = slimTemplate(path), stored = ownCopy ? slim : whole, mark = markOf(stored), spare = whole.length - slim.length;
   const [width, height] = presentation.slideSize().map(size => round(size / EMU_PER_PT)) as [number, number];
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`模板的画布是 ${width}×${height}，稿子是 ${deck.width}×${deck.height}，稿子里已经有页面。不自动缩放：换一份同样大小的模板，或者先把 ${DECK_FILE} 的 width、height 改成模板的，再挪页面上的块`);
   }
-  const theme = themeOf(presentation, deck.langs);
+  let read = readLayers(presentation, deck.langs);
+  if (await pictures.draw(say)) read = readLayers(presentation, deck.langs);
+  const { theme, master } = read;
   const pages = mapping(deck);
   const used = new Set([...deck.pages.flatMap(p => (p.layout ? [p.layout] : [])), ...pages.values()]);
-  const master = piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true);
-  const layouts = rename(listed(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)), deck);
+  const layouts = rename(read.layouts, deck);
   const all = [master, ...layouts];
   named(all, takenIds(deck));
   const raw = deck.raw;
@@ -365,12 +382,14 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   }
   keepIn(root, [...all.flatMap(piece => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map(file => `pages/${file}`)]);
   for (const piece of all) for (const [key, image] of piece.images) {
+    if (holds(root, key, image)) continue;
     const file = join(root, ...key.split("/"));
     mkdirSync(dirname(file), { recursive: true });
-    if (!existsSync(file) || !readFileSync(file).equals(Buffer.from(image.bytes))) writeFileSync(file, image.bytes);
+    writeFileSync(file, image.bytes);
   }
   if (!whole.equals(stored)) replaceFile(path, stored);
   raw.imported = mark;
+  raw.converted = [...CONVERTED];
   raw.width = width;
   raw.height = height;
   raw.theme = {
@@ -427,8 +446,6 @@ async function compare(template: string, root: string, layouts: readonly Piece[]
   }
 }
 
-const spoken = (seconds: number) => (seconds > LONG_WAIT ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 10) * 10} 秒`);
-
 function compared(all: readonly Compared[], say: Say): void {
   const missing = all.flatMap(found => ("why" in found ? [found] : [])), drawn = all.flatMap(found => ("why" in found ? [] : [found]));
   if (!drawn.length) return say(`没和原模板对照过：LibreOffice 没出图（${missing[0]!.why}）`);
@@ -475,7 +492,7 @@ function report(given: string, width: number, height: number, theme: Theme, all:
   }
   const kept = all.flatMap(p => p.kept.map(k => `${p.name === null ? "母版" : `版式「${p.name}」`}的「${k.name}」（${k.why}）`));
   if (kept.length) say(`原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框`);
-  const images = new Set(all.flatMap(p => [...p.images.keys()]));
+  const images = new Set(all.flatMap(p => [...p.images].flatMap(([key, { type }]) => (WEB_IMAGES[type] ? [key] : []))));
   if (images.size) say(`图片：${images.size} 张存进了 assets/master/`);
   const slots = all.flatMap(p => (p.pageNumber?.bbox ? [slotText(p.name === null ? "母版" : `版式「${p.name}」`, p.pageNumber)] : []));
   if (slots.length) say(`模板的页码占位符没搬：${slots.join("；")}。要页码，在母版或版式里照着加一块 {"tbox": {"runs": [{"field": "page"}]}}`);

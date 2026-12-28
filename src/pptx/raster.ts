@@ -12,11 +12,17 @@ type Exports = Readonly<{
   render: (pointer: number, length: number, width: number, linux: number) => number;
   has_text: (pointer: number, length: number) => number;
   webp_to_png: (pointer: number, length: number) => number;
+  tiff_to_png: (pointer: number, length: number) => number;
 }>;
 
 export const WASM = join(import.meta.dir, "raster.wasm");
 const FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 const MAX_WIDTH = 2 ** 32 - 1;
+const TOO_LARGE = 2;
+
+export class TooLargeError extends ValueError {
+  override name = "TooLargeError";
+}
 
 let loaded: Exports | null = null;
 let fontFiles: string[] | null = null;
@@ -35,14 +41,14 @@ function wasm(): Exports {
 
 function put(bytes: Uint8Array): readonly [number, number] {
   const exports = wasm();
-  const pointer = exports.alloc(bytes.length);
+  const pointer = exports.alloc(bytes.length) >>> 0;
   new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
   return [pointer, bytes.length];
 }
 
 function output(): Uint8Array {
   const exports = wasm();
-  return new Uint8Array(exports.memory.buffer, exports.output_pointer(), exports.output_len()).slice();
+  return new Uint8Array(exports.memory.buffer, exports.output_pointer() >>> 0, exports.output_len() >>> 0).slice();
 }
 
 function entries(dir: string): Dirent[] {
@@ -114,4 +120,18 @@ export function webpToPng(bytes: Uint8Array): Uint8Array {
   const result = output();
   if (status !== 0) throw new ValueError(new TextDecoder().decode(result));
   return result;
+}
+
+export function tiffToPng(bytes: Uint8Array): Uint8Array {
+  try {
+    const status = wasm().tiff_to_png(...put(bytes));
+    const result = output();
+    if (status === 0) return result;
+    throw new (status === TOO_LARGE ? TooLargeError : ValueError)(new TextDecoder().decode(result));
+  } catch (error) {
+    if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+    loaded = null;
+    fontFiles = null;
+    throw new ValueError(error.message);
+  }
 }

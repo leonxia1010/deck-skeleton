@@ -1,4 +1,4 @@
-import { dotsPerInch, identify, type ImageInfo } from "./image-file.ts";
+import { dotsPerInch, identify, type ImageInfo, type MetafileKind } from "./image-file.ts";
 import { type Package, type PartName, REL } from "./package.ts";
 import { OSError, roundInt, ValueError } from "../python.ts";
 
@@ -11,6 +11,7 @@ export class UnidentifiedImageError extends OSError {
 const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   bmp: "image/bmp",
+  emf: "image/x-emf",
   gif: "image/gif",
   jpg: "image/jpeg",
   png: "image/png",
@@ -53,18 +54,26 @@ function knownImages(pkg: Package): Map<string, PartName> {
   return known;
 }
 
-export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): ImagePart {
+function placed(pkg: Package, slide: PartName, blob: Uint8Array, extensionOf: () => string): Omit<ImagePart, "info"> {
   const known = knownImages(pkg);
   const digest = sha1(blob);
   let part = known.get(digest);
   if (part === undefined) {
-    const ext = extension(imageInfo(blob));
+    const ext = extensionOf();
     part = pkg.nextImagePartname(ext);
     pkg.add(part, CONTENT_TYPES[ext]!, blob);
     known.set(digest, part);
   }
-  const rId = pkg.relate(slide, REL.image, part);
-  return { part, rId, info: imageInfo(pkg.data(part)) };
+  return { part, rId: pkg.relate(slide, REL.image, part) };
+}
+
+export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): ImagePart {
+  const at = placed(pkg, slide, blob, () => extension(imageInfo(blob)));
+  return { ...at, info: imageInfo(pkg.data(at.part)) };
+}
+
+export function addMetafilePart(pkg: Package, slide: PartName, kind: MetafileKind, blob: Uint8Array): string {
+  return placed(pkg, slide, blob, () => kind).rId;
 }
 
 export function scaledSize(info: ImageInfo, width: number, height: number): readonly [number, number] {

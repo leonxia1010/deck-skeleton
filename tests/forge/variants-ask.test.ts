@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, REPO, spawn } from "../harness.ts";
 import { DECK, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
@@ -214,6 +214,10 @@ describe("回话以后用户又动过方案", () => {
   }), LONG);
 });
 
+const swapped = (deck: Service) => {
+  for (const [from, to] of [["02-summary", "tmp"], ["03-stores", "02-stores"], ["tmp", "03-summary"]]) renameSync(join(deck.dir, "pages", `${from}.forge`), join(deck.dir, "pages", `${to}.forge`));
+};
+
 describe("AI 干活时用户也在换方案、动页", () => {
   const copy = (deck: Service) => listOp(deck, { op: "page-copy", file: "pages/next-2.forge", of: NEXT });
   const move = async (deck: Service) => {
@@ -233,6 +237,23 @@ describe("AI 干活时用户也在换方案、动页", () => {
       await undoAsk(deck, ask);
       expect(titleOf(deck, summary)).toBe(old);
       expect({ ...inside(deck), [summary.slice(6)]: "" }).toEqual({ ...mine, [summary.slice(6)]: "" });
+    }, ownRepo), LONG);
+  }
+
+  for (const [what, step, left] of [
+    ["把最后一页挪到最前面", async (deck: Service) => {
+      const pages = await pagesIn(deck), last = pages.at(-1)!;
+      await listOp(deck, { op: "page-order", file: last, value: [last, ...pages.slice(0, -1)], moved: [last] });
+    }, ["next", "cover", "summary", "stores", "sales"]],
+    ["复制最后一页", copy, ["cover", "summary", "stores", "sales", "next", "next-2"]],
+  ] as const) {
+    test(`AI 把两页对调，用户${what}：对调算 AI 的，撤销以后换回来，用户的不动`, () => Service.use(async deck => {
+      const ask = await taken(deck);
+      swapped(deck);
+      await step(deck);
+      expect(reply(deck, ask)).toEqual(["deck.forge 调了页的顺序"]);
+      await undoAsk(deck, ask);
+      expect((await pagesIn(deck)).map(f => f.replace(/^pages\/\d+-|\.forge$/g, ""))).toEqual([...left]);
     }, ownRepo), LONG);
   }
 
@@ -277,4 +298,619 @@ describe("AI 干活时用户也在换方案、动页", () => {
     await undoAsk(deck, other);
     expect(inside(deck)).toEqual(before);
   }), LONG);
+
+  for (const [what, step] of [
+    ["把一节的头一页挪进别的节", async (deck: Service) => {
+      const [cover, summary, stores, sales, next] = await pagesIn(deck);
+      await listOp(deck, { op: "page-order", file: stores, value: [cover, summary, sales, next, stores], moved: [stores], under: next });
+    }],
+    ["删了一节的头一页", (deck: Service) => listOp(deck, { op: "page-del", file: STORES })],
+  ] as const) {
+    test(`用户${what}，节名换到下一页：回话不提，撤销 AI 不动节名`, () => Service.use(async deck => {
+      deck.outside(STORES, raw => (raw.section = "甲"));
+      deck.outside(NEXT, raw => (raw.section = "乙"));
+      const old = titleOf(deck, SUMMARY), ask = await taken(deck, "summary");
+      await step(deck);
+      const mine = inside(deck);
+      expect(JSON.parse(mine[Object.keys(mine).find(f => f.endsWith("-sales.forge"))!]!).section).toBe("甲");
+      say(deck, SUMMARY, "AI 改的");
+      expect(reply(deck, ask)).toEqual([`summary zh 块 title 改字：「${old}」→「AI 改的」`]);
+      await undoAsk(deck, ask);
+      expect({ ...inside(deck), "02-summary.forge": "" }).toEqual({ ...mine, "02-summary.forge": "" });
+    }, ownRepo), LONG);
+  }
+});
+
+describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 AI，存档里带着的也归 AI", () => {
+  const kept = async (deck: Service): Promise<string> => {
+    await deck.post("/api/since", {});
+    return (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+  };
+  const back = (deck: Service, id: string, page?: string) => ok(deck.post("/api/archive/restore", { id, ...(page ? { page } : {}) }));
+  const salesIn = async (deck: Service) => (await pagesIn(deck)).find(f => f.endsWith("-sales.forge"))!;
+  const read = (deck: Service) => Object.fromEntries(Object.entries(inside(deck)).map(([f, text]) => [f, text.startsWith("{ 写坏了") ? text : JSON.parse(text)]));
+
+  async function onlySales(deck: Service, during: () => Promise<unknown>): Promise<void> {
+    const ask = await taken(deck, "sales");
+    await during();
+    const mine = read(deck), file = await salesIn(deck), old = titleOf(deck, file);
+    say(deck, file, "AI 改的");
+    expect(reply(deck, ask)).toEqual([`sales zh 块 title 改字：「${old}」→「AI 改的」`]);
+    expect((await deck.call("GET", "/api/review")).body.ai.asks[0].left).toEqual([]);
+    await undoAsk(deck, ask);
+    expect(read(deck)).toEqual(mine);
+  }
+  const usedSecond = async (deck: Service): Promise<string> => {
+    await two(deck, 2);
+    const then = await kept(deck);
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-del", 2);
+    return then;
+  };
+
+  test("退回一页，那时用的是另一个方案", () => Service.use(async deck => {
+    const then = await usedSecond(deck);
+    await onlySales(deck, () => back(deck, then, "stores"));
+  }, ownRepo), LONG);
+
+  test("退回一页，用的方案没变，删掉的方案回来了", () => Service.use(async deck => {
+    await two(deck);
+    const then = await kept(deck);
+    await act(deck, "variant-del", 2);
+    await onlySales(deck, () => back(deck, then, "stores"));
+  }, ownRepo), LONG);
+
+  test("AI 接着改退回来的方案：只算 AI 改的那一处，撤销以后方案还在，字是退回来的", () => Service.use(async deck => {
+    await two(deck);
+    const then = await kept(deck);
+    await act(deck, "variant-del", 2);
+    const ask = await taken(deck);
+    await back(deck, then, "stores");
+    say(deck, SECOND, "AI 改的第二版");
+    expect(reply(deck, ask)).toEqual(["stores 的方案 2 zh 块 title 改字：「第二版」→「AI 改的第二版」"]);
+    await undoAsk(deck, ask);
+    expect(titleOf(deck, SECOND)).toBe("第二版");
+  }, ownRepo), LONG);
+
+  async function listsAndTakesBack(deck: Service, ask: string, lines: string[], left: Record<string, unknown>): Promise<void> {
+    expect(reply(deck, ask)).toEqual(lines);
+    expect((await deck.call("GET", "/api/review")).body.ai.asks[0].left).toEqual([]);
+    await undoAsk(deck, ask);
+    expect(read(deck)).toEqual(left);
+  }
+
+  test("AI 改了正在用的方案 2，用户退回到还没有方案的时候：方案 2 上的字算 AI 的，撤销以后字回到原来，退回的页不动", () => Service.use(async deck => {
+    const then = await kept(deck), first = JSON.parse(deck.text(STORES));
+    await two(deck, 2);
+    const second = JSON.parse(deck.text(STORES)), ask = await taken(deck);
+    say(deck, STORES, "AI改的第二版");
+    await back(deck, then, "stores");
+    expect(titleOf(deck, SECOND)).toBe("AI改的第二版");
+    await listsAndTakesBack(deck, ask, ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI改的第二版」"], { ...read(deck), "03-stores.forge": first, "stores~2.forge": second });
+  }, ownRepo), LONG);
+
+  for (const [what, add] of [
+    ["用命令", (deck: Service) => {
+      forge(deck, "variant", "add", "stores", "--by", "AI");
+      forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+    }],
+    ["手写文件", (deck: Service) => {
+      writeFileSync(join(deck.dir, FIRST), deck.text(STORES));
+      writeFileSync(join(deck.dir, RECORD), '{"use":2}\n');
+    }],
+  ] as const) {
+    test(`AI ${what}加了方案 2 还换成用它，用户退回这一页：留下的方案 2 算 AI 加的，撤销以后只剩退回的页`, () => Service.use(async deck => {
+      const then = await kept(deck), first = read(deck);
+      say(deck, STORES, "后来改的");
+      const ask = await taken(deck);
+      add(deck);
+      say(deck, STORES, "AI第二版");
+      await back(deck, then, "stores");
+      expect(titleOf(deck, SECOND)).toBe("AI第二版");
+      await listsAndTakesBack(deck, ask, ["stores 加了方案 2"], first);
+    }, ownRepo), LONG);
+  }
+
+  test("AI 删了方案 2，用户整份退回到还没有方案的时候：方案本来就要没，不算 AI 删的，撤销也不带它回来", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck);
+    await two(deck);
+    say(deck, STORES, "后来改的");
+    const ask = await taken(deck);
+    remove(deck, SECOND);
+    await back(deck, then);
+    await listsAndTakesBack(deck, ask, [], first);
+  }, ownRepo), LONG);
+
+  test("AI 删了没在用的方案 1，用户退回到只有方案 1 的时候：不说有文件退不回", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck);
+    await two(deck, 2);
+    const second = JSON.parse(deck.text(STORES)), ask = await taken(deck);
+    remove(deck, FIRST);
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, [], { ...first, "stores~2.forge": second });
+  }, ownRepo), LONG);
+
+  test("AI 换成方案 2，用户退回到正用着方案 2 的时候：用哪个跟着退回走，不算 AI 换的，撤销也不换回去", () => Service.use(async deck => {
+    await two(deck, 2);
+    const then = await kept(deck), first = read(deck);
+    say(deck, STORES, "后来改的第二版");
+    await act(deck, "variant-use", 1);
+    const ask = await taken(deck);
+    forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, [], first);
+  }, ownRepo), LONG);
+
+  const lineOf = (deck: Service, id: string) => deck.block(STORES, "zh", id)!.tbox;
+  const put = (deck: Service, id: string, words: string) => deck.outside(STORES, raw => (raw.zh.blocks.find((b: { id: string }) => b.id === id).tbox = words));
+
+  test("AI 碰巧写成和存档里一样的字，用户退回这一页：那些字算退回来的，撤销不动", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck), title = lineOf(deck, "title");
+    put(deck, "title", "后来改的标题");
+    put(deck, "sub", "后来改的副标题");
+    const ask = await taken(deck);
+    put(deck, "title", title);
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, [], first);
+  }, ownRepo), LONG);
+
+  for (const [what, page] of [["退回这一页", "stores"], ["整份退回", undefined]] as const) {
+    test(`AI 改了标题，用户${what}，AI 又改标题：只算退回以后改的那一次，撤销以后是退回来的字`, () => Service.use(async deck => {
+      const then = await kept(deck), first = read(deck), title = lineOf(deck, "title");
+      put(deck, "title", "后来改的标题");
+      say(deck, SUMMARY, "后来改的");
+      const summary = page ? { "02-summary.forge": JSON.parse(deck.text(SUMMARY)) } : {}, ask = await taken(deck);
+      put(deck, "title", "AI 第一次改的");
+      await back(deck, then, page);
+      put(deck, "title", "AI 第二次改的");
+      await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI 第二次改的」`], { ...first, ...summary });
+    }, ownRepo), LONG);
+  }
+
+  test("AI 把两页对调，用户把早先删掉的一页退回来：对调算 AI 的，撤销以后换回来，退回的页还在", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck);
+    await listOp(deck, { op: "page-del", file: NEXT });
+    const ask = await taken(deck);
+    swapped(deck);
+    await back(deck, then, "next");
+    await listsAndTakesBack(deck, ask, ["deck.forge 调了页的顺序"], first);
+  }, ownRepo), LONG);
+
+  test("AI 删了一页，用户把别的页调回早先的顺序，再退回那一页：都算用户的，撤销不动", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck), swap = async () => {
+      const [one, other, ...rest] = await pagesIn(deck);
+      await listOp(deck, { op: "page-order", file: one, value: [other, one, ...rest], moved: [one] });
+    };
+    await swap();
+    const ask = await taken(deck);
+    remove(deck, STORES);
+    await swap();
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, [], first);
+  }, ownRepo), LONG);
+
+  test("用户撤掉早先换的方案，紧接着退回这一页：两步都算用户的", () => Service.use(async deck => {
+    await two(deck);
+    const then = await kept(deck);
+    await act(deck, "variant-use", 2);
+    await act(deck, "variant-use", 1);
+    await onlySales(deck, async () => {
+      await ok(deck.post("/api/undo"));
+      await back(deck, then, "stores");
+    });
+  }, ownRepo), LONG);
+
+  test("整份退回，两页换了方案，还多一页少一页", () => Service.use(async deck => {
+    await two(deck, 2);
+    await act(deck, "variant-add", undefined, "summary");
+    await act(deck, "variant-use", 2, "summary");
+    const then = await kept(deck);
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-use", 1, "summary");
+    await listOp(deck, { op: "page-copy", file: "pages/next-2.forge", of: NEXT });
+    await listOp(deck, { op: "page-del", file: "pages/01-cover.forge" });
+    await onlySales(deck, () => back(deck, then));
+  }, ownRepo), LONG);
+
+  test("整份退回以前 AI 换过方案：退回的还是全算用户的", () => Service.use(async deck => {
+    await two(deck, 2);
+    await act(deck, "variant-add", undefined, "summary");
+    await act(deck, "variant-use", 2, "summary");
+    const then = await kept(deck);
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-use", 1, "summary");
+    say(deck, SECOND, "后来改的");
+    await onlySales(deck, async () => {
+      forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+      await back(deck, then);
+    });
+  }, ownRepo), LONG);
+
+  test("撤掉早先的退回", () => Service.use(async deck => {
+    const then = await usedSecond(deck);
+    await back(deck, then, "stores");
+    await onlySales(deck, () => ok(deck.post("/api/undo")));
+  }, ownRepo), LONG);
+
+  test("重做早先撤掉的退回", () => Service.use(async deck => {
+    const then = await usedSecond(deck);
+    await back(deck, then, "stores");
+    await ok(deck.post("/api/undo"));
+    await onlySales(deck, () => ok(deck.post("/api/redo")));
+  }, ownRepo), LONG);
+
+  test("删掉的页连同它的方案退回来", () => Service.use(async deck => {
+    await two(deck, 2);
+    const then = await kept(deck);
+    await listOp(deck, { op: "page-del", file: STORES });
+    await onlySales(deck, () => back(deck, then, "stores"));
+  }, ownRepo), LONG);
+
+  test("AI 把页写坏了，用户退回这一页", () => Service.use(async deck => {
+    const then = await kept(deck);
+    say(deck, STORES, "后来改的");
+    await onlySales(deck, async () => {
+      writeFileSync(join(deck.dir, STORES), "{ 写坏了");
+      await back(deck, then, "stores");
+    });
+  }, ownRepo), LONG);
+
+  test("存档里有个写坏的方案，退回来也不说成 AI 留下的", () => Service.use(async deck => {
+    await two(deck);
+    writeFileSync(join(deck.dir, SECOND), "{ 写坏了");
+    const then = await kept(deck);
+    remove(deck, SECOND);
+    say(deck, STORES, "后来改的");
+    await onlySales(deck, () => back(deck, then, "stores"));
+  }, ownRepo), LONG);
+
+  test("退回以后稿子的 git 没了：AI 照样回得了话", () => Service.use(async deck => {
+    await two(deck);
+    const then = await kept(deck);
+    say(deck, SECOND, "后来改的");
+    const ask = await taken(deck);
+    await back(deck, then, "stores");
+    renameSync(join(deck.dir, ".git"), join(deck.dir, "git-away"));
+    say(deck, STORES, "AI 改的");
+    expect(reply(deck, ask)[0]).toContain("→「AI 改的」");
+  }, ownRepo), LONG);
+
+  const COVER = "pages/01-cover.forge";
+  const edits = (deck: Service, file: string, id: string, value: string) => ok(deck.change(file, "text", { id, value }));
+  const beforeBack = async (deck: Service): Promise<string> => (await deck.call("GET", "/api/archives")).body.timeline.find((k: { kept_at: string }) => k.kept_at === "before-restore").id;
+  const master = (deck: Service) => JSON.parse(deck.text(DECK));
+
+  for (const [what, work, lines] of [
+    ["改了一页的标题", (deck: Service) => say(deck, STORES, "AI店"), ["stores zh 块 title 改字：「上半年先开 7 家，上海和深圳打头」→「AI店」"]],
+    ["加了一页", (deck: Service) => writeFileSync(join(deck.dir, IDEA), deck.text(SUMMARY)), ["idea 加了一页"]],
+    ["改了母版", (deck: Service) => deck.outside(DECK, raw => (raw.master.zh.find((b: { id: string }) => b.id === "foot").tbox = "AI页脚")), ["deck.forge zh 块 foot 改字：「云杉咖啡 2027 年开店计划」→「AI页脚」"]],
+  ] as const) {
+    test(`AI ${what}，用户改封面留了一份存档，又改封面，再整份退回那一份：AI 做的还在回话里，撤销只去掉它`, () => Service.use(async deck => {
+      const first = read(deck), deckThen = master(deck), ask = await taken(deck);
+      work(deck);
+      await edits(deck, COVER, "title", "用户第一次改的封面");
+      const then = await kept(deck), cover = JSON.parse(deck.text(COVER));
+      await edits(deck, COVER, "title", "用户第二次改的封面");
+      await back(deck, then);
+      await listsAndTakesBack(deck, ask, [...lines], { ...first, "01-cover.forge": cover });
+      expect(master(deck)).toEqual(deckThen);
+    }, ownRepo), LONG);
+  }
+
+  test("AI 改没在用的方案 2，用户改这一页留了一份存档，又改，再退回这一页：方案 2 的字还在回话里，撤销只去掉它", () => Service.use(async deck => {
+    await two(deck);
+    const first = read(deck), ask = await taken(deck);
+    say(deck, SECOND, "AI改的第二版");
+    await edits(deck, STORES, "title", "用户第一次改的");
+    const then = await kept(deck), page = JSON.parse(deck.text(STORES));
+    await edits(deck, STORES, "title", "用户第二次改的");
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI改的第二版」"], { ...first, "03-stores.forge": page });
+  }, ownRepo), LONG);
+
+  for (const [what, page] of [["退回这一页", "stores"], ["整份退回", undefined]] as const) {
+    test(`AI 改标题，用户改同一页的副标题留了一份存档，又改副标题，再${what}：标题算 AI 的，撤销以后副标题是退回来的`, () => Service.use(async deck => {
+      const first = read(deck), title = lineOf(deck, "title"), ask = await taken(deck);
+      put(deck, "title", "AI店");
+      await edits(deck, STORES, "sub", "用户第一次改的副标题");
+      const then = await kept(deck);
+      await edits(deck, STORES, "sub", "用户第二次改的副标题");
+      await back(deck, then, page);
+      expect([lineOf(deck, "title"), lineOf(deck, "sub")]).toEqual(["AI店", "用户第一次改的副标题"]);
+      const left = structuredClone(first["03-stores.forge"]);
+      left.zh.blocks.find((b: { id: string }) => b.id === "sub").tbox = "用户第一次改的副标题";
+      await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI店」`], { ...first, "03-stores.forge": left });
+    }, ownRepo), LONG);
+
+    test(`存档里有 AI 改的标题，AI 后来又改了一次，用户${what}：标题算 AI 的，撤销以后回到交给它之前`, () => Service.use(async deck => {
+      const first = read(deck), title = lineOf(deck, "title"), ask = await taken(deck);
+      put(deck, "title", "AI第一次改的");
+      const then = await kept(deck);
+      put(deck, "title", "AI第二次改的");
+      await back(deck, then, page);
+      await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI第一次改的」`], first);
+    }, ownRepo), LONG);
+
+    test(`用户先留一份存档，AI 再改标题，用户${what}：AI 改的还在回话里，已经退掉了，撤销不了`, () => Service.use(async deck => {
+      const first = read(deck), title = lineOf(deck, "title"), ask = await taken(deck);
+      await edits(deck, STORES, "sub", "用户改的副标题");
+      const then = await kept(deck), page3 = JSON.parse(deck.text(STORES));
+      put(deck, "title", "AI店");
+      await back(deck, then, page);
+      expect(read(deck)).toEqual({ ...first, "03-stores.forge": page3 });
+      expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+      expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+    }, ownRepo), LONG);
+  }
+
+  for (const [what, file] of [["同一页", STORES], ["别的页", COVER]] as const) {
+    test(`AI 改了两页，用户整份退回更早的存档（那以后改过${what}），再退回「退回之前留的」：两页都算 AI 的，都撤得掉`, () => Service.use(async deck => {
+      const then = await kept(deck), sales = await salesIn(deck);
+      deck.outside(file, raw => (raw.zh.blocks.find((b: { id: string }) => b.id === "sub").tbox = "后来改的副标题"));
+      const first = read(deck), [title, other] = [titleOf(deck, STORES), titleOf(deck, sales)], ask = await taken(deck);
+      say(deck, STORES, "AI店");
+      say(deck, sales, "AI销");
+      await back(deck, then);
+      await back(deck, await beforeBack(deck));
+      expect([titleOf(deck, STORES), titleOf(deck, sales)]).toEqual(["AI店", "AI销"]);
+      await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI店」`, `sales zh 块 title 改字：「${other}」→「AI销」`], first);
+    }, ownRepo), LONG);
+  }
+
+  test("AI 改正在用的方案 2，用户退回到还没有方案的时候，再退回「退回之前留的」：方案 2 的字算 AI 的，撤得掉", () => Service.use(async deck => {
+    const then = await kept(deck);
+    await two(deck, 2);
+    const first = read(deck), ask = await taken(deck);
+    say(deck, STORES, "AI改的第二版");
+    await back(deck, then, "stores");
+    await back(deck, await beforeBack(deck), "stores");
+    await listsAndTakesBack(deck, ask, ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI改的第二版」"], first);
+  }, ownRepo), LONG);
+
+  test("AI 加了一页，用户整份退回更早的存档，再退回「退回之前留的」：那一页算 AI 加的，撤销以后没了", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck), ask = await taken(deck);
+    writeFileSync(join(deck.dir, IDEA), deck.text(SUMMARY));
+    await back(deck, then);
+    await back(deck, await beforeBack(deck));
+    await listsAndTakesBack(deck, ask, ["idea 加了一页"], first);
+  }, ownRepo), LONG);
+
+  test("存档里有 AI 改的标题，AI 后来改副标题，用户改标题再退回这一页：回话里标题原来的字是交给它之前的，不是用户改的", () => Service.use(async deck => {
+    const [title, sub] = [lineOf(deck, "title"), lineOf(deck, "sub")], ask = await taken(deck);
+    put(deck, "title", "AI店");
+    const then = await kept(deck);
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "title", "用户改的标题");
+    await back(deck, then, "stores");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`, `stores zh 块 sub 改字：「${sub}」→「AI副标题」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("AI 改了标题，用户照这一页加方案、再复制一页：抄过去的 AI 的字也算 AI 的，撤销以后三处都回到原来的字，方案和页还在", () => Service.use(async deck => {
+    const first = read(deck), title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await act(deck, "variant-add");
+    await listOp(deck, { op: "page-copy", file: "pages/stores-2.forge", of: STORES });
+    expect([titleOf(deck, SECOND), titleOf(deck, "pages/04-stores-2.forge"), titleOf(deck, "pages/stores-2~2.forge")]).toEqual(["AI店", "AI店", "AI店"]);
+    const page = first["03-stores.forge"];
+    await listsAndTakesBack(deck, ask, ["stores", "stores-2", "stores 的方案 2", "stores-2 的方案 2"].map(where => `${where} zh 块 title 改字：「${title}」→「AI店」`),
+      { ...Object.fromEntries(Object.entries(first).map(([f, raw]) => [f.replace("04-", "05-").replace("05-next", "06-next"), raw])), "04-stores-2.forge": page, "stores~2.forge": page, "stores-2~2.forge": page });
+  }, ownRepo), LONG);
+
+  test("AI 改了标题，用户也改了标题再加方案：方案里的字是用户的，回话只说 AI 改的那一处", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    await act(deck, "variant-add");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+  }, ownRepo), LONG);
+
+  test("用户在 AI 改过的标题上改字，留了一份存档，撤掉，再退回那一份：退回来的字算用户的，AI 改的那一处还在回话里，撤销不了", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    const then = await kept(deck);
+    await ok(deck.post("/api/undo"));
+    await back(deck, then, "stores");
+    expect(lineOf(deck, "title")).toBe("用户改的标题");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("用户在 AI 改过的标题上改字，留了一份存档，又改封面再整份退回：回话里标题原来的字是交给 AI 之前的", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    const then = await kept(deck);
+    await edits(deck, COVER, "title", "用户改的封面");
+    await back(deck, then);
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("AI 删了一块、改了副标题，用户改标题和副标题，退回这一页，再退回改完时留的那一份：回话只说 AI 做的两处，不说用户改的标题", () => Service.use(async deck => {
+    const then = await kept(deck), [sub, source] = [lineOf(deck, "sub"), lineOf(deck, "source")], ask = await taken(deck);
+    deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "source")));
+    await edits(deck, STORES, "title", "用户改的标题");
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "sub", "用户改的副标题");
+    const copy = await kept(deck);
+    await back(deck, then, "stores");
+    await back(deck, copy, "stores");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 sub 改字：「${sub}」→「AI副标题」`, `stores zh 块 source 删掉：「${source}」→「」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  for (const [what, page] of [["退回这一页", "stores"], ["整份退回", undefined]] as const) {
+    test(`AI 改了标题、删了一块，用户${what}，AI 再把退回来的那一块挪到最前面：回话说调了前后，不说删了，撤销以后那一块回到原处`, () => Service.use(async deck => {
+      const first = read(deck), then = await kept(deck), ask = await taken(deck);
+      put(deck, "title", "AI店");
+      deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "source")));
+      await back(deck, then, page);
+      expect(read(deck)).toEqual(first);
+      deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.toSorted((a: { id: string }, b: { id: string }) => Number(b.id === "source") - Number(a.id === "source"))));
+      await listsAndTakesBack(deck, ask, ["stores zh 块 source 调前后"], first);
+    }, ownRepo), LONG);
+
+    test(`AI 删了一块，用户${what}，AI 再把后两块挪到最前面：回话只说调了前后，撤销以后每一块都回到原处`, () => Service.use(async deck => {
+      const first = read(deck), then = await kept(deck), ask = await taken(deck);
+      deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "source")));
+      await back(deck, then, page);
+      deck.outside(STORES, raw => (raw.zh.blocks = [...raw.zh.blocks.slice(-2), ...raw.zh.blocks.slice(0, -2)]));
+      const lines = reply(deck, ask);
+      expect(lines.filter(line => !line.endsWith(" 调前后"))).toEqual([]);
+      expect(lines).not.toEqual([]);
+      await undoAsk(deck, ask);
+      expect(read(deck)).toEqual(first);
+    }, ownRepo), LONG);
+  }
+
+  test("用户先改副标题，AI 盖掉，用户又改，整份退到这一页还在用方案 2 的时候，再整份退回改完时留的那一份：回话里 AI 盖掉的是用户头一次写的那句", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    await act(deck, "variant-use", 2);
+    const then = await kept(deck);
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-del", 2);
+    const ask = await taken(deck);
+    await edits(deck, STORES, "sub", "用户头一次写的");
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "sub", "用户第二次写的");
+    await edits(deck, COVER, "title", "用户改的封面");
+    const copy = await kept(deck);
+    await back(deck, then);
+    await back(deck, copy);
+    expect(reply(deck, ask)).toEqual(["stores zh 块 sub 改字：「用户头一次写的」→「AI副标题」"]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("AI 改了版式里的字，用户复制这个版式：抄过去的 AI 的字也算 AI 的，撤销以后两处都回到原来的字，新版式还在", () => Service.use(async deck => {
+    const layer = (words: string, id: string) => ({ zh: [{ id, tbox: words, bbox: [40, 40, 300, 40], st: "14pt, #tx1" }], en: [] });
+    deck.outside("deck.forge", raw => (raw.layouts = { 旧版: layer("原来的字", "tip") }));
+    const ask = await taken(deck);
+    deck.outside("deck.forge", raw => (raw.layouts.旧版.zh[0].tbox = "AI 的字"));
+    await ok(deck.change("deck.forge", "layout-copy", { layout: "旧版", value: "新版" }));
+    const id = master(deck).layouts.新版.zh[0].id;
+    expect(reply(deck, ask).toSorted()).toEqual([`版式「新版」 zh 块 ${id} 改字：「原来的字」→「AI 的字」`, "版式「旧版」 zh 块 tip 改字：「原来的字」→「AI 的字」"].toSorted());
+    await ok(deck.post("/api/undo", { ask }));
+    expect(master(deck).layouts).toEqual({ 旧版: layer("原来的字", "tip"), 新版: layer("原来的字", id) });
+  }, ownRepo), LONG);
+
+  const saved = async (deck: Service, words: string): Promise<string> => {
+    await edits(deck, COVER, "title", words);
+    return kept(deck);
+  };
+  const takenAgo = (deck: Service, ask: string, minutes: number) => {
+    const path = join(deck.dir, "review", "ai", "taken", `${ask}.json`), take = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...take, ts: new Date(Date.parse(take.ts) - minutes * 60_000).toISOString() }));
+  };
+  const inAi = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => f.endsWith(".json") && !f.startsWith("checked/")).sort();
+
+  for (const [ago, minutes] of [["31 分钟", 31], ["3 小时", 180]] as const) {
+    for (const [what, start, work, page, lines] of [
+      ["改了标题，用户整份退回", async () => {}, (deck: Service) => say(deck, STORES, "AI店"), undefined, ["stores zh 块 title 改字：「上半年先开 7 家，上海和深圳打头」→「AI店」"]],
+      ["改了没在用的方案 2，用户退回这一页", two, (deck: Service) => say(deck, SECOND, "AI改的第二版"), "stores", ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI改的第二版」"]],
+      ["加了一页，用户整份退回", async () => {}, (deck: Service) => writeFileSync(join(deck.dir, IDEA), deck.text(SUMMARY)), undefined, ["idea 加了一页"]],
+    ] as const) {
+      test(`交给 AI ${ago}以后，AI ${what}这期间留的存档：AI 做的还在回话里，撤销只去掉它，review/ai 里不剩这一次的东西`, () => Service.use(async deck => {
+        await start(deck);
+        const first = read(deck), ask = await taken(deck);
+        takenAgo(deck, ask, minutes);
+        work(deck);
+        const edited = page === undefined ? COVER : STORES;
+        await edits(deck, edited, "title", "用户第一次改的");
+        const then = await kept(deck), mine = JSON.parse(deck.text(edited));
+        await edits(deck, edited, "title", "用户第二次改的");
+        await back(deck, then, page);
+        await listsAndTakesBack(deck, ask, [...lines], { ...first, [edited.slice("pages/".length)]: mine });
+        expect(inAi(deck)).toEqual(["asks", "done", "taken"].map(folder => `${folder}/${ask}.json`));
+      }, ownRepo), LONG);
+    }
+
+    test(`交给 AI ${ago}以后，AI 改了标题，用户整份退回更早的存档，再退回「退回之前留的」：标题算 AI 的，撤得掉，review/ai 里不剩这一次的东西`, () => Service.use(async deck => {
+      const then = await kept(deck), first = read(deck), title = titleOf(deck, STORES), ask = await taken(deck);
+      takenAgo(deck, ask, minutes);
+      say(deck, STORES, "AI店");
+      await back(deck, then);
+      await back(deck, await beforeBack(deck));
+      expect(titleOf(deck, STORES)).toBe("AI店");
+      await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI店」`], first);
+      expect(inAi(deck)).toEqual(["asks", "done", "taken"].map(folder => `${folder}/${ask}.json`));
+    }, ownRepo), LONG);
+  }
+
+  test("两个 AI 各干了 3 小时，头一个回完话，后一个才动手：后一个改的照样在它的回话里，撤销只去掉它", () => Service.use(async deck => {
+    const title = titleOf(deck, SUMMARY), ask = await taken(deck), other = await taken(deck, "summary", "另一个");
+    for (const id of [ask, other]) takenAgo(deck, id, 180);
+    say(deck, STORES, "AI店");
+    await saved(deck, "用户第一次改的封面");
+    reply(deck, ask);
+    say(deck, SUMMARY, "另一个改的");
+    const then = await saved(deck, "用户第二次改的封面"), mine = read(deck);
+    await saved(deck, "用户第三次改的封面");
+    await back(deck, then);
+    expect(reply(deck, other)).toEqual([`summary zh 块 title 改字：「${title}」→「另一个改的」`]);
+    await undoAsk(deck, other);
+    say(deck, SUMMARY, "另一个改的");
+    expect(read(deck)).toEqual(mine);
+    expect(inAi(deck).filter(f => !/^(asks|done|taken)\//.test(f))).toEqual([]);
+  }, ownRepo), LONG);
+
+  test("用户在一次里改、撤销、重做、单独撤掉中间一条、调页的顺序，每一步都留存档，再一份一份退回去：AI 改的都还在回话里，撤得掉", () => Service.use(async deck => {
+    const title = titleOf(deck, STORES), steps: ((deck: Service) => Promise<unknown>)[] = [
+      deck => edits(deck, COVER, "title", "头一句"),
+      deck => edits(deck, COVER, "sub", "第二句"),
+      deck => ok(deck.post("/api/undo")),
+      deck => ok(deck.post("/api/redo")),
+      async deck => ok(deck.post("/api/undo", { id: JSON.parse(deck.text("review/changes.json")).applied.at(-2).id })),
+      async deck => {
+        const [cover, summary, ...rest] = await pagesIn(deck);
+        await listOp(deck, { op: "page-order", file: cover, value: [summary, cover, ...rest], moved: [cover] });
+      },
+      async deck => edits(deck, (await pagesIn(deck)).find(f => f.endsWith("-cover.forge"))!, "title", "最后一句"),
+    ];
+    const first = read(deck), ask = await taken(deck), copies: [string, Record<string, unknown>][] = [];
+    takenAgo(deck, ask, 180);
+    put(deck, "title", "AI店");
+    for (const step of steps) {
+      await step(deck);
+      const id = await kept(deck);
+      copies.push([id, read(deck)]);
+    }
+    for (const [id, then] of copies.toReversed()) {
+      if (id !== copies.at(-1)![0]) await back(deck, id);
+      expect(read(deck)).toEqual(then);
+    }
+    const page = copies[0]![1];
+    await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI店」`], { ...page, "03-stores.forge": first["03-stores.forge"] });
+  }, ownRepo), LONG);
+
+  test("那一句的文件被人从 review/ai 里删了，再也回不了话：下一次存档时，给它记的也清掉", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    await saved(deck, "用户第一次改的封面");
+    for (const folder of ["asks", "taken"]) rmSync(join(deck.dir, "review", "ai", folder, `${ask}.json`));
+    await saved(deck, "用户第二次改的封面");
+    expect(inAi(deck)).toEqual([]);
+  }, ownRepo), LONG);
+
+  test("AI 一直没回话，用户存得越多，review/ai 只按存的次数长：后 15 次加的和前 15 次差不多", () => Service.use(async deck => {
+    await taken(deck);
+    const bytes = () => inAi(deck).reduce((sum, f) => sum + readFileSync(join(deck.dir, "review", "ai", f)).length, 0), sizes = [bytes()];
+    for (const half of [0, 1]) {
+      for (let k = 0; k < 15; k++) await saved(deck, `用户第 ${half} 轮第 ${k} 次改的封面`);
+      sizes.push(bytes());
+    }
+    expect(sizes[2]! - sizes[1]!).toBeLessThan((sizes[1]! - sizes[0]!) * 1.5);
+  }, ownRepo), LONG);
+
+  test("记的那几笔没了（旧版服务留的存档就没有）：照样回得了话，退回来的算用户的", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    say(deck, STORES, "AI店");
+    await saved(deck, "第一次");
+    const then = await kept(deck);
+    await saved(deck, "第二次");
+    rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true });
+    await back(deck, then);
+    rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true, force: true });
+    expect(reply(deck, ask)).toEqual([]);
+  }, ownRepo), LONG);
 });

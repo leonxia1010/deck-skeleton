@@ -12,7 +12,7 @@ const say = (message: object) => writeSync(4, JSON.stringify(message) + "\0");
 const answers: Record<string, object> = {
   "Target.createTarget": { targetId: "page" },
   "Target.attachToTarget": { sessionId: "page" },
-  "Runtime.evaluate": { result: {} },
+  "Runtime.evaluate": { result: process.env.EVALUATES ? { value: JSON.parse(process.env.EVALUATES) } : {} },
   "Page.captureScreenshot": { data: PNG_BASE64 },
 };
 let rest = "";

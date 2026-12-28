@@ -4,18 +4,19 @@ import { ArchiveError, KEPT_BEFORE_RESTORE, onTheLine } from "../deck/archive.ts
 import { BadRequest, BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
-import { between, filesIn, isAside, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
+import { between, filesIn, isAside, isPage, isText, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
-import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
+import { keepMoment, moment } from "./kept.ts";
+import { leftOver, movedPages, pagesNow, type Placed, placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
-import { asideOf, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
+import { asideOf, inUse, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
@@ -49,20 +50,14 @@ function sameUse(before: Texts, after: Texts): boolean {
 
 const pagesOnly = (texts: Texts): Texts => Object.fromEntries(Object.entries(texts).filter(([file]) => !variantIn(file)));
 
-function patchOf(before: Texts, after: Texts, files: Files): Patch {
+function patchOf(root: string, before: Texts, after: Texts, files: Files): Patch {
   const rest = files.filter(f => f.path !== DECK_FILE && !isPage(f.path));
   try {
-    if (readable(before) && readable(after) && sameUse(before, after)) return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
+    if (readable(before) && readable(after) && sameUse(before, after)) return { ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
   }
   return { touches: [], cuts: [], files };
-}
-
-function placed(here: readonly string[], then: readonly string[], file: string, body: string): Placed[] {
-  const list = here.map((f): Placed => ({ file: f })), names = here.map(pageName);
-  const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find(name => names.includes(name));
-  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
 function filesBack(root: string, id: string, was: string, here: State, then: Shelf, raws: readonly Raw[], own: readonly string[]): { files: Files; left: string[] } {
@@ -88,7 +83,7 @@ function turned(root: string, before: Texts, after: Texts, files: Files): { flaw
 }
 
 function putBack(root: string, before: Texts, after: Texts, files: Files, file: string): Landed {
-  const patch = { ...patchOf(before, after, files), ...turned(root, before, after, files) };
+  const patch = { ...patchOf(root, before, after, files), ...turned(root, before, after, files) };
   still(swapFiles(root, files) === undefined);
   return { file, moves: movedPages(pagesOf(before), pagesOf(after)), patch };
 }
@@ -100,15 +95,6 @@ async function wholeBack(root: string, past: Past, id: string, was: string): Pro
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   const files = between(root, was, id);
   return { files, land: () => putBack(root, before, after, files, DECK_FILE) };
-}
-
-function inUse(texts: Texts, page: string): number[] {
-  try {
-    return [usesIn(texts)(page)];
-  } catch (e) {
-    if (!(e instanceof BrokenFile)) throw e;
-    return [];
-  }
 }
 
 async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<Ready> {
@@ -141,18 +127,18 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     still(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(beside).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k]!, p.text ?? before[p.file]!])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, files), ...flaws }, ...told };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(root, before, after, files), ...flaws }, ...told };
   } };
 }
 
 export async function restore(root: string, past: Past, asked: Json, shown: Shown): Promise<Done> {
   if (!ASKED.fits(asked)) throw new BadRequest("要写 id：哪一份存档；只退一页再写 page：页的名字；by 写成文字");
-  const { id, page, by = "" } = asked, was = treeNow(root);
+  const { id, page, by = "" } = asked, seen = moment(root), was = seen.tree;
   onTheLine(root, id);
   readHistory(root);
   const { files, land } = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
   still(treeNow(root) === was);
-  keep(root, was, KEPT_BEFORE_RESTORE);
+  keepMoment(root, seen, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
     return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);

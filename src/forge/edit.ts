@@ -442,6 +442,13 @@ function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Ste
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 
+function pictureSteps(doc: Doc, edit: Edit, block: Raw, src: string): Step[] {
+  return synced(doc, edit, block, "image", src).flatMap(step => {
+    const turned = blockIn(doc, step.lang, edit.id)!;
+    return [step, ...("vector" in turned && !same(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : [])];
+  });
+}
+
 function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
   const { what, on, read, write } = STYLES[edit.key!]!, value = edit.value!, kind = blockType(block);
   if (!on.some(k => k === kind)) throw new Conflict(`块 ${edit.id} 不能${what}`);
@@ -692,7 +699,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "image":
       if ("html" in block) return posterSteps(root, doc, edit, block);
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
-      return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
+      return pictureSteps(doc, edit, block, imageSrc(root, edit, block.image));
     case "delete":
       return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
         const spot = find(blocksOf(doc.raw, doc.part, lang), edit.id);
@@ -873,7 +880,7 @@ function mark(doc: Doc, section: string | null): Touch {
   return { page: pageOf(doc.file), block: PAGE, step };
 }
 
-const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
+export const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
   const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some(c => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
@@ -962,8 +969,15 @@ function idsFree(deck: Doc, name: string, body: Raw, verb: string): void {
   }
 }
 
-function renewed(body: Raw, taken: Set<string>): Raw {
-  const made = new Map<string, string>();
+export function copiedSheet(book: Book, { of, body }: Sheet, alone: Book): Raw {
+  const source = of === undefined ? undefined : layoutMap(alone.get("")!)[of];
+  if (!isRaw(source)) return body;
+  const ids = idsIn(body), taken = new Set([...ids, ...[...book.values()].flatMap(doc => (doc.key ? doc.langs.map(l => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))])).flatMap(idsIn)]);
+  const { from: _, ...copy } = renewed(source, taken, new Map(ids.map(id => [id.replace(/_\d+$/, ""), id])));
+  return body.from === undefined ? copy : { from: body.from, ...copy };
+}
+
+function renewed(body: Raw, taken: Set<string>, made = new Map<string, string>()): Raw {
   const rename = (id: string): string => {
     if (made.has(id)) return made.get(id)!;
     let n = 2;

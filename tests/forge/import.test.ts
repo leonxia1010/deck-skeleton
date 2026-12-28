@@ -80,7 +80,7 @@ describe("导入客户模板", () => {
     expect(done.out).toContain("版式「Title Slide」：没有要搬的块\n");
     expect(done.out).toContain("版式「Title and Content」：不显示母版，没有要搬的块\n");
     expect(done.out).not.toContain("没搬的版式");
-    expect(done.out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」（表格）、版式「${EXTRAS}」的「vector」（emf 图片）`);
+    expect(done.out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」（表格）、版式「${EXTRAS}」的「vector」（空的 emf 图片）`);
     expect(done.out).toContain("模板的页码占位符没搬：母版里在 [");
     expect(done.out).toContain("页面的版式：2 页写上了 layout");
   });

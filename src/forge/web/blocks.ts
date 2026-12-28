@@ -221,6 +221,10 @@ function flipped([l, t, r, b]: readonly [number, number, number, number], block:
   return [l, t, r, b];
 }
 
+export function warnTiff(ctx: Context, path: string, named: string): void {
+  if (/\.tiff?$/i.test(path)) warn(ctx, `${named} is a TIFF, which browsers cannot draw; save it as PNG or JPEG`);
+}
+
 function image(block: Block, ctx: Context, web: Web): Part | null {
   const bbox = resolveBbox(block);
   if (bbox === null) {
@@ -243,7 +247,10 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
     };
     const markup = recolor(drawing.replace(/\r\n?/g, "\n"), solid("stroke"), solid("fill"));
     src = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
-  } else src = web.assetUrl(path!);
+  } else {
+    warnTiff(ctx, path!, `image ${repr(source)}`);
+    src = web.assetUrl(path!);
+  }
   const clip: JsonObject = isObject(block.clip) ? block.clip : {};
   const frame = resolveBbox(clip) ?? bbox;
   const [width, height] = [frame[2], frame[3]];
