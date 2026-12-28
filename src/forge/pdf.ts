@@ -6,7 +6,7 @@ import { exportName, versionName } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { lay } from "../deck/topdf.ts";
 import { purePath } from "../deck/topptx.ts";
-import { onlyOurs } from "./audience.ts";
+import { oursInside } from "./audience.ts";
 import { assemble } from "./build.ts";
 import { type Deck, DECK_FILE } from "./deck.ts";
 import type { Cut } from "./flatten.ts";
@@ -18,7 +18,7 @@ const CSS_PX_PER_INCH = 96;
 const fitted = (width: number) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 
 export async function pdf(deck: Deck, view: Cut, langs: readonly string[], say: (line: string) => void, output?: string, keep = false): Promise<Made[]> {
-  const odd = langs.find(l => !deck.langs.includes(l)), ours = onlyOurs(deck.config.versions, view.audience) ? "这一份带着只给自己人的内容，不要发给客户" : null, made: Made[] = [];
+  const odd = langs.find(l => !deck.langs.includes(l)), ours = oursInside(deck.config.versions, view.audience), made: Made[] = [];
   if (odd) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${odd}`);
   if (output !== undefined) outTo(deck.root, purePath(output));
   const scratch = workDir("deck-pdf-");

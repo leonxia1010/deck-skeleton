@@ -63,6 +63,15 @@ describe("从网页导出", () => {
       expect(bare.filter(([name, text]) => /notesSlide/.test(name) || text.includes(EVERYONE) || text.includes(OURS))).toEqual([]);
     }));
 
+  test("对内版关了讲稿：导出的 PPTX 和网页，回话里都有不要发给客户那一句", () =>
+    Service.use(async deck => {
+      const config = JSON.parse(readFileSync(join(deck.dir, "deck.json"), "utf8"));
+      writeFileSync(join(deck.dir, "deck.json"), JSON.stringify({ ...config, versions: { external: { audience: "external", notes: false }, internal: { audience: "internal", notes: false } } }));
+      const said: unknown[] = [];
+      for (const kind of ["pptx", "web"]) for (const version of ["external", "internal"]) said.push((await exported(deck, { kind, version })).ours);
+      expect(said).toEqual([null, "这一份带着只给自己人的内容，不要发给客户", null, "这一份带着只给自己人的内容，不要发给客户"]);
+    }));
+
   test("发出去的网页：和命令行拼的一个字节不差，带讲稿的也是", () =>
     Service.use(async deck => {
       for (const [withNotes, flag] of [[false, "--final"], [true, "--with-notes"]] as const) {

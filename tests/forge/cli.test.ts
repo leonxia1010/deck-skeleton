@@ -143,6 +143,24 @@ test.skipIf(!hasChrome())("对内的那一版改了名、又关了讲稿：转 P
   expect(warned).toEqual([false, true]);
 });
 
+test("对内的那一版改了名、又关了讲稿：转 PPTX、拼这一版的网页照样提醒不要发给客户，对外版不提醒", () => {
+  const dir = deck();
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { name: "对外", audience: "external", notes: false }, team: { name: "团队", audience: "team", notes: false } } }));
+  const warned = (...command: [string, ...string[]]) => ["external", "team"].map(vid => {
+    const done = forge(dir, ...command, "--version", vid);
+    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
+    return done.out.includes("注意，这一份带着只给自己人的内容，不要发给客户\n");
+  });
+  expect([warned("pptx", "--lang", "zh"), warned("build")]).toEqual([[false, true], [false, true]]);
+});
+
+test("带着讲稿的那一份只说讲稿那一句，不再多说一句只给自己人", () => {
+  const dir = deck();
+  const [pptx, page] = [forge(dir, "pptx", "--version", "internal", "--lang", "zh"), forge(dir, "build", "--version", "internal")];
+  expect([pptx.code, page.code]).toEqual([0, 0]);
+  expect([pptx.out, page.out].map(out => [out.includes("里带着讲稿，只给自己人"), out.includes("这一份带着只给自己人的内容")])).toEqual([[true, false], [true, false]]);
+});
+
 test("不加 --lang 每种语言出一个文件，对外版不带讲稿", () => {
   const dir = deck();
   expect(run(dir).code).toBe(0);
