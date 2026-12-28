@@ -116,8 +116,15 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   function play(el: HTMLElement, frames: Keyframe[]): void {
     playing.push(el.animate(frames, { duration: MS }));
   }
+  function edge(n: Element): number {
+    const m = n instanceof SVGGraphicsElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
+    return m && drawn && drawn.stroke !== "none" ? (parseFloat(drawn.strokeWidth) / 2) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 0;
+  }
   function span(nodes: Element[]): DOMRect | null {
-    const parts = nodes.map(n => n.getBoundingClientRect()).filter(r => r.width || r.height);
+    const parts = nodes.flatMap(n => {
+      const r = n.getBoundingClientRect(), by = edge(n);
+      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
+    });
     if (!parts.length) return null;
     const left = Math.min(...parts.map(r => r.left)), top = Math.min(...parts.map(r => r.top));
     return new DOMRect(left, top, Math.max(...parts.map(r => r.right)) - left, Math.max(...parts.map(r => r.bottom)) - top);
@@ -140,19 +147,18 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
     if (kind === "fade") play(el, [{ opacity: 0 }, { opacity: 1 }]);
     if (!here || !["zoom", "fly", "wipe"].includes(kind)) return;
     const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1, own = el.getBoundingClientRect();
-    const r = span([el]) ?? span([...el.querySelectorAll(".b")]) ?? own;
+    const r = span([el]) ?? span([...el.querySelectorAll(".b")]) ?? own, ink = span([el, ...el.querySelectorAll(".b, .p, svg.g > :not(defs)")]) ?? own;
     const midX = own.left + own.width / 2, midY = own.top + own.height / 2, outside = within(el.parentElement, k);
     const shift = (x: number, y: number) => outside(x, y).join(" ");
     if (kind === "zoom") play(el, [{ scale: 0, opacity: 0, translate: shift(r.left + r.width / 2 - midX, r.top + r.height / 2 - midY) }, { scale: 1, opacity: 1, translate: "0px 0px" }]);
     if (kind === "fly") {
-      const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+      const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
       const [x, y] = offset[from] ?? offset.bottom!;
       play(el, [{ translate: shift(x, y) }, { translate: "0px 0px" }]);
     }
     if (kind === "wipe") {
       const inside = within(el, k), corner = (x: number, y: number) => inside(x - midX, y - midY).map(v => `calc(50% + ${v})`).join(" ");
       const shown = (left: number, top: number, right: number, bottom: number) => `polygon(${[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)].join(",")})`;
-      const ink = span([el, ...el.querySelectorAll(".b, .p")]) ?? own;
       const left = ink.left - FAR, top = ink.top - FAR, right = ink.right + FAR, bottom = ink.bottom + FAR;
       const sweep: Record<string, [string, string]> = {
         bottom: [shown(left, ink.bottom, right, bottom), shown(left, ink.top, right, bottom)],
