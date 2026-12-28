@@ -182,7 +182,7 @@ export function untouched(deck: Deck, template: string): string[] {
   const slots = new Map(
     listed(presentation)
       .filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement!).every(shape => nonVisual(shape).hidden))
-      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted).flatMap(p => [p, { ...p, blocks: withoutOriginals(p.blocks) }])]),
+      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
   );
   const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));

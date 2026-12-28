@@ -475,7 +475,7 @@ function photoBehind(fill: Element | undefined, geometry: Geometry, at: Placed, 
   return [];
 }
 
-const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+export const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
 
 function vectorOf(key: string, { images }: Reader): JsonObject {
   const { bytes, original } = images.get(key)!;
