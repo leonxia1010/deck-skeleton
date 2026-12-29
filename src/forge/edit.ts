@@ -191,7 +191,7 @@ const OPS = [
   "variant-use",
   "variant-del",
 ] as const;
-const RECORDED = [...OPS, "ai-undo", "restore"] as const;
+const RECORDED = [...OPS, "ai-undo", "restore", "take"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
 
@@ -261,7 +261,14 @@ const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-o
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
 const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del"];
 const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
-const ON_PAGE: readonly Recorded[] = [...SHARING, ...LISTS, ...VARIED, "ai-undo", "restore"];
+const ON_PAGE: readonly Recorded[] = [
+  ...SHARING,
+  ...LISTS,
+  ...VARIED,
+  "ai-undo",
+  "restore",
+  "take",
+];
 const PAGED: readonly Recorded[] = [
   "layout",
   "transition",
@@ -327,6 +334,32 @@ const RESTORED = object({
   left: maybe(list(text)),
   patch: PATCH,
 });
+const SEATS = list(
+  leaf(
+    "页和节的列表",
+    (v): v is [page: string, section: string | null] =>
+      Array.isArray(v) && v.length === 2 && text.fits(v[0]) && textOrNull.fits(v[1]),
+  ),
+);
+const TAKEN = object({
+  from: text,
+  by: text,
+  item: text,
+  how: oneOf(["changed", "added", "dropped"]),
+  side: oneOf(["theirs", "mine"]),
+  number: maybe(number),
+  title: maybe(text),
+  theirs: textOrNull,
+  mine: maybe(textOrNull),
+  kept: textOrNull,
+  with: maybe(list(object({ item: text, theirs: text, mine: text }))),
+  files: maybe(list(object({ theirs: text, mine: text, blob: text }))),
+  variants: maybe(list(number)),
+  placed: maybe(object({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
+  order: maybe(object({ theirs: SEATS, mine: maybe(SEATS) })),
+  left: maybe(list(text)),
+  patch: PATCH,
+});
 export const CHANGE = rule(
   object({
     file: leaf(
@@ -351,6 +384,7 @@ export const CHANGE = rule(
     copied: maybe(COPIED),
     ask: maybe(TURNED_BACK),
     restore: maybe(RESTORED),
+    take: maybe(TAKEN),
     flaws: maybe(list(text)),
   }),
   c => {
@@ -362,9 +396,10 @@ export const CHANGE = rule(
       copied: ["paste"] as readonly Recorded[],
       ask: ["ai-undo"] as readonly Recorded[],
       restore: ["restore"] as readonly Recorded[],
+      take: ["take"] as readonly Recorded[],
     };
     const extra = (
-      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore"] as const
+      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take"] as const
     ).find(k => c[k] !== undefined && !ops[k].includes(c.op));
     if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
     return c.op === "rename"
@@ -373,23 +408,25 @@ export const CHANGE = rule(
         ? object({ ask: TURNED_BACK }).fault(c)
         : c.op === "restore"
           ? object({ restore: RESTORED }).fault(c)
-          : SHEETS.includes(c.op)
-            ? object({ layout: text, sheet: SHEET }).fault(c)
-            : c.op === "variant-use"
-              ? object({ variants: object({ n: number, from: number }) }).fault(c)
-              : VARIED.includes(c.op)
-                ? object({ variants: object({ n: number, body: source }) }).fault(c)
-                : c.op === "page-order"
-                  ? object({ pages: object({ moved: list(text) }) }).fault(c)
-                  : c.op === "page-copy"
-                    ? object({ pages: object({ body: text, of: text }) }).fault(c)
-                    : LISTS.includes(c.op)
-                      ? object({ pages: object({ body: text }) }).fault(c)
-                      : null;
+          : c.op === "take"
+            ? object({ take: TAKEN }).fault(c)
+            : SHEETS.includes(c.op)
+              ? object({ layout: text, sheet: SHEET }).fault(c)
+              : c.op === "variant-use"
+                ? object({ variants: object({ n: number, from: number }) }).fault(c)
+                : VARIED.includes(c.op)
+                  ? object({ variants: object({ n: number, body: source }) }).fault(c)
+                  : c.op === "page-order"
+                    ? object({ pages: object({ moved: list(text) }) }).fault(c)
+                    : c.op === "page-copy"
+                      ? object({ pages: object({ body: text, of: text }) }).fault(c)
+                      : LISTS.includes(c.op)
+                        ? object({ pages: object({ body: text }) }).fault(c)
+                        : null;
   },
 );
 
-export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore)?.patch;
+export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore ?? c.take)?.patch;
 const whole = (c: Change) =>
   c.op === "look" || (c.restore !== undefined && c.restore.page === undefined);
 const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);

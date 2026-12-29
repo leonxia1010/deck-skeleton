@@ -44,6 +44,7 @@ export const CHANGED = {
   "variant-del": ["删方案", "Deleted a variant"],
   "ai-undo": ["撤销 AI 的改动", "Undid the AI’s changes"],
   "restore": ["退回", "Restored"],
+  "take": ["收稿", "Took in"],
 } as const satisfies Table;
 export const STYLED = {
   font_size: ["改字号", "Changed the text size"],
