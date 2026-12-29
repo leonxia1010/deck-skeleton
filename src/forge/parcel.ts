@@ -10,11 +10,14 @@ import { asText } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
+import { shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
 import { isRecord, pageOf, variantIn } from "./variants.ts";
 import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
+
+export { shown };
 
 export type Header = {
   v: 1;
@@ -45,7 +48,6 @@ const LISTING = "parcel.json",
 const MOST_FILES = 20_000,
   MOST_BYTES = 2 ** 30,
   MOST_LEVELS = 200,
-  MOST_SHOWN = 80,
   LONGEST_PATH = 1000;
 const SHA = /^[0-9a-f]{40}$/,
   STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/,
@@ -89,11 +91,6 @@ const huge = () =>
   new DeckError(
     `这个文件里的东西太多，没打开。最多 ${MOST_FILES} 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次`,
   );
-export const shown = (said: string) =>
-  said
-    .slice(0, MOST_SHOWN)
-    .replace(/\p{Cc}/gu, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`) +
-  (said.length > MOST_SHOWN ? "…" : "");
 
 const sha1 = (...parts: (string | Uint8Array)[]) =>
   parts.reduce((hash, part) => hash.update(part), createHash("sha1")).digest("hex");

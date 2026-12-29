@@ -1,5 +1,19 @@
 import type { Json, Raw } from "./deck.ts";
-import { list, maybe, number, object, raw, text } from "./shape.ts";
+import {
+  leaf,
+  list,
+  maybe,
+  number,
+  object,
+  oneOf,
+  raw,
+  rule,
+  type Shape,
+  type Shaped,
+  text,
+  textOrNull,
+} from "./shape.ts";
+import { manyLines, oneLine, shown } from "./shown.ts";
 
 export type ReviewState = Raw;
 export type Replies = Readonly<Record<string, Json>>;
@@ -17,8 +31,45 @@ export const THREAD = object({
   msgs: list(SAID),
 });
 
+const COMING = rule(
+  object({
+    id: leaf(
+      "编号",
+      (v): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v) && !(v in {}),
+    ),
+    kind: oneOf(["el", "area", "page", "deck"]),
+    lang: text,
+    quote: maybe(text),
+    at: maybe(object({ e: textOrNull, text, tag: maybe(text) })),
+    selector: maybe(text),
+    area: maybe(object({ x: number, y: number, w: number, h: number, W: number, H: number })),
+    pin: maybe(object({ x: number, y: number })),
+    blocks: maybe(list(text)),
+    variant: maybe(number),
+    msgs: rule(list(SAID), msgs => (msgs.length ? null : { at: "", says: "是空的" })),
+  }),
+  ({ kind, area }) => (kind === "area" && !area ? { at: "的 area ", says: "没写" } : null),
+);
+const OPEN = COMING as Shape<Coming>;
+
+type Said = Shaped<typeof SAID>;
+type Coming = Shaped<typeof COMING> & { chart?: Json; to?: Json; resolved?: Json };
+type Spoken = Said & { mine: boolean };
+export type ReviewGiven = {
+  title: string;
+  langs: readonly string[];
+  pages: readonly string[];
+  compare: string | null;
+  done: readonly Json[];
+  replies: Replies;
+  lost: (thread: Raw) => boolean;
+  everyone?: boolean;
+};
+export type Joined = { state: ReviewState; added: number; pages: string[]; dropped: number };
+
 const BY_AI = "AI",
-  LAST = "9";
+  LAST = "9",
+  SHORT = 40;
 
 const listIn = (v: Json | undefined): Json[] => (Array.isArray(v) ? v : []);
 const marksIn = (page: Json): Json[] => (raw.fits(page) ? listIn(page.marks) : []);
@@ -34,16 +85,19 @@ const timeOf = (said: Json) =>
   raw.fits(said) && typeof said.ts === "string" && said.ts ? said.ts : LAST;
 const inTime = (a: Json, b: Json) => (timeOf(a) < timeOf(b) ? -1 : timeOf(a) > timeOf(b) ? 1 : 0);
 
-function withReplies(thread: Json, replies: Replies): Json {
-  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
-  const said = listIn(replies[thread.id])
+const aiSaid = (replies: Replies, id: string): Json[] =>
+  listIn(replies[id])
     .filter(raw.fits)
     .map(({ ts, text }) => ({ by: BY_AI, ts: ts ?? "", text: String(text ?? "") }));
+
+function withReplies(thread: Json, replies: Replies): Json {
+  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
+  const said = aiSaid(replies, thread.id);
   return said.length ? { ...thread, msgs: [...listIn(thread.msgs), ...said].sort(inTime) } : thread;
 }
 
-export function carried(state: ReviewState, replies: Replies): ReviewState {
-  const told = (threads: Json[]) => threads.map(thread => withReplies(thread, replies));
+function through(state: ReviewState, each: (thread: Json) => Json): ReviewState {
+  const told = (threads: Json[]) => threads.map(each);
   return {
     ...state,
     ...(Array.isArray(state.all) && { all: told(state.all) }),
@@ -58,11 +112,15 @@ export function carried(state: ReviewState, replies: Replies): ReviewState {
   };
 }
 
+export const carried = (state: ReviewState, replies: Replies): ReviewState =>
+  through(state, thread => withReplies(thread, replies));
+
 export function arrived(state: ReviewState): { state: ReviewState; torn: boolean } {
   const noted = (threads: Json[]) =>
     threads
-      .filter(thread => THREAD.fits(thread) && thread.msgs.length > 0)
-      .map(thread => ({ ...(thread as Raw), to: "people" }));
+      .filter(raw.fits)
+      .filter(thread => OPEN.fits(thread))
+      .map(thread => ({ ...thread, to: "people" }));
   const whole: ReviewState = {
     v: 2,
     deck: "",
@@ -88,4 +146,264 @@ export function writtenSince(now: Json, then: Json): number {
       return known ? listIn(thread.msgs).filter(message => !known.has(said(message))).length : 1;
     })
     .reduce((sum, count) => sum + count, 0);
+}
+
+const cleaned = (node: Json, key = ""): Json =>
+  typeof node === "string"
+    ? (key === "text" ? manyLines : key === "by" ? shown : oneLine)(node)
+    : Array.isArray(node)
+      ? node.map(one => cleaned(one))
+      : raw.fits(node)
+        ? Object.fromEntries(Object.entries(node).map(([name, one]) => [name, cleaned(one, name)]))
+        : node;
+const wordsOf = (message: Json | undefined) =>
+  raw.fits(message) ? JSON.stringify([message.ts, message.by, message.text]) : "";
+const opening = (thread: Raw) => wordsOf(cleaned(listIn(thread.msgs)[0] ?? null));
+
+function withoutReplies(thread: Json, replies: Replies): Json {
+  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
+  const mine = new Set(aiSaid(replies, thread.id).map(one => wordsOf(cleaned(one))));
+  return mine.size
+    ? {
+        ...thread,
+        msgs: listIn(thread.msgs).filter((one, k) => !k || !mine.has(wordsOf(cleaned(one)))),
+      }
+    : thread;
+}
+
+export const shed = (state: ReviewState, replies: Replies): ReviewState =>
+  through(state, thread => withoutReplies(thread, replies));
+
+export const onPages = (state: Json, keeps: (page: string) => boolean): Json =>
+  raw.fits(state) && raw.fits(state.pages)
+    ? {
+        ...state,
+        pages: Object.fromEntries(Object.entries(state.pages).filter(([name]) => keeps(name))),
+      }
+    : state;
+
+function idFrom(id: string, first: string): string {
+  let sum = 0x811c9dc5;
+  for (const c of first) sum = Math.imul(sum ^ c.codePointAt(0)!, 0x01000193);
+  return `${id}-${(sum >>> 0).toString(36)}`;
+}
+
+const withNews = (msgs: readonly Json[], news: readonly Json[]): Json[] => {
+  const [first, ...rest] = msgs;
+  return [first!, ...[...rest, ...news].sort(inTime)];
+};
+
+export function joined(
+  mine: ReviewState,
+  theirs: ReviewState,
+  known: readonly ReviewState[],
+  by: string,
+  nameOf: (page: string) => string | null,
+  only?: readonly string[],
+): Joined {
+  const now = new Map<string | null, Json[]>([
+      [null, [...listIn(mine.all)]],
+      ...pagesIn(mine).map(([name, page]): [string, Json[]] => [name, [...marksIn(page)]]),
+    ]),
+    touched = new Set<string>();
+  let added = 0,
+    dropped = 0;
+
+  const heard = (id: string, first: string): Set<string> | null => {
+    const same = known
+      .flatMap(threadsIn)
+      .filter(thread => thread.id === id && opening(thread) === first);
+    return same.length
+      ? new Set(same.flatMap(thread => listIn(thread.msgs).map(one => wordsOf(cleaned(one)))))
+      : null;
+  };
+  const seatOf = (fits: (thread: Raw) => boolean) => {
+    for (const [page, threads] of now) {
+      const k = threads.findIndex(thread => raw.fits(thread) && fits(thread));
+      if (k >= 0) return { page, threads, k, thread: threads[k] as Raw };
+    }
+    return null;
+  };
+  const join = (thread: Coming, page: string | null): void => {
+    const first = wordsOf(thread.msgs[0]),
+      before = heard(thread.id, first),
+      isNews = (message: Said) => !before?.has(wordsOf(message)),
+      signed = (message: Said) =>
+        isNews(message) ? { ...message, by: message.by || by } : message,
+      news = thread.msgs.filter(isNews).map(signed);
+    if (!news.length) return;
+    const own = idFrom(thread.id, first),
+      openings = [first, wordsOf({ ...thread.msgs[0]!, by: thread.msgs[0]!.by || by })],
+      here = seatOf(
+        one => (one.id === thread.id || one.id === own) && openings.includes(opening(one)),
+      );
+    if (here) {
+      const had = new Set(listIn(here.thread.msgs).map(one => wordsOf(cleaned(one)))),
+        more = news.filter(message => !had.has(wordsOf(message)));
+      if (!more.length) return;
+      here.threads[here.k] = {
+        ...here.thread,
+        msgs: withNews(listIn(here.thread.msgs), more),
+        resolved: false,
+        to: "people",
+      };
+      added += more.length;
+      if (here.page !== null) touched.add(here.page);
+      return;
+    }
+    const threads = now.get(page) ?? [];
+    threads.push({
+      ...thread,
+      id: seatOf(({ id }) => id === thread.id) ? own : thread.id,
+      msgs: thread.msgs.map(signed),
+      resolved: false,
+      to: "people",
+    } as Raw);
+    now.set(page, threads);
+    added += before ? news.length : 1;
+    if (page !== null) touched.add(page);
+  };
+
+  for (const [page, threads] of [
+    [null, listIn(theirs.all)] as const,
+    ...pagesIn(theirs).map(([name, one]) => [name, marksIn(one)] as const),
+  ]) {
+    if (only && (page === null || !only.includes(page))) continue;
+    const to = page === null ? null : nameOf(page);
+    for (const thread of threads) {
+      const clean = cleaned(thread);
+      if (!OPEN.fits(clean)) dropped++;
+      else if (page === null || to !== null) join(clean, to);
+    }
+  }
+
+  const { pages } = mine;
+  return {
+    state: {
+      v: 2,
+      deck: "",
+      pages: Object.fromEntries(
+        [...now].flatMap(([name, marks]) => {
+          if (name === null) return [];
+          const page = raw.fits(pages) && Object.hasOwn(pages, name) ? pages[name]! : null;
+          return [[name, { ...(raw.fits(page) ? page : {}), marks }]];
+        }),
+      ),
+      all: now.get(null)!,
+      choices: raw.fits(mine.choices) ? mine.choices : {},
+    },
+    added,
+    pages: [...touched].sort(),
+    dropped,
+  };
+}
+
+export const isOld = (state: ReviewState): boolean =>
+  state.v !== 2 &&
+  (String(state.deck ?? "").trim() !== "" ||
+    pagesIn(state).some(
+      ([, page]) =>
+        raw.fits(page) &&
+        (page.status === "revise" ||
+          page.status === "drop" ||
+          String(page.note ?? "").trim() !== "" ||
+          marksIn(page).length > 0),
+    ));
+
+export function spokenIn(thread: Pick<Coming, "id" | "msgs">, replies: Replies): Spoken[] {
+  const own = thread.msgs.map(({ by, ts, text: words }) => ({ by, ts, text: words, mine: true })),
+    others = listIn(replies[thread.id])
+      .filter(raw.fits)
+      .map(({ by, ts, text: words }) => ({
+        by: String(by || BY_AI),
+        ts: String(ts || ""),
+        text: String(words || ""),
+        mine: false,
+      }));
+  return [...own, ...others].sort(inTime);
+}
+export const isClosed = (thread: Pick<Coming, "id" | "resolved">, done: readonly Json[]): boolean =>
+  thread.resolved === true || (thread.resolved == null && done.includes(thread.id));
+export const isForAi = ({ to }: Pick<Coming, "to">): boolean => to !== "people";
+
+export const squash = (words: string): string => words.replace(/[ \t\n\r\f]+/g, " ").trim();
+const short = (words: string) => {
+  const said = squash(words);
+  return said.length > SHORT ? `${said.slice(0, SHORT)}…` : said;
+};
+
+function stampOf(ts: string): string {
+  const d = new Date(ts),
+    two = (n: number) => String(n).padStart(2, "0");
+  return Number.isNaN(d.getTime())
+    ? ""
+    : `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+function spotOf(thread: Coming, lost: ReviewGiven["lost"]): string {
+  const { kind, area, blocks, at, chart, selector } = thread;
+  if (kind === "area" && area)
+    return `一块区域（左 ${area.x}，上 ${area.y}，宽 ${area.w}，高 ${area.h}，页面 ${area.W}×${area.H}${blocks ? `，里面是块 ${blocks.join("、")}` : ""}）`;
+  if (kind !== "el") return "整页";
+  if (!at) return selector || "整页";
+  return [
+    chart ? "图表 " : "",
+    `块 ${at.e}`,
+    at.text.trim() ? `「${short(at.text)}」` : "",
+    lost(thread as Raw) ? "（现在的稿子里找不到这个位置了）" : "",
+  ].join("");
+}
+
+const pickedIn = ({ kind, quote, at }: Coming): boolean =>
+  kind === "el" &&
+  !!quote &&
+  !!at &&
+  squash(quote.replace(/…$/, "")) !== squash(at.text) &&
+  quote !== short(at.text);
+
+export function reviewMd(state: ReviewState, given: ReviewGiven): string {
+  const { title, langs, pages, compare, done, replies, lost, everyone = false } = given;
+  const wanted = (thread: Coming) =>
+      !isClosed(thread, done) &&
+      !!spokenIn(thread, replies).at(-1)?.mine &&
+      (everyone || isForAi(thread)),
+    threadLines = (thread: Coming, spot: string) => [
+      `- 编号 ${thread.id}${spot}`,
+      ...spokenIn(thread, replies).map(({ by, ts, text: words }) => {
+        const when = stampOf(ts);
+        return `  - ${by || "没署名"}${when && `（${when}）`}：${words.replace(/\s*\n\s*/g, " ")}`;
+      }),
+    ],
+    onPage = (thread: Coming) =>
+      threadLines(
+        thread,
+        `｜${langs.length > 1 ? `${thread.lang}，` : ""}位置：${thread.variant ? `方案 ${thread.variant}，` : ""}${spotOf(thread, lost)}${pickedIn(thread) ? `｜选中的字「${thread.quote}」` : ""}`,
+      );
+  const marks = new Map(
+      pagesIn(state).map(([name, page]) => [name, (marksIn(page) as Coming[]).filter(wanted)]),
+    ),
+    choices = raw.fits(state.choices) ? state.choices : {};
+  const pageLines = (name: string, head: string): string[] => {
+    const open = marks.get(name) ?? [],
+      pick = choices[name];
+    if (!open.length && !pick) return [];
+    return [
+      head,
+      "",
+      ...(pick ? [`这一页用：${pick === "old" ? `旧版（${compare}）` : "新版"}`, ""] : []),
+      ...open.flatMap(onPage),
+      ...(open.length ? [""] : []),
+    ];
+  };
+  const whole = (listIn(state.all) as Coming[]).filter(wanted),
+    lines = [
+      ...(whole.length
+        ? ["## 整份稿子", "", ...whole.flatMap(thread => threadLines(thread, "")), ""]
+        : []),
+      ...pages.flatMap((name, k) => pageLines(name, `## 第 ${k + 1} 页 ${name}`)),
+      ...[...marks.keys()]
+        .filter(name => !pages.includes(name))
+        .flatMap(name => pageLines(name, `## 现在稿子里没有的页面 ${name}`)),
+    ];
+  return `# 批注：${title}\n\n${lines.length ? lines.join("\n") : "（没有等着回的批注）\n"}\n每处理完一条，跑：bun skeleton/cli.js reply <编号> '怎么改的，一两句' --by 名字\n它盖上时间，写进 review/replies.json。不要自己写时间，也不要改这个文件和 comments.json。\n`;
 }

@@ -389,7 +389,8 @@ describe("收一个文件", () => {
     expect(first.rows).toHaveLength(1);
     expect(refs(li.dir, RECEIVED)).toEqual([RECEIVED + first.id]);
     expect(await li.receives(file)).toEqual({ ...first, fresh: false });
-    const { fresh: _, ...standing } = first;
+    const { fresh: _, comments, ...standing } = first;
+    expect(comments).toEqual({ added: 0, pages: [], dropped: 0 });
     expect(await li.looks(first.id)).toEqual(standing);
     expect(refs(li.dir, RECEIVED)).toHaveLength(1);
     expect(li.sources()).toEqual(before);

@@ -34,7 +34,9 @@ export async function served<T>(dir: string, job: (ask: Ask) => Promise<T>): Pro
     return await job(async (method, path, body) => {
       const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
         method,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined
+          ? {}
+          : { body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) }),
       });
       return { status: res.status, body: (await res.json()) as Block };
     });
