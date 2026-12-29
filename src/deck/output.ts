@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname } from "node:path";
+import { followed } from "./assets.ts";
 import { DeckError } from "./error.ts";
 
 export type Output = { readonly path: string; readonly given: boolean };
@@ -36,6 +37,7 @@ const PROBLEMS: Readonly<Record<string, readonly [why: string, cure: string]>> =
   EEXIST: FILE_ABOVE,
   ENOSPC: ["磁盘满了", "腾出一些空间"],
   ENAMETOOLONG: ["名字太长", "把稿子文件夹的名字或 deck.json 里的 output 改短"],
+  ELOOP: ["链接绕成了一圈", "把那个链接删掉或改对"],
   [DANGLING]: ["上级路径里有一段是断了的链接", "把那个链接删掉或改对"],
 };
 const NAME_KEPT = 60;
@@ -82,12 +84,14 @@ function sweep(folder: string, mark: string): void {
 function spotFor({ path, given }: Output): Spot | null {
   if (!path) throw new DeckError("-o 后面要写一个文件名");
   const link = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink(),
-    found = link && !given ? undefined : statSync(path, { throwIfNoEntry: false });
-  if (found?.isDirectory() || path.endsWith("/"))
+    found = link && !given ? undefined : statSync(path, { throwIfNoEntry: false }),
+    end = found || !given ? path : followed(path);
+  if (end === null) throw Object.assign(new Error(path), { code: "ELOOP" });
+  if (found?.isDirectory() || end.endsWith("/"))
     throw Object.assign(new Error(path), { code: "EISDIR" });
   if (found) accessSync(path, constants.W_OK);
   if (found && !found.isFile()) return null;
-  const at = found ? realpathSync(path) : path,
+  const at = found ? realpathSync(path) : end,
     folder = dirname(at),
     missing: string[] = [];
   let above = folder;

@@ -1,6 +1,8 @@
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, posix, relative, resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { Conflict } from "./error.ts";
+
+const MOST_LINKS = 32;
 
 export const inAssets = (path: string) =>
   posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
@@ -11,6 +13,16 @@ function isLink(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function followed(path: string, links = 0): string | null {
+  if (!isLink(path)) return path;
+  if (links === MOST_LINKS) return null;
+  const target = readlinkSync(path);
+  return followed(
+    isAbsolute(target) ? target : join(realpathSync(dirname(path)), target),
+    links + 1,
+  );
 }
 
 function landsAt(path: string): string | null {
@@ -43,8 +55,10 @@ export function readIn(root: string, path: string): void {
 }
 
 export function outTo(root: string, path: string): void {
-  const at = resolve(path);
-  if (linkedOut(root, at) || (isLink(at) && strays(root, at)))
+  const at = resolve(path),
+    end = existsSync(at) ? at : followed(at);
+  if (end === null) return;
+  if ((isLink(at) || !relative(root, at).startsWith("..")) && strays(root, end))
     throw new Conflict(
       `没写：${path} 是个链接，或者在链接里，指到稿子目录外面。写过去会盖掉那边的文件，用 -o 换个文件名`,
     );
