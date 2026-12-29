@@ -46022,8 +46022,8 @@ class ForgeService {
     if (path === "/api/edit")
       return this.changeSource(req, () => ({
         ...editState(this.root, this.shown),
-        local,
-        mustKeep: local ? whyNotDelete(this.root) : ""
+        local: near,
+        mustKeep: near ? whyNotDelete(this.root) : ""
       }));
     if (path === "/api/webs") {
       if (!near)
@@ -46040,7 +46040,7 @@ class ForgeService {
     if (path === "/api/lend")
       return near ? this.answer(req, () => lend2(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u62FF" });
     if (path === "/api/changes")
-      return this.changeSource(req, () => ({ ...listing2(this.root), local }));
+      return this.changeSource(req, () => ({ ...listing2(this.root), local: near }));
     if (ARCHIVED.includes(path))
       return near ? this.archived(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
