@@ -42,7 +42,6 @@ import {
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, likeIn, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.ts";
-import { holds } from "./holds.ts";
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
@@ -204,7 +203,12 @@ export type Part =
   | { kind: "layout"; name: string };
 export type Change = Shaped<typeof CHANGE>;
 type Sheet = Shaped<typeof SHEET>;
-export type History = { layoutNames: typeof AT_THE_TIME; applied: Change[]; undone: Change[] };
+export type History = {
+  layoutNames: typeof AT_THE_TIME;
+  applied: Change[];
+  undone: Change[];
+  unmade?: Change[];
+};
 type Cell = [row: number, column: number];
 type Edit = Where & {
   rev: string;
@@ -616,7 +620,7 @@ function find(list: Raw[] | null, id: string, parent?: string): Spot | null {
   return null;
 }
 
-function blockIn(doc: Doc, lang: string, id: string): Raw | undefined {
+export function blockIn(doc: Doc, lang: string, id: string): Raw | undefined {
   const spot = find(blocksOf(doc.raw, doc.part, lang), id);
   return spot?.list[spot.k];
 }
@@ -1252,14 +1256,6 @@ function typedOver(own: Raw, was: Raw, shown: Raw): Raw {
   return out;
 }
 
-export function copiedIds({ copied }: Change): string[] {
-  if (!copied) return [];
-  const slots = [...slotsOf(copied.value).keys()];
-  return Object.values(copied.value.blocks)[0]!.map(
-    (_, k) => copied.ids[slots.indexOf(JSON.stringify([k]))]!,
-  );
-}
-
 const typedOn = (own: Raw, was: Raw | null, shown: Raw | null) =>
   was && shown
     ? Object.keys(was).flatMap(key =>
@@ -1837,7 +1833,7 @@ function pagesOf(root: string, shown: Shown): Doc[] {
   ];
 }
 
-function layoutMap(deck: Doc): Raw {
+export function layoutMap(deck: Doc): Raw {
   return isRaw(deck.raw.layouts) ? deck.raw.layouts : {};
 }
 
@@ -2498,14 +2494,15 @@ function atHome(here: readonly string[], history: History): History {
 export function historyIn(text: string | undefined): History {
   if (text === undefined) return { layoutNames: AT_THE_TIME, applied: [], undone: [] };
   const data = parseRaw(text, HISTORY),
-    { applied, undone } = data;
-  if (!Array.isArray(applied) || !Array.isArray(undone))
+    { applied, undone, unmade = [] } = data;
+  if (![applied, undone, unmade].every(Array.isArray))
     throw new BrokenFile(`${HISTORY} 写坏了，要写成 {"applied": […], "undone": […]}`);
   const history: History = {
     ...data,
     layoutNames: AT_THE_TIME,
-    applied: changesIn(applied, "applied", "撤销"),
-    undone: changesIn(undone, "undone", "重做"),
+    applied: changesIn(applied as Json[], "applied", "撤销"),
+    undone: changesIn(undone as Json[], "undone", "重做"),
+    ...(data.unmade === undefined ? {} : { unmade: changesIn(unmade as Json[], "unmade", "点名") }),
   };
   return data.layoutNames === AT_THE_TIME
     ? history
@@ -2610,6 +2607,9 @@ let seq = 0;
 function changeId(): string {
   return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
 }
+
+const isCopying = ({ pages, sheet, variants, copied }: Change) =>
+  (pages?.of ?? sheet?.of ?? variants?.from ?? copied) !== undefined;
 
 export function bornAt({ id, ts }: Change): number {
   return /^c[0-9a-z]{10}$/.test(id) ? parseInt(id.slice(1, -2), 36) : Date.parse(ts);
@@ -3574,7 +3574,7 @@ function turnBeside(
   };
 }
 
-export const SEEN = object({ id: textOrNull, as: text });
+export const SEEN = object({ id: textOrNull });
 export type Seen = Shaped<typeof SEEN>;
 export type Asked = {
   id: string;
@@ -3587,16 +3587,13 @@ export type Asked = {
   taken?: readonly Touch[];
 };
 
-const sumOf = (c: Change | undefined) => sha1(JSON.stringify(c?.steps ?? null));
-
 export function lastIn({ applied }: Pick<History, "applied">): Seen {
-  const last = applied.at(-1);
-  return { id: last?.id ?? null, as: sumOf(last) };
+  return { id: applied.at(-1)?.id ?? null };
 }
 
-export function addedSince(applied: readonly Change[], { id, as }: Seen): readonly Change[] {
+export function addedSince(applied: readonly Change[], { id }: Seen): readonly Change[] {
   const at = applied.findIndex(c => c.id === id);
-  if (at >= 0) return applied.slice(sumOf(applied[at]) === as ? at + 1 : at);
+  if (at >= 0) return applied.slice(at + 1);
   return id === null ? applied : applied.filter(c => c.id > id);
 }
 
@@ -3637,10 +3634,10 @@ export function undoAsk(root: string, shown: Shown, asked: Asked, who: string): 
   );
 }
 
-function variantLeft(book: Book, v: Varied): { variant: Varied | null; left: Touch[] } {
+function variantLeft(book: Book, v: Varied): Varied[] {
   const { page, from, to } = v,
     seat = pageIn(book, page);
-  if (!seat) return { variant: null, left: [] };
+  if (!seat) return [];
   const use = variantOf(seat),
     now = use === from && (book.has(keyOf(page, to)) || to in v.new) ? to : use;
   const bodies = (held: Varied["old"], fits: (n: number, text: string) => boolean) =>
@@ -3650,11 +3647,9 @@ function variantLeft(book: Book, v: Varied): { variant: Varied | null; left: Tou
       return doc !== undefined && n !== now && sameVariant(doc.raw, text);
     }),
     made = bodies(v.new, n => !book.has(keyOf(page, n)));
-  const left = Object.entries(v.old).flatMap(([n, text]) =>
-    n in old ? [] : [wholeTouch({ page: keyOf(page, Number(n)) }, JSON.parse(text) as Raw)],
-  );
-  const turns = use !== now || Object.keys(old).length || Object.keys(made).length;
-  return { variant: turns ? { ...v, from: use, to: now, old, new: made } : null, left };
+  return use !== now || Object.keys(old).length || Object.keys(made).length
+    ? [{ ...v, from: use, to: now, old, new: made }]
+    : [];
 }
 
 export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch => ({
@@ -3663,12 +3658,11 @@ export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch
   step: { lang: "", new: body },
 });
 
-function loosened(root: string, back: Patch, trails: Trails): { back: Patch; left: Touch[] } {
+export function loosened(book: Book, back: Patch, trails?: Trails): Patch {
   const loose = back.touches.filter(t => t.copy);
-  if (!loose.length && !back.variants?.some(v => v.copy)) return { back, left: [] };
-  const book = bookNow(root),
-    placeIn = (t: Touch) =>
-      t.step.key === undefined ? placeOn(t.page, t.layout, t.block, t.step.lang, "") : t;
+  if (!loose.length && !back.variants?.some(v => v.copy)) return back;
+  const placeIn = (t: Touch) =>
+    t.step.key === undefined ? placeOn(t.page, t.layout, t.block, t.step.lang, "") : t;
   const stands = (group: readonly Touch[]): boolean => {
     const doc = docFor(book, group[0]!);
     if (!doc) return false;
@@ -3685,78 +3679,17 @@ function loosened(root: string, back: Patch, trails: Trails): { back: Patch; lef
   const stay = new Set(
     [...Map.groupBy(loose, placeIn).values()].filter(group => !stands(group)).flat(),
   );
-  const sorted = back.variants?.map(v =>
-      v.copy ? variantLeft(book, v) : { variant: v, left: [] },
-    ),
-    variants = sorted?.flatMap(({ variant }) => variant ?? []);
+  const variants = back.variants?.flatMap(v => (v.copy ? variantLeft(book, v) : [v]));
   const { variants: _, ...rest } = back,
     own = new Set(back.touches.flatMap(t => (t.copy ? [] : [docFor(book, t)?.key])));
   return {
-    back: {
-      ...rest,
-      touches: back.touches.filter(t => !stay.has(t)),
-      cuts: back.cuts.filter(
-        ({ page = "" }) => own.has(page) || book.has(page) || pageIn(book, placeOfKey(page).page),
-      ),
-      ...(variants?.length ? { variants } : {}),
-    },
-    left: [
-      ...inverse({ touches: [...stay], cuts: [] }).touches,
-      ...(sorted ?? []).flatMap(({ left }) => left),
-    ],
+    ...rest,
+    touches: back.touches.filter(t => !stay.has(t)),
+    cuts: back.cuts.filter(
+      ({ page = "" }) => own.has(page) || book.has(page) || pageIn(book, placeOfKey(page).page),
+    ),
+    ...(variants?.length ? { variants } : {}),
   };
-}
-
-function stillHeld(
-  book: Book,
-  pagesOn: readonly string[],
-  t: Touch,
-): { at: string; block: Raw | undefined } | null {
-  const doc = docFor(book, t);
-  if (!doc) return null;
-  const { page, n } = placeOfKey(t.page ?? ""),
-    { lang, key, old, new: made } = t.step,
-    layer = t.layout === undefined ? doc.raw.master : layoutMap(book.get("")!)[t.layout];
-  if (t.layout !== undefined && !isRaw(layer)) return null;
-  const at =
-    t.layout !== undefined
-      ? `版式「${t.layout}」`
-      : t.page === undefined
-        ? "母版"
-        : `第 ${pagesOn.indexOf(page) + 1} 页 ${page}${n === 1 ? "" : ` 的方案 ${n}`}`;
-  if (t.block === PAGE) {
-    if (key === undefined) return { at, block: undefined };
-    const node = lang ? doc.raw[lang] : doc.raw;
-    return isRaw(node) && holds(key, old, made, node[key])
-      ? { at: `${at} 的${settingName(key, made)}`, block: undefined }
-      : null;
-  }
-  const block = blockIn(
-    { ...doc, part: partOf({ file: doc.file, layout: t.layout }) },
-    lang,
-    t.block,
-  );
-  return block && (key === undefined ? made !== undefined : holds(key, old, made, block[key]))
-    ? { at: `${at} 的块 ${t.block}`, block }
-    : null;
-}
-
-const settingName = (key: string, made: Json | undefined) =>
-  key === "layout" ? "版式" : isRaw(made) && "notes" in made ? "讲稿" : "页面设置";
-
-function staysWith(root: string, by: string, left: readonly Touch[]): string | undefined {
-  if (!left.length) return undefined;
-  const book = bookNow(root),
-    pagesOn = pagesNow(root).map(pageName),
-    held = new Map<string, string>();
-  for (const { at, block } of left.flatMap(t => stillHeld(book, pagesOn, t) ?? [])) {
-    const key = block && textKeyOf(block),
-      words = key ? clip(plain(block[key])) : "";
-    if (!held.has(at)) held.set(at, words ? `「${words}」` : "");
-  }
-  return held.size
-    ? `你复制出来的有 ${held.size} 处没动，里面还有 ${by} 改的：${[...held].map(([at, words]) => at + words).join("、")}`
-    : undefined;
 }
 
 type AskTurn = {
@@ -3765,13 +3698,12 @@ type AskTurn = {
   file: string;
   change: Change;
   back: Patch;
-  left: Touch[];
   turn: Turn;
 };
 
 function askTurn(
   root: string,
-  { id, ts, by, said, page, patch, seen, taken = [] }: Asked,
+  { id, ts, by, said, page, patch, seen }: Asked,
   who: string,
 ): AskTurn {
   const history = readHistory(root);
@@ -3798,17 +3730,14 @@ function askTurn(
       },
       turns,
     );
-  const named = (t: Touch) => {
-    const { change, lost } = undoing({ touches: [t], cuts: [] });
-    return lost.length ? [] : change.ask!.patch.touches;
-  };
+  const named = (t: Touch) => !undoing({ touches: [t], cuts: [] }).lost.length;
   const { change, lost } = undoing(
-    inverse({ ...patch, touches: patch.touches.filter(t => !t.copy || named(t).length) }),
+    inverse({ ...patch, touches: patch.touches.filter(t => !t.copy || named(t)) }),
   );
   notStolen(root, lost, "撤销");
   if (patch.pages) editedSince(root, history, by, patch.pages, patch.variants ?? []);
   const trails = trailsIn(allToday(later).map(x => x.change))(""),
-    { back, left } = loosened(root, change.ask!.patch, trails);
+    back = loosened(bookNow(root), change.ask!.patch, trails);
   change.ask!.patch = back;
   return {
     history,
@@ -3816,7 +3745,6 @@ function askTurn(
     file,
     change,
     back,
-    left: [...left, ...taken.flatMap(named)],
     turn: turnBack(root, file, back, "撤销", trails),
   };
 }
@@ -3831,7 +3759,7 @@ export function askStands(root: string, asked: Asked): boolean {
 }
 
 function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): Done {
-  const { history, here, file, change, back, left, turn } = askTurn(root, asked, who),
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who),
     { rev, cuts, ...wrote } = land(
       root,
       shown,
@@ -3847,12 +3775,7 @@ function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): D
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
-  const stays = staysWith(root, asked.by, left);
-  return {
-    ...done(change.file, rev, change, history),
-    ...wrote,
-    ...(stays === undefined ? {} : { stays }),
-  };
+  return { ...done(change.file, rev, change, history), ...wrote };
 }
 
 export function recordRestore(
@@ -4064,6 +3987,8 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id),
     { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
+  if (isCopying(c) && rest.slice(at).some(isCopying))
+    history.unmade = [...(history.unmade ?? []), structuredClone(history.applied[at]!)];
   return allOrNothing(root, shown, filesOf(c), () => {
     history.applied = rest;
     history.undone.push(c);
@@ -4453,7 +4378,21 @@ function local(ts: string): string {
     : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function clip(text: string, n = 60): string {
+export function wordsOf(block: Raw): string {
+  return walk([block])
+    .map(b => {
+      const key = textKeyOf(b);
+      return key === null
+        ? cellsOf(b.table)
+            .map(row => row.map(plain).join(" | "))
+            .join("\n")
+        : plain(b[key]);
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function clip(text: string, n = 60): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > n ? one.slice(0, n) + "…" : one;
 }

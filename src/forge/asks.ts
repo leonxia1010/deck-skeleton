@@ -17,6 +17,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/serve.ts";
+import { lookNow, type Now, staysOf } from "./copies.ts";
 import type { Json, Raw } from "./deck.ts";
 import {
   type Asked,
@@ -24,6 +25,7 @@ import {
   cellsOf,
   CHANGE,
   type Change,
+  type History,
   HISTORY,
   historyIn,
   parseRaw,
@@ -31,9 +33,8 @@ import {
   readHistory,
   SEEN,
   SHAPES,
-  textKeyOf,
   undoneAsks,
-  walk,
+  wordsOf,
 } from "./edit.ts";
 import {
   PAGE,
@@ -155,6 +156,7 @@ export type View = {
   undoable: boolean;
   gone: boolean;
   undone: boolean;
+  stays: string | null;
 };
 
 const now = () => new Date().toISOString();
@@ -524,20 +526,6 @@ export function writeReplies(
   renameSync(tmp, join(root, REPLIES));
 }
 
-export function wordsOf(block: Raw): string {
-  return walk([block])
-    .map(b => {
-      const key = textKeyOf(b);
-      return key === null
-        ? cellsOf(b.table)
-            .map(row => row.map(plain).join(" | "))
-            .join("\n")
-        : plain(b[key]);
-    })
-    .filter(Boolean)
-    .join("\n");
-}
-
 const sizeOf = (v: Json | undefined) => (Array.isArray(v) ? v.slice(2) : []);
 const wholeWords = (v: Json | undefined) => (raw.fits(v) ? wordsOf(v) : "");
 const samePlace = (a: Touch, b: Touch) =>
@@ -685,16 +673,24 @@ export function didIn(patch: Patch): Did[] {
   return [...named, ...(patch.variants ?? []).flatMap(v => variantsDid(v, patch.pages))];
 }
 
-function undoneNow(root: string): Set<string> {
+type Glance = { history: History | null; undone: Set<string>; now: () => Now };
+
+function glance(root: string): Glance {
+  let now: Now | undefined;
+  const seen = (history: History | null): Glance => ({
+    history,
+    undone: history ? undoneAsks(history) : new Set(),
+    now: () => (now ??= lookNow(root)),
+  });
   try {
-    return undoneAsks(readHistory(root));
+    return seen(readHistory(root));
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
-    return new Set();
+    return seen(null);
   }
 }
 
-function viewOf(root: string, turn: Turn, undone = undoneNow(root)): View {
+function viewOf(root: string, turn: Turn, { history, undone, now } = glance(root)): View {
   const { ask, take, done } = turn,
     patch = done?.patch,
     checked = done && get(root, "checked", ask.id, CHECKED);
@@ -723,16 +719,20 @@ function viewOf(root: string, turn: Turn, undone = undoneNow(root)): View {
         ? { found: checked.found, error: checked.error ?? null }
         : null,
     undone: undone.has(ask.id),
+    stays:
+      patch && history && undone.has(ask.id)
+        ? (staysOf(root, askedIn(turn, patch), () => history, now) ?? null)
+        : null,
     undoable,
     gone: some && !undoable,
   };
 }
 
 export function overview(root: string): { waiting: Omit<Waiter, "beat">[]; asks: View[] } {
-  const undone = undoneNow(root);
+  const seen = glance(root);
   return {
     waiting: live(root).map(({ beat: _, ...w }) => w),
-    asks: turns(root).map(t => viewOf(root, t, undone)),
+    asks: turns(root).map(t => viewOf(root, t, seen)),
   };
 }
 

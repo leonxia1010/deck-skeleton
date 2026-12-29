@@ -19,12 +19,11 @@ import {
   repliesNow,
   sweep,
   take,
-  wordsOf,
   writeReplies,
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, HISTORY, pageIn, parsed, walk } from "./edit.ts";
+import { bookNow, HISTORY, pageIn, parsed, walk, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
