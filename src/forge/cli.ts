@@ -25,6 +25,7 @@ import { Pictures } from "./pictures.ts";
 import { pptx } from "./pptx.ts";
 import { requireCut, sentFrom } from "./sent.ts";
 import { serve } from "./serve.ts";
+import { taking } from "./taking.ts";
 import { variant } from "./variant.ts";
 import { variantFiles } from "./variants.ts";
 import { reply, selfIn, wait } from "./wait.ts";
@@ -44,6 +45,10 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pack [--by 名字] [-o 文件.deck]     把整份稿子打包给同事：讲稿、对内的页和批注都在里面，只给自己人
   pack --back [--by 名字] [-o 文件.deck]
                                     这份稿子是同事打包过来的：只把改了的和新写的批注打包，发回给他
+  take <文件.deck>                  看同事发回了什么：哪几样改了、哪几样两边都改了；只看不收
+  take <文件.deck> <哪几样…> [--theirs | --mine] [--with-scripts] [--by 名字]
+                                    收下写明的几样：页写页名，all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
+  take                              列出收到过、还有没定的那几份
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
@@ -59,6 +64,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --at 导出以前的一份存档，现在的稿子不动。写它的名字或完整的 id；名字里有空格用引号括起来，以 - 开头写成 --at=-名字
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
+take 在稿子目录里跑，后面不能写稿子目录
 build、serve、pptx、pdf、check、pack、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
@@ -326,6 +332,34 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       print,
     );
     print(made.told);
+  } else if (command === "take") {
+    const { values, positionals } = args(rest, {
+      by: { type: "string" },
+      theirs: { type: "boolean", default: false },
+      mine: { type: "boolean", default: false },
+      "with-scripts": { type: "boolean", default: false },
+    });
+    const [file, ...what] = positionals,
+      sided = values.theirs! || values.mine!,
+      wrong = (why: string) => new UsageError(`${USAGE}\n${why}`);
+    if (values.theirs && values.mine) throw wrong("--theirs 用对方的，--mine 留我的，只能写一个");
+    if (file !== undefined && !/\.deck$/i.test(file))
+      throw wrong("take 后面先写同事发回的文件，如 take 开店计划-小王改的.deck summary");
+    if (sided && !what.length)
+      throw wrong("--theirs、--mine 要写明是哪几样，如 take 文件.deck summary --mine");
+    if (what.includes("all") && (sided || what.length > 1))
+      throw wrong("all 只收对方一个人改的和加的页，不和别的页名、--theirs、--mine 一起写");
+    await taking(
+      deckRoot([]),
+      file,
+      what,
+      {
+        side: values.theirs ? "theirs" : values.mine ? "mine" : undefined,
+        scripts: values["with-scripts"]!,
+        by: values.by,
+      },
+      print,
+    );
   } else if (command === "import-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length)

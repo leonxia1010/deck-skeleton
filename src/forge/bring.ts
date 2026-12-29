@@ -28,6 +28,7 @@ const PATIENCE = 10_000;
 const MEGABYTE = 1024 * 1024;
 const MOST = 100;
 const TOO_BIG = `要带的文件加起来超过 ${MOST} MB。把大的图或视频压小，再复制一次`;
+const LOADING = /\.(html?|css|js)$/i;
 const METAFILE = /\.[ew]mf$/i;
 const HIDDEN = /\p{Cc}/u;
 const ASKED = object({ from: text, blocks: PIECES, styles: maybe(raw) });
@@ -177,11 +178,11 @@ const leaving = (node: Json, behind: ReadonlySet<string>): Json =>
         )
       : node;
 
-function elsewhere(file: string, n: number): (path: string) => string {
+export function elsewhere(file: string, n: number): (path: string) => string {
   const extension = extname(file),
     stem = basename(file, extension);
   if (n === 1) return path => path;
-  return HTML.test(file)
+  return LOADING.test(file)
     ? path => posix.join("assets", `${stem}-${n}`, path.slice("assets/".length))
     : () => posix.join(posix.dirname(file), `${stem}-${n}${extension}`);
 }
@@ -246,7 +247,7 @@ function store(root: string, fresh: Fresh): void {
   }
 }
 
-const moved = (node: Json, to: ReadonlyMap<string, string>): Json =>
+export const moved = (node: Json, to: ReadonlyMap<string, string>): Json =>
   Array.isArray(node)
     ? node.map(x => moved(x, to))
     : isRaw(node)

@@ -38,6 +38,7 @@ const PART: Record<string, string> = {
   guides: "参考线",
 };
 
+export type Verb = "退" | "收";
 export type Kept = { id: string; ts: string; kept_at: string; first: boolean } & Touched;
 type Step = { was: string; now: string; moves: Move[] };
 type Move = { was: string; path: string; old: string | null; new: string | null };
@@ -485,13 +486,22 @@ export function swappedIn(
   );
 }
 
-export function swapFiles(root: string, files: Files): string | undefined {
-  const bytes = newBytes(root, files),
-    astray = files.find(({ path }) => strays(root, dirname(path)));
-  if (astray)
+export function noLinks(root: string, files: Files, verb: Verb): void {
+  for (const { path, old } of files) {
+    const folder = strays(root, dirname(path));
+    if (!folder && !(old === null && strays(root, path))) continue;
+    const why = folder
+      ? "那里有个链接指到稿子目录外面。把链接换成真的文件夹"
+      : "它是个链接，指到稿子目录外面。把链接换成真的文件，或者删掉它";
     throw new ArchiveError(
-      `${astray.path} 退不回去，那里有个链接指到稿子目录外面。把链接换成真的文件夹，再退一次`,
+      `${path} ${verb === "退" ? "退不回去" : "收不进来"}，${why}，再${verb}一次`,
     );
+  }
+}
+
+export function swapFiles(root: string, files: Files, verb: Verb = "退"): string | undefined {
+  const bytes = newBytes(root, files);
+  noLinks(root, files, verb);
   const late = movedOn(root, files);
   if (late) return late;
   for (const { path, new: id } of files) if (id === null) rmSync(join(root, path), { force: true });

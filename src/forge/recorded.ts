@@ -44,6 +44,7 @@ export const CHANGED = {
   "variant-del": ["删方案", "Deleted a variant"],
   "ai-undo": ["撤销 AI 的改动", "Undid the AI’s changes"],
   "restore": ["退回", "Restored"],
+  "take": ["收稿", "Took in"],
 } as const satisfies Table;
 export const STYLED = {
   font_size: ["改字号", "Changed the text size"],
@@ -152,6 +153,25 @@ export const LABELS = {
   swapped: ["「{was}」→「{now}」", "“{was}” → “{now}”"],
   named: ["「{name}」", "“{name}”"],
 } as const satisfies Table;
+export const TAKEN = {
+  dropped: ["{who}删的第 {n} 页", "slide {n}, deleted by {who}"],
+  changed: ["{who}的第 {n} 页", "slide {n} from {who}"],
+  added: ["{who}加的「{name}」", "“{name}”, added by {who}"],
+  part: ["{who}的{part}", "{part} from {who}"],
+  kept: ["第 {n} 页留了我的", "kept mine for slide {n}"],
+  declined: ["没收{who}的「{name}」", "declined “{name}” from {who}"],
+  keptPart: ["{part}留了我的", "kept mine: {part}"],
+} as const satisfies Table;
+export const PARTS = {
+  order: ["顺序", "the order"],
+  theme: ["主题", "the theme"],
+  master: ["母版", "the master"],
+  guides: ["参考线", "the guides"],
+  settings: ["设置", "the settings"],
+  layout: ["版式「{name}」", "the layout “{name}”"],
+  style: ["样式「{name}」", "the style “{name}”"],
+} as const satisfies Table;
+export const SOMEONE: Words = ["同事", "a colleague"];
 export const PLACES = {
   master: ["母版", "Master"],
   layout: ["版式 {name}", "Layout {name}"],
@@ -232,6 +252,8 @@ const WHATS = [
   ],
   LABELLED = phrases(LABELS),
   PLACED = phrases(PLACES),
+  TOOK = phrases(TAKEN),
+  PARTED = phrases(PARTS),
   REPLACED = phrase(SAID.replaced);
 const ONE_OF: Readonly<Record<string, Names>> = {
   kind: names(CHART_KINDS),
@@ -262,6 +284,8 @@ function english(
     if (hole === "readers") return each(said, name => called(readers, name));
     if (hole === "names") return each(said, name => name);
     if (hole === "title") return called(TITLED, said);
+    if (hole === "who") return called(names({ SOMEONE }), said);
+    if (hole === "part") return english(PARTED, said);
     return hole === "was" || hole === "now" ? called(values, said.trim()) : said;
   };
   for (const one of known) {
@@ -276,6 +300,6 @@ function english(
 export const whatInEnglish = (what: string, readers: Names): string =>
   english(WHATS, what, VALUES, readers) ?? what;
 export const labelInEnglish = (op: string, label: string): string =>
-  english(LABELLED, label, SWAPPED[op]) ?? label;
+  english(op === "take" ? TOOK : LABELLED, label, SWAPPED[op]) ?? label;
 export const placeInEnglish = (place: string): string => english(PLACED, place) ?? place;
 export const replacedIn = (what: string): Heard | null => heard(REPLACED, what);

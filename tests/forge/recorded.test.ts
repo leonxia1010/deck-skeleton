@@ -8,11 +8,13 @@ import {
   LABELS,
   labelInEnglish,
   LISTS,
+  PARTS,
   PLACES,
   placeInEnglish,
   recorded,
   SAID,
   STYLED,
+  TAKEN,
   TITLES,
   TRANSITIONS,
   whatInEnglish,
@@ -27,6 +29,8 @@ const HOLES = {
   title: TITLES.navy[0],
   readers: "对内、讲者",
   names: "a、b",
+  who: "同事",
+  part: PARTS.theme[0],
   before: recorded(LABELS.restored, { time: "2026-01-02 03:04" }),
   ...Object.fromEntries(
     ["name", "to", "was", "now", "row", "from", "n", "time", "page"].map(hole => [hole, hole]),
@@ -40,6 +44,10 @@ test("产品自己记的每一句都有英文：表里每一条填上名字再�
   const read = [
     ...words(CHANGED, STYLED, ADDED, CHART, SAID).map(what),
     ...words(LABELS).map(text => labelInEnglish("restore", text)),
+    ...words(TAKEN).map(text => labelInEnglish("take", text)),
+    ...Object.values(PARTS)
+      .map(pair => recorded(TAKEN.part, { who: "同事", part: recorded(pair, HOLES) }))
+      .map(text => labelInEnglish("take", text)),
     ...words(PLACES).map(placeInEnglish),
     ...Object.values(TITLES).map(([title]) => what(recorded(SAID.component, { title }))),
     ...Object.values(CHART_KINDS).map(([kind]) => what(recorded(CHART.type, { kind }))),
@@ -60,6 +68,8 @@ test("名字照人写的样子：像产品的话、带引号或正则符号的�
     labelInEnglish("rename", "「无」→「淡入」"),
     labelInEnglish("transition", "「无」→「淡入」"),
     labelInEnglish("ai-undo", "「标题短一点」"),
+    labelInEnglish("take", "小王的第 3 页"),
+    labelInEnglish("take", "同事加的「小王的第 3 页」"),
     placeInEnglish("版式 母版"),
   ]).toEqual([
     "Added the category “自动”",
@@ -70,6 +80,8 @@ test("名字照人写的样子：像产品的话、带引号或正则符号的�
     "“无” → “淡入”",
     "“None” → “Fade”",
     "“标题短一点”",
+    "slide 3 from 小王",
+    "“小王的第 3 页”, added by a colleague",
     "Layout 母版",
   ]);
 });

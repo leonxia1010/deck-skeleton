@@ -124,7 +124,18 @@ import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts"
 import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
-import { CHANGED, chinese, LABELS, NONE, PLACES, recorded, SAID } from "./recorded.ts";
+import {
+  CHANGED,
+  chinese,
+  LABELS,
+  NONE,
+  PARTS,
+  PLACES,
+  recorded,
+  SAID,
+  SOMEONE,
+  TAKEN as TOOK,
+} from "./recorded.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import {
   absent,
@@ -191,7 +202,7 @@ const OPS = [
   "variant-use",
   "variant-del",
 ] as const;
-const RECORDED = [...OPS, "ai-undo", "restore"] as const;
+const RECORDED = [...OPS, "ai-undo", "restore", "take"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
 
@@ -261,7 +272,14 @@ const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-o
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
 const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del"];
 const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
-const ON_PAGE: readonly Recorded[] = [...SHARING, ...LISTS, ...VARIED, "ai-undo", "restore"];
+const ON_PAGE: readonly Recorded[] = [
+  ...SHARING,
+  ...LISTS,
+  ...VARIED,
+  "ai-undo",
+  "restore",
+  "take",
+];
 const PAGED: readonly Recorded[] = [
   "layout",
   "transition",
@@ -327,6 +345,32 @@ const RESTORED = object({
   left: maybe(list(text)),
   patch: PATCH,
 });
+const SEATS = list(
+  leaf(
+    "页和节的列表",
+    (v): v is [page: string, section: string | null] =>
+      Array.isArray(v) && v.length === 2 && text.fits(v[0]) && textOrNull.fits(v[1]),
+  ),
+);
+const TAKEN = object({
+  from: text,
+  by: text,
+  item: text,
+  how: oneOf(["changed", "added", "dropped"]),
+  side: oneOf(["theirs", "mine"]),
+  number: maybe(number),
+  title: maybe(text),
+  theirs: textOrNull,
+  mine: maybe(textOrNull),
+  kept: textOrNull,
+  with: maybe(list(object({ item: text, theirs: text, mine: text }))),
+  files: maybe(list(object({ theirs: text, mine: text, blob: text }))),
+  variants: maybe(list(number)),
+  placed: maybe(object({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
+  order: maybe(object({ theirs: SEATS, mine: maybe(SEATS) })),
+  left: maybe(list(text)),
+  patch: PATCH,
+});
 export const CHANGE = rule(
   object({
     file: leaf(
@@ -351,6 +395,7 @@ export const CHANGE = rule(
     copied: maybe(COPIED),
     ask: maybe(TURNED_BACK),
     restore: maybe(RESTORED),
+    take: maybe(TAKEN),
     flaws: maybe(list(text)),
   }),
   c => {
@@ -362,9 +407,10 @@ export const CHANGE = rule(
       copied: ["paste"] as readonly Recorded[],
       ask: ["ai-undo"] as readonly Recorded[],
       restore: ["restore"] as readonly Recorded[],
+      take: ["take"] as readonly Recorded[],
     };
     const extra = (
-      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore"] as const
+      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take"] as const
     ).find(k => c[k] !== undefined && !ops[k].includes(c.op));
     if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
     return c.op === "rename"
@@ -373,25 +419,29 @@ export const CHANGE = rule(
         ? object({ ask: TURNED_BACK }).fault(c)
         : c.op === "restore"
           ? object({ restore: RESTORED }).fault(c)
-          : SHEETS.includes(c.op)
-            ? object({ layout: text, sheet: SHEET }).fault(c)
-            : c.op === "variant-use"
-              ? object({ variants: object({ n: number, from: number }) }).fault(c)
-              : VARIED.includes(c.op)
-                ? object({ variants: object({ n: number, body: source }) }).fault(c)
-                : c.op === "page-order"
-                  ? object({ pages: object({ moved: list(text) }) }).fault(c)
-                  : c.op === "page-copy"
-                    ? object({ pages: object({ body: text, of: text }) }).fault(c)
-                    : LISTS.includes(c.op)
-                      ? object({ pages: object({ body: text }) }).fault(c)
-                      : null;
+          : c.op === "take"
+            ? object({ take: TAKEN }).fault(c)
+            : SHEETS.includes(c.op)
+              ? object({ layout: text, sheet: SHEET }).fault(c)
+              : c.op === "variant-use"
+                ? object({ variants: object({ n: number, from: number }) }).fault(c)
+                : VARIED.includes(c.op)
+                  ? object({ variants: object({ n: number, body: source }) }).fault(c)
+                  : c.op === "page-order"
+                    ? object({ pages: object({ moved: list(text) }) }).fault(c)
+                    : c.op === "page-copy"
+                      ? object({ pages: object({ body: text, of: text }) }).fault(c)
+                      : LISTS.includes(c.op)
+                        ? object({ pages: object({ body: text }) }).fault(c)
+                        : null;
   },
 );
 
-export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore)?.patch;
+export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore ?? c.take)?.patch;
 const whole = (c: Change) =>
-  c.op === "look" || (c.restore !== undefined && c.restore.page === undefined);
+  c.op === "look" ||
+  (c.restore !== undefined && c.restore.page === undefined) ||
+  (c.take !== undefined && c.file === DECK_FILE);
 const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 const isRaw = (v: Json | null | undefined): v is Raw =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -3677,7 +3727,7 @@ export function recordTurn(
   file: string,
   op: Recorded,
   what: string,
-  more: Pick<Change, "restore">,
+  more: Pick<Change, "restore" | "take">,
   moves: Record<string, string>,
 ): Done {
   const history = readHistory(root);
@@ -4027,6 +4077,21 @@ function variantLabel({ op, variants }: Change): string {
       : recorded(LABELS.variantDeleted, { n });
 }
 
+function tookIn({ item, how, side, by, number, title }: NonNullable<Change["take"]>): string {
+  const who = by || recorded(SOMEONE),
+    [kind, name = ""] = /^([^/]*)(?:\/(.*))?$/s.exec(item)!.slice(1) as [string, string?];
+  if (kind !== "page") {
+    const known = Object.hasOwn(PARTS, kind) ? PARTS[kind as keyof typeof PARTS] : null,
+      part = known ? recorded(known, { name }) : item;
+    return side === "mine" ? recorded(TOOK.keptPart, { part }) : recorded(TOOK.part, { who, part });
+  }
+  const called = title ?? name,
+    n = number ?? called;
+  if (how === "added")
+    return recorded(side === "mine" ? TOOK.declined : TOOK.added, { who, name: called });
+  return side === "mine" ? recorded(TOOK.kept, { n }) : recorded(TOOK[how], { who, n });
+}
+
 function restoredTo({ ts, left }: NonNullable<Change["restore"]>): string {
   const label = recorded(LABELS.restored, { time: local(ts) });
   return left ? recorded(LABELS.stayed, { before: label, names: left.join("、") }) : label;
@@ -4070,47 +4135,49 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
           ? variantLabel(c)
           : c.restore
             ? restoredTo(c.restore)
-            : c.rename
-              ? recorded(LABELS.swapped, { was: c.rename.was, now: c.layout! })
-              : c.sheet
-                ? c.sheet.of === undefined
-                  ? recorded(LABELS.named, { name: c.layout! })
-                  : recorded(LABELS.swapped, { was: c.sheet.of, now: c.layout! })
-                : c.pages
-                  ? pagesLabel(c.op, c.pages)
-                  : c.op === "page-hide"
-                    ? recorded(LABELS.pageHidden)
-                    : c.op === "page-show"
-                      ? recorded(LABELS.pageShown)
-                      : c.op === "page-section" &&
-                          (step?.old === undefined || step.new === undefined)
-                        ? step?.old === undefined
-                          ? recorded(LABELS.sectionStarted, { name: plain(step?.new) })
-                          : recorded(LABELS.sectionEnded, { name: plain(step.old) })
-                        : c.op === "page-for"
-                          ? recorded(LABELS.page)
-                          : c.op === "look"
-                            ? recorded(LABELS.colours)
-                            : spoken
-                              ? onlyMarked
-                                ? recorded(LABELS.notes, { name: clip(spoken[1]) })
-                                : ""
-                              : c.block === PAGE
-                                ? recorded(LABELS.swapped, {
-                                    was: named(step?.old),
-                                    now: named(step?.new),
-                                  })
-                                : textual
-                                  ? ""
-                                  : recorded(LABELS.blocks, {
-                                      names:
-                                        c.op === "paste"
-                                          ? c.steps
-                                              .filter(s => s.lang === c.lang)
-                                              .map(wholeId)
-                                              .join("、")
-                                          : c.block,
-                                    }),
+            : c.take
+              ? tookIn(c.take)
+              : c.rename
+                ? recorded(LABELS.swapped, { was: c.rename.was, now: c.layout! })
+                : c.sheet
+                  ? c.sheet.of === undefined
+                    ? recorded(LABELS.named, { name: c.layout! })
+                    : recorded(LABELS.swapped, { was: c.sheet.of, now: c.layout! })
+                  : c.pages
+                    ? pagesLabel(c.op, c.pages)
+                    : c.op === "page-hide"
+                      ? recorded(LABELS.pageHidden)
+                      : c.op === "page-show"
+                        ? recorded(LABELS.pageShown)
+                        : c.op === "page-section" &&
+                            (step?.old === undefined || step.new === undefined)
+                          ? step?.old === undefined
+                            ? recorded(LABELS.sectionStarted, { name: plain(step?.new) })
+                            : recorded(LABELS.sectionEnded, { name: plain(step.old) })
+                          : c.op === "page-for"
+                            ? recorded(LABELS.page)
+                            : c.op === "look"
+                              ? recorded(LABELS.colours)
+                              : spoken
+                                ? onlyMarked
+                                  ? recorded(LABELS.notes, { name: clip(spoken[1]) })
+                                  : ""
+                                : c.block === PAGE
+                                  ? recorded(LABELS.swapped, {
+                                      was: named(step?.old),
+                                      now: named(step?.new),
+                                    })
+                                  : textual
+                                    ? ""
+                                    : recorded(LABELS.blocks, {
+                                        names:
+                                          c.op === "paste"
+                                            ? c.steps
+                                                .filter(s => s.lang === c.lang)
+                                                .map(wholeId)
+                                                .join("、")
+                                            : c.block,
+                                      }),
     ),
     ...whereOf(partOf(c)),
     page: whole(c) ? recorded(PLACES.deck) : partName(partOf(c)),

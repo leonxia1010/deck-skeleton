@@ -1,0 +1,488 @@
+import { createHash } from "node:crypto";
+import { inAssets } from "../deck/assets.ts";
+import { byCodePoint } from "../deck/chars.ts";
+import { pageName } from "../deck/names.ts";
+import { isPage } from "./archive.ts";
+import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import type { Change } from "./edit.ts";
+import { type Marked, sectionName } from "./sections.ts";
+import { filesUsed } from "./uses.ts";
+import { inUse, variantIn } from "./variants.ts";
+import { folded, type Shelf } from "./webfile.ts";
+import type { Texts } from "./worked.ts";
+
+export type Src = { texts: Texts; files: ReadonlyMap<string, string>; shelf: Shelf };
+export type Item =
+  | `page/${string}`
+  | "order"
+  | "theme"
+  | "master"
+  | "guides"
+  | `layout/${string}`
+  | `style/${string}`
+  | "settings";
+export type Marks = ReadonlyMap<Item, string>;
+export type Taken = NonNullable<Change["take"]>;
+export type Decision = Taken & { file: string; alone: boolean };
+export type Place = readonly [page: string, section: string | null];
+export type Row = {
+  item: Item;
+  state: "open" | "both" | "settled";
+  how: Taken["how"];
+  side?: Taken["side"];
+  page: string | null;
+  number: number | null;
+  label: string;
+  title: string | null;
+  seen: string | null;
+  scripts: string[];
+  wont: string | null;
+};
+export type Aside = { file: string; raw: Raw | null };
+export type Seat = {
+  name: string;
+  file: string;
+  number: number;
+  title: string;
+  raw: Raw | null;
+  use: number | null;
+  asides: ReadonlyMap<number, Aside>;
+};
+export type Landing = {
+  after: string | null;
+  theirs: string | null;
+  mine: string | null;
+  keys: ReadonlyMap<string, string | null>;
+};
+type Read = {
+  theirs: string | null;
+  mine: string | null;
+  last: Decision | null;
+  at: string | null;
+};
+type Ids = (path: string) => string | null;
+type Face = (seat: Seat | undefined) => string | null;
+type Told = Pick<Row, "state" | "how" | "side">;
+
+const PAGE = "page/";
+const DECK_WIDE = "整份稿子共用的设置还收不进来";
+const PARTS: Readonly<Record<string, string>> = {
+  order: "顺序",
+  theme: "主题",
+  master: "母版",
+  guides: "参考线",
+  settings: "设置",
+  layout: "版式",
+  style: "样式",
+};
+
+export const pageItem = (name: string): Item => `${PAGE}${name}`;
+export const isPageItem = (item: string): item is `page/${string}` => item.startsWith(PAGE);
+export const nameIn = (item: string): string => item.slice(item.indexOf("/") + 1);
+export const alike = (a: string, b: string): boolean => folded(a) === folded(b);
+
+export function wordOf(item: string): string {
+  if (isPageItem(item)) return nameIn(item);
+  const [kind] = item.split("/") as [string];
+  return kind === item ? (PARTS[item] ?? item) : `${PARTS[kind] ?? kind}/${nameIn(item)}`;
+}
+
+const sorted = (node: Json): Json =>
+  Array.isArray(node)
+    ? node.map(sorted)
+    : isRaw(node)
+      ? Object.fromEntries(
+          Object.keys(node)
+            .sort(byCodePoint)
+            .map(key => [key, sorted(node[key]!)]),
+        )
+      : node;
+const digest = (node: Json): string =>
+  createHash("sha1")
+    .update(JSON.stringify(sorted(node)))
+    .digest("hex");
+
+export function rawIn(text: string | undefined): Raw | null {
+  try {
+    const data = JSON.parse(text ?? "") as Json;
+    return isRaw(data) ? data : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return null;
+  }
+}
+
+function titleOf(raw: Raw | null, langs: readonly string[], name: string): string {
+  const titles = langs.flatMap(lang => {
+    const side = raw?.[lang];
+    return isRaw(side) && typeof side.title === "string" && side.title.trim() ? [side.title] : [];
+  });
+  return titles[0] ?? name;
+}
+
+export function seatsOf({ texts }: Pick<Src, "texts">): Seat[] {
+  const { langs } = rawIn(texts[DECK_FILE]) ?? {},
+    said = Array.isArray(langs) ? langs.filter(lang => typeof lang === "string") : [];
+  const asides = Object.keys(texts).flatMap(file => {
+    const at = variantIn(file);
+    return at ? [{ ...at, file, raw: rawIn(texts[file]) }] : [];
+  });
+  return Object.keys(texts)
+    .filter(isPage)
+    .sort(byCodePoint)
+    .map((file, k) => {
+      const name = pageName(file),
+        raw = rawIn(texts[file]);
+      return {
+        name,
+        file,
+        number: k + 1,
+        title: titleOf(raw, said, name),
+        raw,
+        use: inUse(texts, name)[0] ?? null,
+        asides: new Map(
+          asides.filter(a => a.page === name).map(a => [a.n, { file: a.file, raw: a.raw }]),
+        ),
+      };
+    });
+}
+
+export const markedIn = (seats: readonly Seat[]): Marked[] =>
+  seats.map(({ file, raw }) => ({ file, section: sectionName(raw?.section) }));
+
+export function placesOf(seats: readonly Seat[]): Place[] {
+  let now: string | null = null;
+  return seats.map(({ name, raw }) => {
+    now = sectionName(raw?.section) ?? now;
+    return [name, now];
+  });
+}
+
+export function idsIn({ files }: Pick<Src, "files">): Ids {
+  const ids = new Map([...files].map(([path, id]) => [folded(path), id]));
+  return path => ids.get(folded(path)) ?? null;
+}
+
+function markOf(src: Src): (node: Json, more?: readonly string[]) => string {
+  const ids = idsIn(src);
+  return (node, more = []) =>
+    digest([node, [...filesUsed(src.shelf, node), ...more].map(path => [path, ids(path)])]);
+}
+
+const unplaced = (raw: Raw | null): Json => {
+  if (!raw) return null;
+  const { section: _, ...rest } = raw;
+  return rest;
+};
+const bodiesIn = ({ raw, use, asides }: Seat): Json => [
+  use,
+  unplaced(raw),
+  [...asides].sort(([a], [b]) => a - b).map(([n, { raw: aside }]) => [n, unplaced(aside)]),
+];
+
+function partsIn(texts: Texts): [Item, Json, string[]?][] {
+  const {
+      theme = null,
+      st = null,
+      styles = null,
+      master = null,
+      guides = null,
+      layouts = null,
+      ...rest
+    } = rawIn(texts[DECK_FILE]) ?? {},
+    config = rawIn(texts[CONFIG_FILE]),
+    { favicon = null, pptx = null } = config ?? {};
+  const each = (kind: "layout" | "style", all: Json) =>
+    Object.entries(isRaw(all) ? all : {}).map(([name, one]): [Item, Json] => [
+      `${kind}/${name}`,
+      one,
+    ]);
+  return [
+    ["theme", [theme, st]],
+    ...(master === null ? [] : [["master", master] as [Item, Json]]),
+    ...(guides === null ? [] : [["guides", guides] as [Item, Json]]),
+    ...each("layout", layouts),
+    ...each("style", styles),
+    [
+      "settings",
+      [config, rest],
+      [favicon, isRaw(pptx) ? (pptx.template ?? null) : null].filter(
+        (path): path is string => typeof path === "string" && inAssets(path),
+      ),
+    ],
+  ];
+}
+
+export function marksIn(src: Src, seats = seatsOf(src)): Marks {
+  const mark = markOf(src);
+  return new Map<Item, string>([
+    ...seats.map((seat): [Item, string] => [pageItem(seat.name), mark(bodiesIn(seat))]),
+    ...partsIn(src.texts).map(([item, node, more]): [Item, string] => [item, mark(node, more)]),
+  ]);
+}
+
+export function countingIn(
+  applied: readonly Change[],
+  line: ReadonlyMap<string, number>,
+  chain: readonly string[],
+): Decision[] {
+  const wentPast = (
+    { restore }: Change,
+    { item, kept, file }: Pick<Decision, "item" | "kept" | "file">,
+  ) => {
+    if (!restore || kept === null) return false;
+    const { id, page } = restore,
+      covered =
+        page === undefined ||
+        (isPageItem(item) && file !== DECK_FILE && alike(pageName(file), page));
+    const [to, from] = [line.get(id), line.get(kept)];
+    return covered && (to === undefined || from === undefined || to <= from);
+  };
+  return applied
+    .flatMap(({ take, file }, k) => {
+      if (!take || !chain.includes(take.from)) return [];
+      const { variants: _, placed: _p, order: _o, with: came = [], ...rest } = take,
+        all: Decision[] = [
+          { ...take, file, alone: true },
+          ...came.map(one => ({ ...rest, ...one, file, alone: false })),
+        ];
+      return all
+        .filter(one => !applied.slice(k + 1).some(later => wentPast(later, one)))
+        .map(one => ({ one, k }));
+    })
+    .sort((a, b) => chain.indexOf(a.one.from) - chain.indexOf(b.one.from) || a.k - b.k)
+    .map(({ one }) => one);
+}
+
+export function replacedBy<P extends { id: string; header: { after: string[]; ts: string } }>(
+  id: string,
+  held: readonly P[],
+): P | null {
+  return held
+    .filter(({ header }) => header.after.includes(id))
+    .reduce<P | null>(
+      (newest, one) => (newest && newest.header.ts >= one.header.ts ? newest : one),
+      null,
+    );
+}
+
+function readingOf(base: string | null, own: readonly Decision[]): Read {
+  return own.reduce<Read>(
+    (now, one) =>
+      one.side === "mine"
+        ? { ...now, theirs: one.theirs, last: one }
+        : {
+            theirs: one.theirs,
+            mine: one.mine ?? null,
+            last: one,
+            at: isPageItem(one.item) ? pageName(one.file) : null,
+          },
+    { theirs: base, mine: base, last: null, at: null },
+  );
+}
+
+const about = (item: string, counting: readonly Decision[]) =>
+  counting.filter(one => alike(one.item, item));
+const seatOf = (seats: readonly Seat[], name: string | null) =>
+  name === null ? undefined : seats.find(seat => alike(seat.name, name));
+
+export const lastTaken = (item: Item, counting: readonly Decision[]): Decision | undefined =>
+  about(item, counting).findLast(one => one.side === "theirs");
+
+export function mapped(
+  base: readonly Seat[],
+  mine: readonly Seat[],
+  counting: readonly Decision[],
+): (name: string) => Seat | undefined {
+  return name => {
+    const landed = lastTaken(pageItem(name), counting);
+    return seatOf(mine, landed ? pageName(landed.file) : (seatOf(base, name)?.name ?? null));
+  };
+}
+
+function standingNow(
+  t: string | null,
+  m: string | null,
+  { theirs, mine, last }: Read,
+  quiet: boolean,
+): Told | null {
+  const how = t === null ? "dropped" : m === null ? "added" : "changed";
+  if (t === theirs) return last?.alone ? { state: "settled", how, side: last.side } : null;
+  if (t === m || quiet) return null;
+  return { state: m === mine ? "open" : "both", how };
+}
+
+function faceOf(src: Src | null): Face {
+  if (!src) return () => null;
+  const mark = markOf(src);
+  return seat => (seat ? mark(unplaced(seat.raw)) : null);
+}
+
+const verdict = ({ side }: Told) => (side === "theirs" ? "收了" : "没收");
+
+function pageLabel(
+  told: Told,
+  by: string,
+  {
+    number,
+    title,
+    isNew,
+    spare,
+  }: { number: number; title: string; isNew: boolean; spare: boolean },
+): string {
+  const { state, how } = told,
+    place = `第 ${number} 页`;
+  if (how === "added") {
+    const what = isNew ? `${by}加的「${title}」` : `你删掉的「${title}」`;
+    if (state === "settled") return `${what}，${verdict(told)}`;
+    return isNew ? what : `${what}，${by}改了`;
+  }
+  if (state === "settled") return `${place}，${verdict(told)}`;
+  if (how === "dropped") return `${place}，${by}删了${state === "both" ? "，你改了" : ""}`;
+  return `${place}，${state === "both" ? "两边都改了" : `${by}改了`}${spare ? "，没在用的方案" : ""}`;
+}
+
+function partLabel(told: Told, by: string): string {
+  const { state, how } = told;
+  if (state === "settled") return verdict(told);
+  if (how === "dropped") return `${by}删了${state === "both" ? "，你改了" : ""}`;
+  if (how === "added") return state === "both" ? `你删掉了，${by}改了` : `${by}加了`;
+  return state === "both" ? "两边都改了" : `${by}改了`;
+}
+
+export function scriptsOf({ raw, asides }: Pick<Seat, "raw" | "asides">): string[] {
+  return [
+    ...new Set(
+      [raw, ...[...asides.values()].map(aside => aside.raw)].flatMap(body => {
+        const web = body?.web;
+        return isRaw(web) && typeof web.js === "string" ? [web.js] : [];
+      }),
+    ),
+  ];
+}
+
+export function rowsOf(
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  counting: readonly Decision[],
+  by: string,
+): Row[] {
+  const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
+    [b, t, m] = [
+      base ? marksIn(base, was) : (new Map() as Marks),
+      marksIn(theirs, his),
+      marksIn(mine, own),
+    ];
+  const at = mapped(was, own, counting),
+    [faceThen, faceNow, faceHere] = [base, theirs, mine].map(faceOf) as [Face, Face, Face],
+    ownPages = new Set(own.map(seat => m.get(pageItem(seat.name))));
+  const [ids, ownIds] = [theirs, mine].map(idsIn) as [Ids, Ids],
+    runs = new Set(own.flatMap(scriptsOf).map(ownIds));
+  const names = [
+    ...his.map(seat => seat.name),
+    ...[
+      ...was.map(seat => seat.name),
+      ...counting.filter(one => isPageItem(one.item)).map(one => nameIn(one.item)),
+    ].filter(name => !seatOf(his, name)),
+  ].filter((name, k, all) => all.findIndex(other => alike(other, name)) === k);
+  const rowOf = (name: string): Row[] => {
+    const [old, there, here] = [seatOf(was, name), seatOf(his, name), at(name)],
+      markIn = (marks: Marks, seat: Seat | undefined) =>
+        (seat && marks.get(pageItem(seat.name))) ?? null;
+    const [now, seen] = [markIn(t, there), markIn(m, here)],
+      read = readingOf(markIn(b, old), about(pageItem(name), counting)),
+      isNew = !old && read.at === null;
+    const told = standingNow(now, seen, read, isNew && now !== null && ownPages.has(now));
+    if (!told) return [];
+    const shown = here ?? there ?? old,
+      fresh = isNew || (told.state === "open" && told.how === "added");
+    const face = faceNow(there),
+      spare = face !== null && (face === faceThen(old) || face === faceHere(here));
+    const number = shown?.number ?? read.last?.number ?? 0,
+      title = (there ?? here ?? old)?.title ?? name;
+    return [
+      {
+        item: pageItem(name),
+        ...told,
+        page: here?.name ?? null,
+        number,
+        label: pageLabel(told, by, { number, title, isNew: fresh, spare }),
+        title,
+        seen,
+        scripts:
+          there && told.state !== "settled"
+            ? scriptsOf(there).filter(path => !runs.has(ids(path)))
+            : [],
+        wont: base ? null : "它不是从这份稿子打包出去的，别的稿子的页还收不进来",
+      },
+    ];
+  };
+  const pages = names.flatMap(rowOf),
+    gone = (row: Row) => !seatOf(his, nameIn(row.item));
+  const parts = [...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)].filter(
+    (item, k, all) => base && !isPageItem(item) && item !== "order" && all.indexOf(item) === k,
+  );
+  return [
+    ...pages.filter(row => !gone(row)),
+    ...pages.filter(gone).sort((x, y) => (x.number ?? 0) - (y.number ?? 0)),
+    ...parts.flatMap((item): Row[] => {
+      const [old, now, seen] = [b, t, m].map(marks => marks.get(item) ?? null) as [
+          string | null,
+          string | null,
+          string | null,
+        ],
+        read = readingOf(old, about(item, counting)),
+        told = standingNow(now, seen, read, old === null && seen === null && read.last === null);
+      return told
+        ? [
+            {
+              item,
+              ...told,
+              page: null,
+              number: null,
+              label: partLabel(told, by),
+              title: null,
+              seen,
+              scripts: [],
+              wont: DECK_WIDE,
+            },
+          ]
+        : [];
+    }),
+  ];
+}
+
+export function landsIn(theirs: readonly Place[], mine: readonly Place[], page: string): Landing {
+  const here = new Map(mine),
+    there = new Map(theirs),
+    at = theirs.findIndex(([name]) => name === page),
+    known = ([name]: Place) => here.has(name);
+  const earlier = theirs.slice(0, at).findLast(known)?.[0] ?? null,
+    later = theirs.slice(at + 1).find(known)?.[0] ?? null,
+    spot = earlier === null ? 0 : mine.findIndex(([name]) => name === earlier) + 1,
+    [next, under = null] = mine[spot] ?? [null],
+    before = mine[spot - 1]?.[1] ?? null,
+    starts = under !== null && under !== before;
+  const own = there.get(page) ?? null,
+    said = (places: ReadonlyMap<string, string | null>, name: string | null) =>
+      name === null ? null : (places.get(name) ?? null);
+  const joins = own === said(there, earlier),
+    leads = !joins && later !== null && next === later && own === said(there, later);
+  const [his, section] = joins
+    ? [own, said(here, earlier)]
+    : leads
+      ? [own, said(here, later)]
+      : next === null || starts
+        ? [own, own]
+        : [said(there, earlier), said(here, earlier)];
+  return {
+    after: earlier,
+    theirs: his,
+    mine: section,
+    keys: new Map([
+      [page, section === before ? null : section],
+      ...(leads && starts ? [[next!, null] as const] : []),
+    ]),
+  };
+}
