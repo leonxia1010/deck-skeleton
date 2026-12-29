@@ -16,7 +16,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { findChrome } from "../src/deck/chrome.ts";
+import { type Chrome, findChrome, openPage } from "../src/deck/chrome.ts";
 import { DeckError } from "../src/deck/error.ts";
 import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
@@ -467,6 +467,16 @@ export async function until<T>(
     if (Date.now() > deadline) throw new Error(`等了 ${seconds} 秒，${what}还没发生`);
     await Bun.sleep(100);
   }
+}
+
+export async function openPageAtScreenScale(chrome: Chrome): Promise<string> {
+  const session = await openPage(chrome);
+  await chrome.call(
+    "Emulation.setDeviceMetricsOverride",
+    { width: 1920, height: 1080, deviceScaleFactor: 0, mobile: false },
+    session,
+  );
+  return session;
 }
 
 export function builtConfig(html: string): Record<string, any> {
