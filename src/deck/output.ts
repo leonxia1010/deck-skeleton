@@ -24,6 +24,7 @@ type Spot = {
   readonly mode: number | undefined;
 };
 
+const DANGLING = "dangling link";
 const NO_RIGHT = ["没有写权限", "把这个文件和它所在的文件夹改成可以写"] as const;
 const FILE_ABOVE = ["上级路径里有一段是文件", "把那个文件改名或挪走"] as const;
 const PROBLEMS: Readonly<Record<string, readonly [why: string, cure: string]>> = {
@@ -35,6 +36,7 @@ const PROBLEMS: Readonly<Record<string, readonly [why: string, cure: string]>> =
   EEXIST: FILE_ABOVE,
   ENOSPC: ["磁盘满了", "腾出一些空间"],
   ENAMETOOLONG: ["名字太长", "把稿子文件夹的名字或 deck.json 里的 output 改短"],
+  [DANGLING]: ["上级路径里有一段是断了的链接", "把那个链接删掉或改对"],
 };
 const NAME_KEPT = 60;
 
@@ -78,9 +80,10 @@ function sweep(folder: string, mark: string): void {
 }
 
 function spotFor({ path, given }: Output): Spot | null {
+  if (!path) throw new DeckError("-o 后面要写一个文件名");
   const link = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink(),
     found = link && !given ? undefined : statSync(path, { throwIfNoEntry: false });
-  if (found?.isDirectory() || !path || path.endsWith("/"))
+  if (found?.isDirectory() || path.endsWith("/"))
     throw Object.assign(new Error(path), { code: "EISDIR" });
   if (found) accessSync(path, constants.W_OK);
   if (found && !found.isFile()) return null;
@@ -89,6 +92,8 @@ function spotFor({ path, given }: Output): Spot | null {
     missing: string[] = [];
   let above = folder;
   while (!existsSync(above)) {
+    if (lstatSync(above, { throwIfNoEntry: false }))
+      throw Object.assign(new Error(above), { code: DANGLING });
     missing.push(above);
     above = dirname(above);
   }
