@@ -33,6 +33,7 @@ import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
 import { versionList } from "./audience.ts";
 import { check } from "./check.ts";
+import { staysOf } from "./copies.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import {
@@ -185,7 +186,10 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
   const { ask, by = "" } = body as Raw;
   if (typeof ask !== "string" || typeof by !== "string")
     throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
-  return undoAsk(root, shown, askedOf(root, ask), by);
+  const asked = askedOf(root, ask),
+    done = undoAsk(root, shown, asked, by),
+    stays = staysOf(root, asked);
+  return stays === undefined ? done : { ...done, stays };
 }
 
 function foreign(req: Request): boolean {
