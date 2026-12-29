@@ -255,6 +255,7 @@ function outcome(ask: View): HTMLElement[] {
   if (ask.left.length)
     notes.push(said("fe-bad", icon("warning"), `${ask.left.join("、")} 撤销时退不回，要自己改`));
   if (ask.gone) notes.push(said("", "后来又改过，撤不了这处"));
+  if (ask.stays) notes.push(said("", ask.stays));
   return [
     ...shown.map(one => didLine(one, open)),
     ...notes,

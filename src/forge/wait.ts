@@ -19,12 +19,11 @@ import {
   repliesNow,
   sweep,
   take,
-  wordsOf,
   writeReplies,
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, HISTORY, pageIn, parsed, walk } from "./edit.ts";
+import { bookNow, HISTORY, pageIn, parsed, walk, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
@@ -317,7 +316,7 @@ function settle(root: string, failed: boolean): void {
   }
 }
 
-type Work = Pick<Done, "patch" | "own" | "left"> & { lost?: string };
+type Work = Pick<Done, "patch" | "own" | "seen" | "taken" | "left"> & { lost?: string };
 
 function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolean): Work {
   const { before, ts, by } = turn.take!;
@@ -330,7 +329,16 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
   try {
     if (unread[0]) throw new BrokenFile(unread[0].why);
     const { finished, busy, kept } = around(root, turn),
-      { patch, variants, own, left } = worked(root, before, now, ts, finished, busy, by!, kept);
+      { patch, variants, own, seen, taken, left } = worked(
+        root,
+        before,
+        now,
+        ts,
+        finished,
+        busy,
+        by!,
+        kept,
+      );
     return {
       patch: {
         ...patch,
@@ -338,6 +346,8 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
         ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))),
       },
       ...(own.length ? { own } : {}),
+      seen,
+      ...(taken.length ? { taken } : {}),
       left,
     };
   } catch (e) {

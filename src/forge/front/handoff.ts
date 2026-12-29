@@ -117,6 +117,7 @@ export function unsavedInTheWay(): boolean {
   say("先保存或放弃没保存的改动，再用这个", ["保存", save]);
   return true;
 }
+const LONG = 12000;
 const turnBack = (body: object, done: (res: Record<string, any>) => void) =>
   sendNow("api/undo", body, "没撤掉", done);
 export async function sendNow(
@@ -146,10 +147,14 @@ export async function sendNow(
   done(res.body);
 }
 export function undoAsk(ask: View): Promise<void> {
-  return turnBack({ ask: ask.id, by: who() }, ({ change }) => {
+  return turnBack({ ask: ask.id, by: who() }, ({ change, stays }) => {
     undoings.set(ask.id, change.id);
     const left = ask.left.length ? `，${ask.left.join("、")} 撤不回，要自己改` : "";
-    say(`撤销了 ${ask.by} 改的这一处${left}`, ["恢复这处", () => void redoAsk(ask)]);
+    say(
+      `撤销了 ${ask.by} 改的这一处${left}${stays ? `。${stays}` : ""}`,
+      ["恢复这处", () => void redoAsk(ask)],
+      stays ? LONG : undefined,
+    );
   });
 }
 export async function redoAsk(ask: View): Promise<void> {

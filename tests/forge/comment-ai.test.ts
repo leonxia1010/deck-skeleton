@@ -273,6 +273,69 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       await says("小助手 改好了");
     }));
 
+  test("用户复制了 AI 改过的页又接着写：撤销以后底下的提示和这一条上都写着哪里还有 AI 的字，刷新以后这一条上还在；把那一块换成自己的字，这一句就没了", () =>
+    withDeck(async desk => {
+      const waiter = desk.waits("小助手");
+      await go("summary");
+      await ui.command("comment-panel-toggle");
+      await until(
+        "页面写着谁在等",
+        async () => (await seen("#rv .fe-calls")).join() === "小助手 在等",
+      );
+      await select("title");
+      await press("c", "KeyC", 67);
+      await write("点明八家在华东");
+      const { id } = await oneAsk(desk);
+      await until("终端打印", async () => waiter.over());
+      desk.rewrites(TITLE, NEW_TITLE);
+      const base = (await run(`location.origin`)) as string,
+        listed = async () =>
+          (await (await fetch(`${base}/api/edit`)).json()) as {
+            pages: string[];
+            revs: Record<string, string>;
+          },
+        edits = async (file: string, more: object) => {
+          const { pages, revs } = await listed(),
+            done = await fetch(`${base}/api/edit`, {
+              method: "POST",
+              body: js({ file, rev: revs[file], pages, lang: "zh", ...more }),
+            });
+          expect(done.status).toBe(200);
+        };
+      await edits("pages/summary-2.forge", {
+        op: "page-copy",
+        of: SUMMARY,
+        rev: (await listed()).revs[SUMMARY],
+      });
+      const twin = (await listed()).pages.find(file => file.endsWith("summary-2.forge"))!;
+      await edits(twin, { op: "para-add", id: "title", at: 1, value: "我接着写的一段" });
+      desk.answers(id, "标题点明了八家在华东");
+      await says("小助手 改好了");
+      await button("撤销这处");
+      const line = "撤销没动你复制出来的 1 处，里面还有 小助手 改的：第 3 页 summary-2 的块 title";
+      await until("底下的提示说了哪里还有", async () => (await ui.toast()).includes(line));
+      await says("已撤销");
+      await says(line);
+      expect(
+        await run(
+          `(() => { const row = [...document.querySelectorAll('#rv .fe-cc .fe-state')].find(n => n.textContent.includes('撤销没动你复制出来的')), card = row.closest('.fe-cc').getBoundingClientRect(), box = row.getBoundingClientRect(); return box.height > 0 && row.scrollWidth <= row.clientWidth + 1 && box.left >= card.left && box.right <= card.right + 1; })()`,
+        ),
+      ).toBe(true);
+      expect(readFileSync(join(desk.dir, SUMMARY), "utf8")).toContain(TITLE);
+      expect(readFileSync(join(desk.dir, twin), "utf8")).toContain(NEW_TITLE);
+      await run(`window.oldPage = true, location.reload()`).catch(midReload);
+      await until("页面重新开好", () =>
+        run(
+          `!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`,
+        ).catch(midReload),
+      );
+      if (!(await seen("#rv .fe-cc")).length) await ui.command("comment-panel-toggle");
+      await says(line);
+      await edits(twin, { op: "text", id: "title", value: "我自己另写的标题" });
+      await until("这一句没了", async () => !(await card()).includes("撤销没动你复制出来的"));
+      expect(await card()).toContain("已撤销");
+    }));
+
   test("只回了话、没动稿子，页面不用刷新就看得到；说做不了的写着出错了，能重新交", () =>
     withDeck(async desk => {
       desk.waits("小助手");

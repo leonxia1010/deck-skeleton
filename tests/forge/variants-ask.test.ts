@@ -2966,7 +2966,7 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
   ] as [string, (deck: Service) => Promise<unknown>][])
     for (const first of [true, false]) {
       test(
-        `两个 AI 同时干活，头一个改了标题，用户粘到别的页，${first ? `头一个回完话，用户${what}` : `用户${what}，头一个才回话`}：后一个的回话里只有它自己改的，${first ? "它" : "两个都"}撤得掉`,
+        `两个 AI 同时干活，头一个改了标题，用户粘到别的页，${first ? `头一个回完话，用户${what}` : `用户${what}，头一个才回话`}：后一个的回话里只有它自己改的，两个都撤得掉`,
         () =>
           Service.use(async deck => {
             const [one, other] = [await taken(deck), await taken(deck, "sales", "另一个 AI")],
@@ -2977,7 +2977,6 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
             await pastes(deck, await copies(deck, ["title"]), ["t1"]);
             const said: string[][] = [];
             if (first) said.push(reply(deck, one));
-            await Bun.sleep(1000);
             await user(deck);
             if (!first) said.push(reply(deck, one));
             say(deck, file, "另一个 AI 改的");
@@ -2987,11 +2986,9 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
             expect(said[0]!.toSorted()).toEqual((first ? [retyped, pasted] : [retyped]).toSorted());
             await undoAsk(deck, other);
             expect(titleOf(deck, file)).toBe(old);
-            if (first) expect(await refused(deck, one)).toContain("撤销不了");
-            else {
-              await undoAsk(deck, one);
-              expect({ ...read(deck), [NEXT]: null }).toEqual({ ...before, [NEXT]: null });
-            }
+            const mine = read(deck)[NEXT];
+            await undoAsk(deck, one);
+            expect(read(deck)).toEqual({ ...before, [NEXT]: mine });
           }, deckWith),
         LONG,
       );
