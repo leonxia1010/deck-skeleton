@@ -93,7 +93,9 @@ async function rebuilt(s: Server, token: string) {
 describe("Stamp", () => {
   test("页面和服务折叠空白的办法一样", async () => {
     await using deck = newDeck();
-    const body = deck.read("index.html").match(/function norm\(s\) \{ (return [^\n]*?;) \}/)?.[1];
+    const body = deck
+      .read("index.html")
+      .match(/function norm\(s\) \{\s*(return [^\n]*?;)\s*\}/)?.[1];
     expect(body).toBeDefined();
     const pageNorm = new Function("s", body!) as (s: string) => string;
     const s = await deck.serve();
