@@ -475,6 +475,73 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect(await inField()).toBe("");
     }, older));
 
+  const leaves = () => tab.run(`document.querySelector(${js(NOW)}).focus()`);
+  const tries = (desk: Desk) => desk.times("/api/archive/name");
+  const leavesAsIs = async (desk: Desk, wrote: string) => {
+    const before = tries(desk);
+    expect(await inField()).toBe(wrote);
+    await leaves();
+    await Bun.sleep(400);
+    expect([await fields(), tries(desk) - before, (await tab.ui.shownToast()) || ""]).toEqual([
+      0,
+      0,
+      expect.not.stringContaining("记下了"),
+    ]);
+  };
+
+  test.each([
+    ["起名", "", undefined],
+    ["改名", FIRST, FIRST],
+  ] as const)(
+    "点「%s」写的名字被拒了，因为别处刚起了名：再点开，框里还是写过的字，一个字没动就点别处，不记也不说话，别处起的名还在；再点开按回车才换",
+    (label, seen, given) =>
+      withDeck(async desk => {
+        const { id } = (await listed(desk))[0]!;
+        if (given) {
+          await desk.post("archive/name", { id, name: given });
+          await tab.go("sales");
+          await until("名字在列表里", async () => (await names())[0] === given);
+        }
+        await desk.post("archive/name", { id, name: "命令起的" });
+        expect(await face()).toEqual([seen, label]);
+        await click(0, label);
+        await insert("网页接着起");
+        await leaves();
+        await says(SWAPPED);
+        await until("那一行换了", async () => (await face()).join() === "命令起的,改名");
+        for (let twice = 0; twice < 2; twice++) {
+          await click(0, "改名");
+          await leavesAsIs(desk, "网页接着起");
+          expect([await face(), (await named(desk))[0]]).toEqual([
+            ["命令起的", "改名"],
+            "命令起的",
+          ]);
+        }
+        await click(0, "改名");
+        await enter();
+        await says("记下了：「网页接着起」");
+        expect((await named(desk))[0]).toBe("网页接着起");
+      }, older),
+  );
+
+  test("名字被占了，框自己又开着：一个字没动就点别处，不再问一次，也不再说一次；再点开写过的字还在，改了再点别处就记下", () =>
+    withDeck(async desk => {
+      await desk.post("archive/name", { name: FIRST });
+      await click(-1, "起名");
+      await insert(FIRST);
+      await enter();
+      await says(`已经有一份叫「${FIRST}」的存档了`);
+      await until("框又开着", () => tab.run(`document.activeElement.value === ${js(FIRST)}`));
+      await leavesAsIs(desk, FIRST);
+      expect((await named(desk)).at(-1)).toBe("");
+      await click(-1, "起名");
+      expect(await inField()).toBe(FIRST);
+      await insert("，改过");
+      await leaves();
+      await says(`记下了：「${FIRST}，改过」`);
+      expect((await named(desk)).at(-1)).toBe(`${FIRST}，改过`);
+    }, older));
+
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
     withDeck(async desk => {
       await desk.post("edit", {
