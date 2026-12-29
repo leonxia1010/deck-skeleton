@@ -291,20 +291,45 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect((await named(desk)).at(-1)).toBe(`${FIRST}，改过`);
     }, older));
 
-  test("改名改到一半翻页、换到别的面板：不会卡住，回来还能接着起名，左边的页照样能删", () =>
-    withDeck(async () => {
-      await click(-1, "起名");
-      await insert("一半");
+  test.each([
+    ["点左边另一页", () => mouse(`document.querySelectorAll('#fe-rail .fe-th')[2]`)],
+    ["直接跳到另一页", () => tab.go("sales")],
+    ["换到属性", () => tab.ui.openPanel("format")],
+    ["换到批注", () => tab.ui.openPanel("comments")],
+    ["关上面板", () => mouse(`document.querySelector('.fe-side-head .fe-square')`)],
+    ["进母版", () => tab.ui.command("master-enter")],
+    ["放映", () => tab.ui.command("show-from-current")],
+  ] as [string, () => Promise<unknown>][])(
+    "改名改到一半，%s：跟点别处一样，写的记下了，框也关了",
+    (_, leaves) =>
+      withDeck(async desk => {
+        await click(-1, "起名");
+        await insert("一半");
+        await leaves();
+        await until("记下了", async () => (await named(desk)).at(-1) === "一半");
+        expect([await fields(), (await named(desk)).filter(Boolean)]).toEqual([0, ["一半"]]);
+      }, older),
+  );
+
+  test("改名改到一半，清空了再翻页：名字不变；左边的页照样能删，回来还能接着改名", () =>
+    withDeck(async desk => {
+      await desk.post("archive/name", { id: (await listed(desk)).at(-1)!.id, name: FIRST });
       await tab.go("sales");
-      expect(await tab.run(`document.activeElement.value`)).toBe("一半");
+      await until("名字在列表里", async () => (await names()).at(-1) === FIRST);
+      await click(-1, "改名");
+      await tab.run(`document.execCommand('delete')`);
+      await tab.go("summary");
+      expect([await fields(), (await names()).at(-1)]).toEqual([0, FIRST]);
       await tab.ui.openPanel("format");
       await tab.ui.pressThumb(2);
       await tab.key("Backspace");
       expect(await tab.unsaved()).toBe(1);
       await tab.run(`window.DECK.ed.discard()`);
       await opensHistory();
-      expect(await tab.run(`document.querySelectorAll('#rv .fe-changes input').length`)).toBe(0);
-      expect((await names()).length).toBeGreaterThan(1);
+      await click(-1, "改名");
+      await insert("终稿");
+      await enter();
+      await until("记下了", async () => (await named(desk)).at(-1) === "终稿");
     }, older));
 
   test("刚起的名还没记完，又在另一份上写起来：记完了，正在写的框还开着，没有替他记下", () =>
@@ -360,6 +385,32 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await until("记下了", async () => (await names()).at(-1) === "Final");
       expect([await fields(), await chinese()]).toEqual([0, []]);
       expect((await named(desk)).at(-1)).toBe("Final");
+    }, older));
+
+  test("改名的框开着时点「只看起了名的」：框里的字记下，列表马上只剩起了名的；再点一次都回来", () =>
+    withDeck(async desk => {
+      const toggle = () => mouse(`document.querySelector('#rv .fe-only')`);
+      await desk.post("archive/name", { name: FIRST });
+      await tab.go("sales");
+      await until("名字在列表里", async () => (await names())[0] === FIRST);
+      const all = (await names()).length;
+      await click(-1, "起名");
+      await insert("最早的");
+      await toggle();
+      expect([await only(), await fields()]).toEqual([[true, true], 0]);
+      expect((await names()).filter(name => !name)).toEqual([]);
+      await until("两份都在", async () => (await names()).join() === [FIRST, "最早的"].join());
+      expect((await named(desk)).at(-1)).toBe("最早的");
+      await click(0, "改名");
+      await tab.run(`document.execCommand('delete')`);
+      await toggle();
+      expect([await only(), await fields(), (await names()).length]).toEqual([
+        [true, false],
+        0,
+        all,
+      ]);
+      await Bun.sleep(400);
+      expect([(await names())[0], (await named(desk))[0]]).toEqual([FIRST, FIRST]);
     }, older));
 
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
