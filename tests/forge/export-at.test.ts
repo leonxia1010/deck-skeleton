@@ -432,7 +432,7 @@ describe("导出一份存档：命令行", () => {
     expect(refused(none, ["pptx", "--at", FIRST])).toContain("留不了存档");
   });
 
-  test("按 Ctrl+C、出错、做完，都不留摆开的那一份", async () => {
+  test("做完、出错、转 PDF 时按 Ctrl+C，都不留摆开的那一份", async () => {
     const dir = bare(),
       temp = tempDir("forge-temp-"),
       env = { TMPDIR: temp };
@@ -440,7 +440,7 @@ describe("导出一份存档：命令行", () => {
     ok(dir, ["pptx", "--at", FIRST, "--lang", "zh"], env);
     expect(cli(dir, ["pptx", "--at", FIRST, "--lang", "fr"], env).code).toBe(1);
     expect(thens(temp)).toEqual([]);
-    for (const end of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    for (const end of ["SIGINT", "SIGTERM"] as const) {
       const job = Bun.spawn([process.execPath, CLI, "pdf", "--at", FIRST], {
         cwd: dir,
         env: { ...process.env, ...env, CHROME: stuckBrowser().at },
@@ -461,6 +461,39 @@ describe("导出一份存档：命令行", () => {
     }
     expect(existsSync(join(dir, `稿子-${FIRST}.pdf`))).toBe(false);
   });
+
+  test.each([
+    ["pptx", [], "pptx", "SIGINT", 130],
+    ["build", ["--final"], "html", "SIGINT", 130],
+    ["pptx", [], "pptx", "SIGTERM", 143],
+    ["pptx", [], "pptx", "SIGHUP", 129],
+  ] as const)(
+    "%s %j 导到一半、.%s 还没写成时收到 %s：马上停，没有写了一半的文件；摆开的那一份下次导出时收走",
+    async (verb, flags, end, signal, code) => {
+      const dir = bare(),
+        temp = tempDir("forge-temp-"),
+        env = { TMPDIR: temp },
+        args = [verb, "--at", FIRST, ...flags],
+        out = `稿子-${FIRST}.${end}`;
+      ok(dir, ["name", FIRST], env);
+      expect(spawn(["mkfifo", out], dir).code).toBe(0);
+      const job = Bun.spawn([process.execPath, CLI, ...args], {
+        cwd: dir,
+        env: { ...process.env, ...env },
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      running.add(job);
+      const { value } = await job.stdout.getReader().read();
+      expect(new TextDecoder().decode(value)).toStartWith("导出的是存档");
+      job.kill(signal);
+      expect(await Promise.race([job.exited, Bun.sleep(5000).then(() => "没停")])).toBe(code);
+      rmSync(join(dir, out));
+      expect(Object.keys(files(dir)).filter(f => /^\.?稿子/.test(f))).toEqual([]);
+      ok(dir, args, env);
+      expect([thens(temp), existsSync(join(dir, out))]).toEqual([[], true]);
+    },
+  );
 });
 
 describe("存档里没有的东西", () => {
