@@ -231,7 +231,7 @@ describe.skipIf(!hasChrome())("别的稿子的页，在页面上看了再拿（�
         picture(zhang.dir, PRICING, "assets/new.svg");
         await picks(parcel(zhang, li));
         await shows(BAR, "1 页", "[那份的] 我的", "拿这一页");
-        symlinkSync("/没有这个地方/x.svg", join(li.dir, "assets/new.svg"));
+        symlinkSync(tempDir("forge-other-page-"), join(li.dir, "assets/new.svg"));
         await still(li, "图放不下", async () => {
           await press("拿这一页");
           await says("assets/new.svg 收不进来");
@@ -386,12 +386,17 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await shows(EN, "1 slide", "[Theirs] Mine", "Take this slide");
         const chinese = () =>
           tab.run(
-            `[...document.querySelectorAll('#fe-banner.open *, #fe-pop.open *')].flatMap(n => [n.title, n.children.length ? '' : n.textContent]).filter(text => /\\p{Script=Han}/u.test(text.replaceAll(${js(OTHER)}, '').replaceAll('门店模型', '')))`,
+            `[...document.querySelectorAll('#fe-banner.open *, #fe-pop.open *')].flatMap(n => [n.title ?? '', n.children.length ? '' : n.textContent]).filter(text => /\\p{Script=Han}/u.test(text.replaceAll(${js(OTHER)}, '').replaceAll('门店模型', '')))`,
           );
         expect(await opens()).toEqual(["Slide 6: 门店模型", "-", "See that whole deck"]);
         expect(await chinese()).toEqual([]);
         await tab.press("Escape");
         await presses("Take this slide");
+        console.log(
+          await tab.run(
+            `[document.documentElement.lang, location.hash, document.getElementById("toast").textContent, window.DECK.current().lang]`,
+          ),
+        );
         await says(
           `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English is copied from Chinese, not translated yet`,
           "History",

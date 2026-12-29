@@ -7,7 +7,7 @@ import { followers, layerTitle } from "./pages.js";
 import { editing, inMaster, ui } from "./ui.ts";
 import { groupHere, takesBar } from "./variants.ts";
 
-type Way = readonly [label: string, run: () => void];
+export type Way = readonly [label: string, run: () => void];
 type Standing = { readonly text: string; readonly way: Way; readonly bad: boolean };
 type Outside = { readonly text: string; readonly way: Way };
 export const MV_NO = "母版视图里不能用，按 M 回到普通视图";

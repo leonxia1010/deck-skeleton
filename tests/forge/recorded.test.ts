@@ -84,12 +84,16 @@ test("收进来以后说的每一句都有英文；稿子名、人名、版本�
     toldInEnglish("收到王总的 5 条批注，在第 2、5 页和删掉的页"),
     toldInEnglish("英文、fr 是照中文抄的，还没翻"),
     toldInEnglish("有 2 处标了只给 partner 看，这份稿子没有这个版本，哪个版本都看不到"),
+    toldInEnglish(
+      "拿了《华东。方案》的第 3 页，放在第 6 页。英文是照中文抄的，还没翻。版式里有 2 样是那份模板的原件，带不过来",
+    ),
     toldInEnglish("没见过的一句"),
   ]).toEqual([
     "Took slide 3 of “华东的，方案”, now slide 6, with the layout “Model”, the style “强调”",
     "Comments from 王总: 5, on slides 2, 5 and deleted slides",
     "English, fr is copied from Chinese, not translated yet",
     "Marked only for partner, a version this deck does not have, so no version shows them: 2",
+    "Took slide 3 of “华东。方案”, now slide 6. English is copied from Chinese, not translated yet. Parts of the layout that stay with the other template: 2",
     "没见过的一句",
   ]);
 });

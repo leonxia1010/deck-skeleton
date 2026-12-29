@@ -1,4 +1,4 @@
-import { PARTS, recorded } from "../recorded.ts";
+import { PARTS, recorded, toldInEnglish } from "../recorded.ts";
 import type { Row } from "../standing.ts";
 import type { Received, Standing, Took } from "../take.ts";
 import {
@@ -9,18 +9,19 @@ import {
   endCompare,
   keepHeld,
   lookAgain,
+  lookingBack,
   showPage,
   showThen,
   type Sight,
 } from "./compare.ts";
 import { showTab } from "./comments.ts";
 import { hold } from "./doc.js";
-import { el, get, post, sectionOf, send, who } from "./dom.js";
+import { el, get, post, sectionOf, send, t, who } from "./dom.js";
 import { blocked } from "./history.js";
 import * as host from "./host.ts";
 import { startOver } from "./kept.ts";
 import { type Choice, type Item, openMenu } from "./menu.ts";
-import { clearWarning, drawBanner, say, warn } from "./notice.ts";
+import { clearWarning, drawBanner, say, warn, type Way } from "./notice.ts";
 import { editing, go, ui } from "./ui.ts";
 
 type Side = "theirs" | "mine";
@@ -72,7 +73,10 @@ function asks(row: Row, by: string): string | null {
         ? "你改的会被换掉，能撤"
         : "";
   if (row.scripts.length)
-    return `这一页带着一段程序（${row.scripts.join("、")}），收进来会在你的电脑上跑。${goes && `${goes}。`}信得过${by}再点一次`;
+    return t(
+      `这一页带着一段程序（${row.scripts.join("、")}），收进来会在你的电脑上跑。${goes && `${goes}。`}信得过${by}再点一次`,
+      `This slide carries a program (${row.scripts.join(", ")}) that will run on your computer. If you trust ${by}, click again`,
+    );
   return goes ? `再点一次，${goes}` : null;
 }
 const grey = ({ wont, item }: Row, { refused }: Place) => wont !== null || refused.has(item);
@@ -101,8 +105,57 @@ async function standingOf(id: string): Promise<Standing | null> {
 export const lookReceived = (id: string) =>
   void window.open(`api/received/view?id=${id}`, "_blank");
 
-function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => void } {
-  const { id, by, rows } = now;
+type Compared = Against & { readonly pick: (row: Row) => void };
+function dealing({ id }: Standing, place: Place) {
+  const leave = (item: string | null, said: string): void => {
+    place.item = item;
+    keepHeld();
+    startOver(said);
+  };
+  const asking = async (items: readonly Row[], more: object): Promise<Took | null> => {
+    if (blocked()) return null;
+    hold(true);
+    const { code, body }: Reply = await post("api/take", {
+      id,
+      items: items.map(({ item, seen }) => ({ item, seen })),
+      ...more,
+      by: who(),
+    }).catch(unsaid(STOPPED));
+    hold(false);
+    if (code === 200) return body;
+    say(body.error);
+    void lookAgain();
+    return null;
+  };
+  const undo = async (row: Row): Promise<void> => {
+    if (blocked()) return;
+    const found: Reply = await get(
+      `api/received/decision?id=${id}&item=${encodeURIComponent(row.item)}`,
+    ).catch(unsaid("没撤掉，本地服务停了"));
+    if (found.code !== 200) {
+      say(found.body.error);
+      return void lookAgain();
+    }
+    hold(true);
+    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(
+      unsaid("没撤掉，本地服务停了"),
+    );
+    hold(false);
+    if (code === 200)
+      return leave(isPage(row) ? row.item : null, t("撤掉了 1 处", "Undid 1 change"));
+    say(code === 409 ? `先撤掉后面的改动：${body.error}` : body.error);
+  };
+  const settledActs = (row: Row, said: string): HTMLElement[] => {
+    const back = barButton(t("撤掉", "Undo"), () => void undo(row));
+    back.title = t("撤掉这个决定，这一项回到没定", "Undo this choice");
+    return [el("span", "fe-verdict", said), back];
+  };
+  return { leave, asking, undo, settledActs };
+}
+
+function theirs(now: Standing, place: Place): Compared {
+  const { id, by, rows } = now,
+    { leave, asking, undo, settledActs } = dealing(now, place);
   const here = (): Row | undefined => {
     const { name } = host.current();
     return (
@@ -136,26 +189,6 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
     if (row.page !== null) showPage(row.page);
     if (typeof sight !== "string") void showThen(sight);
   };
-  const leave = (item: string | null, said: string): void => {
-    place.item = item;
-    keepHeld();
-    startOver(said);
-  };
-  const asking = async (items: readonly Row[], more: object): Promise<Took | null> => {
-    if (blocked()) return null;
-    hold(true);
-    const { code, body }: Reply = await post("api/take", {
-      id,
-      items: items.map(({ item, seen }) => ({ item, seen })),
-      ...more,
-      by: who(),
-    }).catch(unsaid(STOPPED));
-    hold(false);
-    if (code === 200) return body;
-    say(body.error);
-    void lookAgain();
-    return null;
-  };
   const decide = async (row: Row, side: Side): Promise<void> => {
     const took = await asking([row], {
       ...(side === "mine" || row.state === "both" ? { side } : {}),
@@ -188,23 +221,6 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
     if (n) return leave(stopped.item, said);
     say(said);
     void lookAgain();
-  };
-  const undo = async (row: Row): Promise<void> => {
-    if (blocked()) return;
-    const found: Reply = await get(
-      `api/received/decision?id=${id}&item=${encodeURIComponent(row.item)}`,
-    ).catch(unsaid("没撤掉，本地服务停了"));
-    if (found.code !== 200) {
-      say(found.body.error);
-      return void lookAgain();
-    }
-    hold(true);
-    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(
-      unsaid("没撤掉，本地服务停了"),
-    );
-    hold(false);
-    if (code === 200) return leave(isPage(row) ? row.item : null, "撤掉了 1 处");
-    say(code === 409 ? `先撤掉后面的改动：${body.error}` : body.error);
   };
   const lines = (row: Row): Choice => {
     const label = isPage(row)
@@ -245,11 +261,7 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
     return `${what}，收了排在${after === null ? "最前面" : `第 ${host.pages().indexOf(after) + 1} 页后面`}`;
   };
   const acts = (row: Row): HTMLElement[] => {
-    if (!isOpen(row)) {
-      const back = barButton("撤掉", () => void undo(row));
-      back.title = "撤掉这个决定，这一项回到没定";
-      return [el("span", "fe-verdict", verdict(row)), back];
-    }
+    if (!isOpen(row)) return settledActs(row, verdict(row));
     const sure = asks(row, by),
       keep = barButton(no(row), () => void decide(row, "mine")),
       take = barButton(place.sure ? sure! : yes(row, by), () => {
@@ -303,12 +315,138 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
   };
 }
 
+const inWords = (told: readonly string[]) => {
+  const said = told.join("。");
+  return t(said, toldInEnglish(said));
+};
+const wontSaid = (error: string) =>
+  t(error, `This slide cannot be taken: ${toldInEnglish(error.slice(WONT.length))}`);
+const pagesOf = (title: string) => t(`《${title}》里的页`, `Slides in “${title}”`);
+const wholeOther = (id: string): Way => [
+  t("看整份稿子", "See the whole deck"),
+  () => lookReceived(id),
+];
+
+function another(now: Standing, place: Place): Compared {
+  const { id, by, title, rows } = now,
+    { leave, asking, undo, settledActs } = dealing(now, place),
+    seat = () => host.current().name ?? "",
+    on = (row: Row) => row.page === seat();
+  const here = (): Row | undefined =>
+    rows.find(row => row.item === place.item && (isOpen(row) || on(row))) ??
+    rows.find(row => !isOpen(row) && on(row));
+  const sightOf = (row: Row | undefined): Sight | string => {
+    if (!row) return t("先在条上挑一页", "Pick a slide in the bar first");
+    const after = isOpen(row) ? `&after=${encodeURIComponent(seat())}` : "";
+    return {
+      at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}${after}`,
+      instead: error => {
+        if (!error.startsWith(WONT)) return null;
+        place.refused.set(row.item, error);
+        return wontSaid(error);
+      },
+    };
+  };
+  const pick = (row: Row): void => {
+    Object.assign(place, { item: row.item, sure: false });
+    keepHeld();
+    if (!isOpen(row)) return showPage(row.page!);
+    void showThen(sightOf(row) as Sight);
+  };
+  const takeIt = async (row: Row): Promise<void> => {
+    const took = await asking([row], {
+      after: seat(),
+      ...(row.scripts.length ? { scripts: true } : {}),
+    });
+    if (took) leave(row.item, inWords(took.told));
+  };
+  const nameOf = (row: Row) =>
+    t(row.label, `Slide ${row.number}: ${row.title ?? ""}${isOpen(row) ? "" : ", taken"}`);
+  const menu = (): Item[] => [
+    ...rows.map((row): Choice =>
+      isOpen(row)
+        ? {
+            label: nameOf(row),
+            faint: grey(row, place),
+            on: row === here(),
+            run: () => pick(row),
+          }
+        : {
+            label: `✓ ${nameOf(row)}`,
+            sub: [{ label: t("撤掉", "Undo"), run: () => void undo(row) }],
+          },
+    ),
+    "-",
+    { label: t("看那份的整份稿子", "See that whole deck"), run: () => lookReceived(id) },
+  ];
+  const takeButton = (row: Row | undefined): HTMLElement => {
+    const sure = row ? asks(row, by) : null,
+      take = barButton(place.sure ? sure! : t("拿这一页", "Take this slide"), () => {
+        if (!sure || place.sure) return void takeIt(row!);
+        if (blocked()) return;
+        place.sure = true;
+        drawBanner();
+      }),
+      wont = !!row && grey(row, place);
+    take.classList.add("fe-main");
+    take.disabled = !row || wont || !lookingBack();
+    const after = host.pages().indexOf(seat()) + 1;
+    take.title = wont
+      ? t("这一页拿不了，原因写在页面上", "This slide cannot be taken. The slide says why")
+      : take.disabled
+        ? t("先看着那份的一页，再拿", "Look at a slide of that deck first")
+        : t(`放在第 ${after} 页后面，能撤`, `Goes after slide ${after}. You can undo it`);
+    return take;
+  };
+  return {
+    id,
+    pick,
+    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
+    get sides() {
+      return [t("那份的", "Theirs"), t("我的", "Mine")] as const;
+    },
+    sight: () => sightOf(here()),
+    bar: sides => {
+      const row = here(),
+        n = rows.length,
+        from = el("span", "fe-said fe-from"),
+        all = barButton(
+          t(`${n} 页`, `${n} ${n === 1 ? "slide" : "slides"}`),
+          at => openMenu(at, menu()),
+          true,
+        );
+      from.append(t("《", "Slides in “"), el("span", "fe-who", title), t("》里的页", "”"));
+      from.title = pagesOf(title);
+      all.title = t("挑那份稿子的一页来看", "Pick a slide of that deck to look at");
+      return [
+        from,
+        all,
+        sides,
+        ...(row && !isOpen(row) ? settledActs(row, t("拿了", "Taken")) : [takeButton(row)]),
+      ];
+    },
+    refresh: async () => {
+      const fresh = await standingOf(id);
+      return fresh && another(fresh, { ...place, sure: false });
+    },
+    left: () => {
+      const was = place.sure;
+      place.sure = false;
+      if (rows.some(row => row.item === place.item && !isOpen(row) && !on(row))) {
+        place.item = null;
+        keepHeld();
+      }
+      if (was) drawBanner();
+    },
+  };
+}
+
 function enter(
   now: Standing,
   item: string | undefined = now.rows.find(row => isPage(row) && isOpen(row))?.item,
 ): void {
   if (ui.view.at !== "edit" && ui.view.at !== "show") go({ at: "edit" });
-  const against = theirs(now, {
+  const against = (now.whole ? another : theirs)(now, {
       item: null,
       on: null,
       sure: false,
@@ -317,7 +455,13 @@ function enter(
     }),
     row = now.rows.find(one => one.item === item && isPage(one));
   compareTo(against);
-  if (row && isOpen(row)) against.pick(row);
+  if (row && (isOpen(row) || (now.whole && row.page !== null))) against.pick(row);
+}
+function toComments({ pages }: Received["comments"]): void {
+  const first = host.pages().find(name => pages.includes(name));
+  if (ui.view.at !== "edit") go({ at: "edit" });
+  if (first !== undefined) showPage(first);
+  showTab("people");
 }
 export async function reopen(kept: string): Promise<void> {
   const [id, item] = kept.slice(HELD_RECEIVED.length).split(/:(.*)/s),
@@ -340,18 +484,38 @@ async function receive(file: File): Promise<void> {
   if (file.size > LIMIT) return warn(TOO_BIG);
   const { code, body }: Reply = await send("api/receive", file).catch(unsaid(STOPPED));
   if (code !== 200) return warn(code === 413 ? TOO_BIG : body.error);
-  const { by, title, rows, comments, id, whole, newer } = body as Received;
+  const { by, title, rows, comments, id, whole, newer, told } = body as Received;
   if (newer !== null) {
     const later = await standingOf(newer);
     if (!later) return;
     enter(later);
     return say(`${by}后来又发过一份（${dayAndMinute(later.ts)}），这一份里有的那一份都有`);
   }
-  if (whole)
-    return say(`《${title}》不是从这份稿子打包出去的，别的稿子的页还收不进来`, [
-      "看整份稿子",
-      () => lookReceived(id),
-    ]);
+  if (told)
+    return say(
+      inWords(told),
+      comments.added ? [t("去看", "See them"), () => toComments(comments)] : undefined,
+    );
+  if (whole) {
+    if (!rows.length)
+      return say(
+        t(
+          `《${title}》里没有能拿的，每一页都和这份稿子里的一样`,
+          `Nothing to take from “${title}”: every slide is the same as in this deck`,
+        ),
+        wholeOther(id),
+      );
+    const [{ wont }] = rows as [Row];
+    if (wont !== null && rows.every(row => row.wont === wont))
+      return say(
+        t(
+          `${pagesOf(title)}一页也拿不了：${wont}`,
+          `No slide of “${title}” can be taken. ${toldInEnglish(wont)}`,
+        ),
+        wholeOther(id),
+      );
+    return enter(body);
+  }
   const open = openIn(rows),
     said = [
       `收到${by}发回的`,

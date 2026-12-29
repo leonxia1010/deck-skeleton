@@ -302,7 +302,10 @@ const WHATS = [
   TOOK = phrases(TAKEN),
   PARTED = phrases(PARTS),
   SPOTTED = phrases(SPOTS),
-  HEARD = phrases(TOLD),
+  HEARD = [
+    ...Object.values(TOLD).map(([zh, en]) => phrase([`{before}。${zh}`, `{before}. ${en}`])),
+    ...phrases(TOLD),
+  ],
   REPLACED = phrase(SAID.replaced);
 const ONE_OF: Readonly<Record<string, Names>> = {
   kind: names(CHART_KINDS),
@@ -355,5 +358,5 @@ export const whatInEnglish = (what: string, readers: Names): string =>
 export const labelInEnglish = (op: string, label: string): string =>
   english(op === "take" ? TOOK : LABELLED, label, SWAPPED[op]) ?? label;
 export const placeInEnglish = (place: string): string => english(PLACED, place) ?? place;
-export const toldInEnglish = (line: string): string => english(HEARD, line) ?? line;
+export const toldInEnglish = (told: string): string => english(HEARD, told) ?? told;
 export const replacedIn = (what: string): Heard | null => heard(REPLACED, what);

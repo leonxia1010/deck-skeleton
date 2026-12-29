@@ -76,7 +76,7 @@ export function receiving(opened: (tab: Tab) => void) {
     tab.run(`(() => {
       const named = n => n.disabled ? '(' + n.textContent + ')' : n.classList.contains('on') ? '[' + n.textContent + ']' : n.textContent;
       return [...document.querySelectorAll('#fe-banner.open.fe-comparing > *')]
-        .filter(n => n.title !== '不对比了')
+        .filter(n => !n.matches('.fe-square'))
         .map(n => n.matches('.fe-sides') ? [...n.children].map(named).join(' ') : named(n));
     })()`) as Promise<string[]>;
   const spills = () =>
