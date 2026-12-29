@@ -468,7 +468,7 @@ describe.skipIf(!hasChrome())("在浏览器里", () => {
         ),
       ).toEqual(["summary", true]);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   });
 

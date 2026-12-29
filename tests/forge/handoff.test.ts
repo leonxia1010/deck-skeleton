@@ -174,7 +174,7 @@ class Person {
       });
       return body;
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }
 
