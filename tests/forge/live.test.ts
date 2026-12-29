@@ -1,9 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { asUri, Chrome, evaluate } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import {
+  cleanUp,
+  copyDemo,
+  hasChrome,
+  openPageAtScreenScale,
+  REPO,
+  spawn,
+  tempDir,
+  until,
+} from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { midReload, Ui } from "./ui.ts";
 
@@ -169,7 +178,7 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
 
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-live-chrome-"));
-    session = await openPage(chrome);
+    session = await openPageAtScreenScale(chrome);
     await chrome.call(
       "Emulation.setEmulatedMedia",
       { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },

@@ -2,9 +2,17 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { asUri, Chrome, evaluate } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import {
+  cleanUp,
+  hasChrome,
+  openPageAtScreenScale,
+  REPO,
+  spawn,
+  tempDir,
+  until,
+} from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { LANGS, rewrite, Service, SUMMARY } from "./service.ts";
 import { readPptx } from "../pptx.ts";
@@ -730,7 +738,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
 
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-web-chrome-"));
-    session = await openPage(chrome);
+    session = await openPageAtScreenScale(chrome);
     await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: LISTEN }, session);
   });
   afterAll(async () => {

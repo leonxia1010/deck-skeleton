@@ -16,6 +16,8 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import {
+  askedAs,
+  elsewhere,
   json,
   lanIp,
   LOCAL,
@@ -113,7 +115,6 @@ const ARCHIVED = [
 ];
 const RECEIVED = ["/api/received", "/api/received/page", "/api/received/view"];
 const NOT_NEAR = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
-const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
   const folder = join(root, "pages");
@@ -681,22 +682,20 @@ export class ForgeService {
     return { blocks, size: frameOf(Object.values(blocks)[0]![0]!)!.slice(2) };
   }
 
-  async handle(req: Request, ip: string): Promise<Response> {
+  async handle(req: Request, ip: string, lan = false): Promise<Response> {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url),
-      path = url.pathname;
+      path = url.pathname,
+      asked = askedAs(req, lan);
+    if (asked === "elsewhere") return elsewhere(path);
     const local = LOCAL.has(ip),
-      near = local && LOOPBACK.test(req.headers.get("host") ?? "");
+      near = local && asked === "loopback";
     if (req.method !== "GET" && foreign(req))
       return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path))
       return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
-    if (
-      req.method === "POST" &&
-      WRITES.includes(path) &&
-      !LOOPBACK.test(req.headers.get("host") ?? "")
-    )
+    if (req.method === "POST" && WRITES.includes(path) && !near)
       return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
     if (EXPORTS.includes(path) && !near)
       return json(403, {
@@ -860,7 +859,7 @@ export async function serve(root: string, port: number, lan: boolean): Promise<v
       port,
       idleTimeout: 0,
       development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
       error: e => {
         const said = plainMessage(e);
         console.error(said ?? e);

@@ -21551,7 +21551,8 @@ import {
   statSync as statSync8,
   writeFileSync as writeFileSync10
 } from "fs";
-import { tmpdir as tmpdir4 } from "os";
+import { isIP } from "net";
+import { hostname, tmpdir as tmpdir4 } from "os";
 import { basename as basename9, dirname as dirname6, join as join13, relative as relative2 } from "path";
 
 // src/deck/edit.ts
@@ -23457,7 +23458,9 @@ class ExportRefused extends DeckError {
 }
 var WRONG_ADDRESS = "\u6253\u5F00\u7684\u5730\u5740\u4E0D\u5BF9\u3002\u7528\u542F\u52A8\u65F6\u7ED9\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00\uFF0C\u5982 http://127.0.0.1:8765/";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+var LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+var PLAIN = ["/api/fonts", "/api/archive/view", "/api/grid", "/api/master"];
+var ELSEWHERE = "\u7528\u8FD9\u4E2A\u5730\u5740\u6253\u4E0D\u5F00\u8FD9\u4EFD\u7A3F\u5B50\u3002\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\uFF1B\u522B\u7684\u8BBE\u5907\u7528 serve --lan \u6253\u5370\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00";
 var NEAR_ONLY = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -23481,6 +23484,17 @@ function reply(status, body, kind) {
 }
 function json(status, body) {
   return reply(status, dump(body), "application/json");
+}
+var bare = (name) => name.toLowerCase().replace(/\.$/, "");
+function askedAs(req, lan) {
+  const host = /^(\[[^\]]*\]|[^:]*)(:\d+)?$/.exec(req.headers.get("host") ?? ""), name = bare(host?.[1] ?? "");
+  if (LOOPBACK.includes(name))
+    return "loopback";
+  const network = isIP(name.replace(/^\[|\]$/g, "")) > 0 || /^[^.]+$/.test(name) || name.endsWith(".local") || name !== "" && name === bare(hostname());
+  return lan && network ? "network" : "elsewhere";
+}
+function elsewhere(path) {
+  return path.startsWith("/api/") && !PLAIN.includes(path) ? json(403, { error: ELSEWHERE }) : reply(403, ELSEWHERE, "text/plain; charset=utf-8");
 }
 function failed(e) {
   if (e instanceof Conflict)
@@ -24183,11 +24197,13 @@ class Service {
       }
     });
   }
-  handle(req, ip) {
+  handle(req, ip, lan = false) {
     if (!URL.canParse(req.url))
       return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url);
-    const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
+    const url = new URL(req.url), asked = askedAs(req, lan);
+    if (asked === "elsewhere")
+      return elsewhere(url.pathname);
+    const local = LOCAL.has(ip) && asked === "loopback";
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
@@ -24228,7 +24244,7 @@ async function serve(root, argv) {
       port,
       idleTimeout: 0,
       development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
       error: (e) => {
         const said = plainMessage(e);
         console.error(said ?? e);

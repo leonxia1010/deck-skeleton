@@ -23,7 +23,7 @@ type Load = readonly [file: string, files: Files];
 type Fresh = readonly { path: string; bytes: Buffer }[];
 export type Haul = { blocks: Json; loads: readonly Load[] };
 
-const NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const NEARBY = /^http:\/\/(127\.0\.0\.1|localhost\.?|\[::1\])(:\d+)?$/i;
 const PATIENCE = 10_000;
 const MEGABYTE = 1024 * 1024;
 const MOST = 100;

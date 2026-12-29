@@ -35,7 +35,7 @@ const pic = (id: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" id="${id}"/>`;
 
 type Reply = { status: number; body: Block; csp: string | null };
-type From = { ip?: string; headers?: Record<string, string> };
+type From = { ip?: string; lan?: boolean; headers?: Record<string, string> };
 type Asked = { item: string; seen?: string | null };
 
 const open = new Set<Person>();
@@ -47,6 +47,7 @@ afterAll(() => {
 class Person {
   private server: Bun.Server<undefined> | null = null;
   private ip = "127.0.0.1";
+  private lan = false;
 
   constructor(
     readonly dir: string,
@@ -59,7 +60,7 @@ class Person {
     this.server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: req => service.handle(req, this.ip),
+      fetch: req => service.handle(req, this.ip, this.lan),
     });
     open.add(this);
     return this;
@@ -77,9 +78,10 @@ class Person {
     method: string,
     path: string,
     body?: unknown,
-    { ip = "127.0.0.1", headers = {} }: From = {},
+    { ip = "127.0.0.1", lan = false, headers = {} }: From = {},
   ): Promise<Reply> {
     this.ip = ip;
+    this.lan = lan;
     try {
       const res = await fetch(this.url + path, {
           method,
@@ -97,6 +99,7 @@ class Person {
       };
     } finally {
       this.ip = "127.0.0.1";
+      this.lan = false;
     }
   }
   async gets(path: string): Promise<Block> {
@@ -954,6 +957,8 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
   const OTHER_SITE = "别的网站不能改这份稿子，只有这个审稿页能改",
     FAR = "只能在开着这个服务的那台电脑上改。这里能看、能提意见",
     NAMED = "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见",
+    ELSEWHERE =
+      "用这个地址打不开这份稿子。在开着这个服务的那台电脑上用 127.0.0.1 或 localhost 打开；别的设备用 serve --lan 打印的那个地址打开",
     EXPORT = "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出";
 
   test("别的电脑、别的网站、「看」打开的那一份里的程序，都写不了；本机的审稿页可以", async () => {
@@ -971,15 +976,21 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
       ["/api/received/drop", { id }, FAR, NAMED],
     ];
     const own = new URL(li.url).host;
-    for (const [path, body, far, elsewhere] of writes) {
+    for (const [path, body, far, named] of writes) {
       const from = (sentence: string, how: From) => li.refuses(path, body, sentence, 403, how);
       await from(far, { ip: "192.168.1.5" });
       await from(OTHER_SITE, { headers: { Origin: "https://evil.example" } });
       await from(OTHER_SITE, { headers: { Origin: "null", "Sec-Fetch-Site": "cross-site" } });
       await from(OTHER_SITE, { headers: { Origin: "null" } });
-      await from(elsewhere, {
-        headers: { Host: "deck.example:8765", Origin: "http://deck.example:8765" },
+      await from(named, {
+        lan: true,
+        headers: { Host: "notes.local:8765", Origin: "http://notes.local:8765" },
       });
+      for (const lan of [false, true])
+        await from(ELSEWHERE, {
+          lan,
+          headers: { Host: "deck.example:8765", Origin: "http://deck.example:8765" },
+        });
     }
     for (const [path, body] of writes) {
       const { status } = await li.asks("POST", path, body, {
@@ -1010,6 +1021,7 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
       };
     await hidden([...theirs, "/api/archives"], { ip: "192.168.1.5" });
     await hidden(theirs, { headers: { Host: "deck.example:8765" } });
+    await hidden(theirs, { lan: true, headers: { Host: "notes.local:8765" } });
     const copy = await new Person(copied(wang.dir), "小王").serves(),
       { body } = await copy.asks("GET", "/api/edit", undefined, { ip: "192.168.1.5" });
     expect(body.copy).toBeNull();

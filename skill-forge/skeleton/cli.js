@@ -19471,6 +19471,8 @@ import {
   statSync as statSync6,
   writeFileSync as writeFileSync6
 } from "fs";
+import { isIP } from "net";
+import { hostname, tmpdir as tmpdir4 } from "os";
 
 // src/deck/chrome.ts
 import { spawn } from "child_process";
@@ -19983,6 +19985,9 @@ function storedImage(root, oldSrc, name, kind, data) {
 // src/deck/serve.ts
 var WRONG_ADDRESS = "\u6253\u5F00\u7684\u5730\u5740\u4E0D\u5BF9\u3002\u7528\u542F\u52A8\u65F6\u7ED9\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00\uFF0C\u5982 http://127.0.0.1:8765/";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+var LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+var PLAIN = ["/api/fonts", "/api/archive/view", "/api/grid", "/api/master"];
+var ELSEWHERE = "\u7528\u8FD9\u4E2A\u5730\u5740\u6253\u4E0D\u5F00\u8FD9\u4EFD\u7A3F\u5B50\u3002\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\uFF1B\u522B\u7684\u8BBE\u5907\u7528 serve --lan \u6253\u5370\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00";
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 function headers(kind) {
@@ -19993,6 +19998,17 @@ function reply(status, body, kind) {
 }
 function json(status, body) {
   return reply(status, dump(body), "application/json");
+}
+var bare = (name) => name.toLowerCase().replace(/\.$/, "");
+function askedAs(req, lan) {
+  const host = /^(\[[^\]]*\]|[^:]*)(:\d+)?$/.exec(req.headers.get("host") ?? ""), name = bare(host?.[1] ?? "");
+  if (LOOPBACK.includes(name))
+    return "loopback";
+  const network = isIP(name.replace(/^\[|\]$/g, "")) > 0 || /^[^.]+$/.test(name) || name.endsWith(".local") || name !== "" && name === bare(hostname());
+  return lan && network ? "network" : "elsewhere";
+}
+function elsewhere(path) {
+  return path.startsWith("/api/") && !PLAIN.includes(path) ? json(403, { error: ELSEWHERE }) : reply(403, ELSEWHERE, "text/plain; charset=utf-8");
 }
 function sha1(data) {
   return createHash2("sha1").update(data).digest("hex").slice(0, 12);
@@ -28988,7 +29004,7 @@ import {
   rmSync as rmSync6,
   writeFileSync as writeFileSync10
 } from "fs";
-import { tmpdir as tmpdir4 } from "os";
+import { tmpdir as tmpdir5 } from "os";
 import { basename as basename8, dirname as dirname5, join as join13 } from "path";
 var SHARPNESS = 2;
 var PAGE_SECONDS = 10;
@@ -29007,7 +29023,7 @@ var OWNER = "deck.txt";
 var LOOSE2 = /^[0-9a-f]{40}-\d+x\d+\.png$/;
 var lostBefore = new Map;
 var turns = new Map;
-var stillsDir = () => join13(tmpdir4(), "deck-forge-stills");
+var stillsDir = () => join13(tmpdir5(), "deck-forge-stills");
 var folderOf = (root) => join13(stillsDir(), createHash6("sha1").update(root).digest("hex"));
 var nameOf = (sha, [width, height]) => `${sha}-${width}x${height}.png`;
 var inside = (folder) => existsSync15(folder) ? readdirSync11(folder) : [];
@@ -29215,7 +29231,7 @@ var shown = (f, audience) => !f?.length || f.includes(audience);
 function seenBy(blocks, audience) {
   return blocks.filter((b) => shown(b.for, audience)).map((b) => Array.isArray(b.group) ? { ...b, group: seenBy(b.group, audience) } : b);
 }
-var bare = (blocks) => blocks.map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: bare(b.group) } : b);
+var bare2 = (blocks) => blocks.map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: bare2(b.group) } : b);
 function cutOf(deck, { vid, withNotes }) {
   const version = deck.config.versions.get(vid);
   if (!version)
@@ -29274,7 +29290,7 @@ function flatten(deck, lang, view, editing = false) {
   const blocks = (list, file, within, into) => {
     const left = placed(view ? seenBy(list, view.audience) : list);
     note(left, within, into);
-    return expandTree(view ? bare(left) : left, deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
+    return expandTree(view ? bare2(left) : left, deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
   };
   const layer = (l, where, name) => ({
     ...l.from === name ? {} : { from: l.from },
@@ -42530,16 +42546,16 @@ import {
   statSync as statSync14,
   symlinkSync
 } from "fs";
-import { tmpdir as tmpdir5 } from "os";
+import { tmpdir as tmpdir6 } from "os";
 import { dirname as dirname8, isAbsolute as isAbsolute6, join as join27, resolve as resolve8 } from "path";
 var HELD = /^deck-then-(\d+)-/;
 var open2 = new Set;
 var closeAll = () => open2.forEach((past) => past.close());
 function sweep3() {
-  for (const name of readdirSync17(tmpdir5())) {
+  for (const name of readdirSync17(tmpdir6())) {
     const pid = HELD.exec(name)?.[1];
     if (pid !== undefined && !running(Number(pid)))
-      rmSync12(join27(tmpdir5(), name), { recursive: true, force: true });
+      rmSync12(join27(tmpdir6(), name), { recursive: true, force: true });
   }
 }
 async function drawable(what, job) {
@@ -42595,7 +42611,7 @@ class Past {
     this.close();
     if (!open2.size)
       sweep3();
-    const tmp = mkdtempSync3(join27(tmpdir5(), `deck-then-${process.pid}-`)), dir = join27(tmp, this.root);
+    const tmp = mkdtempSync3(join27(tmpdir6(), `deck-then-${process.pid}-`)), dir = join27(tmp, this.root);
     try {
       mkdirSync13(dir, { recursive: true });
       layOut(this.root, id, dir);
@@ -43320,7 +43336,7 @@ var MORPHS = morphClasses();
 var TEXTUAL = ["tbox", "rect", "ellipse"];
 var KINDS8 = new Map(Object.entries(ENTERS).map(([kind, preset]) => [preset, kind]));
 var FROM = new Map(Object.entries(SIDES).map(([side, subtype]) => [subtype, side]));
-var PLAIN = "fade";
+var PLAIN2 = "fade";
 var PUSHED = "l";
 var whole3 = (element, name) => Number(element.getAttribute(name));
 var effectsIn = (element) => [...walk(element)].filter((node) => node.localName === "cTn" && !["", "mediacall"].includes(node.getAttribute("presetClass") ?? ""));
@@ -43429,7 +43445,7 @@ function enterOf(effect, name, say) {
     say(`\u300C${name}\u300D\u51FA\u6765\u7684\u52A8\u753B\u6CA1\u6709\u5BF9\u5E94\u7684\uFF0C\u6362\u6210\u4E86\u6DE1\u5165`);
     return null;
   }
-  if (kind === PLAIN)
+  if (kind === PLAIN2)
     return null;
   if (kind !== "fly" && kind !== "wipe")
     return kind;
@@ -44311,7 +44327,7 @@ import {
   writeFileSync as writeFileSync23
 } from "fs";
 import { basename as basename19, dirname as dirname12, extname as extname2, join as join33, posix as posix6 } from "path";
-var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost\.?|\[::1\])(:\d+)?$/i;
 var PATIENCE = 1e4;
 var MEGABYTE = 1024 * 1024;
 var MOST = 100;
@@ -44442,7 +44458,7 @@ async function gather2(root, body) {
   return { blocks: behind.size ? leaving(dressed, behind) : dressed, loads };
 }
 var leaving = (node, behind) => Array.isArray(node) ? node.map((x) => leaving(x, behind)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).flatMap(([key, v]) => key === ORIGINAL && isRaw3(v) && typeof v.file === "string" && behind.has(v.file) ? [] : [[key, leaving(v, behind)]])) : node;
-function elsewhere(file, n) {
+function elsewhere2(file, n) {
   const extension = extname2(file), stem = basename19(file, extension);
   if (n === 1)
     return (path) => path;
@@ -44461,7 +44477,7 @@ function place3(root, loads) {
   };
   for (const [file, files] of loads) {
     for (let n = 1;!at.has(file); n++) {
-      const to = elsewhere(file, n), spots = [...files].map(([path, bytes]) => ({ path: to(path), bytes }));
+      const to = elsewhere2(file, n), spots = [...files].map(([path, bytes]) => ({ path: to(path), bytes }));
       if (!spots.every(fits))
         continue;
       for (const spot of spots) {
@@ -45520,7 +45536,6 @@ var ARCHIVED = [
   "/api/archive/cuts"
 ];
 var NOT_NEAR = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
-var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const folder = join38(root, "pages");
   const pages = existsSync35(folder) ? readdirSync22(folder).filter((f) => f.endsWith(".forge")).map((f) => join38(folder, f)) : [];
@@ -45909,18 +45924,20 @@ class ForgeService {
     const blocks = piecesFrom(deckRaw(this.root), component);
     return { blocks, size: frameOf(Object.values(blocks)[0][0]).slice(2) };
   }
-  async handle(req, ip) {
+  async handle(req, ip, lan = false) {
     if (!URL.canParse(req.url))
       return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url), path = url.pathname;
-    const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
+    const url = new URL(req.url), path = url.pathname, asked = askedAs(req, lan);
+    if (asked === "elsewhere")
+      return elsewhere(path);
+    const local = LOCAL.has(ip), near = local && asked === "loopback";
     if (req.method !== "GET" && foreign(req))
       return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
     if (req.method === "PUT" && path === "/api/review")
       return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path))
       return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
-    if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? ""))
+    if (req.method === "POST" && WRITES.includes(path) && !near)
       return json(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (EXPORTS.includes(path) && !near)
       return json(403, {
@@ -46053,7 +46070,7 @@ async function serve(root, port, lan) {
       port,
       idleTimeout: 0,
       development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
       error: (e) => {
         const said = plainMessage(e);
         console.error(said ?? e);
