@@ -264,6 +264,26 @@ describe("别的稿子的页，照这一份的样子进来", () => {
     expect(ids("pages/07-costs.forge", "zh")).toEqual(["logo", "foot", "foot-2"]);
   });
 
+  test("那一页有几个方案：每个方案都来，各自的版式都跟着，改了的 id 几个方案里一样、和哪个版式都不重", () => {
+    const { li, zhang } = pair({ layout: "A" }, dir =>
+        rewrite(dir, "deck.forge", raw => void (raw.layouts = { 内页: layer(bar("x"), bar("y")) })),
+      ),
+      aside = "pages/pricing~2.forge";
+    zhang.deck(raw => void (raw.layouts = { A: layer(bar("x")), B: layer(bar("x-2")) }));
+    onPage(zhang, PRICING, raw => void blocks(raw).push(bar("y")));
+    put(zhang.dir, aside, zhang.text(PRICING).replace('"layout": "A"', '"layout": "B"'));
+    expect(li.takes(parcel(zhang, li), "pricing")).toBe(`${TOOK}，带上了版式「A」、版式「B」`);
+    const { A, B } = li.json("deck.forge").layouts,
+      ids = (list: Block[]) => list.map(one => one.id);
+    expect([ids(A.zh), ids(B.zh)]).toEqual([["x-2"], ["x-2-2"]]);
+    expect([PRICING, aside].map(page => ids(blocks(li.json(page))))).toEqual([
+      ["title", "y-2"],
+      ["title", "y-2"],
+    ]);
+    expect([li.json(PRICING).layout, li.json(aside).layout]).toEqual(["A", "B"]);
+    li.does("build");
+  });
+
   test("节：进它前面那一页的节，它自己的节名不来", () => {
     const { li, zhang } = pair({ section: "别处的节" });
     onPage(li, COVER, raw => void (raw.section = "开场"));
@@ -279,8 +299,9 @@ describe("别的稿子的页，照这一份的样子进来", () => {
     zhang.writes(SUMMARY, "别处的三件事");
     li.adds(PRICING, "我的定价");
     li.does("build");
+    li.does("pack");
+    li.does("name", "有定价");
     li.drops(PRICING);
-    li.does("build");
     const mine = li.text(SUMMARY);
     li.takes(parcel(zhang, li), "summary", "pricing");
     expect(li.pages().slice(5)).toEqual(["06-summary-2.forge", "07-pricing-2.forge"]);
@@ -492,7 +513,7 @@ describe("另一份稿子的目录", () => {
       const before = inventory(zhang.dir);
       expect(lines(li, zhang.dir)[1]).toBe("  pricing     第 6 页 门店模型");
       expect(li.takes(zhang.dir, "pricing")).toBe(TOOK);
-      expect(li.title(PRICING) ?? blocks(li.json(PRICING))[0]!.tbox).toBe("门店模型");
+      expect(blocks(li.json(PRICING))[0]!.tbox).toBe("门店模型");
       expect(blocks(li.json(PRICING)).every(one => typeof one.id === "string")).toBe(true);
       expect(inventory(zhang.dir), kind).toEqual(before);
       expect(refs(li.dir, RECEIVED), `${kind}：我这边也不留下那一整份`).toEqual([]);
@@ -603,7 +624,7 @@ describe("拿了以后", () => {
       expect(li.kept()).toEqual(before);
       const took = await ask("POST", "/api/take", {
         id: got.id,
-        items: got.rows.map(({ item, seen }: Block) => ({ item, seen })),
+        items: [{ item: "page/pricing", seen: null }],
         by: "小李",
       });
       expect(took.body.told).toEqual([
@@ -655,7 +676,6 @@ describe("拿了以后", () => {
       expect(took.body.comments).toEqual({});
     });
     expect(existsSync(join(li.dir, COMMENTS))).toBe(false);
-    expect(lines(li, zhang.dir)[1]).toContain("pricing");
     expect(li.does("take").out.trim()).toBe("没有等着收的");
   });
 });

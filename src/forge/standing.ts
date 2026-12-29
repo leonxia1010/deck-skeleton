@@ -6,6 +6,7 @@ import { pageName } from "../deck/names.ts";
 import { isPage } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
+import { needsOf } from "./fitted.ts";
 import { shown } from "./parcel.ts";
 import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
@@ -491,7 +492,7 @@ export function rowsOf(
           there && told.state !== "settled"
             ? scriptsOf(there).filter(path => !runs.has(ids(path)))
             : [],
-        wont: base ? null : "它不是从这份稿子打包出去的，别的稿子的页还收不进来",
+        wont: null,
       },
     ];
   };
@@ -500,6 +501,16 @@ export function rowsOf(
   const parts = [...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)].filter(
     (item, k, all) => base && !isPageItem(item) && item !== "order" && all.indexOf(item) === k,
   );
+  const deck = rawIn(theirs.texts[DECK_FILE]) ?? {},
+    needed = new Set(
+      needsOf(
+        deck,
+        [
+          { ...deck, styles: null },
+          ...his.flatMap(({ raw, asides }) => [raw, ...[...asides.values()].map(one => one.raw)]),
+        ].filter(raw => raw !== null),
+      ),
+    );
   const order = base && orderTold(listsFrom(was, his, own, counting), counting);
   return [
     ...pages.filter(row => !gone(row)),
@@ -525,7 +536,8 @@ export function rowsOf(
           string | null,
         ],
         read = readingOf(old, about(item, counting)),
-        told = standingNow(now, seen, read, old === null && seen === null && read.last === null);
+        fresh = old === null && seen === null && read.last === null,
+        told = standingNow(now, seen, read, fresh && needed.has(item));
       return told
         ? [
             {

@@ -1,11 +1,13 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { KEPT_AFTER_TAKE } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { type Change, Shown } from "./edit.ts";
+import { drop } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
+import { packOf } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
@@ -25,11 +27,13 @@ import {
   typedOf,
   waiting,
 } from "./take.ts";
+import { pageAt } from "./variant.ts";
 
 type Wanted = {
   side: Taken["side"] | undefined;
   scripts: boolean;
   by: string | undefined;
+  after: string | undefined;
 };
 
 const COLUMN = 12,
@@ -50,6 +54,29 @@ const direct = (row: Row, scripts = false) =>
   isPageItem(row.item) &&
   row.wont === null &&
   (scripts || !row.scripts.length);
+
+const titled = ({ title }: Pick<Standing, "title">) => `《${title}》`;
+const refusal = ({ rows }: Pick<Standing, "rows">) =>
+  rows.find(row => row.wont !== null)?.wont ?? null;
+
+function offers(
+  file: string,
+  standing: Standing,
+  packed: boolean,
+  say: (line: string) => void,
+): void {
+  const { rows, by } = standing,
+    open = rows.filter(isOpen),
+    wont = refusal(standing),
+    head = `${titled(standing)}里的页`;
+  if (wont) return say(`${head}一页也拿不了：${wont}`);
+  say(packed ? `${head}，${by}打包的` : head);
+  for (const row of [...open, ...rows.filter(row => !isOpen(row))]) say(lineOf(row));
+  if (!rows.length) return say("没有能拿的，每一页都和这份稿子里的一样");
+  if (!open.length) return say("都拿过了");
+  const some = open.slice(0, SAMPLES).map(row => quoted(typedOf(row)));
+  say(`拿哪几页：take ${quoted(file)} ${some.join(" ")} --after 页名 --by 名字`);
+}
 
 function headOf({ by, ts, whole }: Standing): string {
   return `${by}${whole ? "打包的" : "发回的"}，${minute(ts)}`;
@@ -124,16 +151,21 @@ function chosen(
   what: readonly string[],
   { side, scripts }: Wanted,
 ): Row[] {
-  const { rows, by } = standing,
-    later = laterSaid(root, standing);
-  if (later) throw new DeckError(later);
+  const { rows, by, whole } = standing,
+    later = laterSaid(root, standing),
+    wont = whole ? refusal(standing) : null;
+  if (later ?? wont) throw new DeckError((later ?? wont)!);
   if (what[0] === EVERY) return rows.filter(row => direct(row, scripts));
   const able = rows.map(typedOf).join("、");
   return what.map(word => {
     const row = rows.find(one => typedAs(one).includes(word));
-    if (row) return checked(row, { side, scripts }, by, BY_COMMAND);
+    if (row) return whole ? row : checked(row, { side, scripts }, by, BY_COMMAND);
     throw new DeckError(
-      `${by}发回的里没有 ${word} 这一样要收的${able ? `。能写的有：${able}` : ""}`,
+      `${
+        whole
+          ? `${titled(standing)}里没有能拿的 ${word} 这一页，或者这份稿子里已经有一模一样的`
+          : `${by}发回的里没有 ${word} 这一样要收的`
+      }${able ? `。能写的有：${able}` : ""}`,
     );
   });
 }
@@ -142,7 +174,7 @@ async function takes(
   root: string,
   id: string,
   rows: readonly Row[],
-  { side, scripts, by }: Wanted,
+  { side, scripts, by, after }: Wanted,
 ): Promise<Took> {
   const past = new Past(root);
   try {
@@ -153,6 +185,7 @@ async function takes(
         id,
         items: rows.map(({ item, seen }) => ({ item, seen })),
         ...(side ? { side } : {}),
+        ...(after === undefined ? {} : { after: pageName(pageAt(root, after).file) }),
         scripts,
         by: by ?? workerNow(root) ?? "",
       },
@@ -179,13 +212,35 @@ export async function taking(
     if (!all.length) say("没有等着收的");
     return;
   }
-  if (!existsSync(file) || !statSync(file).isFile())
+  const folder = existsSync(file) && statSync(file).isDirectory();
+  if (!folder && !(existsSync(file) && statSync(file).isFile()))
     throw new DeckError(`找不到要收的文件：${file}`);
-  const { received, back } = arrive(root, readFileSync(file)),
-    { id, by, comments } = received;
+  if (folder && realpathSync(file) === realpathSync(root))
+    throw new DeckError(
+      "这就是这份稿子自己，没有别的稿子的页可拿。要多一页一样的，在网页上复制那一页",
+    );
+  const came = arrive(root, folder ? packOf(file) : readFileSync(file));
+  try {
+    await answered(root, file, what, wanted, came, !folder, say);
+  } finally {
+    if (folder && came.received.fresh) drop(root, came.received.id);
+  }
+}
+
+async function answered(
+  root: string,
+  file: string,
+  what: readonly string[],
+  wanted: Wanted,
+  { received, back }: ReturnType<typeof arrive>,
+  packed: boolean,
+  say: (line: string) => void,
+): Promise<void> {
+  const { id, by, whole, comments } = received;
   if (!what.length) {
     const later = laterSaid(root, received);
     if (later) return say(later);
+    if (whole) return offers(file, received, packed, say);
     shows(received, say, brings(root, comments), torn(comments));
     return hints(file, received, say);
   }
@@ -197,10 +252,12 @@ export async function taking(
     if (took?.stopped && !landed) throw new DeckError(stopLine(took));
     const lines = took
       ? [
-          ...took.changes.map(one => told(root, one, took.comments[one.take!.item as Item])),
+          ...(whole
+            ? []
+            : took.changes.map(one => told(root, one, took.comments[one.take!.item as Item]))),
           ...took.told,
         ]
-      : [`${by}改的和加的页里，没有能直接收的`];
+      : [whole ? `${titled(received)}里没有能直接拿的页` : `${by}改的和加的页里，没有能直接收的`];
     for (const line of [...lines, ...brings(root, comments), ...torn(comments)]) say(line);
     if (took?.stopped) throw new DeckError(stopLine(took));
   } catch (e) {

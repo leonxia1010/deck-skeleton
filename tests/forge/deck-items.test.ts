@@ -189,7 +189,11 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     li.takes(wang.back(li), "all");
     wang.deck(raw => void (raw.layouts.图文页.zh[0].fill = "#accent3"));
     const second = wang.back(li);
-    expect(li.list(second)).toEqual(["版式/图文页 小王改了", "summary ✓ 第 2 页，收了"]);
+    expect(li.list(second)).toEqual([
+      "版式/图文页 小王改了",
+      "样式/没人用 小王加了",
+      "summary ✓ 第 2 页，收了",
+    ]);
     li.takes(second, "版式/图文页");
     expect(li.json("deck.forge").layouts.图文页.zh[0].fill).toBe("#accent3");
     li.deck(raw => void (raw.layouts.图文页.zh[0].fill = "#accent4"));

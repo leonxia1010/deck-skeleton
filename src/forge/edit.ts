@@ -361,6 +361,7 @@ const TAKEN = object({
   side: oneOf(["theirs", "mine"]),
   number: maybe(number),
   title: maybe(text),
+  deck: maybe(text),
   theirs: textOrNull,
   mine: maybe(textOrNull),
   kept: textOrNull,
@@ -4074,7 +4075,7 @@ function variantLabel({ op, variants }: Change): string {
       : recorded(LABELS.variantDeleted, { n });
 }
 
-function tookIn({ item, how, side, by, number, title }: NonNullable<Change["take"]>): string {
+function tookIn({ item, how, side, by, number, title, deck }: NonNullable<Change["take"]>): string {
   const who = by || recorded(SOMEONE),
     [kind, name = ""] = /^([^/]*)(?:\/(.*))?$/s.exec(item)!.slice(1) as [string, string?];
   if (kind !== "page") {
@@ -4086,6 +4087,7 @@ function tookIn({ item, how, side, by, number, title }: NonNullable<Change["take
   }
   const called = title ?? name,
     n = number ?? called;
+  if (deck !== undefined) return recorded(TOOK.other, { deck, n });
   if (how === "added")
     return recorded(side === "mine" ? TOOK.declined : TOOK.added, { who, name: called });
   return side === "mine" ? recorded(TOOK.kept, { n }) : recorded(TOOK[how], { who, n });
