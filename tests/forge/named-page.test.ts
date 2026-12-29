@@ -81,7 +81,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
 
   const rows = () =>
     tab.run(
-      `[...document.querySelectorAll(${js(ROW)})].map(n => [n.querySelector('.fe-called').innerText, n.querySelector(':scope > .fe-at').textContent])`,
+      `[...document.querySelectorAll(${js(ROW)})].map(n => [n.querySelector('.fe-called')?.innerText ?? '', n.querySelector(':scope > .fe-at').textContent])`,
     ) as Promise<[string, string][]>;
   const names = async () => (await rows()).map(([name]) => name);
   const lines = (css: string) =>
