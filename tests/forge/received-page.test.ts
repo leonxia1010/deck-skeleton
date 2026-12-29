@@ -42,6 +42,12 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-received-page-"));
     tab = await Tab.open(chrome);
+    await cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await cdp("Page.addScriptToEvaluateOnNewDocument", { source: LISTEN });
   });
   afterAll(async () => {
@@ -87,6 +93,16 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
         .filter(n => n.title !== '不对比了')
         .map(n => n.matches('.fe-sides') ? [...n.children].map(named).join(' ') : named(n));
     })()`) as Promise<string[]>;
+  const spills = () =>
+    tab.run(`(() => {
+      const box = document.querySelector('#fe-banner').getBoundingClientRect(),
+        side = document.querySelector('#rv').getBoundingClientRect(),
+        out = (n, r) => n.left < r.left - 1 || n.right > r.right + 1 || n.top < r.top - 1 || n.bottom > r.bottom + 1;
+      return [
+        ...[...document.querySelectorAll('#fe-banner *')].filter(n => out(n.getBoundingClientRect(), box)).map(n => n.textContent),
+        ...(side.width && box.right > side.left ? ['条压到右栏'] : []),
+      ];
+    })()`) as Promise<string[]>;
   const shows = async (...words: string[]) => {
     let last: string[] = [];
     await until(`对比条是 ${js(words)}`, async () => {
@@ -94,6 +110,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       return js(last) === js(words);
     }).catch(() => {});
     expect(last).toEqual(words);
+    expect(await spills(), "对比条里每一样都在条里面，条不压到两边").toEqual([]);
   };
   const press = (label: string) =>
     tab.run(
