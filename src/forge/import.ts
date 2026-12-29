@@ -810,11 +810,18 @@ export function slimDeck(
   for (const line of dropped) print(`注意，${line}`);
   if (!replace) return print("没写任何文件。要去掉，加 --replace 再跑一次");
   checkOutput(ownFile(path));
+  const own = join(root, DECK_FILE),
+    before = readFileSync(own);
   if (deck.imported === markOf(whole)) {
     deck.raw.imported = markOf(slim);
     save(deck, [DECK_FILE]);
   }
-  writeOutput(ownFile(path), slim);
+  try {
+    writeOutput(ownFile(path), slim);
+  } catch (e) {
+    if (!readFileSync(own).equals(before)) writeFileSync(own, before);
+    throw e;
+  }
   print(`改好了：${given}`);
 }
 
