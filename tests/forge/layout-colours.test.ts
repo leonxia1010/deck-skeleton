@@ -58,7 +58,7 @@ const served = async (dir: string, body: (url: string) => Promise<void>) => {
   try {
     await body(`http://127.0.0.1:${server.port}/`);
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 };
 const INK = { id: "mine", rect: "", bbox: [420, 200, 30, 40], fill: "#tx1" };

@@ -77,7 +77,7 @@ async function withDeck(body: (dir: string, base: string) => Promise<void>, prep
     await body(dir, base);
   } finally {
     await run(`window.DECK.ed.discard()`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

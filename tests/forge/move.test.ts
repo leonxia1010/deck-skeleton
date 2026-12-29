@@ -27,7 +27,7 @@ async function withDeck(run: (deck: Deck) => Promise<void>, ip = "127.0.0.1"): P
   try {
     await run({ dir, call, stop: () => server.stop(true) });
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

@@ -121,7 +121,7 @@ for (const name of wanted) {
     if (unsaved !== 2) throw new Error(`${name}: 挪和拖以后该有 2 处没保存，实际 ${unsaved}`);
     await measure(name, "save", () => say(from("DECK.ed.save()", `${quiet} && DECK.unsaved() === 0`)));
   }
-  server.stop(true);
+  void server.stop(true);
   await Bun.sleep(400);
   await service.fresh();
   rmSync(root, { recursive: true, force: true });

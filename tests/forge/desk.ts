@@ -84,7 +84,7 @@ export class Desk {
       await run(desk);
     } finally {
       desk.gates.clear();
-      server.stop(true);
+      void server.stop(true);
     }
   }
   private async answer(req: Request): Promise<Response> {

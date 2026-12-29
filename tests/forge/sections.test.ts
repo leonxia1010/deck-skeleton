@@ -37,7 +37,7 @@ async function withDeck(count: number, starts: Record<number, string>, run: (dec
   try {
     await run({ dir, get: path => call("GET", path), post: (path, body) => call("POST", path, body) });
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

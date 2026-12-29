@@ -173,7 +173,7 @@ describe("fmt 和页面上保存不丢这几个字段", () => {
       expect((await call({ file: "pages/02-push.forge", rev: revs["pages/02-push.forge"], lang: "zh", id: "t", op: "text", value: "改过" })).error).toBeUndefined();
       expect(JSON.parse(readFileSync(join(dir, "pages", "02-push.forge"), "utf8")).transition).toBe("push");
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   });
 });
@@ -349,7 +349,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       await ui.setView("edit");
       expect(await run(`T.now().hidden`)).toBe(0);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   });
 
@@ -416,7 +416,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       await run(`window.DECK.show(3)`);
       expect(await run(`T.key('Home')`)).toEqual(start);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   });
 

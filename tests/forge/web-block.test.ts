@@ -407,7 +407,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     try {
       await body(`http://127.0.0.1:${server.port}`);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }
 
@@ -539,7 +539,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
         await open(`http://127.0.0.1:${server.port}/?nofs#1`);
         await until("活起来", () => heard("tick"));
       } finally {
-        server.stop(true);
+        void server.stop(true);
       }
     }
   });

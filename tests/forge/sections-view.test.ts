@@ -72,7 +72,7 @@ async function withDeck({ count = 6, starts = SIX, titles = {}, ip = "127.0.0.1"
     await body(dir, base);
   } finally {
     await until("放弃改动", () => hands.run(`(window.DECK.ed.discard(), sessionStorage.removeItem('deck-forge-sections:/'), true)`).catch(() => false));
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

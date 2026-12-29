@@ -42,7 +42,7 @@ async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1"
     await body(dir);
   } finally {
     await run(`(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname))`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 const layouts = (dir: string) => {
