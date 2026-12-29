@@ -24037,7 +24037,7 @@ class Service {
     "/api/archives": async (_, local) => local ? json(200, await this.writes.run(() => this.archives())) : json(403, NEAR_ONLY),
     "/api/archive/view": async (url, local) => {
       if (!local)
-        return reply(403, "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B", "text/plain; charset=utf-8");
+        return reply(403, NEAR_ONLY.error, "text/plain; charset=utf-8");
       try {
         const file = await this.writes.run(() => rendered2(this.root, url.searchParams.get("id") ?? ""));
         return reply(200, readFileSync9(file), "text/html; charset=utf-8");
