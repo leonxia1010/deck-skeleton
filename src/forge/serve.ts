@@ -678,8 +678,8 @@ export class ForgeService {
     if (path === "/api/edit")
       return this.changeSource(req, () => ({
         ...editState(this.root, this.shown),
-        local,
-        mustKeep: local ? whyNotDelete(this.root) : "",
+        local: near,
+        mustKeep: near ? whyNotDelete(this.root) : "",
       }));
     if (path === "/api/webs") {
       if (!near) return json(403, NOT_NEAR);
@@ -698,7 +698,7 @@ export class ForgeService {
         ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? ""))
         : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes")
-      return this.changeSource(req, () => ({ ...listing(this.root), local }));
+      return this.changeSource(req, () => ({ ...listing(this.root), local: near }));
     if (ARCHIVED.includes(path)) return near ? this.archived(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));

@@ -331,7 +331,9 @@ describe.skipIf(!hasChrome())("forge 版的总览和放映（真浏览器）", (
       async () => {
         await until(
           "横条出来",
-          async () => (await ui.warning()) === "只有开服务的那台电脑能改，这里能看、能批注",
+          async () =>
+            (await ui.warning()) ===
+            "要改，在开服务的那台电脑上用 127.0.0.1 或 localhost 打开。这里能看、能批注",
         );
         expect([await ui.hasToolbar(), await ui.buttonsSeen()]).toEqual([false, BAR]);
         await click("#fe-bar [data-cmd=show-next]");

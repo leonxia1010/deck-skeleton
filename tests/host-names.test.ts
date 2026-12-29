@@ -28,8 +28,14 @@ function htmlDeck(): Deck {
 }
 
 const editions = [
-  ["forge 版", forgeDeck, "/api/edit", ["/api/export", "/api/webs", "/api/lend?file=x"]],
-  ["HTML 版", htmlDeck, "/api/save", ["/api/export", "/api/check"]],
+  [
+    "forge 版",
+    forgeDeck,
+    "/api/edit",
+    ["/api/export", "/api/webs", "/api/lend?file=x"],
+    ["/api/edit", "/api/changes"],
+  ],
+  ["HTML 版", htmlDeck, "/api/save", ["/api/export", "/api/check"], ["/api/changes"]],
 ] as const;
 
 const at = (s: Server, name: string) => ({
@@ -69,7 +75,7 @@ const FOREIGN = [
   "desk.notlocal",
 ];
 
-describe.each(editions)("%s：请求里写的是哪个主机名", (_, make, write, mine) => {
+describe.each(editions)("%s：请求里写的是哪个主机名", (_, make, write, mine, asks) => {
   test("别的网站的域名指到这台电脑来问：页面、字体、轮询、批注、写入都回 403，只有那一句话，什么也没写", async () => {
     await using deck = make();
     const s = await deck.serve();
@@ -127,6 +133,22 @@ describe.each(editions)("%s：请求里写的是哪个主机名", (_, make, writ
     }
     for (const path of ["/", "/api/mtime"])
       expect([path, await statuses(s, FOREIGN, path)]).toEqual([path, all(FOREIGN, 403)]);
+  });
+
+  test("开了 --lan，在这台电脑上用局域网里的名字打开：页面得知这里不能改；用 127.0.0.1 或 localhost 打开才得知能改", async () => {
+    await using deck = make();
+    const s = await deck.serve({ lan: true });
+    const told = async (names: readonly string[]) => {
+      const got: Record<string, unknown> = {};
+      for (const name of names)
+        for (const path of asks)
+          got[`${name} ${path}`] = (await s.get(path, at(s, name))).body.local;
+      return got;
+    };
+    const every = (names: readonly string[], local: boolean) =>
+      Object.fromEntries(names.flatMap(name => asks.map(path => [`${name} ${path}`, local])));
+    expect(await told(NETWORK)).toEqual(every(NETWORK, false));
+    expect(await told(OWN)).toEqual(every(OWN, true));
   });
 
   test("这台电脑自己的名字带点、不以 .local 结尾：开了 --lan 认它，不认同一个域里的别的名字", async () => {
