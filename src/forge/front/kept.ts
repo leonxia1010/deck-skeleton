@@ -162,7 +162,7 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<boolean
   const { id, name: was = "" } = kept;
   const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
     code: 0,
-    body: { error: "名字没记上，本地服务停了" },
+    body: { error: t("名字没记上，本地服务停了", "Not named: the local server stopped") },
   }));
   if (code !== 200) {
     say(body.error);
@@ -172,7 +172,11 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<boolean
     return false;
   }
   if (!name) opened.add(id);
-  say(name ? `记下了：「${body.name}」` : `拿掉了名字「${was}」`);
+  say(
+    name
+      ? t(`记下了：「${body.name}」`, `Named “${body.name}”`)
+      : t(`拿掉了名字「${was}」`, `Removed the name “${was}”`),
+  );
   await refetch();
   return true;
 }
