@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), root = document.documentElement;
+  if (D.presenter) return;
   var views = {};
   [].forEach.call(stage.querySelectorAll('.slide.master-view'), function (v) { views[v.getAttribute('data-lang')] = v; });
   var has = Object.keys(views).length > 0;
