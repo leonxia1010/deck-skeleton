@@ -20877,7 +20877,7 @@ async function main3(root, argv) {
 }
 
 // src/deck/newdeck.ts
-import { cpSync, existsSync as existsSync9, readdirSync as readdirSync5, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync3, statSync as statSync6, writeFileSync as writeFileSync7 } from "fs";
+import { cpSync, existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync5, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync3, statSync as statSync6, writeFileSync as writeFileSync7 } from "fs";
 import { homedir as homedir2 } from "os";
 import { basename as basename5, dirname as dirname3, join as join10, resolve as resolve4 } from "path";
 
@@ -20963,6 +20963,7 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit`;
+var FORGE_DECK_FILE = "deck.forge";
 var SKIP = new Set([".DS_Store"]);
 function resolved(raw) {
   const full = resolve4(raw === "~" || raw.startsWith("~/") ? homedir2() + raw.slice(1) : raw);
@@ -20979,6 +20980,19 @@ function run(args, cwd) {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
   if (done.exitCode !== 0)
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
+}
+function askWhoCommits(deck) {
+  const made = mkdirSync3(deck, { recursive: true }) ?? join10(deck, ".git");
+  try {
+    run(["git", "init", "-q"], deck);
+    const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
+    if (!known)
+      throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
+  git config --global user.name "\u540D\u5B57"
+  git config --global user.email "\u90AE\u7BB1"`);
+  } finally {
+    rmSync3(made, { recursive: true, force: true });
+  }
 }
 function copySkeleton(skill, deck) {
   cpSync(join10(skill, "skeleton"), join10(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename5(src)) });
@@ -21004,6 +21018,7 @@ async function create(skill, argv) {
     throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
+  askWhoCommits(deck);
   cpSync(join10(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename5(src)) });
   copySkeleton(skill, deck);
   const cfgPath = join10(deck, "deck.json");
@@ -21030,6 +21045,8 @@ async function upgrade(skill, argv) {
   const skel = join10(deck, "skeleton");
   if (!existsSync9(join10(skel, "VERSION")))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528\u672C\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION\uFF09\uFF1A${deck}`);
+  if (existsSync9(join10(deck, FORGE_DECK_FILE)))
+    throw new DeckError(`\u8FD9\u662F forge \u7248\u7684\u7A3F\u5B50\uFF0C\u8FD9\u91CC\u53EA\u5347\u7EA7 HTML \u7248\u7684\uFF0C\u7A3F\u5B50\u6CA1\u6709\u52A8\u3002\u5347\u7EA7\u5B83\u7528 deck-forge \u6280\u80FD\u7684 upgrade\uFF1A${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0)
     throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
@@ -21046,12 +21063,12 @@ async function upgrade(skill, argv) {
 
 // src/deck/serve.ts
 import { createHash as createHash2 } from "crypto";
-import { copyFileSync, cpSync as cpSync2, existsSync as existsSync12, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync10, renameSync as renameSync5, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync10 } from "fs";
+import { copyFileSync, cpSync as cpSync2, existsSync as existsSync12, mkdirSync as mkdirSync5, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync10, renameSync as renameSync5, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync10 } from "fs";
 import { tmpdir as tmpdir4 } from "os";
 import { basename as basename8, dirname as dirname5, join as join13, relative as relative2 } from "path";
 
 // src/deck/edit.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync3, readFileSync as readFileSync9, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
+import { existsSync as existsSync11, mkdirSync as mkdirSync4, readFileSync as readFileSync9, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
 import { basename as basename7, dirname as dirname4, join as join12, posix as posix3 } from "path";
 
 // src/deck/pages.ts
@@ -21836,7 +21853,7 @@ function changesMd(root, changes, cfg) {
 }
 function save2(root, changes, cfg) {
   const review = join12(root, "review");
-  mkdirSync3(review, { recursive: true });
+  mkdirSync4(review, { recursive: true });
   write(join12(review, "changes.json"), dump(changes, { indent: 2 }) + `
 `);
   write(join12(review, "changes.md"), changesMd(root, changes, cfg));
@@ -22274,7 +22291,7 @@ function storedImage(root, oldSrc, name, kind, data) {
       continue;
     const full = join12(root, rel);
     if (!existsSync11(full)) {
-      mkdirSync3(dirname4(full), { recursive: true });
+      mkdirSync4(dirname4(full), { recursive: true });
       writeFileSync9(full, data);
       return rel;
     }
@@ -23034,7 +23051,7 @@ async function rendered2(root, sha) {
   const tmp = mkdtempSync2(join13(tmpdir4(), "tmp"));
   try {
     const deck = join13(tmp, "deck"), index = join13(tmp, "index");
-    mkdirSync4(deck);
+    mkdirSync5(deck);
     checkout(root, sha, deck, index);
     cpSync2(join13(root, "skeleton"), join13(deck, "skeleton"), { recursive: true });
     let cfg;
@@ -23048,7 +23065,7 @@ async function rendered2(root, sha) {
     for (const font of cfg.fonts) {
       const there = join13(deck, font.file), here = join13(root, font.file);
       if (!existsSync12(there) && existsSync12(here) && statSync7(here).isFile() && !linkedOut(root, font.file)) {
-        mkdirSync4(dirname5(there), { recursive: true });
+        mkdirSync5(dirname5(there), { recursive: true });
         copyFileSync(here, there);
       }
     }
@@ -23070,7 +23087,7 @@ async function rendered2(root, sha) {
 `).filter(Boolean);
       throw new ArchiveError("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765\uFF1A" + (lines.at(-1) ?? "\u6CA1\u6709\u8F93\u51FA"));
     }
-    mkdirSync4(cache, { recursive: true });
+    mkdirSync5(cache, { recursive: true });
     renameSync5(join13(deck, made[0]), out);
   } finally {
     rmSync4(tmp, { recursive: true, force: true });
@@ -23443,7 +23460,7 @@ class Service {
     if (typeof md !== "string")
       throw new BadRequest("md \u8981\u662F\u6587\u5B57");
     keepIn(this.root, ["review/comments.json", "review/comments.v1.json", "review/review.md"]);
-    mkdirSync4(this.review, { recursive: true });
+    mkdirSync5(this.review, { recursive: true });
     this.keepOldComments(state);
     writeFileSync10(join13(this.review, "comments.json"), dump(state, { indent: 2 }) + `
 `);
@@ -23970,7 +23987,7 @@ function loadDocument(paths) {
 }
 
 // src/pptx/renderer.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync5, readFileSync as readFileSync16, realpathSync as realpathSync5, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync6, readFileSync as readFileSync16, realpathSync as realpathSync5, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir5 } from "os";
 import { dirname as dirname6, isAbsolute as isAbsolute2, join as join16 } from "path";
 
@@ -28679,7 +28696,7 @@ function scheme(presentation, theme) {
 }
 function write2(output, bytes) {
   try {
-    mkdirSync5(dirname6(output), { recursive: true });
+    mkdirSync6(dirname6(output), { recursive: true });
     writeFileSync11(output, bytes);
   } catch (error) {
     const { code } = error;
