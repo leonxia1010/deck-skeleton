@@ -331,8 +331,8 @@ function entriesOf(j) {
     });
   return entries;
 }
-function closeRename() {
-  if (naming && list.querySelector("input")) naming(true);
+export function closeRename() {
+  return naming && list.querySelector("input") ? naming(true) : undefined;
 }
 function draw() {
   if (list.querySelector("input")) return;

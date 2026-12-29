@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   ArchiveError,
@@ -119,6 +119,13 @@ export function treeNow(root: string): string {
     rmSync(index, { force: true });
   }
 }
+
+export const keptApart = (root: string, path: string): boolean =>
+  !SOURCES.includes(posix.normalize(path).split("/")[0]!) ||
+  linkedOut(root, path) ||
+  !gitBytes(root, ["ls-files", "-o", "--exclude-standard", "--", `:(literal)${path}`], {
+    index: "deck-archive.none",
+  })!.length;
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
 export const newest = (root: string) =>

@@ -20,7 +20,7 @@ export async function pptx(
   output?: string,
   assetDirs: readonly string[] = [],
 ): Promise<Made[]> {
-  const { root } = deck,
+  const { root, home } = deck,
     web = await readyWeb(deck),
     template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   for (const m of web) say("转 PPTX 时注意，" + m);
@@ -32,10 +32,10 @@ export async function pptx(
       const layouts = doc.layouts as Record<string, Raw>;
       for (const name of asIs) layouts[name]!.as_is = true;
     }
-    const own = exportName(root, deck.config, view.file, lang, ".pptx"),
-      file = output ?? join(root, own);
-    if (output === undefined) keepIn(root, [own]);
-    else outTo(root, file);
+    const own = exportName(home, deck.config, view.file, lang, ".pptx"),
+      file = output ?? join(home, own);
+    if (output === undefined) keepIn(home, [own]);
+    else outTo(home, file);
     const { warnings } = renderDocument(
       validateDocument(markBaselines(doc) as JsonObject),
       file,

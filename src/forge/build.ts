@@ -530,7 +530,7 @@ function report(
   const langs = deck.langs,
     shownNames = info.pages.map(p => p.name);
   say(
-    `已拼好 ${name}：${shownNames.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${skeletonVersion(deck.root)}`,
+    `已拼好 ${name}：${shownNames.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${skeletonVersion(deck.home)}`,
   );
   if (info.view === null) {
     const groups = new Map<string, Listing[]>();
@@ -622,17 +622,17 @@ async function put(
   say: (line: string) => void,
 ): Promise<Info> {
   const [out, info] = await assemble(deck, view),
-    tmp = join(deck.root, `.${name}.${process.pid}.tmp`);
+    tmp = join(deck.home, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, out);
-  renameSync(tmp, join(deck.root, name));
+  renameSync(tmp, join(deck.home, name));
   report(deck, name, out, info, say);
   return info;
 }
 
 export async function web(deck: Deck, view: Cut, say: (line: string) => void): Promise<Made> {
-  const name = outputName(deck.root, deck.config, view.file),
+  const name = outputName(deck.home, deck.config, view.file),
     info = await put(deck, view, name, say);
-  return { file: join(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
+  return { file: join(deck.home, name), ours: oursOf(deck, name, info), warnings: info.warnings };
 }
 
 export async function build(

@@ -27,6 +27,7 @@ import { differs } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
+import { versionList } from "./audience.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
@@ -50,18 +51,19 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
-import { Exporter, orderIn } from "./export.ts";
+import { askedAt, Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
-import { listed, nameKept, nameNow } from "./named.ts";
+import { listed, nameKept, nameNow, snapshotOf } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
+import { sentFrom } from "./sent.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -90,6 +92,7 @@ const ARCHIVED = [
   "/api/archive/view",
   "/api/archive/page",
   "/api/archive/compare",
+  "/api/archive/cuts",
 ];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -181,6 +184,7 @@ export class ForgeService {
   private looking = false;
   private readonly lent: Lent;
   private readonly exporter = new Exporter();
+  private readonly sending: Past;
   private readonly review: string;
   private readonly index: string;
 
@@ -189,6 +193,7 @@ export class ForgeService {
     private readonly look: Look | null = null,
   ) {
     this.past = new Past(root);
+    this.sending = new Past(root);
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
@@ -451,6 +456,11 @@ export class ForgeService {
           const found = differs(this.root, id);
           return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
         }
+        if (path === "/api/archive/cuts") {
+          const at = snapshotOf(this.root, id),
+            { config, langs } = await this.past.deck(at.id);
+          return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
+        }
         const unavailable = whyUnavailable(this.root);
         return json(200, { unavailable, timeline: unavailable ? [] : listed(this.root) });
       });
@@ -510,12 +520,29 @@ export class ForgeService {
     };
   }
 
+  private async exportAt(id: string, body: ForgeJson): Promise<object> {
+    await this.rested();
+    return this.serial(async () => {
+      this.exporter.requireIdle();
+      const over = () => this.sending.close();
+      try {
+        const sent = await sentFrom(this.sending, this.root, id);
+        return this.exporter.start(sent, orderIn(sent, body), over);
+      } catch (e) {
+        over();
+        throw e;
+      }
+    });
+  }
+
   private async export(body: ForgeJson): Promise<object> {
+    const at = askedAt(body);
+    if (at !== undefined) return this.exportAt(at, body);
     await this.fresh();
     return this.serial(() => {
       const deck = loadDeck(this.root);
       requireImported(deck);
-      return this.exporter.start(deck, orderIn(deck, body));
+      return this.exporter.start({ deck }, orderIn({ deck }, body));
     });
   }
 

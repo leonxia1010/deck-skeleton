@@ -1,17 +1,31 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ArchiveError } from "../deck/archive.ts";
 import { linkedOut } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
-import { layOut } from "./archive.ts";
+import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
+import { folderOf } from "./stills.ts";
+import { filesUsed } from "./uses.ts";
 import { checkWeb } from "./webblock.ts";
+import { onDisk } from "./webfile.ts";
 
-type Held = { id: string; tmp: string; deck: Deck; html?: string };
+export type Laid = { readonly deck: Deck; readonly lent: readonly string[] };
+type Held = Laid & { id: string; tmp: string; html?: string };
 
 const HELD = /^deck-then-(\d+)-/;
 const open = new Set<Past>();
@@ -43,6 +57,31 @@ export async function drawable<T>(what: string, job: () => T | Promise<T>): Prom
   }
 }
 
+const named = ({ root, raw, pages, config }: Deck): string[] => [
+  ...new Set([
+    ...[raw, ...pages.map(page => page.raw)].flatMap(node => filesUsed(onDisk(root), node)),
+    ...[config.pptx.template, config.favicon].filter(Boolean),
+  ]),
+];
+
+function lend(root: string, deck: Deck): string[] {
+  const fonts = deck.config.fonts.map(({ file }) => file),
+    lent: string[] = [];
+  for (const path of new Set([...fonts, ...named(deck)])) {
+    const [there, here] = [resolve(deck.root, path), resolve(root, path)];
+    if (isAbsolute(path) || existsSync(there) || !existsSync(here) || !statSync(here).isFile())
+      continue;
+    if (!fonts.includes(path) && !keptApart(root, path)) continue;
+    mkdirSync(dirname(there), { recursive: true });
+    if (linkedOut(root, path)) symlinkSync(realpathSync(here), there);
+    else {
+      copyFileSync(here, there);
+      lent.push(path);
+    }
+  }
+  return lent;
+}
+
 export class Past {
   private held: Held | null = null;
 
@@ -53,21 +92,15 @@ export class Past {
     this.close();
     if (!open.size) sweep();
     const tmp = mkdtempSync(join(tmpdir(), `deck-then-${process.pid}-`)),
-      dir = join(tmp, "deck");
+      dir = join(tmp, this.root);
     try {
-      mkdirSync(dir);
+      mkdirSync(dir, { recursive: true });
       layOut(this.root, id, dir);
       const deck = await drawable("那一份用现在的骨架拼不出来", () => ({
         ...loadDeck(dir),
-        stillsFrom: this.root,
+        home: this.root,
       }));
-      for (const { file } of deck.config.fonts) {
-        const [there, here] = [join(dir, file), join(this.root, file)];
-        if (existsSync(there) || !existsSync(here) || linkedOut(this.root, file)) continue;
-        mkdirSync(dirname(there), { recursive: true });
-        copyFileSync(here, there);
-      }
-      this.held = { id, tmp, deck };
+      this.held = { id, tmp, deck, lent: lend(this.root, deck) };
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw e;
@@ -78,8 +111,14 @@ export class Past {
   }
 
   close(): void {
-    if (this.held) rmSync(this.held.tmp, { recursive: true, force: true });
+    if (this.held)
+      for (const gone of [this.held.tmp, folderOf(this.held.deck.root)])
+        rmSync(gone, { recursive: true, force: true });
     this.held = null;
+  }
+
+  laid(id: string): Promise<Laid> {
+    return this.open(id);
   }
 
   async deck(id: string): Promise<Deck> {

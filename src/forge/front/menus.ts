@@ -1,5 +1,6 @@
 import { type CommandId, menuItem, perform, tickItem } from "./commands.ts";
 import { dirtyState } from "./chrome.ts";
+import { exporting, openExport } from "./export.ts";
 import * as host from "./host.ts";
 import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
 import { t } from "./dom.js";
@@ -47,8 +48,20 @@ export const moreWordsMenu = (at: Spot) =>
   openMenu(at, [tickItem("text-superscript", { icon: "superscript" })]);
 
 const editItems = (): Item[] => (["undo", "redo", "find-open"] as const).map(id => menuItem(id));
+const EXPORTS = [
+  ["export-pptx", "pptx"],
+  ["export-pdf", "pdf"],
+  ["export-web", "web"],
+] as const;
+export const keptExportMenu = (at: Spot, id: string) =>
+  openMenu(
+    at,
+    EXPORTS.map(([command, kind]) =>
+      menuItem(command, { off: exporting(), run: () => void openExport(kind, id) }),
+    ),
+  );
 const exportItems = (): Item[] => [
-  ...(["export-pptx", "export-pdf", "export-web"] as const).map(id => menuItem(id)),
+  ...EXPORTS.map(([command]) => menuItem(command)),
   "-",
   menuItem("print"),
 ];

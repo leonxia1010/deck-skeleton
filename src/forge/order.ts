@@ -4,6 +4,11 @@ export const phrase = (before: string, kind: Kind, after = "") =>
   kind === "web"
     ? [before, KINDS.web, after].join("")
     : [before, KINDS[kind], after].filter(Boolean).join(" ");
+export type Snapshot = { readonly id: string; readonly name?: string; readonly when: string };
+export const called = ({ name, when }: Snapshot): string =>
+  name === undefined ? `${when} 的存档` : `存档「${name}」（${when}）`;
+export const notNow = (at: Snapshot): string =>
+  `导出的是${at.name === undefined ? " " : ""}${called(at)}，不是现在的样子`;
 export type Order = {
   readonly kind: Kind;
   readonly version: string;
@@ -15,8 +20,9 @@ export type Made = {
   readonly ours: string | null;
   readonly warnings: readonly string[];
 };
+type Asked = { readonly kind: Kind; readonly at?: Snapshot };
 export type Told =
   | { readonly state: "idle" }
-  | { readonly state: "running"; readonly kind: Kind; readonly seconds: number }
-  | (Made & { readonly state: "done"; readonly kind: Kind; readonly name: string })
-  | { readonly state: "failed"; readonly kind: Kind; readonly error: string };
+  | (Asked & { readonly state: "running"; readonly seconds: number })
+  | (Asked & Made & { readonly state: "done"; readonly name: string })
+  | (Asked & { readonly state: "failed"; readonly error: string });
