@@ -5,6 +5,7 @@ import { labelInEnglish } from "../../src/forge/recorded.ts";
 import { cleanUp, spawn } from "../harness.ts";
 import {
   answered,
+  copied,
   COVER,
   Desk,
   handedOut,
@@ -78,7 +79,7 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     brings({ wang });
     const first = wang.back(li),
       mine = li.sources();
-    expect(li.list(first)).toEqual(["summary 第 2 页，小王改了"]);
+    expect(li.list(first)).toEqual(["summary 第 2 页，小王改了", "样式/没人用 小王加了"]);
     expect(li.takes(first, "summary")).toBe("收了 summary（第 2 页）");
     const deck = li.json("deck.forge");
     expect(deck.layouts).toEqual({ 图文页: layer(bar("pic-bar", { st: "@提示" })) });
@@ -93,13 +94,93 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
       "style/提示",
     ]);
     li.does("build");
-    expect(li.list(first)).toEqual(["summary ✓ 第 2 页，收了"]);
+    expect(li.list(first)).toEqual(["样式/没人用 小王加了", "summary ✓ 第 2 页，收了"]);
 
     wang.writes(SALES, "小王改的销售额");
     const second = wang.back(li);
-    expect(li.list(second)).toEqual(["sales 第 4 页，小王改了", "summary ✓ 第 2 页，收了"]);
+    expect(li.list(second)).toEqual([
+      "sales 第 4 页，小王改了",
+      "样式/没人用 小王加了",
+      "summary ✓ 第 2 页，收了",
+    ]);
     await undone(li, mine);
-    expect(li.list(second)).toEqual(["summary 第 2 页，小王改了", "sales 第 4 页，小王改了"]);
+    expect(li.list(second)).toEqual([
+      "summary 第 2 页，小王改了",
+      "sales 第 4 页，小王改了",
+      "样式/没人用 小王加了",
+    ]);
+  });
+
+  test("他加的版式和样式，他自己哪儿都没用：各有一行，能收、能撤；只有这样的版式才用的样式跟着版式来", async () => {
+    const { li, wang } = team();
+    wang.deck(raw => {
+      raw.layouts = { 新版式: layer(bar("new-bar", { st: "@提示" })) };
+      raw.styles.提示 = "10pt, #tx2";
+      raw.styles.备用 = "9pt, #tx2";
+    });
+    const parcel = wang.back(li),
+      mine = li.sources();
+    expect(li.list(parcel)).toEqual(["版式/新版式 小王加了", "样式/备用 小王加了"]);
+    expect(li.takes(parcel, "版式/新版式")).toBe("收了 版式/新版式");
+    const { layouts, styles } = li.json("deck.forge");
+    expect([layouts, styles.提示, styles.备用]).toEqual([
+      { 新版式: layer(bar("new-bar", { st: "@提示" })) },
+      "10pt, #tx2",
+      undefined,
+    ]);
+    li.does("build");
+    expect(li.list(parcel)).toEqual(["样式/备用 小王加了", "版式/新版式 ✓ 收了"]);
+    await undone(li, mine);
+  });
+
+  test("他给拷贝套了模板，我先收设置再收用那个版式的页：版式还认得模板里的那一个，原件也在", () => {
+    const { li, wang } = team(),
+      kept = { id: "k", keep: 2, bbox: [0, 0, 9, 9] },
+      model = { from: { name: "Blank", nth: 2 }, ...layer(bar("m-bar"), kept) };
+    wang.deck(raw => {
+      raw.imported = "wang";
+      raw.layouts = { Model: model };
+    });
+    uses(wang, SUMMARY, "Model");
+    const parcel = wang.back(li),
+      other = new Desk(copied(li.dir), "小李");
+    expect(li.takes(parcel, "设置", "summary")).toBe("收了 设置\n收了 summary（第 2 页）");
+    expect(li.json("deck.forge").layouts).toEqual({ Model: model });
+    expect(other.takes(parcel, "summary")).toBe(
+      "收了 summary（第 2 页）\nsummary：版式里有 1 样是那份模板的原件，带不过来",
+    );
+    expect(other.json("deck.forge").layouts).toEqual({ Model: layer(bar("m-bar")) });
+  });
+
+  test("我后来加了一种语言，他改的页没有：照中文抄一份，说是哪一页", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    li.deck(raw => {
+      raw.langs.push("ja");
+      raw.master.ja = [];
+    });
+    for (const page of li.pages())
+      rewrite(li.dir, join("pages", page), raw => void (raw.ja = { blocks: [] }));
+    expect(li.takes(wang.back(li), "summary", "--theirs")).toBe(
+      "收了 summary（第 2 页）\nsummary：ja 是照中文抄的，还没翻",
+    );
+    const page = li.json(SUMMARY);
+    expect(page.ja).toEqual(page.zh);
+  });
+
+  test("块的 id 和我的母版重了：我那一页本来就这样的，收他改的不改名；他加的页改", () => {
+    const { li, wang } = handedOut(dir =>
+      rewrite(dir, SUMMARY, raw => void raw.zh.blocks.push(bar("logo"))),
+    );
+    wang.writes(SUMMARY, "小王的");
+    wang.adds("pages/06-appendix.forge", "附录");
+    rewrite(wang.dir, "pages/06-appendix.forge", raw => void raw.zh.blocks.push(bar("logo")));
+    li.takes(wang.back(li), "summary", "appendix");
+    const ids = (page: string) => li.json(page).zh.blocks.map((one: Block) => one.id);
+    expect([ids(SUMMARY).includes("logo"), ids("pages/06-appendix.forge")]).toEqual([
+      true,
+      ["title", "logo-2"],
+    ]);
   });
 
   test("下次他改了跟着来的版式：和我收下的那一份比，只有他改了；我也改了就要选", () => {
@@ -108,7 +189,11 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     li.takes(wang.back(li), "all");
     wang.deck(raw => void (raw.layouts.图文页.zh[0].fill = "#accent3"));
     const second = wang.back(li);
-    expect(li.list(second)).toEqual(["版式/图文页 小王改了", "summary ✓ 第 2 页，收了"]);
+    expect(li.list(second)).toEqual([
+      "版式/图文页 小王改了",
+      "样式/没人用 小王加了",
+      "summary ✓ 第 2 页，收了",
+    ]);
     li.takes(second, "版式/图文页");
     expect(li.json("deck.forge").layouts.图文页.zh[0].fill).toBe("#accent3");
     li.deck(raw => void (raw.layouts.图文页.zh[0].fill = "#accent4"));
@@ -116,13 +201,14 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     expect(li.list(wang.back(li))[0]).toBe("版式/图文页 两边都改了");
   });
 
-  test("我的稿子套了模板：跟来的版式记成不是模板里的，以后再收它也还是", () => {
+  test("我的稿子套了另一份模板：跟来的版式记成不是模板里的，以后再收它也还是", () => {
     const { li, wang } = handedOut(dir => {
       rewrite(dir, "deck.forge", raw => {
         raw.imported = "abc";
         raw.layouts = { 内页: layer(bar("in-bar")) };
       });
     });
+    li.deck(raw => void (raw.imported = "另一份"));
     wang.deck(raw => void (raw.layouts.图文页 = layer(bar("pic-bar"))));
     uses(wang, SUMMARY, "图文页");
     li.takes(wang.back(li), "summary");
@@ -230,6 +316,29 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
       "收了 版式/标题页",
       "收了 样式/title",
     ]);
+  });
+});
+
+describe("我有的版式，他那一份用上了我没有的样式", () => {
+  test("收他的页不带这个样式，我的 deck.forge 一个字节都不动；收那个版式的时候样式才跟着来", () => {
+    const { li, wang } = handedOut(dir => {
+      rewrite(dir, "deck.forge", raw => void (raw.layouts = { 标题页: layer(bar("t-bar")) }));
+      rewrite(dir, SUMMARY, raw => void (raw.layout = "标题页"));
+    });
+    wang.deck(raw => {
+      raw.styles.提示 = "10pt, #tx2";
+      raw.layouts.标题页.zh[0].st = "@提示";
+    });
+    wang.writes(SUMMARY, "小王的");
+    const parcel = wang.back(li),
+      before = li.text("deck.forge");
+    expect(li.takes(parcel, "summary").split("\n")).toEqual([
+      "收了 summary（第 2 页）",
+      "「标题页」这个版式小王也改了，在清单里另外收",
+    ]);
+    expect(li.text("deck.forge")).toBe(before);
+    expect(li.takes(parcel, "版式/标题页")).toBe("收了 版式/标题页");
+    expect(li.json("deck.forge").styles.提示).toBe("10pt, #tx2");
   });
 });
 

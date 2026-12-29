@@ -154,6 +154,7 @@ export const LABELS = {
   named: ["「{name}」", "“{name}”"],
 } as const satisfies Table;
 export const TAKEN = {
+  other: ["《{deck}》的第 {n} 页", "slide {n} of “{deck}”"],
   dropped: ["{who}删的第 {n} 页", "slide {n}, deleted by {who}"],
   changed: ["{who}的第 {n} 页", "slide {n} from {who}"],
   added: ["{who}加的「{name}」", "“{name}”, added by {who}"],

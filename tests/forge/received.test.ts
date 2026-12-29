@@ -531,8 +531,11 @@ describe("看他的一页、他的整份", () => {
       raw.theme.colors.accent1 = "#112233";
     });
     const elsewhere = deckIn(tempDir("forge-received-"), dir =>
-      rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").tbox = "别处的三件事")),
+      rewrite(dir, "deck.forge", raw => void Object.assign(raw, { width: 1280, height: 720 })),
     );
+    rewrite(elsewhere, SUMMARY, raw => {
+      named(raw.zh.blocks, "title").tbox = "别处的三件事";
+    });
     expect(run(elsewhere, ["pack", "--by", "小赵"]).code).toBe(0);
     const { id } = await li.receives(await wang.sendsBack()),
       other = await li.receives(readFileSync(join(elsewhere, `${TITLE}-给同事.deck`))),
@@ -542,7 +545,11 @@ describe("看他的一页、他的整份", () => {
       [id, "theme", "主题不是一页，没有可看的"],
       [id, page("sales"), SAME],
       [id, page("没有这一页"), SAME],
-      [other.id, page("summary"), "收不了：它不是从这份稿子打包出去的，别的稿子的页还收不进来"],
+      [
+        other.id,
+        page("summary"),
+        "收不了：那份稿子的页面是 1280×720，这一份是 960×540，大小不一样，拿不过来",
+      ],
     ] as const) {
       const { status, body } = await li.asks(
         "GET",

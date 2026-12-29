@@ -27,7 +27,11 @@ const shelfOf = (files: Held): Shelf => ({
 });
 const page = (said: string) => JSON.stringify({ zh: { title: said, blocks: [] } });
 
-function deckOf(kind: Kind, held: Held): Src {
+const USER: Partial<Record<Kind, string>> = {
+  layout: JSON.stringify({ layout: "same", zh: { blocks: [] } }),
+  style: JSON.stringify({ zh: { blocks: [{ id: "a", tbox: "", st: "@same" }] } }),
+};
+function deckOf(kind: Kind, held: Held, used = false): Src {
   const own =
     kind === "layout" ? { layouts: layers(held) } : kind === "style" ? { styles: held } : {};
   return {
@@ -46,6 +50,7 @@ function deckOf(kind: Kind, held: Held): Src {
             ]),
           )
         : {}),
+      ...(used ? { "pages/01-user.forge": USER[kind]! } : {}),
     },
     files: new Map(),
     shelf: shelfOf({}),
@@ -62,8 +67,14 @@ const markOf = (kind: Kind, said: string | null) =>
 class Story {
   private place = 0;
   private readonly told: Change[] = [];
+  private used = false;
 
   constructor(private readonly kind: Kind = "page") {}
+
+  needed(): this {
+    this.used = true;
+    return this;
+  }
 
   snapshot(): number {
     return ++this.place;
@@ -144,7 +155,7 @@ class Story {
       line = new Map(Array.from({ length: this.place }, (_, k) => [`s${k + 1}`, k + 1]));
     const found = rowsOf(
       deckOf(this.kind, own(b)),
-      deckOf(this.kind, own(t)),
+      deckOf(this.kind, own(t), this.used),
       deckOf(this.kind, typeof m === "object" && m !== null ? m : own(m)),
       countingIn(this.told, line, chain),
       "小王",
@@ -339,7 +350,19 @@ describe("一样东西现在算什么：没有、他改了、两边都改了、�
     ["版式跟着一页进来，之后他没改：不用再问，也不列", layout().row(null, "L", "Lm"), "none"],
     ["第二次他改了版式", layout().row(null, "L2", "Lm", p2), "open, changed"],
     ["我改了它，他也改了", layout().row(null, "L2", "Lx", p2), "both, changed"],
-    ["他加了一个版式，还没有哪一页把它带进来", story("layout").row(null, "L", null), "none"],
+    [
+      "他加了一个版式，他有一页在用，那一页还没收",
+      story("layout").needed().row(null, "L", null),
+      "none",
+    ],
+    ["他加了一个样式，他有一页在用", story("style").needed().row(null, "s", null), "none"],
+    ["他加了一个版式，他哪儿都没用", story("layout").row(null, "L", null), "open, added"],
+    ["他加了一个样式，他哪儿都没用", story("style").row(null, "s", null), "open, added"],
+    [
+      "他加了一个版式，哪儿都没用，没收，第二次他没再动",
+      story("layout").keptMine("p1", "L").row(null, "L", null, p2),
+      "settled, mine",
+    ],
     ["我删了一个版式，他改了它", story("layout").row("b", "L2", null), "both, added"],
     ["样式跟着一页进来，主题那一行不受影响", story("theme").row("th", "th", "th"), "none"],
     [

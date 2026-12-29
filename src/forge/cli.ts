@@ -49,6 +49,8 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   take <文件.deck>                  看同事发回了什么：哪几样改了、哪几样两边都改了；只看不收
   take <文件.deck> <哪几样…> [--theirs | --mine] [--with-scripts] [--by 名字]
                                     收下写明的几样：照清单每行开头那个词写，页是页名，还有 主题、版式/标题页、顺序 这些；all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
+  take <文件.deck，或本机另一份稿子的目录> [<页…> --after 页] [--with-scripts] [--by 名字]
+                                    别的稿子的页：不写页就列出有哪几页，写明了就拿过来，放在 --after 那一页后面，不写放在最后；那个目录里什么都不动
   take                              列出收到过、还有没定的那几份
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
@@ -335,13 +337,20 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       theirs: { type: "boolean", default: false },
       mine: { type: "boolean", default: false },
       "with-scripts": { type: "boolean", default: false },
+      after: { type: "string" },
     });
     const [file, ...what] = positionals,
       sided = values.theirs! || values.mine!,
       wrong = (why: string) => new UsageError(`${USAGE}\n${why}`);
     if (values.theirs && values.mine) throw wrong("--theirs 用对方的，--mine 留我的，只能写一个");
-    if (file !== undefined && !/\.deck$/i.test(file))
-      throw wrong("take 后面先写同事发回的文件，如 take 开店计划-小王改的.deck summary");
+    if (file !== undefined && !/\.deck$/i.test(file) && !isFolder(file))
+      throw /[\\/]/.test(file)
+        ? new DeckError(`找不到 ${file}。take 后面写同事发回的 .deck 文件，或本机另一份稿子的目录`)
+        : wrong(
+            "take 后面先写同事发回的文件，或本机另一份稿子的目录，如 take 开店计划-小王改的.deck summary",
+          );
+    if (values.after !== undefined && !what.length)
+      throw wrong("--after 要写明是哪几页，如 take 文件.deck pricing --after summary");
     if (sided && !what.length)
       throw wrong("--theirs、--mine 要写明是哪几样，如 take 文件.deck summary --mine");
     if (what.includes("all") && (sided || what.length > 1))
@@ -354,6 +363,7 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
         side: values.theirs ? "theirs" : values.mine ? "mine" : undefined,
         scripts: values["with-scripts"]!,
         by: values.by,
+        after: values.after,
       },
       print,
     );
