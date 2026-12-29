@@ -255,6 +255,17 @@ test("写到一半写不下去：原来的文件还是完整的，不留半个",
   expect(place.files()).toEqual(files);
 });
 
+test("forge 命令合并几个输入：输出写不了就停在前面，不留下合并出来的那个文件", () => {
+  const { place: make } = NAMED["forge 命令"]!,
+    place = make(),
+    merged = join(place.dir, "merged.forge"),
+    to = (out: string) => place.run([HTML, "forge", "in.forge", "b.forge", "-o", out]);
+  writeFileSync(join(place.dir, "b.forge"), readFileSync(join(place.dir, "in.forge")));
+  mkdirSync(join(place.desk, "folder.pptx"));
+  expect([to(join(place.desk, "folder.pptx")).code, existsSync(merged)]).toEqual([1, false]);
+  expect([to(join(place.desk, "x.pptx")).code, existsSync(merged)]).toEqual([0, true]);
+});
+
 describe.each(Object.entries(OWN))("%s，没写输出文件", (_, made) => {
   const { file, browser } = made;
 
