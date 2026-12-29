@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { ArchiveError, KEPT_AT_BUILD, whyUnavailable } from "../deck/archive.ts";
 import { inAssets } from "../deck/assets.ts";
@@ -9,6 +9,7 @@ import { outputName, versionName, type Version, type View } from "../deck/config
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { pageName } from "../deck/names.ts";
+import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
@@ -637,10 +638,10 @@ async function put(
   say: (line: string) => void,
   ready?: Ready,
 ): Promise<Info> {
-  const [out, info] = await assemble(deck, view, undefined, ready),
-    tmp = join(deck.home, `.${name}.${process.pid}.tmp`);
-  writeFileSync(tmp, out);
-  renameSync(tmp, join(deck.home, name));
+  const file = outputOf(undefined, join(deck.home, name));
+  checkOutput(file);
+  const [out, info] = await assemble(deck, view, undefined, ready);
+  writeOutput(file, out);
   report(deck, name, out, info, say);
   return info;
 }
