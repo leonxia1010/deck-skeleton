@@ -1018,7 +1018,7 @@ const COMMANDS = {
   },
   "receive-open": {
     name: ["收稿", "Take in changes"],
-    tip: "收同事发回来的 .deck 文件，先看再定要不要",
+    tip: "收别人发来的 .deck 文件：同事改过的稿子、对方写的批注、别的稿子里的页",
     icon: "down",
     scope: "edit",
     run: () => askReceived(),
@@ -1391,11 +1391,12 @@ export function tipOf(id: CommandId): string {
   return tip ?? name[0] + (key && `（${key}）`);
 }
 export function menuItem(id: CommandId, more: Partial<Choice> = {}): Choice {
-  const { name, on } = commandOf(id);
+  const { name, on, tip } = commandOf(id);
   return {
     id,
     label: name[0],
     key: drawnKey(id),
+    tip,
     off: idle(id),
     on: on?.() ?? false,
     run: at => perform(id, { at }),

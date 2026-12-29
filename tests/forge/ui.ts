@@ -154,7 +154,7 @@ const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
 const looked = (id: ButtonId, see: string) =>
   `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
 const menuItem = (menu: ButtonId, label: string) =>
-  `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
+  `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.querySelector('.fe-ml')?.textContent ?? b.title) === ${js(label)}))`;
 const CHOICE = `b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : '')`;
 const dialogItem = (label: string) =>
   `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;

@@ -73,7 +73,7 @@ test("收进来以后说的每一句都有英文；稿子名、人名、版本�
           langs: "英文、fr ",
           lang: "中文",
           parts: "版式「a」、样式「b」",
-          spots: recorded(spots, { names: "2、5" }),
+          spots: recorded(spots, { names: "2、5", one: 3 }),
         }),
       ),
     ),
@@ -91,10 +91,22 @@ test("收进来以后说的每一句都有英文；稿子名、人名、版本�
   ]).toEqual([
     "Took slide 3 of “华东的，方案”, now slide 6, with the layout “Model”, the style “强调”",
     "Comments from 王总: 5, on slides 2, 5 and deleted slides",
-    "English, fr is copied from Chinese, not translated yet",
+    "English, fr: copied from Chinese, not translated yet",
     "Marked only for partner, a version this deck does not have, so no version shows them: 2",
-    "Took slide 3 of “华东。方案”, now slide 6. English is copied from Chinese, not translated yet. Parts of the layout that stay with the other template: 2",
+    "Took slide 3 of “华东。方案”, now slide 6. English: copied from Chinese, not translated yet. Parts of the layout that stay with the other template: 2",
     "没见过的一句",
+  ]);
+});
+
+test("批注只在一页上：英文写 slide，不写 slides", () => {
+  expect([
+    toldInEnglish("收到王总的 2 条批注，在第 2 页"),
+    toldInEnglish("收到王总的 2 条批注，在第 12 页和删掉的页"),
+    toldInEnglish("收到王总的 2 条批注，在第 2、12 页"),
+  ]).toEqual([
+    "Comments from 王总: 2, on slide 2",
+    "Comments from 王总: 2, on slide 12 and deleted slides",
+    "Comments from 王总: 2, on slides 2, 12",
   ]);
 });
 

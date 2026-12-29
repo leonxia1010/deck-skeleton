@@ -182,7 +182,9 @@ export const PLACES = {
   variant: ["{name} 的方案 {n}", "{name}, variant {n}"],
 } as const satisfies Table;
 export const SPOTS = {
+  oneAndGone: ["第 {one} 页和删掉的页", "slide {one} and deleted slides"],
   both: ["第 {names} 页和删掉的页", "slides {names} and deleted slides"],
+  one: ["第 {one} 页", "slide {one}"],
   pages: ["第 {names} 页", "slides {names}"],
   gone: ["删掉的页", "deleted slides"],
 } as const satisfies Table;
@@ -199,7 +201,7 @@ export const TOLD = {
     "拿了《{deck}》的第 {n} 页，放在第 {page} 页",
     "Took slide {n} of “{deck}”, now slide {page}",
   ],
-  copied: ["{langs}是照{lang}抄的，还没翻", "{langs} is copied from {lang}, not translated yet"],
+  copied: ["{langs}是照{lang}抄的，还没翻", "{langs}: copied from {lang}, not translated yet"],
   left: [
     "版式里有 {n} 样是那份模板的原件，带不过来",
     "Parts of the layout that stay with the other template: {n}",
@@ -335,6 +337,7 @@ function english(
     if (Object.hasOwn(ONE_OF, hole)) return ONE_OF[hole]![said] ?? null;
     if (hole === "readers") return each(said, name => called(readers, name));
     if (hole === "names") return each(said, name => name);
+    if (hole === "one") return /^\d+$/.test(said) ? said : null;
     if (hole === "title") return called(TITLED, said);
     if (hole === "who") return called(names({ SOMEONE }), said);
     if (hole === "part") return english(PARTED, said);

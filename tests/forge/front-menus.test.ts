@@ -11,7 +11,7 @@ const menuShown = (): Promise<boolean> =>
   hands.run(`document.querySelector('#fe-pop').classList.contains('open')`);
 const chosenRow = (): Promise<string | null> =>
   hands.run(
-    `(() => { const n = document.activeElement; return n.closest('#fe-pop, #fe-sub') ? n.title || n.querySelector('.fe-ml').textContent : null; })()`,
+    `(() => { const n = document.activeElement; return n.closest('#fe-pop, #fe-sub') ? n.querySelector('.fe-ml')?.textContent ?? n.title : null; })()`,
   );
 const colours = (id: string): Promise<string[]> =>
   hands.run(

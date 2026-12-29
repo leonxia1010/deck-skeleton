@@ -106,7 +106,7 @@ export const lookReceived = (id: string) =>
   void window.open(`api/received/view?id=${id}`, "_blank");
 
 type Compared = Against & { readonly pick: (row: Row) => void };
-function dealing({ id }: Standing, place: Place) {
+function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = () => {}) {
   const leave = (item: string | null, said: string): void => {
     place.item = item;
     keepHeld();
@@ -141,9 +141,9 @@ function dealing({ id }: Standing, place: Place) {
       unsaid("没撤掉，本地服务停了"),
     );
     hold(false);
-    if (code === 200)
-      return leave(isPage(row) ? row.item : null, t("撤掉了 1 处", "Undid 1 change"));
-    say(code === 409 ? `先撤掉后面的改动：${body.error}` : body.error);
+    if (code !== 200) return say(code === 409 ? `先撤掉后面的改动：${body.error}` : body.error);
+    undone(row);
+    leave(isPage(row) ? row.item : null, t("撤掉了 1 处", "Undid 1 change"));
   };
   const settledActs = (row: Row, said: string): HTMLElement[] => {
     const back = barButton(t("撤掉", "Undo"), () => void undo(row));
@@ -329,9 +329,12 @@ const wholeOther = (id: string): Way => [
 
 function another(now: Standing, place: Place): Compared {
   const { id, by, title, rows } = now,
-    { leave, asking, undo, settledActs } = dealing(now, place),
     seat = () => host.current().name ?? "",
-    on = (row: Row) => row.page === seat();
+    on = (row: Row) => row.page === seat(),
+    { leave, asking, undo, settledActs } = dealing(now, place, row => {
+      const before = host.pages()[host.pages().indexOf(seat()) - 1];
+      if (on(row) && before !== undefined) showPage(before);
+    });
   const here = (): Row | undefined =>
     rows.find(row => row.item === place.item && (isOpen(row) || on(row))) ??
     rows.find(row => !isOpen(row) && on(row));

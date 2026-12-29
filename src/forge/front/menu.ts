@@ -8,6 +8,7 @@ export type Choice = {
   readonly id?: CommandId | undefined;
   readonly icon?: IconName;
   readonly key?: string;
+  readonly tip?: string | undefined;
   readonly swatch?: string;
   readonly font?: string;
   readonly ticked?: boolean;
@@ -163,6 +164,10 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
     tail.append(icon("next"));
   }
   row.append(label, tail);
+  if (item.tip && !item.sub) {
+    row.title = item.tip;
+    row.ariaLabel = item.label;
+  }
   if (item.id) row.dataset.cmd = item.id;
   row.type = "button";
   row.disabled = !!item.off;

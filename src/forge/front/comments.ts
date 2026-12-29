@@ -8,7 +8,7 @@ import { el, t } from "./dom.js";
 import { canAsk, handOver, stuckNow, turnOf, waiters } from "./handoff.ts";
 import * as host from "./host.ts";
 import { watch } from "./live.js";
-import { explain, MV_NO, say } from "./notice.ts";
+import { MV_NO, say, tellUnkept } from "./notice.ts";
 import {
   chosen,
   type Said,
@@ -353,8 +353,11 @@ export function mount(): void {
   document.addEventListener("deck:comments", () => {
     if (host.deck.review || warned === unkept) return;
     warned = unkept;
-    if (unkept) explain(lostHere(), [t("复制全部批注", "Copy all comments"), copyComments]);
-    else explain(null);
+    tellUnkept(
+      unkept
+        ? { text: lostHere(), way: [t("复制全部批注", "Copy all comments"), copyComments] }
+        : null,
+    );
   });
   setInterval(() => {
     const { left, top, width } = host.current().el.getBoundingClientRect(),

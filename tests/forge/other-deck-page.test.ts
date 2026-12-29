@@ -127,6 +127,10 @@ describe.skipIf(!hasChrome())("别的稿子的页，在页面上看了再拿（�
         await presses("撤掉");
         await says("撤掉了 1 处");
         await shows(BAR, "2 页", "[那份的] 我的", "拿这一页");
+        expect(await on(), "撤掉以后回到拿之前停的那一页，再拿还放在原处").toBe("stores");
+        expect(await tab.run(`document.querySelector('#fe-banner .fe-main').title`)).toBe(
+          "放在第 3 页后面，能撤",
+        );
         expect(li.sources()).toEqual(before);
       }),
     90_000,
@@ -393,7 +397,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await tab.press("Escape");
         await presses("Take this slide");
         await says(
-          `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English is copied from Chinese, not translated yet`,
+          `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English: copied from Chinese, not translated yet`,
           "History",
         );
         await shows(EN, "1 slide", "Theirs [Mine]", "Taken", "Undo");

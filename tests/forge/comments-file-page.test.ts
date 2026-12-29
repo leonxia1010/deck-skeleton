@@ -71,7 +71,7 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
         })
       : null;
 
-  test("菜单里导出：和「导出网页」同一个面板；带讲稿时说对方看得到讲稿；出来的文件写着是谁导出的", () =>
+  test("菜单里导出：和「导出网页」同一个面板，版本默认是对外的，能换；带讲稿时说对方看得到讲稿；出来的文件写着是谁导出的", () =>
     site(async ({ li }) => {
       await tab.run(`document.querySelector('#fe [data-cmd=menu-export]').click()`);
       expect((await tab.ui.menuWords()).map(row => row.replace(/ [⌘⇧].*$/, ""))).toEqual([
@@ -85,19 +85,36 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
         "打印，或存成 PDF",
       ]);
       await tab.run(`document.querySelector('#fe [data-cmd=menu-export]').click()`);
-      await tab.run(`window.DECK.setVersion('external')`);
-      expect(await dialog()).toEqual({
+      const versions = () =>
+        tab.run(
+          `(menu => menu && [menu.value, [...menu.options].map(one => one.textContent)])(document.querySelector('#fe-modal.open .fe-fact select'))`,
+        );
+      expect(await tab.run(`window.DECK.version()`), "页面上看着的是对内版").toBe("internal");
+      expect(await dialog()).toMatchObject({
         title: "导出能写批注的网页",
-        facts: ["版本对外", "语言中文、EN"],
         notes: true,
         said: [],
         go: "导出",
       });
+      expect(await versions()).toEqual(["external", ["对内", "对外"]]);
       const HOW = "发给对方，用浏览器打开就能写批注。发回来的文件，在「⋯」里点「收稿」收";
       expect(await exports()).toEqual([FILE, HOW, "在访达里显示"]);
       const { review } = builtConfig(readFileSync(join(li.dir, FILE), "utf8"));
       expect(review.by).toBe("小李");
       expect(refs(li.dir)).toContain(GIVEN + review.base);
+
+      await dialog();
+      await tab.run(
+        `(menu => { menu.value = "internal"; menu.dispatchEvent(new Event("change")); })(document.querySelector('#fe-modal.open .fe-fact select'))`,
+      );
+      expect(await tab.ui.exportDialog()).toMatchObject({ notes: false, said: [] });
+      const ours = `${TITLE}-internal-写批注.html`;
+      expect(await exports()).toEqual([
+        ours,
+        HOW,
+        `${ours} 里带着讲稿，对方按 N 就能看到。不想让对方看讲稿，就用不带讲稿的。这一份带着只给对内看的内容，不要发给客户`,
+        "在访达里显示",
+      ]);
 
       await tab.retype("summary", "title", "还没保存的");
       await dialog();
@@ -275,7 +292,7 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
       `(at => { at.value = ${js(text)}; at.dispatchEvent(new Event("input")); at.parentElement.querySelector(".fe-send").click(); })(document.querySelector('#rv .fe-whole'))`,
     );
 
-  test("没开本地服务的稿子，浏览器不让存批注：条上和留言里都写着存不下，能一下全复制出来；存得下的不说", () => {
+  test("没开本地服务的稿子，浏览器不让存批注：条上和留言里都写着存不下，能一下全复制出来；存得下了，条上回到原来那一句", () => {
     const li = new Desk(deck(), "小李"),
       { out } = li.does("build"),
       html = readFileSync(join(li.dir, /已拼好 (\S+)：/.exec(out)![1]!), "utf8");
@@ -302,9 +319,12 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
           tab.run(
             `document.querySelector('#fe-banner.open')?.textContent ?? ""`,
           ) as Promise<string>;
-        expect(`${await notice()}${await panel()}`).not.toContain("存不下");
+        const started = await notice(),
+          full = `Storage.prototype.setItem = () => { throw new DOMException('no room', 'QuotaExceededError'); }`;
+        expect(started).toContain("没开本地服务");
+        expect(`${started}${await panel()}`).not.toContain("存不下");
         await tab.run(
-          `Storage.prototype.setItem = () => { throw new DOMException('no room', 'QuotaExceededError'); }, Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } })`,
+          `window.keeps = Storage.prototype.setItem, ${full}, Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } })`,
         );
         await writes("存不下的一条");
         await until("说了存不下", async () => (await notice()).startsWith(LOST));
@@ -318,6 +338,13 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
           tab.run(`["存不下的一条", "第二条"].every(text => (window.copied ?? "").includes(text))`),
         );
         expect(await notice(), "还存不下，就一直写着").toStartWith(LOST);
+        await tab.run(`Storage.prototype.setItem = window.keeps`);
+        await writes("又存得下了");
+        await until("存得下了，条上回到原来那一句", async () => (await notice()) === started);
+        expect(await panel()).not.toContain(LOST);
+        await tab.run(full);
+        await writes("又存不下了");
+        await until("又说存不下", async () => (await notice()).startsWith(LOST));
         await tab.speak("en");
         expect(await panel()).toContain("This browser cannot keep your comments");
         await opens();
