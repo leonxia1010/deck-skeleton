@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { builtConfig, CLI, commandFor, Deck, newDeck, REPO, spawn, tempDir, upgrade, ZH, EN } from "./harness.ts";
+import { FORGE_CLI } from "./roundtrip.ts";
 
 const SKILL_SKELETON = join(REPO, "skill", "skeleton");
 const SKILL_VERSION = existsSync(join(REPO, "skill", "VERSION")) ? readFileSync(join(REPO, "skill", "VERSION"), "utf8").trim() : "dev";
@@ -80,6 +81,77 @@ describe("新建", () => {
   });
 });
 
+describe("新建之前先问 git 能不能提交", () => {
+  const NOT_SET = { GIT_AUTHOR_NAME: undefined, GIT_AUTHOR_EMAIL: undefined, GIT_COMMITTER_NAME: undefined, GIT_COMMITTER_EMAIL: undefined, EMAIL: undefined };
+  const NO_GUESSING = "[user]\n\tuseConfigOnly = true\n";
+  const EDITIONS = [["HTML 版", CLI], ["forge 版", FORGE_CLI]] as const;
+
+  function gitKnowing(config: string, more: Record<string, string> = {}) {
+    const work = tempDir(), home = join(work, "home"), file = join(work, "gitconfig");
+    mkdirSync(home);
+    writeFileSync(file, config);
+    const env = { ...process.env, ...NOT_SET, HOME: home, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: file, TMPDIR: work, CHROME: "/usr/bin/false", ...more };
+    return { work, env };
+  }
+
+  function expectToldHow(done: { code: number; err: string }): void {
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("git 还不知道你的名字和邮箱");
+    expect(done.err).toContain('git config --global user.name "名字"');
+    expect(done.err).toContain('git config --global user.email "邮箱"');
+  }
+
+  for (const [edition, cli] of EDITIONS) {
+    test(`${edition}：git 没有名字和邮箱，说清要跑哪两条命令，什么都不建`, () => {
+      const { work, env } = gitKnowing(NO_GUESSING);
+      const done = spawn(commandFor(cli, "new", [join(work, "还没有的目录", "稿子")]), work, env);
+      expectToldHow(done);
+      expect(done.out).toBe("");
+      expect(existsSync(join(work, "还没有的目录"))).toBe(false);
+    });
+
+    test(`${edition}：git 没有名字和邮箱，本来就在的空目录还是空的`, () => {
+      const { work, env } = gitKnowing(NO_GUESSING), dir = join(work, "空目录");
+      mkdirSync(dir);
+      expectToldHow(spawn(commandFor(cli, "new", [dir]), work, env));
+      expect(readdirSync(dir)).toEqual([]);
+    });
+
+    test(`${edition}：只说了作者是谁、没说提交的人是谁，一样说清要跑哪两条命令，什么都不建`, () => {
+      const { work, env } = gitKnowing(NO_GUESSING, { GIT_AUTHOR_NAME: "小王", GIT_AUTHOR_EMAIL: "wang@localhost" });
+      expectToldHow(spawn(commandFor(cli, "new", [join(work, "稿子")]), work, env));
+      expect(existsSync(join(work, "稿子"))).toBe(false);
+    });
+
+    test(`${edition}：名字和邮箱只写在环境变量里，照样建`, () => {
+      const { work, env } = gitKnowing(NO_GUESSING, { GIT_AUTHOR_NAME: "小王", GIT_AUTHOR_EMAIL: "wang@localhost", GIT_COMMITTER_NAME: "小李", GIT_COMMITTER_EMAIL: "li@localhost" });
+      const dir = join(work, "稿子");
+      expect(spawn(commandFor(cli, "new", [dir]), work, env).code).toBe(0);
+      expect(git(dir, "log", "--format=%an %ae %cn %ce")).toBe("小王 wang@localhost 小李 li@localhost\n");
+    });
+
+    test(`${edition}：名字和邮箱只对稿子所在的目录设过，照样建`, () => {
+      const { work, env } = gitKnowing("");
+      writeFileSync(join(work, "这里用的"), "[user]\n\tname = 小王\n\temail = wang@localhost\n");
+      writeFileSync(join(work, "gitconfig"), `${NO_GUESSING}[includeIf "gitdir:${work}/公司/"]\n\tpath = ${work}/这里用的\n`);
+      const dir = join(work, "公司", "稿子");
+      expect(spawn(commandFor(cli, "new", [dir]), work, env).code).toBe(0);
+      expect(git(dir, "log", "--format=%an %ae")).toBe("小王 wang@localhost\n");
+    });
+  }
+
+  test("forge 版 new --from：git 没有名字和邮箱，说清要跑哪两条命令，什么都不建", () => {
+    const { work, env } = gitKnowing(NO_GUESSING), source = join(work, "原稿.pptx"), first = join(work, "原来的稿子");
+    const known = { ...env, GIT_AUTHOR_NAME: "小王", GIT_AUTHOR_EMAIL: "wang@localhost", GIT_COMMITTER_NAME: "小王", GIT_COMMITTER_EMAIL: "wang@localhost" };
+    expect(spawn(commandFor(FORGE_CLI, "new", [first, "--langs", "zh"]), work, known).code).toBe(0);
+    expect(spawn(commandFor(FORGE_CLI, "pptx", ["-o", source, first]), work, known).code).toBe(0);
+    const done = spawn(commandFor(FORGE_CLI, "new", [join(work, "搬来的稿子"), "--from", source]), work, env);
+    expectToldHow(done);
+    expect(done.out).toBe("");
+    expect(existsSync(join(work, "搬来的稿子"))).toBe(false);
+  });
+});
+
 describe("升级", () => {
   function oldDeck(): Deck {
     const deck = newDeck();
@@ -110,6 +182,20 @@ describe("升级", () => {
     expect(done.code).not.toBe(0);
     expect(done.err).toContain(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck.dir}`);
     expect(deck.has("skeleton/old.py")).toBe(true);
+  });
+
+  test("forge 版的稿子，不升级，说清该用哪个技能，一个字节都不动", () => {
+    const work = tempDir(), dir = join(work, "稿子");
+    expect(spawn(commandFor(FORGE_CLI, "new", [dir]), work, { ...process.env, TMPDIR: work }).code).toBe(0);
+    const bytes = () => filesIn(dir).filter(rel => !rel.startsWith(".git/")).map(rel => [rel, readFileSync(join(dir, rel)).toString("base64")]);
+    const before = bytes();
+    const done = upgrade(dir, { ...process.env, TMPDIR: work });
+    expect(done.code).toBe(1);
+    expect(done.err.trim().split("\n")).toHaveLength(1);
+    expect(done.err).toContain("这是 forge 版的稿子");
+    expect(done.err).toContain("deck-forge 技能");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    expect(bytes()).toEqual(before);
   });
 
   test("稿子目录不是 git 仓库，不升级", async () => {
