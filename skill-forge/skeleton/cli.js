@@ -42173,10 +42173,16 @@ var named6 = ({ root, raw, pages, config }) => [
   ])
 ];
 function lend(root, deck) {
-  const fonts = deck.config.fonts.map(({ file }) => file), lent = [];
+  const fonts = deck.config.fonts.map(({ file }) => file), isFile = (path) => existsSync25(path) && statSync13(path).isFile(), lent = [];
   for (const path of new Set([...fonts, ...named6(deck)])) {
+    const outside = expandUser2(path);
+    if (isAbsolute5(outside)) {
+      if (isFile(outside))
+        lent.push(path);
+      continue;
+    }
     const [there, here] = [resolve8(deck.root, path), resolve8(root, path)];
-    if (isAbsolute5(path) || existsSync25(there) || !existsSync25(here) || !statSync13(here).isFile())
+    if (existsSync25(there) || !isFile(here))
       continue;
     if (!fonts.includes(path) && !keptApart(root, path))
       continue;
