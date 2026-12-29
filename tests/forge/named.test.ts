@@ -413,6 +413,8 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
           "只能在开着这个服务的那台电脑上改。这里能看、能提意见",
         ]);
         expect(git(deck.dir, "for-each-ref", "refs/deck-named/")).toBe("");
+        git(deck.dir, "update-ref", hex(FIRST), LINE);
+        expect((await deck.call("GET", "/api/mtime")).body.names).toBe("");
       },
       ownRepo,
       "192.168.1.20",
