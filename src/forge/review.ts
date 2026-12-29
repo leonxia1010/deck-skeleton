@@ -17,7 +17,7 @@ import { repliesNow } from "./asks.ts";
 import { type Deck, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
-import { isOld, joined, type ReviewGiven, reviewMd, type ReviewState } from "./threads.ts";
+import { isOld, joined, type ReviewGiven, reviewMd, type ReviewState, shed } from "./threads.ts";
 
 const COMMENTS = "review/comments.json",
   REVIEW = "review/review.md";
@@ -104,8 +104,8 @@ export function gather(root: string, coming: Coming): Gathered {
   const { theirs, known, by, nameOf, only } = coming,
     his = stateIn(theirs),
     before = known.map(stateIn),
-    join = (mine: ReviewState) => joined(mine, his, before, by, nameOf, only),
-    { state: _, ...brings } = join({});
+    join = (mine: ReviewState, from: ReviewState) => joined(mine, from, before, by, nameOf, only),
+    { state: _, ...brings } = join({}, his);
   if (!brings.added) return { came: brings, back: () => true };
   keepIn(root, REVIEW_FILES);
   const { deck, ...facts } = factsOf(root),
@@ -118,7 +118,7 @@ export function gather(root: string, coming: Coming): Gathered {
       return { at, was: bytesAt(at) };
     });
   const mine = stateIn(plain(reviewFile(root, "comments.json"))),
-    { state, ...came } = join(mine);
+    { state, ...came } = join(mine, shed(his, replies));
   if (!came.added) return { came, back: () => true };
   if (isOld(mine))
     throw new DeckError(

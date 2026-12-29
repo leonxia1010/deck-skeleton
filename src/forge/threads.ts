@@ -85,16 +85,19 @@ const timeOf = (said: Json) =>
   raw.fits(said) && typeof said.ts === "string" && said.ts ? said.ts : LAST;
 const inTime = (a: Json, b: Json) => (timeOf(a) < timeOf(b) ? -1 : timeOf(a) > timeOf(b) ? 1 : 0);
 
-function withReplies(thread: Json, replies: Replies): Json {
-  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
-  const said = listIn(replies[thread.id])
+const aiSaid = (replies: Replies, id: string): Json[] =>
+  listIn(replies[id])
     .filter(raw.fits)
     .map(({ ts, text }) => ({ by: BY_AI, ts: ts ?? "", text: String(text ?? "") }));
+
+function withReplies(thread: Json, replies: Replies): Json {
+  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
+  const said = aiSaid(replies, thread.id);
   return said.length ? { ...thread, msgs: [...listIn(thread.msgs), ...said].sort(inTime) } : thread;
 }
 
-export function carried(state: ReviewState, replies: Replies): ReviewState {
-  const told = (threads: Json[]) => threads.map(thread => withReplies(thread, replies));
+function through(state: ReviewState, each: (thread: Json) => Json): ReviewState {
+  const told = (threads: Json[]) => threads.map(each);
   return {
     ...state,
     ...(Array.isArray(state.all) && { all: told(state.all) }),
@@ -108,6 +111,9 @@ export function carried(state: ReviewState, replies: Replies): ReviewState {
     }),
   };
 }
+
+export const carried = (state: ReviewState, replies: Replies): ReviewState =>
+  through(state, thread => withReplies(thread, replies));
 
 export function arrived(state: ReviewState): { state: ReviewState; torn: boolean } {
   const noted = (threads: Json[]) =>
@@ -153,6 +159,28 @@ const cleaned = (node: Json, key = ""): Json =>
 const wordsOf = (message: Json | undefined) =>
   raw.fits(message) ? JSON.stringify([message.ts, message.by, message.text]) : "";
 const opening = (thread: Raw) => wordsOf(cleaned(listIn(thread.msgs)[0] ?? null));
+
+function withoutReplies(thread: Json, replies: Replies): Json {
+  if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
+  const mine = new Set(aiSaid(replies, thread.id).map(one => wordsOf(cleaned(one))));
+  return mine.size
+    ? {
+        ...thread,
+        msgs: listIn(thread.msgs).filter((one, k) => !k || !mine.has(wordsOf(cleaned(one)))),
+      }
+    : thread;
+}
+
+export const shed = (state: ReviewState, replies: Replies): ReviewState =>
+  through(state, thread => withoutReplies(thread, replies));
+
+export const onPages = (state: Json, keeps: (page: string) => boolean): Json =>
+  raw.fits(state) && raw.fits(state.pages)
+    ? {
+        ...state,
+        pages: Object.fromEntries(Object.entries(state.pages).filter(([name]) => keeps(name))),
+      }
+    : state;
 
 function idFrom(id: string, first: string): string {
   let sum = 0x811c9dc5;
