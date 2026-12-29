@@ -105,6 +105,28 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       ((await tab.ui.shownToast().catch(midReload)) || "").includes(text),
     );
   const picks = () => tab.run(`document.querySelector('#rv .fe-only').click()`);
+  const mouse = async (node: string) => {
+    const [x, y] = (await tab.run(
+      `(({ left, top, width, height }) => [left + width / 2, top + height / 2])((${node}).getBoundingClientRect())`,
+    )) as [number, number];
+    for (const type of ["mousePressed", "mouseReleased"])
+      await chrome.call(
+        "Input.dispatchMouseEvent",
+        { type, x, y, button: "left", clickCount: 1 },
+        tab["session"],
+      );
+  };
+  const only = () =>
+    tab.run(
+      `(n => [!n.hidden, n.getAttribute('aria-pressed') === 'true'])(document.querySelector('#rv .fe-only'))`,
+    );
+  const fields = () =>
+    tab.run(`document.querySelectorAll('#rv .fe-changes input').length`) as Promise<number>;
+  const wording = () =>
+    tab.run(
+      `[...document.querySelector('#rv').parentNode.querySelectorAll('*')].flatMap(n => [...[...n.childNodes].filter(c => c.nodeType === 3).map(c => c.data), n.placeholder, n.title, n.getAttribute('aria-label')]).filter(Boolean)`,
+    ) as Promise<string[]>;
+  const chinese = async () => (await wording()).filter(text => /\p{Script=Han}/u.test(text));
   const listed = async (desk: Desk): Promise<{ id: string; name?: string; kept_at: string }[]> =>
     (await (await fetch(`${desk.url}api/archives`)).json()).timeline;
   const named = async (desk: Desk) => (await listed(desk)).map(k => k.name ?? "");
@@ -141,15 +163,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await enter();
       await says("有 1 处没保存，先保存或放弃");
       expect([await typed(), await named(desk)]).toEqual([FIRST, [""]]);
-      const way = (await tab.run(
-        `(({ left, top, width, height }) => [left + width / 2, top + height / 2])(document.querySelector('#toast .fe-way').getBoundingClientRect())`,
-      )) as [number, number];
-      for (const type of ["mousePressed", "mouseReleased"])
-        await chrome.call(
-          "Input.dispatchMouseEvent",
-          { type, x: way[0], y: way[1], button: "left", clickCount: 1 },
-          tab["session"],
-        );
+      await mouse(`document.querySelector('#toast .fe-way')`);
       await tab.saved();
       expect(await typed()).toBe(FIRST);
       await enter();
@@ -293,12 +307,63 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect((await names()).length).toBeGreaterThan(1);
     }, older));
 
+  test("刚起的名还没记完，又在另一份上写起来：记完了，正在写的框还开着，没有替他记下", () =>
+    withDeck(async desk => {
+      const open = desk.shut("/api/archive/name");
+      await click(0, "起名");
+      await insert("终稿");
+      await enter();
+      await click(-1, "起名");
+      await insert("一半");
+      open();
+      await says("记下了：「终稿」");
+      await Bun.sleep(400);
+      expect(await tab.run(`document.activeElement.value`)).toBe("一半");
+      expect((await named(desk)).filter(Boolean)).toEqual(["终稿"]);
+    }, older));
+
+  test("换语言：改动历史里的字全都跟着换，来回都跟，面板不用关；没写完的名字还在", () =>
+    withDeck(async desk => {
+      const mine = "#rv .fe-who input";
+      await desk.post("archive/name", { id: (await listed(desk)).at(-1)!.id, name: "Final" });
+      await tab.go("sales");
+      await until("名字在列表里", async () => (await names()).at(-1) === "Final");
+      const before = await wording();
+      expect(before).toEqual(
+        expect.arrayContaining([
+          "你的名字",
+          "写在改动和批注里",
+          "记在这台电脑的浏览器里",
+          "给现在的样子起个名字",
+          "只看起了名的",
+          "起名",
+          "给这一份起个名字",
+        ]),
+      );
+      await tab.run(`(n => (n.focus(), n.select()))(document.querySelector(${js(mine)}))`);
+      await insert("Zoe");
+      await tab.ui.command("language", "EN");
+      await until("标题换了", async () => (await wording()).includes("History"));
+      expect(await chinese()).toEqual([]);
+      expect(await tab.run(`document.querySelector(${js(mine)}).value`)).toBe("Zoe");
+      await tab.ui.command("language", "中文");
+      await until("标题换回来了", async () => (await wording()).includes("改动历史"));
+      expect(await wording()).toEqual(before);
+      await tab.run(`localStorage.removeItem('deck-editor-name')`);
+    }, older));
+
+  test("改名的框开着时换语言：写的记下了，那一行的字也都换了", () =>
+    withDeck(async desk => {
+      await click(-1, "起名");
+      await insert("Final");
+      await tab.ui.command("language", "EN");
+      await until("记下了", async () => (await names()).at(-1) === "Final");
+      expect([await fields(), await chinese()]).toEqual([0, []]);
+      expect((await named(desk)).at(-1)).toBe("Final");
+    }, older));
+
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
     withDeck(async desk => {
-      const only = () =>
-        tab.run(
-          `(n => [!n.hidden, n.getAttribute('aria-pressed') === 'true'])(document.querySelector('#rv .fe-only'))`,
-        );
       await desk.post("edit", {
         file: "pages/02-summary.forge",
         rev: (await (await fetch(`${desk.url}api/edit`)).json()).revs["pages/02-summary.forge"],
