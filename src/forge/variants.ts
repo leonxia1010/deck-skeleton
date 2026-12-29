@@ -134,6 +134,19 @@ export const pageless = ({ root, pages }: Pick<Deck, "root" | "pages">): string[
       : [`${file} 是「${page}」这一页的方案，这一页已经不在了。不要了就删掉这个文件`];
   });
 
+export const unclearUse = ({ root, pages }: Pick<Deck, "root" | "pages">): string[] =>
+  recordFiles(root).flatMap(file => {
+    const page = asideOf(file)!;
+    if (!pages.some(p => p.name === page)) return [];
+    try {
+      usesNow(root)(page);
+      return [];
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return [e.message];
+    }
+  });
+
 export const asideOf = (path: string): string | undefined =>
   variantIn(path)?.page ?? RECORD.exec(path)?.[1];
 

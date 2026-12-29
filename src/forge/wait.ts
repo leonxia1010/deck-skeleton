@@ -198,6 +198,8 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
   sweep(root);
   beat(root, me);
   console.log(`${by} 在等网页上的话。来了就打印在这里，这条命令也就结束了`);
+  let stuck = "",
+    told = "";
   for (let last = Date.now(); ; await Bun.sleep(POLL_MS)) {
     if (gone(program)) {
       console.log("开着这条命令的程序已经退了，不等了");
@@ -217,8 +219,13 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
       console.log(brief);
       return;
     } catch (e) {
-      if (!(e instanceof BrokenFile || (e instanceof Error && "code" in e && e.code === "ENOENT")))
-        throw e;
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") continue;
+      if (!(e instanceof BrokenFile)) throw e;
+      if (e.message === stuck && told !== stuck) {
+        console.log(`有一句话在等，先把这个文件改好才接得了：${e.message}`);
+        told = stuck;
+      }
+      stuck = e.message;
     }
   }
 }
