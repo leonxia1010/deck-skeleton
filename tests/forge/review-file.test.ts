@@ -155,7 +155,7 @@ function secretive(dir: string): void {
     put(dir, file, `${JSON.stringify({ ...more, zh: side(words), en: side(words) }, null, 2)}\n`);
   page(`pages/06-${LEAKS.页名}.forge`, { ...only, section: LEAKS.节名 }, LEAKS.页);
   page(`pages/07-${LEAKS.隐藏的页名}.forge`, { hidden: true }, LEAKS.隐藏的页);
-  page("pages/03-stores~2.forge", {}, LEAKS.另一个方案);
+  page("pages/stores~2.forge", {}, LEAKS.另一个方案);
   rewrite(dir, DECK, raw => {
     for (const lang of ["zh", "en"])
       raw.master[lang].push(box("m-ours", LEAKS.母版上的块, { ...only, bbox: [60, 10, 200, 20] }));
@@ -286,7 +286,7 @@ describe("导出能写批注的网页", () => {
       { out } = li.does("build", "--review", "--by", "小李"),
       { base } = markIn(pageOf(li.dir));
     expect(out).toContain(`已拼好 ${FILE}：5 页 × 2 种语言`);
-    expect(out).toContain("版本：客户版，不带讲稿");
+    expect(out).toContain("版本：对外，不带讲稿");
     expect(out.trimEnd().split("\n").at(-1)).toBe(
       `把 ${FILE} 发给对方，用浏览器打开就能写批注。发回来的文件用 take 收`,
     );
@@ -329,8 +329,8 @@ describe("导出能写批注的网页", () => {
       expect([by, refs(li.dir)]).toEqual(["小李", [GIVEN + base]]);
       const before = li.kept();
       for (const [more, error] of [
-        [{ by: 3 }, "by 要写成文字：导出的人叫什么"],
-        [{ at: "f".repeat(40) }, "导出的是现在的样子，不写 at"],
+        [{ by: 3 }, "请求里的内容不对：by 要写成文字：导出的人叫什么"],
+        [{ at: "f".repeat(40) }, "请求里的内容不对：导出的是现在的样子，不写 at"],
       ] as const)
         expect(await ask("POST", "/api/export", { ...order, ...more })).toEqual({
           status: 400,
@@ -466,14 +466,14 @@ describe("把写好的批注收进来", () => {
       const first = await send();
       expect(first.status).toBe(200);
       expect(first.body).toMatchObject({
-        told: FIVE,
+        told: [FIVE],
         by: "王总",
         rows: [],
         fresh: true,
         comments: { added: 5, pages: ["next", "summary"], dropped: 0 },
       });
       const kept = other.kept();
-      expect((await send()).body).toMatchObject({ told: NOTHING_NEW, fresh: false });
+      expect((await send()).body).toMatchObject({ told: [NOTHING_NEW], fresh: false });
       expect(other.kept()).toEqual(kept);
       expect((await ask("GET", "/api/archives")).body.received).toEqual([]);
     });
