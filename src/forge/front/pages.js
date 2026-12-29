@@ -638,8 +638,9 @@ export function deletePages() {
       return isNewPage(nameIn(f));
     })
   ) {
-    askAgain().then(function () {
-      if (mustKeep) say(mustKeep);
+    void askAgain().then(function (answered) {
+      if (!answered) say("没删：本地服务停了");
+      else if (mustKeep) say(mustKeep);
       else deleteChosen();
     });
     return;

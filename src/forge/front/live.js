@@ -2,7 +2,7 @@ import { t } from "./dom.js";
 import { busyTyping } from "./comments.ts";
 import { midway, unfinished } from "./midway.ts";
 import { catchUp, swapsIn } from "./outside.ts";
-import { dirty, drawLater, drawNow, flush, rev } from "./threads.js";
+import { dirty, drawLater, drawNow, flush, rev, unsent } from "./threads.js";
 import { clearWarning, warn } from "./notice.ts";
 import * as host from "./host.ts";
 
@@ -12,8 +12,8 @@ var needReload = false,
   buildError;
 
 function reopen() {
-  (dirty ? flush() : Promise.resolve()).then(function () {
-    if (!unfinished()) location.reload();
+  void flush().then(function () {
+    if (!unsent && !unfinished()) location.reload();
   });
 }
 export function watch() {
@@ -40,11 +40,10 @@ export function watch() {
           return;
         }
         needReload = false;
-        if (j.review !== rev && !dirty) flush();
+        if (unsent || (j.review !== rev && !dirty)) void flush();
         else if (drawLater && !busyTyping()) drawNow();
         if (j.fonts !== fonts) {
-          fonts = j.fonts;
-          fetch("api/fonts")
+          return fetch("api/fonts")
             .then(function (r) {
               return r.text();
             })
@@ -54,6 +53,7 @@ export function watch() {
                 document.head.appendChild(document.createElement("style"));
               s.id = "live-fonts";
               s.textContent = css;
+              fonts = j.fonts;
             });
         }
       })

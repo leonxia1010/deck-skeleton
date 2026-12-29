@@ -9,7 +9,8 @@ export var ANCHOR = host.deck.anchor || "data-e",
 export var state = { v: 2, deck: "", pages: {}, all: [], choices: {} },
   doneIds = [],
   replies = {},
-  dirty = false;
+  dirty = false,
+  unsent = false;
 export var ai = { waiting: [], asks: [] },
   seen = {};
 try {
@@ -277,6 +278,7 @@ function sync(force) {
 }
 export function save() {
   dirty = true;
+  unsent = false;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 300);
   changed();
@@ -291,11 +293,13 @@ export function flush(force) {
       })
       .then(
         function () {
+          unsent = false;
           return "";
         },
         function (e) {
           var why = unsaved(e);
-          host.toast(why, 6000);
+          if (!unsent) host.toast(why, 6000);
+          unsent = canon(state) !== canon(base);
           return why;
         },
       ));
@@ -370,7 +374,7 @@ export function load(done) {
     })
     .catch(function () {
       try {
-        if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) flush();
+        if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) void flush();
       } catch (e) {}
       done();
     });
@@ -566,7 +570,7 @@ export function upgrade(m, root) {
 }
 export function refreshWhere() {
   if (served)
-    flush().then(function () {
+    void flush().then(function () {
       redraw();
       changed();
     });
