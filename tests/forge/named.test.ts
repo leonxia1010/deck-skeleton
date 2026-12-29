@@ -162,6 +162,25 @@ describe("给现在的样子起名", () => {
       expect(git(dir, "for-each-ref", "refs/deck-named/")).toBe("");
     }));
 
+  test("名字以 - 开头：命令用中文说怎么写，退出码是 2，不起名；照着写就记下，列名字照旧", () =>
+    use(async ({ dir }) => {
+      for (const args of [["-d"], ["-final"], ["--终稿"], ["-final", dir], ["--final=2", dir]]) {
+        const done = cli(dir, "name", ...args),
+          said = done.err.trimEnd().split("\n");
+        expect([done.code, done.out, said[0], said.at(-1)]).toEqual([
+          2,
+          "",
+          "用法：bun skeleton/cli.js <命令>",
+          "名字以 - 开头时，在前面加上 --：name -- -final",
+        ]);
+        expect(done.err).not.toMatch(/option|argument|positional/i);
+        expect(done.err).toContain("name -- <名字>");
+      }
+      expect(git(dir, "for-each-ref", "refs/deck-named/")).toBe("");
+      expect(cli(dir, "name", "--", "-final", dir).out).toStartWith("记下了：「-final」，是 ");
+      expect(cli(dir, "name", "--list", dir).out).toContain("「-final」");
+    }));
+
   test("页面文件写坏了：网页和命令都不记，说清为什么；更早的存档也没有拿到这个名字", () =>
     use(async deck => {
       writeFileSync(join(deck.dir, SUMMARY), "{");
