@@ -98,8 +98,8 @@ export function mount() {
         watching();
         bar(
           t(
-            "只有开服务的那台电脑能改，这里能看、能批注",
-            "Only the computer running the server can edit. Here you can view and comment",
+            "要改，在开服务的那台电脑上用 127.0.0.1 或 localhost 打开。这里能看、能批注",
+            "To edit, open this page as 127.0.0.1 or localhost on the computer running the server. Here you can view and comment",
           ),
         );
         return;
