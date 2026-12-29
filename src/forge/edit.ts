@@ -3280,7 +3280,7 @@ export function bookOf(texts: ReadonlyMap<string, string>, uses: Uses): Book {
   );
 }
 
-function parsed(text: string): Raw | null {
+export function parsed(text: string): Raw | null {
   try {
     return parseRaw(text, "");
   } catch (e) {
