@@ -5,8 +5,7 @@ import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
 import { rewrite } from "./service.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"),
-  NEXT = "pages/05-next.forge",
-  NODE_FS = 'import { writeFileSync } from "node:fs" with { type: "macro" };';
+  NEXT = "pages/05-next.forge";
 
 afterAll(cleanUp);
 
