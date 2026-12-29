@@ -58,13 +58,16 @@ const built = (li: Desk): string => {
 };
 
 describe("别的稿子的页，照这一份的样子进来", () => {
-  test("版式的名字我有：画我的，我的 deck.forge 一个字节都不动", () => {
+  test("版式的名字我有：画我的，他那个版式才用的样式也不来，我的 deck.forge 一个字节都不动", () => {
     const { li, zhang } = pair({ layout: "内页" }, dir =>
       rewrite(dir, "deck.forge", raw => {
         raw.layouts = { 内页: layer(bar("my-bar", { fill: "#accent2" })) };
       }),
     );
-    zhang.deck(raw => void (raw.layouts = { 内页: layer(bar("his-bar", { fill: "#accent4" })) }));
+    zhang.deck(raw => {
+      raw.styles.提示 = "10pt, #tx2";
+      raw.layouts = { 内页: layer(bar("his-bar", { fill: "#accent4", st: "@提示" })) };
+    });
     const before = li.text("deck.forge");
     expect(li.takes(parcel(zhang, li), "pricing")).toBe(TOOK);
     expect([li.text("deck.forge"), li.json(PRICING).layout]).toEqual([before, "内页"]);
@@ -238,12 +241,14 @@ describe("别的稿子的页，照这一份的样子进来", () => {
     ]);
   });
 
-  test("块的 id 和我的母版、版式重了：改成 -2，每种语言一样改；页自己带 CSS 的不改", () => {
+  test("块的 id 和我的母版、版式重了：改成 -2，每种语言一样改；页自己带 CSS 的、只带程序的都不改", () => {
     const { li, zhang } = pair();
     zhang.deck(raw => void (raw.master.zh = raw.master.en = []));
     put(zhang.dir, CSS, "#x{color:red}\n");
     zhang.adds("pages/07-costs.forge", "成本", { web: { css: CSS } });
-    for (const page of [PRICING, "pages/07-costs.forge"])
+    put(zhang.dir, JS, "page.title = 1;\n");
+    zhang.adds("pages/08-tool.forge", "工具", { web: { js: JS } });
+    for (const page of [PRICING, "pages/07-costs.forge", "pages/08-tool.forge"])
       onPage(zhang, page, raw => {
         for (const lang of ["zh", "en"])
           blocks(raw, lang).push({
@@ -252,7 +257,7 @@ describe("别的稿子的页，照这一份的样子进来", () => {
             bbox: [0, 0, 960, 8],
           });
       });
-    li.takes(parcel(zhang, li), "pricing", "costs");
+    li.takes(parcel(zhang, li), "pricing", "costs", "tool", "--with-scripts");
     const ids = (page: string, lang: string) => {
       const group = blocks(li.json(page), lang)[1]!;
       return [group.id, ...group.group.map((one: Block) => one.id)];
@@ -261,7 +266,8 @@ describe("别的稿子的页，照这一份的样子进来", () => {
       ["logo-2", "foot-3", "foot-2"],
       ["logo-2", "foot-3", "foot-2"],
     ]);
-    expect(ids("pages/07-costs.forge", "zh")).toEqual(["logo", "foot", "foot-2"]);
+    for (const page of ["pages/07-costs.forge", "pages/08-tool.forge"])
+      expect(ids(page, "zh"), page).toEqual(["logo", "foot", "foot-2"]);
   });
 
   test("那一页有几个方案：每个方案都来，各自的版式都跟着，改了的 id 几个方案里一样、和哪个版式都不重", () => {
@@ -448,21 +454,55 @@ describe("用命令拿", () => {
     expect(li.text(JS)).toBe("page.title = 1;\n");
   });
 
-  test("稿子的标题、页的标题、版式名里有换行和控制符：清单、回话和改动历史里都只有一行", async () => {
-    const { li, zhang } = pair({ layout: "坏\n版\u001b[31m" });
-    zhang.config(raw => void (raw.title = "华东\n\u001b[2J方案"));
-    zhang.deck(raw => void (raw.layouts = { "坏\n版\u001b[31m": layer(bar("m-bar")) }));
-    onPage(zhang, PRICING, raw => void (raw.zh.title = "门店\n模型"));
+  test("稿子的标题、页的标题、版式名里有换行、控制符、让字倒着排的符号：清单、回话和改动历史里都只有一行，符号写成看得见的样子", async () => {
+    const { li, zhang } = pair({ layout: "坏\n版\u001b[31m\u202e" });
+    zhang.config(raw => void (raw.title = "华东\n\u001b[2J\u202e方\u2028案"));
+    zhang.deck(raw => void (raw.layouts = { "坏\n版\u001b[31m\u202e": layer(bar("m-bar")) }));
+    onPage(zhang, PRICING, raw => void (raw.zh.title = "门店\n\u2066模\u2069型"));
     const file = parcel(zhang, li),
-      title = "《华东\\x0a\\x1b[2J方案》";
+      title = "《华东\\x0a\\x1b[2J\\u202e方\\u2028案》";
     expect(lines(li, file).slice(0, 2)).toEqual([
       `${title}里的页，小张打包的`,
-      "  pricing     第 6 页 门店\\x0a模型",
+      "  pricing     第 6 页 门店\\x0a\\u2066模\\u2069型",
     ]);
     expect(li.takes(file, "pricing")).toBe(
-      `拿了${title}的第 6 页，放在第 6 页，带上了版式「坏\\x0a版\\x1b[31m」`,
+      `拿了${title}的第 6 页，放在第 6 页，带上了版式「坏\\x0a版\\x1b[31m\\u202e」`,
     );
     expect(await li.labels()).toEqual([`${title}的第 6 页`]);
+  });
+
+  test("很长的标题：清单和回话里只印开头 80 个字", () => {
+    const { li, zhang } = pair();
+    zhang.config(raw => void (raw.title = "长".repeat(100_000)));
+    onPage(zhang, PRICING, raw => void (raw.zh.title = "页".repeat(100_000)));
+    const title = `《${"长".repeat(80)}…》`;
+    for (const from of [parcel(zhang, li), zhang.dir]) {
+      const listed = lines(li, from);
+      expect(listed[0]!.startsWith(`${title}里的页`), listed[0]!.slice(0, 120)).toBe(true);
+      expect(listed.map(line => line.length < 400)).toEqual(listed.map(() => true));
+    }
+    const took = li.takes(zhang.dir, "pricing");
+    expect([took.startsWith(`拿了${title}的第 6 页`), took.length < 400]).toEqual([true, true]);
+  });
+
+  test("在不是稿子的目录里跑，或者写的路径不存在：说清楚，那个目录里什么都不留下", () => {
+    const { li, zhang } = pair();
+    const file = join(li.dir, parcel(zhang, li)),
+      empty = tempDir("forge-other-");
+    for (const args of [["take", file], ["take", zhang.dir], ["take", file, "pricing"], ["take"]]) {
+      const { code, out, err } = run(empty, args);
+      expect(
+        [code, out, err.endsWith(" 里没有 deck.forge，这里不是 forge 版的稿子目录\n")],
+        args.join(" "),
+      ).toEqual([1, "", true]);
+      expect(readdirSync(empty), args.join(" ")).toEqual([]);
+    }
+    for (const gone of [join(empty, "没有"), "../没有/", "./没有"])
+      li.refused(
+        gone,
+        [],
+        `找不到 ${gone}。take 后面写同事发回的 .deck 文件，或本机另一份稿子的目录`,
+      );
   });
 });
 
@@ -575,6 +615,78 @@ describe("另一份稿子的目录", () => {
     expect(li.takes(copy.dir, "summary")).toBe("收了 summary（第 2 页）");
     expect(li.title(SUMMARY)).toBe("小王的");
     expect(inventory(copy.dir)).toEqual(before);
+  });
+});
+
+describe("拷贝的目录里的批注", () => {
+  const mark = (id: string, text: string): Block => ({
+    id,
+    kind: "page",
+    lang: "zh",
+    quote: "",
+    msgs: [{ by: "小王", ts: "2026-12-20T01:00:00.000Z", text }],
+    to: "people",
+  });
+  const talk = (pages: Record<string, Block[]>) =>
+    JSON.stringify({
+      v: 2,
+      deck: "",
+      all: [],
+      choices: {},
+      pages: Object.fromEntries(Object.entries(pages).map(([page, marks]) => [page, { marks }])),
+    });
+  const SAID = "那一份里新写了 2 条批注，读目录不带批注。要带过来，让对方打包发回，再收那个文件";
+  function copyOf(li: Desk): Desk {
+    li.does("pack", "--by", "小李");
+    const up = tempDir("forge-other-"),
+      copy = new Desk(join(up, "拷贝"), "小王");
+    expect(run(up, ["new", copy.dir, "--from", join(li.dir, PARCEL)]).code).toBe(0);
+    copy.writes(SUMMARY, "小王的");
+    copy.adds("pages/06-extra.forge", "小王加的");
+    return copy;
+  }
+  const speaks = (copy: Desk) =>
+    put(
+      copy.dir,
+      COMMENTS,
+      talk({ summary: [mark("w1", "数对吗")], extra: [mark("w2", "要不要")] }),
+    );
+
+  test("看几次、拿他改的页和他加的页，批注都不进来，我这边不多出批注文件；每次说一句那一份里新写了几条、怎么带", () => {
+    const { li } = pair();
+    const copy = copyOf(li);
+    speaks(copy);
+    for (const _ of [1, 2])
+      expect(lines(li, copy.dir)[0]).toMatch(new RegExp(`^同事发回的，[^。]*。${SAID}$`));
+    expect(li.takes(copy.dir, "summary", "extra").split("\n")).toEqual([
+      "收了 summary（第 2 页）",
+      "收了 extra（第 6 页）",
+      SAID,
+    ]);
+    expect(lines(li, copy.dir)[0]).toMatch(new RegExp(`。${SAID}$`));
+    expect(existsSync(join(li.dir, COMMENTS))).toBe(false);
+  });
+
+  test("他打包发回的文件照样带批注；我删掉以后再读他的目录、再收那个文件，都不回来", () => {
+    const { li } = pair();
+    const copy = copyOf(li);
+    speaks(copy);
+    const sent = "小王发回的.deck";
+    copy.does("pack", "--back", "--by", "小王", "-o", join(li.dir, sent));
+    expect(lines(li, sent)[0]).toMatch(/。带来 1 条批注，在第 2 页$/);
+    put(li.dir, COMMENTS, talk({}));
+    const emptied = li.text(COMMENTS);
+    lines(li, copy.dir);
+    lines(li, sent);
+    expect(li.text(COMMENTS)).toBe(emptied);
+  });
+
+  test("没写过批注的拷贝、别的稿子的目录：不说这一句", () => {
+    const { li, zhang } = pair();
+    const copy = copyOf(li);
+    put(zhang.dir, COMMENTS, talk({ pricing: [mark("z1", "别处的")] }));
+    for (const from of [copy.dir, zhang.dir])
+      expect(lines(li, from).join("\n")).not.toContain("读目录不带批注");
   });
 });
 

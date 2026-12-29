@@ -319,6 +319,29 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
   });
 });
 
+describe("我有的版式，他那一份用上了我没有的样式", () => {
+  test("收他的页不带这个样式，我的 deck.forge 一个字节都不动；收那个版式的时候样式才跟着来", () => {
+    const { li, wang } = handedOut(dir => {
+      rewrite(dir, "deck.forge", raw => void (raw.layouts = { 标题页: layer(bar("t-bar")) }));
+      rewrite(dir, SUMMARY, raw => void (raw.layout = "标题页"));
+    });
+    wang.deck(raw => {
+      raw.styles.提示 = "10pt, #tx2";
+      raw.layouts.标题页.zh[0].st = "@提示";
+    });
+    wang.writes(SUMMARY, "小王的");
+    const parcel = wang.back(li),
+      before = li.text("deck.forge");
+    expect(li.takes(parcel, "summary").split("\n")).toEqual([
+      "收了 summary（第 2 页）",
+      "「标题页」这个版式小王也改了，在清单里另外收",
+    ]);
+    expect(li.text("deck.forge")).toBe(before);
+    expect(li.takes(parcel, "版式/标题页")).toBe("收了 版式/标题页");
+    expect(li.json("deck.forge").styles.提示).toBe("10pt, #tx2");
+  });
+});
+
 describe("整份稿子共用的，一样一样收", () => {
   test("主题、母版、参考线、版式、样式、设置：各收各的，别的不动，页一个字节都没变，撤得干净", async () => {
     const { li, wang } = handedOut(dir => {
