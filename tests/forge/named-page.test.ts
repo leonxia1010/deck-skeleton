@@ -459,7 +459,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
     }));
 
   test.each([1440, 1180])(
-    "窗口宽 %d：三十个字的名字看得全，按钮都在行里，谁也不压谁；改名的框占满一行",
+    "窗口宽 %d：三十个字的名字看得全，按钮都在行里，谁也不压谁，换成英文也一样；改名的框占满一行",
     width =>
       withDeck(async desk => {
         const long = "一二三四五六七八九十".repeat(3),
@@ -474,17 +474,21 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
           await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: long });
           await tab.go("sales");
           await until("名字在列表里", async () => (await names())[0] === long);
-          await tab.run(
-            `document.querySelectorAll('#rv .fe-kept .fe-by > span').forEach(n => (n.textContent = '2025-12-28 14:20'))`,
-          );
-          const faults =
-            await tab.run(`[...document.querySelectorAll('#rv .fe-kept')].flatMap(row => {
+          const faults = async () => {
+            await tab.run(
+              `document.querySelectorAll('#rv .fe-kept .fe-by > span').forEach(n => (n.textContent = '2025-12-28 14:20'))`,
+            );
+            return tab.run(`[...document.querySelectorAll('#rv .fe-kept')].flatMap(row => {
             const box = row.getBoundingClientRect(), parts = [...row.querySelectorAll('.fe-called:not(:empty), .fe-by > b, .fe-by > span, .fe-back, .fe-words, .fe-at')].map(n => [n.textContent, n.getBoundingClientRect(), n]);
             const out = parts.filter(([, b, n]) => b.left < box.left || b.right > box.right || b.bottom > box.bottom || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline').map(([t]) => t + ' 出了格');
             const over = parts.flatMap(([a, p], k) => parts.slice(k + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + ' 压着 ' + b));
             return [...out, ...over];
           })`);
-          expect(faults).toEqual([]);
+          };
+          expect(await faults()).toEqual([]);
+          await tab.ui.command("language", "EN");
+          expect(await faults()).toEqual([]);
+          await tab.ui.command("language", "中文");
           await click(0, "改名");
           const [field, row] = await tab.run(
             `(i => [i, i.closest('.fe-kept')].map(n => n.getBoundingClientRect().width))(document.activeElement)`,

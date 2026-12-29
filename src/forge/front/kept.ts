@@ -1,6 +1,6 @@
 import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from "./compare.ts";
 import { redrawSide } from "./comments.ts";
-import { el, post, who } from "./dom.js";
+import { el, post, t, who } from "./dom.js";
 import { hold } from "./doc.js";
 import { blocked, when } from "./history.js";
 import * as host from "./host.ts";
@@ -27,12 +27,22 @@ export type Archives = { readonly unavailable: string; readonly timeline: readon
 
 const TOGETHER = 600_000,
   DONE = `deck-forge-restored:${location.pathname}`;
-const KEPT_AT: Readonly<Record<string, string>> = {
-  build: "拼装时留的",
-  "page-save": "页面上保存时留的",
-  "before-restore": "退回之前留的",
-  "after-restore": "退回之后留的",
-  [KEPT_AT_NAMING]: "起名时留的",
+type Words = readonly [zh: string, en: string];
+const KEPT_AT: Readonly<Record<string, Words>> = {
+  build: ["拼装时留的", "Kept by a build"],
+  "page-save": ["页面上保存时留的", "Kept by a save"],
+  "before-restore": ["退回之前留的", "Kept before a restore"],
+  "after-restore": ["退回之后留的", "Kept after a restore"],
+  [KEPT_AT_NAMING]: ["起名时留的", "Kept when named"],
+};
+const PARTS: Readonly<Record<string, string>> = {
+  母版: "the master",
+  主题: "the theme",
+  参考线: "the guides",
+  设置: "the settings",
+  文件的排法: "the file layout",
+  图: "pictures",
+  没在用的方案: "variants not in use",
 };
 const opened = new Set<string>();
 
@@ -94,12 +104,27 @@ export async function restoreMenu(at: HTMLElement, id: string): Promise<void> {
   );
 }
 
+function pagesInEnglish(names: readonly string[]): string[] {
+  const now = names
+      .map(name => host.pages().indexOf(name) + 1)
+      .filter(Boolean)
+      .sort((a, b) => a - b),
+    gone = names.length - now.length;
+  return [
+    ...(now.length ? [`slide${now.length > 1 ? "s" : ""} ${now.join(", ")}`] : []),
+    ...(gone ? [`${gone} slide${gone > 1 ? "s" : ""} no longer here`] : []),
+  ];
+}
+const partInEnglish = (part: string) =>
+  PARTS[part] ?? part.replace(/^版式「(.*)」$/, "the layout “$1”");
 function told({ first, pages, other, reordered }: Kept): string {
-  const changed = [pageWords(pages), ...other].filter(Boolean).join("、");
+  const zh = [pageWords(pages), ...other].filter(Boolean).join("、"),
+    en = [...pagesInEnglish(pages), ...other.map(partInEnglish)].join(", ");
   return first
-    ? "第一份"
-    : [changed && `改了${changed}`, reordered && "调了顺序"].filter(Boolean).join("，") ||
-        "和上一份一样";
+    ? t("第一份", "The first one")
+    : [zh && t(`改了${zh}`, `Changed ${en}`), reordered && t("调了顺序", "Reordered the slides")]
+        .filter(Boolean)
+        .join(t("，", ". ")) || t("和上一份一样", "Same as the one before");
 }
 function act(
   text: string,
@@ -165,15 +190,43 @@ function row(kept: Kept, bare = false): HTMLElement {
   node.dataset.kept = id;
   frame(node);
   acts.append(
-    act("看", "看那时的整份稿子，开在新标签页里", () => lookWhole(id)),
-    act("对比", "和现在换着看", () => void compareWith(id)),
-    act("退回", "整份退回，或只退一页", at => void restoreMenu(at, id), true),
+    act(
+      t("看", "View"),
+      t("看那时的整份稿子，开在新标签页里", "See the whole deck as it was, in a new tab"),
+      () => lookWhole(id),
+    ),
+    act(
+      t("对比", "Compare"),
+      t("和现在换着看", "Flip between then and now"),
+      () => void compareWith(id),
+    ),
+    act(
+      t("退回", "Restore"),
+      t("整份退回，或只退一页", "Restore the whole deck, or one slide"),
+      at => void restoreMenu(at, id),
+      true,
+    ),
     name === undefined
-      ? act("起名", "给这一份起个名字", () => rename(kept), false, "fe-rename")
-      : act("改名", "换个名字；清空再按回车，就拿掉名字", () => rename(kept), false, "fe-rename"),
+      ? act(
+          t("起名", "Name"),
+          t("给这一份起个名字", "Give this one a name"),
+          () => rename(kept),
+          false,
+          "fe-rename",
+        )
+      : act(
+          t("改名", "Rename"),
+          t(
+            "换个名字；清空再按回车，就拿掉名字",
+            "Change the name. Clear it and press Enter to remove it",
+          ),
+          () => rename(kept),
+          false,
+          "fe-rename",
+        ),
   );
-  top.append(el("b", "", "存档"), el("span", "", when(ts)), acts);
-  foot.append(el("span", "", KEPT_AT[kept_at] ?? kept_at));
+  top.append(el("b", "", t("存档", "Snapshot")), el("span", "", when(ts)), acts);
+  foot.append(el("span", "", t(...(KEPT_AT[kept_at] ?? [kept_at, kept_at]))));
   node.append(
     el("div", "fe-called", name ?? ""),
     top,
@@ -209,7 +262,13 @@ export function keptRows(
       node = row(newest!, onlyNamed);
     if (!rest.length) return { ts: newest!.ts, node };
     const open = group.some(({ id }) => opened.has(id)),
-      more = el("button", "fe-older", open ? "收起" : `这十分钟里还有 ${rest.length} 份`);
+      more = el(
+        "button",
+        "fe-older",
+        open
+          ? t("收起", "Show less")
+          : t(`这十分钟里还有 ${rest.length} 份`, `${rest.length} more in these ten minutes`),
+      );
     more.onclick = () => {
       for (const { id } of group)
         if (open) opened.delete(id);

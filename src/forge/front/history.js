@@ -34,7 +34,9 @@ var PER_PAGE = 200,
 var list = el("div", "fe-changes"),
   namer = nameField(),
   only = el("button", "fe-only");
-var last = null,
+var signer = null,
+  spoken = null,
+  last = null,
   archives = null,
   opened = {},
   shown = PER_PAGE,
@@ -328,6 +330,9 @@ function entriesOf(j) {
     });
   return entries;
 }
+function closeRename() {
+  if (naming && list.querySelector("input")) naming(true);
+}
 function draw() {
   if (list.querySelector("input")) return;
   var timeline = (archives && archives.timeline) || [],
@@ -336,6 +341,10 @@ function draw() {
     }),
     refocus = keepFocus(list);
   if (!some) picky = false;
+  signer.firstChild.data = t("你的名字", "Your name");
+  signer.lastChild.setAttribute("aria-label", signer.firstChild.data);
+  signer.lastChild.placeholder = t("写在改动和批注里", "Shown on changes and comments");
+  signer.lastChild.title = t("记在这台电脑的浏览器里", "Kept in this browser");
   namer.hidden = !archives || !archives.timeline || !!archives.unavailable;
   namer.placeholder = t("给现在的样子起个名字", "Name the deck as it is now");
   namer.setAttribute("aria-label", namer.placeholder);
@@ -397,10 +406,13 @@ export function history(into) {
     return;
   }
   into.classList.add("fe-history");
+  var lang = host.current().lang;
+  if (list.parentNode !== into || lang !== spoken) closeRename();
+  spoken = lang;
   if (list.parentNode !== into) {
-    if (naming && list.querySelector("input")) naming(true);
+    signer = signature();
     into.innerHTML = "";
-    [signature(), namer, only, list].forEach(function (n) {
+    [signer, namer, only, list].forEach(function (n) {
       into.appendChild(n);
     });
   }
@@ -418,12 +430,10 @@ export function history(into) {
     .catch(function () {});
 }
 function signature() {
-  var row = el("label", "fe-who", t("你的名字", "Your name")),
+  var row = el("label", "fe-who"),
     input = el("input");
   input.value = who();
   input.maxLength = 40;
-  input.placeholder = t("写在改动和批注里", "Shown on changes and comments");
-  input.title = t("记在这台电脑的浏览器里", "Kept in this browser");
   input.onchange = function () {
     try {
       localStorage.setItem(NAME, input.value.trim());
@@ -433,7 +443,7 @@ function signature() {
     e.stopPropagation();
     if (e.key === "Enter" || e.key === "Escape") input.blur();
   };
-  row.appendChild(input);
+  row.append("", input);
   return row;
 }
 function nameField() {
