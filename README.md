@@ -158,7 +158,7 @@ bun run lint:types
 bun run format
 ```
 
-`bun test` runs every test and takes about an hour on the author's machine. Tests that need a browser are skipped when there is no Chrome. Day to day, run only the test files for what you changed, for example `bun test tests/newdeck.test.ts`.
+`bun test` runs every test, one file after another, and takes about an hour on the author's machine. `bun test --parallel=3` runs three test files at a time: the tests that need no browser then finish in about ten minutes instead of half an hour. Tests that need a browser use the one that the `CHROME` environment variable points to. Without it they are not skipped, they fail, unless the machine has the `ego-browser` command, which is how the author's machine drives them (see [`tests/README.md`](tests/README.md)). Day to day, run only the test files for what you changed, for example `bun test tests/newdeck.test.ts`.
 
 `bun run lint` checks every hand-written script for mistakes and unused code. `bun run lint:types` reads the types as well, and finds promises that nobody waits for.
 

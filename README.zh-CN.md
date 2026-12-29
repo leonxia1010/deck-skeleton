@@ -158,7 +158,7 @@ bun run lint:types
 bun run format
 ```
 
-`bun test` 跑全部测试，在作者的电脑上要一个小时上下；用到浏览器的测试，没有 Chrome 时会跳过。平时只跑改到的那几个文件，比如 `bun test tests/newdeck.test.ts`。
+`bun test` 一个接一个跑全部测试，在作者的电脑上要一个小时上下。`bun test --parallel=3` 一次同时跑三个测试文件：不用浏览器的那些测试，这样十分钟左右跑完，一个接一个要半个小时。用到浏览器的测试，用环境变量 `CHROME` 指的那个浏览器；没设的话它们不是跳过，而是失败，除非本机有 `ego-browser` 命令（作者的电脑就是经它跑的，见 [`tests/README.md`](tests/README.md)）。平时只跑改到的那几个文件，比如 `bun test tests/newdeck.test.ts`。
 
 `bun run lint` 查所有手写的脚本，找写错的地方和没用到的代码。`bun run lint:types` 还会看类型，找出没人等结果的 promise。
 
