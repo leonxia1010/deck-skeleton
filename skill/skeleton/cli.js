@@ -13223,7 +13223,7 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/cli.ts
-import { existsSync as existsSync16, readFileSync as readFileSync17, realpathSync as realpathSync9 } from "fs";
+import { existsSync as existsSync16, realpathSync as realpathSync9 } from "fs";
 import { basename as basename10, dirname as dirname8, join as join19 } from "path";
 import { isMainThread } from "worker_threads";
 
@@ -13608,11 +13608,12 @@ var REASONS = {
 function isSystemError(e) {
   return e instanceof Error && typeof e.code === "string" && (("syscall" in e) || ("errno" in e));
 }
+var reasonFor = ({ code }) => REASONS[code] ?? `\u51FA\u9519\u4E86\uFF08${code}\uFF09`;
 function systemMessage(e) {
   const path = e.path ?? "";
   if (!e.syscall && e.message.startsWith("Executable not found"))
     return `\u8FD9\u53F0\u7535\u8111\u4E0A\u627E\u4E0D\u5230\u7A0B\u5E8F ${path}\uFF0C\u88C5\u4E0A\u518D\u8DD1`;
-  const reason = REASONS[e.code] ?? `\u51FA\u9519\u4E86\uFF08${e.code}\uFF09`;
+  const reason = reasonFor(e);
   const temp = tmpdir();
   if (path.startsWith(temp))
     return `\u4E34\u65F6\u76EE\u5F55 ${temp} \u7528\u4E0D\u4E86\uFF1A${path} ${reason}\u3002\u68C0\u67E5\u73AF\u5883\u53D8\u91CF TMPDIR \u6307\u7684\u76EE\u5F55\u5728\u4E0D\u5728\u3001\u80FD\u4E0D\u80FD\u5199`;
@@ -16972,8 +16973,20 @@ function render(section, where) {
 }
 
 // src/deck/config.ts
-import { existsSync as existsSync3, readFileSync as readFileSync2 } from "fs";
+import { existsSync as existsSync3 } from "fs";
 import { basename as basename3, join as join3 } from "path";
+
+// src/deck/read.ts
+import { readFileSync as readFileSync2 } from "fs";
+function textAt(path) {
+  try {
+    return readFileSync2(path, "utf8");
+  } catch (e) {
+    throw e instanceof Error ? Object.assign(e, { path }) : e;
+  }
+}
+
+// src/deck/config.ts
 var GRID_KEYS = [
   "bleed-x",
   "title-top",
@@ -17027,7 +17040,7 @@ function readRaw(root) {
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 deck.json\uFF0C\u8FD9\u91CC\u4E0D\u662F\u7A3F\u5B50\u76EE\u5F55\u3002\u5230\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF0C\u6216\u5148\u7528 new \u65B0\u5EFA\u4E00\u4EFD`);
   let raw;
   try {
-    raw = parse(readFileSync2(path, "utf8").replace(/\r\n?/g, `
+    raw = parse(textAt(path).replace(/\r\n?/g, `
 `));
   } catch (e) {
     if (!(e instanceof SyntaxError))
@@ -20148,7 +20161,7 @@ options:
   --from TEMPLATE  \u5E95\u7248\u6587\u4EF6\uFF0C.pptx \u6216 .potx`;
 function tokensText(root) {
   const path = join5(root, TOKENS_FILE);
-  return existsSync6(path) ? readFileSync4(path, "utf8").replace(/\r\n?/g, `
+  return existsSync6(path) ? textAt(path).replace(/\r\n?/g, `
 `) : null;
 }
 function blanked(text) {
@@ -20318,7 +20331,7 @@ var DUP_SCRIPT = `<script>
 (function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});` + `document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();
 `;
 function readText(path) {
-  return readFileSync5(path, "utf8").replace(/\r\n?/g, `
+  return textAt(path).replace(/\r\n?/g, `
 `);
 }
 function isFile(path) {
@@ -20878,7 +20891,7 @@ ${tokens.replace(/\n+$/, "")}
 function report(root, name, out, cfg, info, say) {
   const langs = cfg.langs;
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
-  say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shown.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${strip(readFileSync5(join6(root, "skeleton", "VERSION"), "utf8"))}`);
+  say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shown.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${strip(textAt(join6(root, "skeleton", "VERSION")))}`);
   const listing = info.versions;
   if (info.view === null) {
     const groups = new Map;
@@ -21261,7 +21274,7 @@ import {
   existsSync as existsSync10,
   mkdirSync as mkdirSync4,
   readdirSync as readdirSync6,
-  readFileSync as readFileSync7,
+  readFileSync as readFileSync6,
   realpathSync as realpathSync4,
   rmSync as rmSync4,
   statSync as statSync7,
@@ -21271,7 +21284,7 @@ import { homedir as homedir2 } from "os";
 import { basename as basename6, dirname as dirname4, join as join10, resolve as resolve4 } from "path";
 
 // src/deck/history.ts
-import { existsSync as existsSync9, readFileSync as readFileSync6, writeFileSync as writeFileSync6 } from "fs";
+import { existsSync as existsSync9, writeFileSync as writeFileSync6 } from "fs";
 import { join as join9 } from "path";
 var DECK_IGNORES = ["/*.html", "!/master.html"];
 var PACKING = [
@@ -21293,7 +21306,7 @@ function missingFrom(text, ignores) {
   return first < 0 ? [] : ignores.slice(first);
 }
 function ignorePages(deck, ignores) {
-  const path = join9(deck, ".gitignore"), text = existsSync9(path) ? readFileSync6(path, "utf8") : "", missing = missingFrom(text, ignores);
+  const path = join9(deck, ".gitignore"), text = existsSync9(path) ? textAt(path) : "", missing = missingFrom(text, ignores);
   if (!missing.length)
     return;
   writeFileSync6(path, [text + (text && !text.endsWith(`
@@ -21379,7 +21392,7 @@ function resolved(raw) {
 }
 function versionOf(skill) {
   const file = join10(skill, "VERSION");
-  return existsSync10(file) ? strip(readFileSync7(file, "utf8")) : "dev";
+  return existsSync10(file) ? strip(textAt(file)) : "dev";
 }
 function run(args, cwd, env = process.env) {
   const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
@@ -21412,7 +21425,7 @@ function hasSkeletonOf(skill, deck) {
   const from = join10(skill, "skeleton"), to = join10(deck, "skeleton");
   const files = (dir) => readdirSync6(dir, { recursive: true, encoding: "utf8" }).filter((f) => !SKIP.has(basename6(f)) && statSync7(join10(dir, f)).isFile()).sort();
   const ours = files(from);
-  return versionOf(skill) === versionOf(to) && files(to).filter((f) => f !== "VERSION").join("\x00") === ours.join("\x00") && ours.every((f) => readFileSync7(join10(from, f)).equals(readFileSync7(join10(to, f))));
+  return versionOf(skill) === versionOf(to) && files(to).filter((f) => f !== "VERSION").join("\x00") === ours.join("\x00") && ours.every((f) => readFileSync6(join10(from, f)).equals(readFileSync6(join10(to, f))));
 }
 async function create(skill, argv) {
   const a = parseArgs(NEW_HELP, [
@@ -21437,7 +21450,7 @@ async function create(skill, argv) {
   });
   copySkeleton(skill, deck);
   const cfgPath = join10(deck, "deck.json");
-  const cfg = parse(readFileSync7(cfgPath, "utf8"));
+  const cfg = parse(textAt(cfgPath));
   if (!isObj(cfg))
     throw new DeckError(`${cfgPath} \u4E0D\u662F\u4E00\u4E2A\u5BF9\u8C61`);
   cfg.title = title || basename6(deck);
@@ -21471,7 +21484,7 @@ async function upgrade(skill, argv) {
   if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck))
     throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
 ` + status.stdout.toString());
-  const old = strip(readFileSync7(join10(skel, "VERSION"), "utf8"));
+  const old = strip(textAt(join10(skel, "VERSION")));
   rmSync4(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await main2(deck, []);
@@ -21488,7 +21501,7 @@ import {
   mkdirSync as mkdirSync6,
   mkdtempSync as mkdtempSync2,
   readdirSync as readdirSync8,
-  readFileSync as readFileSync10,
+  readFileSync as readFileSync9,
   renameSync as renameSync5,
   rmSync as rmSync5,
   statSync as statSync8,
@@ -21498,14 +21511,14 @@ import { tmpdir as tmpdir4 } from "os";
 import { basename as basename9, dirname as dirname6, join as join13, relative as relative2 } from "path";
 
 // src/deck/edit.ts
-import { existsSync as existsSync12, mkdirSync as mkdirSync5, readFileSync as readFileSync9, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
+import { existsSync as existsSync12, mkdirSync as mkdirSync5, readFileSync as readFileSync8, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
 import { basename as basename8, dirname as dirname5, join as join12, posix as posix3 } from "path";
 
 // src/deck/pages.ts
 import {
   existsSync as existsSync11,
   readdirSync as readdirSync7,
-  readFileSync as readFileSync8,
+  readFileSync as readFileSync7,
   renameSync as renameSync3,
   unlinkSync as unlinkSync2,
   writeFileSync as writeFileSync8
@@ -21540,7 +21553,7 @@ function filesNow(root) {
   return listed(join11(root, "pages")).filter((n) => n.endsWith(".html")).sort(byCodePoint);
 }
 function read(root, fileName) {
-  return readFileSync8(join11(root, "pages", fileName), "utf8");
+  return textAt(join11(root, "pages", fileName));
 }
 function head(text) {
   return text.split("<section", 1)[0];
@@ -21629,7 +21642,7 @@ function putBack(dir, snap, mine) {
   }
   for (const [name, data] of snap) {
     const path = join11(dir, name);
-    if (!existsSync11(path) || !readFileSync8(path).equals(data))
+    if (!existsSync11(path) || !readFileSync7(path).equals(data))
       writeFileSync8(path, data);
   }
 }
@@ -21646,7 +21659,7 @@ function numbered2(items, ext) {
 function writeList(root, items, ext = ".html", target = numbered2(items, ext), mine = (name) => name.endsWith(ext)) {
   keepIn(root, ["pages"]);
   const dir = join11(root, "pages");
-  const snap = new Map(listed(dir).filter(mine).map((n) => [n, readFileSync8(join11(dir, n))]));
+  const snap = new Map(listed(dir).filter(mine).map((n) => [n, readFileSync7(join11(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
   let step = STEPS[0];
@@ -21742,7 +21755,7 @@ function commentNames(root) {
   let state = {};
   try {
     if (existsSync11(f))
-      state = parse(readFileSync8(f, "utf8"));
+      state = parse(textAt(f));
   } catch (e) {
     if (!(e instanceof SyntaxError))
       throw e;
@@ -21977,7 +21990,7 @@ function deletedIn(root, sha, changes) {
   const then = new Map(pageFilesIn(root, sha).map((p) => [pageName(p), p]));
   const now = new Map(filesNow(root).map((f) => [pageName(f), f]));
   const dropped = new Set(changes.filter((c) => c.kind === "delete").map((c) => c.page));
-  return [...then].filter(([n, p]) => !now.has(n) || dropped.has(n) && !readFileSync8(join11(root, "pages", now.get(n))).equals(gitBytes(root, ["show", `${sha}:${p}`]))).map(([n]) => n);
+  return [...then].filter(([n, p]) => !now.has(n) || dropped.has(n) && !readFileSync7(join11(root, "pages", now.get(n))).equals(gitBytes(root, ["show", `${sha}:${p}`]))).map(([n]) => n);
 }
 function bringBack(root, sha, page) {
   const then = pageFilesIn(root, sha);
@@ -22832,7 +22845,7 @@ function storedImage(root, oldSrc, name, kind, data) {
       writeFileSync9(full, data);
       return rel;
     }
-    if (readFileSync9(full).equals(data))
+    if (readFileSync8(full).equals(data))
       return rel;
   }
 }
@@ -23226,7 +23239,7 @@ function settleNewPages(root, cfg, made) {
     if (!made.has(c.page))
       continue;
     if (c.kind === "copy" || c.kind === "new")
-      c.new = readFileSync9(pageFile(root, c.page), "utf8");
+      c.new = textAt(pageFile(root, c.page));
     else
       changes.splice(changes.indexOf(c), 1);
   }
@@ -23604,7 +23617,7 @@ function topHtml(dir) {
 }
 async function rendered2(root, sha) {
   const cache = join13(tmpdir4(), "deck-skeleton-archive");
-  const skeleton = strip(readFileSync10(join13(root, "skeleton", "VERSION"), "utf8"));
+  const skeleton = strip(textAt(join13(root, "skeleton", "VERSION")));
   const out = join13(cache, `${onTheLine(root, sha)}-${skeleton}.html`);
   if (existsSync13(out) && statSync8(out).isFile())
     return out;
@@ -23680,7 +23693,7 @@ class Service {
     const now = sources(root);
     this.state.builds.set(String(indexNs), null);
     this.state.seen = [...now.values()].every((v) => BigInt(v.split(" ")[0]) <= indexNs) ? now : new Map;
-    const fonts = /<style>\n((?:@font-face\{[^}]*\}\n)*)/.exec(readFileSync10(this.index, "utf8"));
+    const fonts = /<style>\n((?:@font-face\{[^}]*\}\n)*)/.exec(textAt(this.index));
     this.state.fonts = fonts ? fonts[1] : "";
     stopComparing(root);
   }
@@ -23689,7 +23702,7 @@ class Service {
   }
   reviewRev() {
     const f = join13(this.review, "comments.json");
-    return existsSync13(f) ? sha1(readFileSync10(f)) : "";
+    return existsSync13(f) ? sha1(readFileSync9(f)) : "";
   }
   rebuild(tokens, keptAt = KEPT_AT_PAGE_SAVE, say = quiet) {
     return this.builds.run(() => this.rebuildNow(tokens, keptAt, say));
@@ -23943,8 +23956,8 @@ class Service {
     };
   }
   gets = {
-    "/": () => reply(200, readFileSync10(this.index), "text/html; charset=utf-8"),
-    "/index.html": () => reply(200, readFileSync10(this.index), "text/html; charset=utf-8"),
+    "/": () => reply(200, readFileSync9(this.index), "text/html; charset=utf-8"),
+    "/index.html": () => reply(200, readFileSync9(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
       try {
         const state = reviewFile(this.root, "comments.json");
@@ -23982,7 +23995,7 @@ class Service {
         return reply(403, "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B", "text/plain; charset=utf-8");
       try {
         const file = await this.writes.run(() => rendered2(this.root, url.searchParams.get("id") ?? ""));
-        return reply(200, readFileSync10(file), "text/html; charset=utf-8");
+        return reply(200, readFileSync9(file), "text/html; charset=utf-8");
       } catch (e) {
         if (!(e instanceof ArchiveError))
           throw e;
@@ -24077,13 +24090,13 @@ class Service {
       return;
     let old = null;
     try {
-      old = parse(readFileSync10(now, "utf8"));
+      old = parse(textAt(now));
     } catch (e) {
       if (!(e instanceof SyntaxError))
         throw e;
     }
     if (!isObj(old) || truthy(old) && !isV2(old))
-      writeFileSync10(kept, readFileSync10(now));
+      writeFileSync10(kept, readFileSync9(now));
   }
   putGrid(name, value) {
     if (typeof name !== "string" || !GRID_KEYS.includes(name) || !(value === null || value === undefined || isNumber(value))) {
@@ -24196,7 +24209,7 @@ import { existsSync as existsSync15, realpathSync as realpathSync7, statSync as 
 import { join as join17, resolve as resolve6 } from "path";
 
 // src/pptx/parser.ts
-import { readFileSync as readFileSync11 } from "fs";
+import { readFileSync as readFileSync10 } from "fs";
 import { getSystemErrorMessage as getSystemErrorMessage3 } from "util";
 import { gunzipSync } from "zlib";
 
@@ -24590,7 +24603,7 @@ function reason(error) {
 function readForge(path) {
   let raw;
   try {
-    raw = readFileSync11(path);
+    raw = readFileSync10(path);
   } catch (error) {
     const { errno } = error;
     throw new ForgeError(`cannot read ${path}: ${strerror2(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage3(errno))}`);
@@ -24654,7 +24667,7 @@ function loadDocument(paths) {
 }
 
 // src/pptx/renderer.ts
-import { existsSync as existsSync14, readFileSync as readFileSync16, realpathSync as realpathSync6, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync14, readFileSync as readFileSync14, realpathSync as realpathSync6, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir5 } from "os";
 import { dirname as dirname7, isAbsolute as isAbsolute2, join as join16 } from "path";
 
@@ -25099,7 +25112,6 @@ function record2(ctx, bbox, hasText, id) {
 }
 
 // src/pptx/presentation.ts
-import { readFileSync as readFileSync12 } from "fs";
 import { join as join14 } from "path";
 var DEFAULTS = join14(import.meta.dir, "pptx-defaults");
 var DEFAULT_TEMPLATE = join14(DEFAULTS, "default.pptx");
@@ -25130,7 +25142,7 @@ var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  const doc = parseXml(readFileSync12(join14(DEFAULTS, name), "utf8"));
+  const doc = parseXml(textAt(join14(DEFAULTS, name)));
   dropBlankText(doc.documentElement);
   return doc;
 }
@@ -27760,7 +27772,7 @@ function renderGroup(shapes, block, ctx) {
 
 // src/pptx/blocks/image.ts
 import { createHash as createHash3 } from "crypto";
-import { readFileSync as readFileSync14, statSync as statSync10 } from "fs";
+import { readFileSync as readFileSync12, statSync as statSync10 } from "fs";
 import { homedir as homedir4 } from "os";
 
 // src/pptx/image-file.ts
@@ -28170,7 +28182,7 @@ function scaledSize(info, width, height) {
 }
 
 // src/pptx/raster.ts
-import { readdirSync as readdirSync9, readFileSync as readFileSync13, realpathSync as realpathSync5, statSync as statSync9 } from "fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync11, realpathSync as realpathSync5, statSync as statSync9 } from "fs";
 import { homedir as homedir3 } from "os";
 import { join as join15 } from "path";
 var WASM = join15(import.meta.dir, "raster.wasm");
@@ -28181,10 +28193,10 @@ var fontFiles = null;
 function wasm() {
   if (loaded)
     return loaded;
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync13(WASM)), {
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync11(WASM)), {
     env: {
       font_size: (id) => statSync9(fontFiles[id]).size,
-      font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync13(fontFiles[id]), pointer)
+      font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync11(fontFiles[id]), pointer)
     }
   });
   loaded = instance.exports;
@@ -28261,7 +28273,7 @@ function loadFonts() {
     collectFonts(dir, seen, found);
   fontFiles = found;
   const exports = wasm();
-  found.forEach((path, id) => exports.add_font(id, ...put(readFileSync13(path))));
+  found.forEach((path, id) => exports.add_font(id, ...put(readFileSync11(path))));
 }
 function svgToPng(markup, width) {
   if (width > MAX_WIDTH)
@@ -28436,7 +28448,7 @@ function leadsOut(source, ctx) {
 }
 function readBytes(path) {
   try {
-    return readFileSync14(path);
+    return readFileSync12(path);
   } catch (error) {
     throw osError(error, path);
   }
@@ -29484,13 +29496,13 @@ function shapeOf(node) {
 }
 
 // src/pptx/template.ts
-import { readFileSync as readFileSync15 } from "fs";
+import { readFileSync as readFileSync13 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
 function openTemplate(path, convert) {
   let presentation;
   try {
-    presentation = Presentation.open(readFileSync15(path), path, convert);
+    presentation = Presentation.open(readFileSync13(path), path, convert);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -29960,7 +29972,7 @@ function renderDocument(given, baseDir, assetDirs = [], deckRoot = null) {
     }
     document2 = { ...document2, width, height };
   } else {
-    presentation = Presentation.open(readFileSync16(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    presentation = Presentation.open(readFileSync14(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
     keepShell(presentation);
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
@@ -30878,7 +30890,7 @@ function version() {
   for (const dir of [import.meta.dir, dirname8(import.meta.dir)]) {
     const file = join19(dir, "VERSION");
     if (existsSync16(file))
-      return readFileSync17(file, "utf8").trim();
+      return textAt(file).trim();
   }
   return "dev";
 }
