@@ -104,7 +104,7 @@ async function withDeck(body: () => Promise<void>, { ip = LOCAL, query = "" } = 
     await body();
   } finally {
     await run(
-      `(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname), document.fullscreenElement && document.exitFullscreen())`,
+      `window.DECK.ed.discard().then(() => (localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname), document.fullscreenElement && document.exitFullscreen()))`,
     );
     void server.stop(true);
   }

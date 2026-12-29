@@ -150,7 +150,7 @@ export class Hands {
       await body(dir, base, restart, stop);
     } finally {
       await until("放弃改动", () =>
-        this.run(`(window.DECK.ed.discard(), true)`).catch(() => false),
+        this.run(`window.DECK.ed.discard().then(() => true)`).catch(() => false),
       );
       void server.stop(true);
     }
