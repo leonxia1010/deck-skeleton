@@ -247,7 +247,8 @@ export async function pack(
   ownRepo(root, "打包");
   stampIds(deck, say);
   const files = travelling(deck);
-  await standing(() => assemble(deck, null, undefined, checkWeb));
+  const [, { warnings }] = await standing(() => assemble(deck, null, undefined, checkWeb));
+  for (const warning of warnings) say(`注意，${warning}`);
   const sender = by.replace(/\s+/g, " ").trim(),
     comments = commentsOf(root),
     news = back ? toSendBack(root, origin!, files, comments) : null,

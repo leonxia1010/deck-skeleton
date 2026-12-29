@@ -218,6 +218,27 @@ describe("把稿子打包给同事", () => {
     expect(after).toEqual(before);
   });
 
+  test("页上写的图找不到：照样打包，先说出是哪张，和 build 说的一样", () => {
+    const noted = (out: string) => out.split("\n").filter(line => line.includes("网页时："));
+    const dir = deck(at =>
+      rewrite(
+        at,
+        SUMMARY,
+        raw =>
+          void raw.zh.blocks.push({
+            id: "gone",
+            bbox: [100, 100, 200, 100],
+            image: "assets/没有.png",
+          }),
+      ),
+    );
+    const built = noted(run(dir, ["build"]).out),
+      done = run(dir, ["pack", "--by", "小李"]);
+    expect(built.join("\n")).toContain("image not found: 'assets/没有.png'");
+    expect([done.code, done.err, noted(done.out)]).toEqual([0, "", built]);
+    expect(done.out.trim().split("\n").at(-1)).toStartWith("打包好了：");
+  });
+
   test("批注没有 AI 回过话：照样原样带上", () => {
     const state = {
       v: 2,
