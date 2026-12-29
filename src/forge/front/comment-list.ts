@@ -11,6 +11,7 @@ import {
   hitOf,
   keepDesk,
   keepFromAi,
+  offered,
   openThread,
   redraw,
   remove,
@@ -130,9 +131,9 @@ export function commentTools(): HTMLElement[] {
     at => {
       mountMenu();
       openMenu(at, [
-        tickItem("comment-show-resolved"),
+        ...(host.deck.review ? [] : [tickItem("comment-show-resolved")]),
         menuItem("comment-copy-all"),
-        ...(!editing() && !host.isPresenter
+        ...(offered("history") && !editing()
           ? [{ label: t("改动历史", "History"), run: () => openSide("history") }]
           : []),
       ]);
@@ -142,6 +143,13 @@ export function commentTools(): HTMLElement[] {
   );
   const add = commandButton("comment-new", "icon");
   add.classList.add("fe-new");
+  if (host.deck.review)
+    return [
+      el("b", "fe-title", `${t("批注", "Comments")}${notes ? ` ${notes}` : ""}`),
+      el("span", "fe-gap"),
+      add,
+      more,
+    ];
   return [
     tab("ai", t("交给 AI 的", "For AI"), waits),
     tab("people", t("留言", "Notes"), notes),
@@ -324,16 +332,17 @@ function actions(thread: Thread, turn: Turn | null): HTMLElement {
   const acts = el("div", "fe-acts"),
     done = closed(thread),
     answered = msgs(thread).some((one: Shown) => !one.mine);
-  acts.append(
-    action(done ? t("重新打开", "Reopen") : t("解决", "Resolve"), () => {
-      resolve(thread, !done);
-      if (!done) desk.open = null;
-      keepDesk();
-      heat(null);
-      save();
-      redraw();
-    }),
-  );
+  if (!host.deck.review)
+    acts.append(
+      action(done ? t("重新打开", "Reopen") : t("解决", "Resolve"), () => {
+        resolve(thread, !done);
+        if (!done) desk.open = null;
+        keepDesk();
+        heat(null);
+        save();
+        redraw();
+      }),
+    );
   if (canAsk() && !done && !turn && tabOf(thread) === "people")
     acts.append(action("交给 AI", at => pickWaiter(at, waiter => giveToAi(thread, waiter))));
   if (canAsk() && (turn?.is === "held" || (turn?.is === "waiting" && !answered)))
@@ -502,10 +511,12 @@ export function drawComments(): void {
             "fe-none",
             tab === "ai"
               ? t("还没有交给 AI 的", "Nothing for AI yet")
-              : t("还没有留言", "No notes yet"),
+              : host.deck.review
+                ? t("还没有批注", "No comments yet")
+                : t("还没有留言", "No notes yet"),
           ),
         ]),
-    ...(served
+    ...(served || host.deck.review
       ? []
       : [
           el(
@@ -521,6 +532,23 @@ export function drawComments(): void {
   list.scrollTop = top;
   whole!.area.disabled = inMaster();
   if (typing?.area.isConnected) typing.area.focus({ preventScroll: true });
+}
+export function postDrafts(): void {
+  const words = desk.whole.trim();
+  if (words) {
+    desk.whole = "";
+    if (whole) {
+      whole.area.value = "";
+      whole.area.dispatchEvent(new Event("input"));
+    }
+    write({ kind: "deck" }, words, "people");
+  }
+  for (const [id, text] of Object.entries(desk.replies)) {
+    const thread = hitOf(id)?.th;
+    if (!thread || !text.trim()) continue;
+    if (reply?.id === id) reply = null;
+    answer(thread, text.trim());
+  }
 }
 export function seatList(id: string): void {
   list.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({ block: "nearest" });

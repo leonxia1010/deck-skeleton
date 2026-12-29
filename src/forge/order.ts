@@ -1,5 +1,11 @@
 export const PARCELS = { deck: "整份稿子", changes: "改动" } as const;
-export const KINDS = { pptx: "PPTX", pdf: "PDF", web: "网页", ...PARCELS } as const;
+export const KINDS = {
+  pptx: "PPTX",
+  pdf: "PDF",
+  web: "网页",
+  review: "能写批注的网页",
+  ...PARCELS,
+} as const;
 export type Kind = keyof typeof KINDS;
 export const phrase = (before: string, kind: Kind, after = "") =>
   kind === "pptx" || kind === "pdf"
@@ -20,6 +26,7 @@ export type Order = {
   readonly version: string;
   readonly lang: string;
   readonly withNotes: boolean;
+  readonly by?: string;
 };
 export type Packing = { readonly kind: keyof typeof PARCELS; readonly by: string };
 export type Made = {

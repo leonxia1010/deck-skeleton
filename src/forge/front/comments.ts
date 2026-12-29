@@ -98,7 +98,10 @@ export function followPage(): void {
   placeBox();
 }
 export function offered(panel: string): boolean {
-  return panel === "comments" || (!host.isPresenter && (panel === "history" || editing()));
+  return (
+    panel === "comments" ||
+    (!host.isPresenter && ((panel === "history" && !host.deck.review) || editing()))
+  );
 }
 export function showSide(): void {
   panel.classList.toggle("open", !!ui.side);

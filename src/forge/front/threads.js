@@ -1,9 +1,10 @@
-import { t } from "./dom.js";
+import { NAME, t } from "./dom.js";
 import { busyTyping, redraw } from "./comments.ts";
 import * as host from "./host.ts";
 import { isClosed, isForAi, reviewMd, spokenIn, squash } from "../threads.ts";
 
-var KEY = "deck-review:" + location.pathname,
+var REVIEW = host.deck.review,
+  KEY = "deck-review:" + (REVIEW ? REVIEW.base : location.pathname),
   SEEN = "deck-forge-seen:" + location.pathname;
 export var ANCHOR = host.deck.anchor || "data-e",
   ANCHORED = "[" + ANCHOR + "]";
@@ -17,17 +18,34 @@ export var ai = { waiting: [], asks: [] },
 try {
   seen = JSON.parse(localStorage.getItem(SEEN)) || {};
 } catch (e) {}
-export var served = false;
+export var served = false,
+  unkept = false;
 export var serverTarget = {},
   legacyLost = {};
-var seq = 0;
+var seq = 0,
+  called = null;
 
 export function me() {
+  if (called !== null) return called;
   try {
-    return (localStorage.getItem("deck-editor-name") || "").trim();
+    return (localStorage.getItem(NAME) || "").trim();
   } catch (e) {
     return "";
   }
+}
+export function callMe(name) {
+  called = name.replace(/\s+/g, " ").trim();
+  try {
+    localStorage.setItem(NAME, called);
+  } catch (e) {}
+}
+export function sign(name) {
+  each(function (th) {
+    th.msgs.forEach(function (m) {
+      if (!m.by) m.by = name;
+    });
+  });
+  save();
 }
 export function newId() {
   return (
@@ -298,10 +316,27 @@ export function flush(force) {
         },
       ));
   }
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  } catch (e) {}
+  if (REVIEW) store();
+  else
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {}
   return Promise.resolve("");
+}
+function store() {
+  var was = unkept,
+    moved = false;
+  try {
+    var there = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (there && there.v === 2) moved = merge(there);
+    localStorage.setItem(KEY, JSON.stringify(state));
+    base = copy(state);
+    unkept = false;
+  } catch (e) {
+    unkept = true;
+  }
+  if (moved && !busyTyping()) redraw();
+  if (moved || was !== unkept) changed();
 }
 
 var OLD_TAG = { fix: "要改", keep: "保留", ask: "有疑问", risk: "有风险" };
@@ -351,7 +386,23 @@ function adopt(s) {
   state = out;
   return any;
 }
+function fromHere(done) {
+  try {
+    if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) void flush();
+  } catch (e) {}
+  done();
+}
 export function load(done) {
+  if (REVIEW) {
+    addEventListener("pagehide", function () {
+      if (dirty) void flush();
+    });
+    fromHere(function () {
+      base = copy(state);
+      done();
+    });
+    return;
+  }
   fetch("api/review")
     .then(function (r) {
       if (!r.ok) throw 0;
@@ -367,10 +418,7 @@ export function load(done) {
       done();
     })
     .catch(function () {
-      try {
-        if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) void flush();
-      } catch (e) {}
-      done();
+      fromHere(done);
     });
 }
 

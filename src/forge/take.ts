@@ -4,7 +4,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
-import { type Deck, DECK_FILE, type Json } from "./deck.ts";
+import { type Deck, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
 import { effectsOf } from "./effects.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
@@ -14,6 +14,7 @@ import { sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
 import { newerThan, type Parcel, readParcel, shown as plain, sourcePath } from "./parcel.ts";
+import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
@@ -58,7 +59,7 @@ export type Standing = {
   newer: string | null;
   rows: Row[];
 };
-export type Received = Standing & { fresh: boolean; comments: Came };
+export type Received = Standing & { fresh: boolean; comments: Came; told?: string[] };
 export type Stopped = { item: Item; why: string; untouched: Item[] };
 export type Took = {
   changes: Change[];
@@ -210,9 +211,13 @@ function caseOf(
   };
 }
 
+const isWork = ({ header }: Held): boolean => header.kind !== "comments";
+const worksReceived = (root: string): Held[] => allHeld(root, "received").filter(isWork);
+
 function received(root: string, id: string): Held {
   const held = heldIn(root, "received", id);
-  if (!held) throw new Conflict("收到的这一份已经不在这份稿子里了。把文件再收一次");
+  if (!held || !isWork(held))
+    throw new Conflict("收到的这一份已经不在这份稿子里了。把文件再收一次");
   return held;
 }
 
@@ -241,12 +246,12 @@ function standing(
 
 export function standingOf(root: string, id: string): Standing {
   ownRepo(root, "收稿", false);
-  return standing(root, received(root, id), allHeld(root, "received"));
+  return standing(root, received(root, id), worksReceived(root));
 }
 
 export function waiting(root: string): Standing[] {
   ownRepo(root, "收稿", false);
-  const all = allHeld(root, "received");
+  const all = worksReceived(root);
   return all
     .filter(({ id, header }) => header.base !== null && !replacedBy(id, all))
     .map(held => standing(root, held, all))
@@ -308,6 +313,83 @@ function heard(root: string, now: Case, all: readonly Held[]): Gathered {
   return gather(root, { ...talk, known: [...known, ...told], nameOf });
 }
 
+export function placesOf(root: string, pages: readonly string[]): string {
+  const here = pagesNow(root).map(pageName),
+    at = pages.map(name => here.indexOf(name) + 1),
+    numbers = at.filter(Boolean).sort((a, b) => a - b);
+  return [
+    ...(numbers.length ? [`第 ${numbers.join("、")} 页`] : []),
+    ...(at.includes(0) ? ["删掉的页"] : []),
+  ].join("和");
+}
+export const tornIn = ({ dropped }: Came): string[] =>
+  dropped ? [`有 ${dropped} 串批注写坏了，没收进来`] : [];
+
+const pagesIn = (comments: Json | null): Raw =>
+  isRaw(comments) && isRaw(comments.pages) ? comments.pages : {};
+const threadsAt = (page: Json): number =>
+  isRaw(page) && Array.isArray(page.marks) ? page.marks.length : 0;
+
+function listened(root: string, parcel: Parcel): ReturnType<typeof arrive> {
+  const {
+      id,
+      manifest: { header, comments: theirs },
+    } = parcel,
+    start = header.base === null ? null : heldIn(root, "given", header.base);
+  if (!start)
+    throw new DeckError(
+      "这些批注不是写在这份稿子导出的网页上的，没收。在当初导出那个网页的那份稿子里收",
+    );
+  const by = signed(header.by),
+    fresh = heldIn(root, "received", id) === null,
+    given = new Set(Object.keys(pagesIn(start.comments))),
+    stray = Object.entries(pagesIn(theirs))
+      .filter(([page]) => !given.has(page))
+      .reduce((sum, [, page]) => sum + threadsAt(page), 0),
+    earlier = allHeld(root, "received")
+      .filter(held => !isWork(held) && held.header.base === start.id && held.id !== id)
+      .map(({ comments }) => comments),
+    here = pagesNow(root).map(pageName);
+  hold(root, "received", parcel);
+  try {
+    const { came, back } = fresh
+        ? gather(root, {
+            theirs: onPages(theirs, page => given.has(page)),
+            known: [start.comments, ...earlier],
+            by,
+            nameOf: page => here.find(name => alike(name, page)) ?? page,
+          })
+        : NOTHING,
+      places = placesOf(root, came.pages);
+    return {
+      received: {
+        id,
+        by,
+        ts: header.ts,
+        title: plain(header.title),
+        whole: false,
+        newer: null,
+        rows: [],
+        fresh,
+        comments: came,
+        told: [
+          came.added
+            ? `收到${by}的 ${came.added} 条批注${places ? `，在${places}` : ""}`
+            : `${by}发回的文件里没有新的批注`,
+          ...(fresh && stray ? [`有 ${stray} 串批注写在那个网页上没有的页，没收进来`] : []),
+          ...tornIn(came),
+        ],
+      },
+      back: () => {
+        if (fresh && back()) drop(root, id);
+      },
+    };
+  } catch (e) {
+    if (fresh) drop(root, id);
+    throw e;
+  }
+}
+
 export const receive = (root: string, file: Uint8Array): Received => arrive(root, file).received;
 
 export function arrive(
@@ -323,7 +405,7 @@ export function arrive(
     throw new DeckError(
       `这个文件是用骨架 ${skeleton} 做的，这份稿子是 ${here}，会读错。先把骨架升级，再收一次`,
     );
-  if (kind === "comments") throw new DeckError("这个文件里只有批注，这一版还收不进来");
+  if (kind === "comments") return listened(root, parcel);
   if (kind === "changes" && (base === null || !heldAny(root, base)))
     throw new DeckError(
       giver
@@ -335,7 +417,7 @@ export function arrive(
     held = hold(root, "received", parcel),
     { id } = held;
   try {
-    const all = allHeld(root, "received"),
+    const all = worksReceived(root),
       now = replacedBy(id, all) ? null : caseOf(root, held, treeNow(root)),
       { came, back } = fresh && now ? heard(root, now, all) : NOTHING;
     return {
@@ -355,7 +437,7 @@ const SAME = "这一样现在两边一样，没有要收的。重新看一眼现
 
 function currentOf(root: string, id: string): Held {
   const held = received(root, id),
-    newer = replacedBy(id, allHeld(root, "received")),
+    newer = replacedBy(id, worksReceived(root)),
     later = laterSaid(root, { by: signed(held.header.by), newer: newer?.id ?? null });
   if (later) throw new Conflict(later);
   return held;

@@ -954,7 +954,7 @@ describe("在网页上打包", () => {
     for (const [body, sentence] of [
       [{ kind: "deck", by: 3 }, /by 要写成文字/],
       [{ kind: "deck", by: "", at: "HEAD" }, /打包的是现在的样子/],
-      [{ kind: "keynote" }, /kind 要是 pptx、pdf、web、deck、changes 之一/],
+      [{ kind: "keynote" }, /kind 要是 pptx、pdf、web、review、deck、changes 之一/],
     ] as const)
       await li.refuses("/api/export", body, sentence, 400);
   });

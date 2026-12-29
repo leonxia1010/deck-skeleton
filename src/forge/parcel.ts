@@ -389,6 +389,7 @@ export function readParcel(file: Uint8Array): Parcel {
   return orBroken(() => {
     const data = Buffer.from(file.buffer, file.byteOffset, file.length),
       zipped = data.toString("latin1", 0, 2) === ZIPPED;
+    if (!zipped && tooMuch([file.length])) throw huge();
     const { listing, bytes } = zipped
         ? unzipped(data)
         : { listing: file, bytes: new Map<string, Uint8Array>() },

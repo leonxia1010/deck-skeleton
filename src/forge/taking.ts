@@ -10,6 +10,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
 import { packOf, writtenIn } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
+import { readParcel } from "./parcel.ts";
 import { Past } from "./past.ts";
 import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
 import {
@@ -20,9 +21,11 @@ import {
   isOpen,
   laterSaid,
   placeOf,
+  placesOf,
   type Received,
   type Standing,
   take,
+  tornIn,
   type Took,
   typedAs,
   typedOf,
@@ -85,17 +88,9 @@ function headOf({ by, ts, whole }: Standing): string {
 
 function brings(root: string, { added, pages }: Received["comments"]): string[] {
   if (!added) return [];
-  const here = pagesNow(root).map(pageName),
-    at = pages.map(name => here.indexOf(name) + 1),
-    numbers = at.filter(Boolean).sort((a, b) => a - b),
-    places = [
-      ...(numbers.length ? [`第 ${numbers.join("、")} 页`] : []),
-      ...(at.includes(0) ? ["删掉的页"] : []),
-    ];
-  return [`带来 ${added} 条批注${places.length ? `，在${places.join("和")}` : ""}`];
+  const places = placesOf(root, pages);
+  return [`带来 ${added} 条批注${places ? `，在${places}` : ""}`];
 }
-const torn = ({ dropped }: Received["comments"]) =>
-  dropped ? [`有 ${dropped} 串批注写坏了，没收进来`] : [];
 
 function shows(
   standing: Standing,
@@ -221,7 +216,12 @@ export async function taking(
     throw new DeckError(
       "这就是这份稿子自己，没有别的稿子的页可拿。要多一页一样的，在网页上复制那一页",
     );
-  const came = arrive(root, folder ? packOf(file) : readFileSync(file)),
+  const parcel = folder ? packOf(file) : readParcel(readFileSync(file));
+  if (what.length && parcel.manifest.header.kind === "comments")
+    throw new DeckError(
+      `这个文件里只有批注，没有页可收。去掉后面写的那几样，再收一次：take ${quoted(file)}`,
+    );
+  const came = arrive(root, parcel),
     written = folder && !came.received.whole ? writtenIn(file) : 0,
     unheard = written
       ? [`那一份里新写了 ${written} 条批注，读目录不带批注。要带过来，让对方打包发回，再收那个文件`]
@@ -243,12 +243,13 @@ async function answered(
   unheard: readonly string[],
   say: (line: string) => void,
 ): Promise<void> {
-  const { id, by, whole, comments } = received;
+  const { id, by, whole, comments, told: heard } = received;
+  if (heard) return heard.forEach(say);
   if (!what.length) {
     const later = laterSaid(root, received);
     if (later) return say(later);
     if (whole) return offers(file, received, packed, say);
-    shows(received, say, [...brings(root, comments), ...unheard], torn(comments));
+    shows(received, say, [...brings(root, comments), ...unheard], tornIn(comments));
     return hints(file, received, say);
   }
   let landed = 0;
@@ -265,7 +266,7 @@ async function answered(
           ...took.told,
         ]
       : [whole ? `${titled(received)}里没有能直接拿的页` : `${by}改的和加的页里，没有能直接收的`];
-    for (const line of [...lines, ...brings(root, comments), ...unheard, ...torn(comments)])
+    for (const line of [...lines, ...brings(root, comments), ...unheard, ...tornIn(comments)])
       say(line);
     if (took?.stopped) throw new DeckError(stopLine(took));
   } catch (e) {

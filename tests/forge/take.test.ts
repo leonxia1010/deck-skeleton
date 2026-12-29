@@ -402,7 +402,7 @@ describe("不收的时候什么都不写", () => {
     change(manifest);
     writeFileSync(to, writeParcel(manifest, all ? new Map() : bytes));
   };
-  test("收不进来的文件：新骨架做的、接着别的稿子改的、只有批注的、坏的", () => {
+  test("收不进来的文件：新骨架做的、接着别的稿子改的、坏的", () => {
     const { li, wang } = team();
     wang.writes(SUMMARY, "小王的");
     const parcel = join(li.dir, wang.back(li)),

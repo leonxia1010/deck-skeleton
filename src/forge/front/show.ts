@@ -6,7 +6,7 @@ import * as host from "./host.ts";
 import { mountMenu } from "./menu.ts";
 import { audienceName, languageName } from "./menus.ts";
 import { mountModal } from "./modal.ts";
-import { drawBanner } from "./notice.ts";
+import { belowBanner, drawBanner } from "./notice.ts";
 import { panel } from "./side.ts";
 import { editing, ui } from "./ui.ts";
 
@@ -85,6 +85,10 @@ export function showRoom(): host.Box {
     else room.h = top;
   }
   if (notes) room.h = Math.min(room.h, notes.getBoundingClientRect().top - 10);
+  if (host.deck.review) {
+    room.y = belowBanner();
+    room.h -= room.y;
+  }
   return room;
 }
 
