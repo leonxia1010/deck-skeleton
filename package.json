@@ -6,6 +6,8 @@
   "scripts": {
     "bundle": "bun scripts/bundle.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "lint:types": "oxlint -c .oxlintrc.types.json --deny-warnings",
     "test": "bun test"
   },
   "devDependencies": {
