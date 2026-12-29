@@ -82,7 +82,7 @@ const MANIFEST = object({
 });
 
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
-const strange = (what: string) =>
+export const strange = (what: string) =>
   new DeckError(`这个文件里有不该有的东西（${what}），没打开。让对方用「打包给同事」重新打一份`);
 const huge = () =>
   new DeckError(
