@@ -454,7 +454,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
   const inField = () => tab.run(`document.activeElement.value`);
   const unheard = async () => {
     await tab.run(
-      `(real => void (window.fetch = (path, how) => (path === 'api/mtime' ? new Promise(() => {}) : real(path, how))))(window.fetch)`,
+      `(real => void (window.fetch = (path, how) => (path.startsWith('api/mtime') ? new Promise(() => {}) : real(path, how))))(window.fetch)`,
     );
     await Bun.sleep(200);
   };

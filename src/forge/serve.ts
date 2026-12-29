@@ -713,7 +713,7 @@ export class ForgeService {
         error: this.error,
         fonts: sha1(this.fonts),
         review: this.reviewRev(),
-        names: near ? namesRev(this.root) : "",
+        ...(near && url.searchParams.has("names") && { names: namesRev(this.root) }),
       });
     }
     return reply(404, "not found", "text/plain");
