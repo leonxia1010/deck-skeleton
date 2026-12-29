@@ -270,6 +270,63 @@ describe("导出一份存档：命令行", () => {
     expect(Object.keys(files(dir)).filter(f => /^稿子.*\.html$/.test(f))).toEqual([`${file}.html`]);
   });
 
+  describe("两份存档的文件名会撞上时，名字里多带 id 的前 7 位，谁也不盖掉谁", () => {
+    const line = (dir: string) => git(dir, "rev-parse", LINE),
+      kept = (dir: string, title: string, args: string[], env = {}): string => {
+        retitle(dir, title);
+        ok(dir, args, env);
+        return line(dir);
+      },
+      made = (dir: string, end: string) =>
+        Object.keys(files(dir)).filter(f => f.startsWith("稿子") && f.endsWith(end));
+
+    test("同一分钟里没起名的两份", () => {
+      const dir = bare(),
+        env = { GIT_COMMITTER_DATE: "2001-02-03T04:05:00" },
+        [one, two] = ["第一份", "第二份"].map(title => kept(dir, title, ["build"], env)) as [
+          string,
+          string,
+        ],
+        file = (id: string) => `稿子-2001-02-03-0405-${id.slice(0, 7)}.pptx`;
+      for (const id of [one, two])
+        expect(ok(dir, ["pptx", "--at", id, "--lang", "zh"])[0]).toBe(
+          "导出的是 2001-02-03 04:05 的存档，不是现在的样子",
+        );
+      expect(made(dir, ".pptx").sort()).toEqual([file(one), file(two)].sort());
+      expect([one, two].map(id => titles(join(dir, file(id)))[1])).toEqual(["第一份", "第二份"]);
+    });
+
+    test.each([
+      ["只差大小写", "Final", "final"],
+      ["只差大小写，大写是两个字母", "Straße", "STRASSE"],
+      ["只差换成 - 的符号", "1/2", "1:2"],
+      ["一份的名字是另一份加上语言", "v1", "v1-en"],
+    ])("名字%s：「%s」和「%s」", (_, first, second) => {
+      const dir = bare(),
+        ids = [first, second].map(name => [name, kept(dir, name, ["name", name])] as const);
+      for (const [name] of ids) ok(dir, ["pptx", "--at", name]);
+      const own = ids.flatMap(([name, id]) => {
+        const stem = `稿子-${name.replace(/[/:]/, "-")}-${id.slice(0, 7)}`;
+        return [`${stem}.pptx`, `${stem}-en.pptx`];
+      });
+      expect(made(dir, ".pptx").sort()).toEqual(own.toSorted());
+      expect([own[0]!, own[2]!].map(file => titles(join(dir, file))[1])).toEqual([first, second]);
+    });
+
+    test("撞不上的照旧：名字里不带 id", () => {
+      const dir = bare();
+      for (const name of ["v1", "v1 终稿", "v10"]) {
+        kept(dir, name, ["name", name]);
+        ok(dir, ["build", "--final", "--at", name]);
+      }
+      expect(made(dir, ".html").sort()).toEqual([
+        "稿子-v1 终稿.html",
+        "稿子-v1.html",
+        "稿子-v10.html",
+      ]);
+    });
+  });
+
   test("现在的稿子自己的导出名会撞上时让开：那时没有这个版本，现在有", () => {
     const dir = bare();
     ok(dir, ["name", "partner"]);
@@ -667,6 +724,33 @@ describe("导出一份存档：本地服务", () => {
       ok(deck.dir, ["pptx", "--at", FIRST, "--lang", "zh"]);
       expect(page).toEqual(parts(made.file));
     }, prepared));
+
+  test("网页上导出两份名字只差大小写的存档：各是各的文件", () =>
+    Service.use(
+      async deck => {
+        const { timeline } = (await deck.call("GET", "/api/archives")).body,
+          made: [string, string][] = [];
+        for (const name of ["Final", "final"]) {
+          const { id } = timeline.find((k: Block) => k.name === name);
+          await deck.post("/api/export", order({ at: id }));
+          const { file } = await ended(deck);
+          made.push([id.slice(0, 7), file]);
+        }
+        expect(made.map(([, file]) => file)).toEqual(
+          ["Final", "final"].map(
+            (name, k) => `${deck.dir}/${deck.dir.split("/").pop()}-${name}-${made[k]![0]}.pptx`,
+          ),
+        );
+        expect(made.map(([, file]) => titles(file)[1])).toEqual(["Final", "final"]);
+      },
+      dir => {
+        ownRepo(dir);
+        for (const name of ["Final", "final"]) {
+          retitle(dir, name);
+          ok(dir, ["name", name]);
+        }
+      },
+    ));
 
   test("只给自己人的：回话里有同一句提醒", () =>
     Service.use(async deck => {
