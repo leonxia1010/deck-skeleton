@@ -50,7 +50,15 @@ const all = (names: string[], status: number) =>
   Object.fromEntries(names.map(name => [name, status]));
 
 const OWN = ["127.0.0.1", "localhost", "[::1]", "LOCALHOST", "localhost."];
-const NETWORK = ["192.168.1.20", "[fe80::1]", "desk", "desk.local", "DESK.local.", hostname()];
+const NETWORK = [
+  "192.168.1.20",
+  "[fe80::1]",
+  "desk",
+  "notlocalhost",
+  "desk.local",
+  "DESK.local.",
+  hostname(),
+];
 const FOREIGN = [
   "evil.example",
   "evil.example.",
@@ -58,6 +66,7 @@ const FOREIGN = [
   "127.0.0.1.evil.example",
   "desk.local.evil.example",
   "evillocal.example",
+  "desk.notlocal",
 ];
 
 describe.each(editions)("%s：请求里写的是哪个主机名", (_, make, write, mine) => {
@@ -131,11 +140,17 @@ mock.module("node:os", () => ({ ...os, hostname: () => "Desk.Office.Example" }))
 `,
     );
     const env = { BUN_OPTIONS: `--preload ${named}` },
-      names = ["desk.office.example", "Desk.Office.Example.", "other.office.example"];
+      names = [
+        "desk.office.example",
+        "Desk.Office.Example.",
+        "other.office.example",
+        "evildesk.office.example",
+      ];
     expect(await statuses(await deck.serve({ lan: true, env }), names)).toEqual({
       "desk.office.example": 200,
       "Desk.Office.Example.": 200,
       "other.office.example": 403,
+      "evildesk.office.example": 403,
     });
     expect(await statuses(await deck.serve({ env }), names)).toEqual(all(names, 403));
   });
