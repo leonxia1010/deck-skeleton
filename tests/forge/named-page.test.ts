@@ -542,6 +542,39 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect((await named(desk)).at(-1)).toBe(`${FIRST}，改过`);
     }, older));
 
+  test("开着改动历史，在命令行里给现在的样子起名：列表自己换上，页面不用动", () =>
+    withDeck(async desk => {
+      expect(await names()).toEqual([""]);
+      const done = spawn([process.execPath, CLI, "name", FIRST, desk.dir], desk.dir);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      await until("名字在列表里", async () => (await names())[0] === FIRST, 5);
+      expect(await rows()).toEqual([[FIRST, "拼装时留的"]]);
+    }));
+
+  test("开着改动历史，别的页面给以前的一份起名、改名、拿掉名字：列表每次都自己跟上", () =>
+    withDeck(async desk => {
+      const { id } = (await listed(desk)).at(-1)!;
+      for (const name of [FIRST, "终稿", ""]) {
+        await desk.post("archive/name", { id, name });
+        await until(`变成「${name}」`, async () => (await names()).at(-1) === name, 5);
+      }
+      expect(await only()).toEqual([false, false]);
+    }, older));
+
+  test("改名的框开着时别处给另一份起了名：框和写的字都不动；一个字没改就点别处，关上以后列表跟上", () =>
+    withDeck(async desk => {
+      await click(-1, "起名");
+      await insert("一半");
+      await desk.post("archive/name", { name: FIRST });
+      await Bun.sleep(2500);
+      expect([await fields(), await inField(), (await names())[0]]).toEqual([1, "一半", ""]);
+      await tab.run(`document.execCommand('delete')`);
+      await tab.run(`document.execCommand('delete')`);
+      await leaves();
+      await until("名字在列表里", async () => (await names())[0] === FIRST, 5);
+      expect([await fields(), (await named(desk)).filter(Boolean)]).toEqual([0, [FIRST]]);
+    }, older));
+
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
     withDeck(async desk => {
       await desk.post("edit", {
