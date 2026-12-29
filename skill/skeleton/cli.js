@@ -17039,6 +17039,12 @@ var GRID_KEYS = [
   "foot-bottom"
 ];
 var NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+var FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
+var FONT_WORDS = /^[\p{L}\p{N}\s._%+-]*$/u;
+var FONT_LOOKS = {
+  weight: { usual: "400", like: '"400"\u3001"bold"\uFF0C\u53EF\u53D8\u5B57\u4F53\u5199\u8303\u56F4\uFF0C\u5982 "400 700"' },
+  style: { usual: "normal", like: '"normal"\u3001"italic"\u3001"oblique 10deg"' }
+};
 var DEFAULT_VERSIONS = {
   internal: { name: { zh: "\u5BF9\u5185", en: "Internal" }, audience: "internal", notes: "internal" },
   external: { name: { zh: "\u5BF9\u5916", en: "External" }, audience: "external", notes: false },
@@ -17118,12 +17124,11 @@ function fontsIn(v) {
     const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
     if (!file || !family)
       bad(`\u7684 ${where} \u8981\u5199 file\uFF08\u5B57\u4F53\u6587\u4EF6\uFF09\u548C family\uFF08\u5B57\u4F53\u540D\uFF09`);
-    return {
-      file,
-      family,
-      weight: asText("weight" in f ? f.weight : "400"),
-      style: asText("style" in f ? f.style : "normal")
+    const look = (key) => {
+      const { usual, like } = FONT_LOOKS[key], said = asText(key in f ? f[key] : usual);
+      return FONT_WORDS.test(said) ? said : bad(`\u7684 ${where}.${key} \u4E0D\u5BF9\uFF0C\u53EA\u7528\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u7A7A\u683C\u548C . _ % + -\uFF0C\u5982 ${like}`);
     };
+    return { file, family, weight: look("weight"), style: look("style") };
   });
 }
 function gridIn(v) {
@@ -17214,6 +17219,8 @@ function versionName(id, name) {
   return truthy(name.zh) ? asText(name.zh) : id;
 }
 function outputName(root, cfg, vid) {
+  if (cfg.output && !FILE_NAME.test(cfg.output))
+    bad('\u7684 output \u8981\u5199\u6210\u6587\u4EF6\u540D\uFF0C\u4E0D\u5E26\u6587\u4EF6\u5939\uFF0C\u5982 "store-plan"\u3002\u6539\u597D\u518D\u5BFC\u51FA');
   const base = cfg.output || basename3(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
   return stem + (vid === "external" ? "" : "-" + vid) + ".html";
@@ -17242,6 +17249,11 @@ import {
 import { tmpdir as tmpdir2 } from "os";
 import { isAbsolute as isAbsolute2, join as join4 } from "path";
 import { parentPort, Worker } from "worker_threads";
+
+// src/deck/css.ts
+var cssString = (text, quote = '"') => quote + text.replace(/[\\"'<\p{Cc}]/gu, (c) => `\\${c.charCodeAt(0).toString(16)} `) + quote;
+
+// src/deck/fonts.ts
 var KEEP = 40;
 var ALL_NAME_IDS = Array.from({ length: 65536 }, (_, k) => k);
 var ALWAYS = [
@@ -17352,7 +17364,7 @@ async function fontFaces(root, text, fonts) {
   for (const f of fonts) {
     readIn(root, f.file);
     const data = await subset(f.file, isAbsolute2(f.file) ? f.file : join4(root, f.file), chars);
-    out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');` + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
+    out.push(`@font-face{font-family:${cssString(f.family, "'")};src:url(data:font/woff2;base64,${data}) format('woff2');` + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join(`
 `) + `
@@ -20371,6 +20383,7 @@ var SUFFIXES = {
 };
 var ENCODINGS = new Set([".gz", ".Z", ".bz2", ".xz", ".br"]);
 var MIME = mime_default;
+var NAMED_ASSETS = new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g");
 var DUP_SCRIPT = `<script>
 (function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});` + `document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();
 `;
@@ -20771,9 +20784,9 @@ function refuseLinks(root, text) {
     if (linkedOut(root, rel))
       throw notOurs(root, rel);
 }
-function inlineAssets(root, text, ref = null) {
+function inlineAssets(root, text, ref = null, named = NAMED_ASSETS) {
   const seen = new Set;
-  const out = text.replace(new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g"), (_, prefix, rel) => {
+  const out = text.replace(named, (_, prefix, rel) => {
     const path = join6(root, rel);
     if (prefix === 'src="' && seen.has(rel))
       return `data-dup="${rel}" src="`;
@@ -21443,13 +21456,13 @@ function run(args, cwd, env = process.env) {
   if (done.exitCode !== 0)
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
+var knowsWhoCommits = (deck) => ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
 var makeRepo = (deck) => run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
 function askWhoCommits(deck) {
   const made = mkdirSync4(deck, { recursive: true }) ?? join10(deck, ".git");
   try {
     makeRepo(deck);
-    const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
-    if (!known)
+    if (!knowsWhoCommits(deck))
       throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
   git config --global user.name "\u540D\u5B57"
   git config --global user.email "\u90AE\u7BB1"`);
