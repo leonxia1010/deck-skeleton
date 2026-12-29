@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -216,6 +217,52 @@ describe("把稿子打包给同事", () => {
     });
     const { [PARCEL]: _, ...after } = files(dir);
     expect(after).toEqual(before);
+  });
+
+  test("页上写的图找不到：照样打包，先说出是哪张，和 build 说的一样", () => {
+    const noted = (out: string) => out.split("\n").filter(line => line.includes("网页时："));
+    const dir = deck(at =>
+      rewrite(
+        at,
+        SUMMARY,
+        raw =>
+          void raw.zh.blocks.push({
+            id: "gone",
+            bbox: [100, 100, 200, 100],
+            image: "assets/没有.png",
+          }),
+      ),
+    );
+    const built = noted(run(dir, ["build"]).out),
+      done = run(dir, ["pack", "--by", "小李"]);
+    expect(built.join("\n")).toContain("image not found: 'assets/没有.png'");
+    expect([done.code, done.err, noted(done.out)]).toEqual([0, "", built]);
+    expect(done.out.trim().split("\n").at(-1)).toStartWith("打包好了：");
+  });
+
+  test("写不出文件：不记成打过包，也不留临时文件", () => {
+    const dir = deck(),
+      up = tempDir("forge-out-"),
+      block = join(up, "挡路的");
+    writeFileSync(block, "不是文件夹\n");
+    const done = run(dir, ["pack", "--by", "小李", "-o", join(block, "给小王.deck")]);
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect([refs(dir), readdirSync(up), readFileSync(block, "utf8")]).toEqual([
+      [],
+      ["挡路的"],
+      "不是文件夹\n",
+    ]);
+  });
+
+  test("稿子的仓库是 SHA-256 格式的：说清为什么打不了包、怎么办，照着办就能打包", () => {
+    const dir = deck(at => void spawn(["git", "init", "-q", "--object-format=sha256"], at));
+    refused(
+      dir,
+      "这份稿子的 git 仓库是 SHA-256 格式的，打不了包：两份稿子要靠编号认出同一份内容，只认 SHA-1 格式。把稿子文件夹里的 .git 挪到别处再打包，会新建一个 SHA-1 的仓库；以前的存档留在挪走的 .git 里，这份稿子里不再有",
+    );
+    renameSync(join(dir, ".git"), join(tempDir("forge-moved-"), "git"));
+    expect(packed(dir, [], { GIT_DEFAULT_HASH: "sha256" }).manifest.header.kind).toBe("deck");
+    expect(spawn(["git", "rev-parse", "--show-object-format"], dir).out.trim()).toBe("sha1");
   });
 
   test("批注没有 AI 回过话：照样原样带上", () => {

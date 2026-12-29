@@ -7,7 +7,7 @@ import { LINK } from "./web/link.ts";
 
 const LISTED = 3;
 
-function spare(root: string): [file: string, page: Page][] {
+export function spare(root: string): [file: string, page: Page][] {
   return variantFiles(root).flatMap((file): [string, Page][] => {
     try {
       return [[file, loadDeck(root, true, new Map(), [basename(file)]).pages[0]!]];
