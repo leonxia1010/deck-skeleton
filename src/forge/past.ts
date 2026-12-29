@@ -21,7 +21,7 @@ import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { folderOf } from "./stills.ts";
-import { filesUsed } from "./uses.ts";
+import { filesUsed, named as keyed } from "./uses.ts";
 import { checkWeb } from "./webblock.ts";
 import { onDisk } from "./webfile.ts";
 
@@ -65,12 +65,21 @@ const named = ({ root, raw, pages, config }: Deck): string[] => [
   ]),
 ];
 
+const pictures = ({ raw, pages }: Deck): Set<string> =>
+  new Set(
+    [raw, ...pages.map(page => page.raw)]
+      .flatMap(keyed)
+      .filter(([key]) => key === "image" || key === "bg_image")
+      .map(([, path]) => path),
+  );
+
 function lend(root: string, deck: Deck): string[] {
   const fonts = deck.config.fonts.map(({ file }) => file),
+    fromHome = pictures(deck),
     isFile = (path: string) => existsSync(path) && statSync(path).isFile(),
     lent: string[] = [];
   for (const path of new Set([...fonts, ...named(deck)])) {
-    const outside = expandUser(path);
+    const outside = fromHome.has(path) ? expandUser(path) : path;
     if (isAbsolute(outside)) {
       if (isFile(outside)) lent.push(path);
       continue;

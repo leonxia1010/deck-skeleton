@@ -464,12 +464,15 @@ describe("存档里没有的东西", () => {
     expect(parts(join(dir, `稿子-${FIRST}.pptx`))).toEqual(parts(join(dir, "长路.pptx")));
   });
 
-  test("图写成绝对路径或 ~ 开头、指到稿子外面：用的是现在的，也说出是哪几个", () => {
+  test("图写成绝对路径或 ~ 开头、指到稿子外面：用的是现在的，也说出是哪几个；别的文件不认 ~，不算", () => {
     const dir = bare(),
       home = tempDir("forge-at-home-"),
       odd = [join(dirname(dir), "外面.png"), "~/家里.png"];
     copyFileSync(OLD_PIC, odd[0]!);
-    copyFileSync(OLD_PIC, join(home, "家里.png"));
+    for (const name of ["家里.png", "图标.png"]) copyFileSync(OLD_PIC, join(home, name));
+    rewrite(dir, "deck.json", raw => {
+      raw.favicon = "~/图标.png";
+    });
     rewrite(dir, SUMMARY, raw => {
       for (const lang of ["zh", "en"])
         raw[lang].blocks.push(
