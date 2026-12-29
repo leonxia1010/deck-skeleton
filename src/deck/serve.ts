@@ -68,6 +68,7 @@ class ExportRefused extends DeckError {}
 export const WRONG_ADDRESS = "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/";
 export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const NEAR_ONLY = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 const BOX_KEYS = ["x", "y", "w", "h"];
@@ -703,7 +704,8 @@ export class Service {
     "/api/check": (url, local) =>
       local ? this.check(url) : json(403, { error: "只能在开着这个服务的那台电脑上导出" }),
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
-    "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
+    "/api/archives": async (_, local) =>
+      local ? json(200, await this.writes.run(() => this.archives())) : json(403, NEAR_ONLY),
     "/api/archive/view": async (url, local) => {
       if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
       try {
@@ -739,7 +741,8 @@ export class Service {
           noArchive: archive.whyUnavailable(this.root),
         })),
       ),
-    "/api/archive/pages": async url => {
+    "/api/archive/pages": async (url, local) => {
+      if (!local) return json(403, NEAR_ONLY);
       try {
         return json(200, {
           pages: await this.writes.run(() =>

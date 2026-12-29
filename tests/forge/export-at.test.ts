@@ -254,6 +254,56 @@ describe("导出一份存档：命令行", () => {
     ]);
   });
 
+  test("没起名的存档：今年导出还是明年导出，文件名都带年份、都一样；打印的那一行照旧，今年的不写年份", () => {
+    const dir = bare(),
+      clock = join(tempDir("forge-clock-"), "clock.ts");
+    writeFileSync(
+      clock,
+      `const Real = Date, now = Real.parse(process.env.NOW!);
+globalThis.Date = class extends Real {
+  constructor(...given: []) { given.length ? super(...given) : super(now); }
+  static override now() { return now; }
+} as DateConstructor;`,
+    );
+    const on = (day: string, args: string[]) => {
+      const done = spawn([process.execPath, "--preload", clock, CLI, ...args], dir, {
+        ...process.env,
+        NOW: `${day}T12:00:00`,
+      });
+      expect([args, done.code, done.err]).toEqual([args, 0, ""]);
+      return done.out.split("\n")[0];
+    };
+    const keep = (title: string, at: string) => {
+      retitle(dir, title);
+      ok(dir, ["build"], { GIT_COMMITTER_DATE: at });
+      return git(dir, "rev-parse", LINE);
+    };
+    const first = keep("第一份", "2030-02-03T04:05:00"),
+      made = () => Object.keys(files(dir)).filter(f => /^稿子.*\.(html|pptx)$/.test(f));
+    for (const [day, said] of [
+      ["2030-06-01", "02-03 04:05"],
+      ["2031-06-01", "2030-02-03 04:05"],
+    ] as const)
+      for (const args of [
+        ["build", "--final"],
+        ["pptx", "--lang", "zh"],
+      ])
+        expect(on(day, [...args, "--at", first])).toBe(`导出的是 ${said} 的存档，不是现在的样子`);
+    expect(made()).toEqual(["稿子-2030-02-03-0405.html", "稿子-2030-02-03-0405.pptx"]);
+    const second = keep("第二份", "2031-02-03T04:05:00");
+    expect(on("2031-06-01", ["pptx", "--lang", "zh", "--at", second])).toBe(
+      "导出的是 02-03 04:05 的存档，不是现在的样子",
+    );
+    expect(
+      made()
+        .filter(f => f.endsWith(".pptx"))
+        .map(f => [f, titles(join(dir, f))[1]]),
+    ).toEqual([
+      ["稿子-2030-02-03-0405.pptx", "第一份"],
+      ["稿子-2031-02-03-0405.pptx", "第二份"],
+    ]);
+  });
+
   test.each([
     ["1/2:3", "稿子-1-2-3"],
     ['a\\b*c?"<d>|', "稿子-a-b-c---d--"],

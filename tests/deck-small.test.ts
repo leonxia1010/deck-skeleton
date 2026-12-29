@@ -139,6 +139,25 @@ describe("本地服务", () => {
     expect((await s.put("/api/grid", { name: "bleed-x", value: 50 })).status).toBe(200);
   });
 
+  test("存档的列表、哪一份里删了哪些页：别的设备看不到，这台电脑上换个主机名来问也看不到", async () => {
+    await using deck = newDeck();
+    deck.runOk("build");
+    const s = await deck.serve({ lan: true });
+    const lan = await until(
+      "服务打出局域网地址",
+      async () => /其他设备：http:\/\/([^:/]+):/.exec(s.log())?.[1],
+    );
+    const id = (await s.get("/api/archives")).body.timeline.at(-1).id,
+      paths = ["/api/archives", `/api/archive/pages?id=${id}`];
+    for (const how of [{ host: lan }, { headers: { Host: "deck.example:8765" } }])
+      for (const path of paths)
+        expect([path, await s.get(path, how)]).toEqual([
+          path,
+          { status: 403, body: { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" } },
+        ]);
+    for (const path of paths) expect([path, (await s.get(path)).status]).toEqual([path, 200]);
+  });
+
   test("看旧存档：骨架升级以后用新骨架重拼，不拿升级前的缓存", async () => {
     await using deck = newDeck();
     deck.swap("text", "<h2", "<!-- 改一下 -->\n    <h2");

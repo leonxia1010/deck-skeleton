@@ -219,6 +219,41 @@ describe("看那时的样子、和现在对比", () => {
       init,
       "192.168.1.9",
     ));
+
+  test("这台电脑上用别的地址来问，也看不了存档；用 127.0.0.1、localhost、[::1] 照样看得到", () =>
+    use(async deck => {
+      const was = "2027 年开 12 家店，重心放在华东",
+        id = await first(deck),
+        port = new URL(deck.base).port;
+      await mess(deck);
+      const ask = async (path: string, host: string) => {
+        const res = await fetch(deck.base + path, { headers: { host } });
+        return { status: res.status, text: await res.text() };
+      };
+      for (const [path, inside] of [
+        ["/api/archives", id],
+        [`/api/archive/view?id=${id}`, was],
+        [`/api/archive/page?id=${id}&name=summary`, was],
+        [`/api/archive/compare?id=${id}`, "summary"],
+        [`/api/archive/cuts?id=${id}`, "external"],
+      ] as const) {
+        for (const host of [`evil.example:${port}`, `127.0.0.1.evil.example:${port}`])
+          expect([path, host, await ask(path, host)]).toEqual([
+            path,
+            host,
+            {
+              status: 403,
+              text: '{"error": "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看"}',
+            },
+          ]);
+        for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`])
+          expect([path, host, await ask(path, host)]).toEqual([
+            path,
+            host,
+            { status: 200, text: expect.stringContaining(inside) },
+          ]);
+      }
+    }));
 });
 
 describe("整份退回", () => {
