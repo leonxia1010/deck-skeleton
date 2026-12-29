@@ -325,11 +325,19 @@ export async function take(
     told: string[] = [];
   let kept: string | null | undefined,
     stopped: Stopped | null = null;
-  const land = async (first: Row): Promise<Change> => {
+  const due = new Map(rows.map(row => [row.item, row.seen])),
+    came = new Set<string>();
+  const landed = (tree: string, rest: readonly Row[]): void => {
+    const then = rest.length ? caseOf(root, held, tree, now).rows : [];
+    for (const { item } of rest)
+      if (rowOf(item)?.seen === due.get(item))
+        due.set(item, then.find(row => row.item === item)?.seen ?? null);
+  };
+  const land = async (first: Row, rest: readonly Row[]): Promise<Change> => {
     const seen = moment(root);
     now = caseOf(root, held, seen.tree, now);
     const fresh = rowOf(first.item);
-    if (fresh && fresh.seen !== first.seen) throw new Conflict(voice.stale(fresh));
+    if (fresh && fresh.seen !== due.get(first.item)) throw new Conflict(voice.stale(fresh));
     const row = checked(fresh, asked, signed(held.header.by), voice);
     if (side === "mine") return keepMine(root, now, row, shown, by);
     const plan = planned(root, now.base, now.theirs, now.mine, row.item, now.counting, now.chain),
@@ -373,11 +381,17 @@ export async function take(
       ).change!;
     });
     told.push(...plan.told);
+    for (const item of plan.came) came.add(item);
+    landed(plan.tree, rest);
     return change;
   };
   for (const [k, row] of rows.entries()) {
+    if (came.has(row.item)) {
+      told.push(`${wordOf(row.item)} 跟着前面收的一起进来了`);
+      continue;
+    }
     try {
-      changes.push(await land(row));
+      changes.push(await land(row, rows.slice(k + 1)));
     } catch (e) {
       const why = plainMessage(e);
       if (why === null || rows.length === 1) throw e;
