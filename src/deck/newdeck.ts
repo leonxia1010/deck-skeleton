@@ -31,6 +31,7 @@ positional arguments:
 options:
   -h, --help  show this help message and exit`;
 
+const FORGE_DECK_FILE = "deck.forge";
 export const SKIP = new Set([".DS_Store"]);
 
 export function resolved(raw: string): string {
@@ -106,6 +107,7 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   const deck = resolved(a.get("deck") as string);
   const skel = join(deck, "skeleton");
   if (!existsSync(join(skel, "VERSION"))) throw new DeckError(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck}`);
+  if (existsSync(join(deck, FORGE_DECK_FILE))) throw new DeckError(`这是 forge 版的稿子，这里只升级 HTML 版的，稿子没有动。改用 deck-forge 技能的 upgrade：bun <deck-forge 技能目录>/skeleton/cli.js upgrade ${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
   if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck)) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
