@@ -197,7 +197,10 @@ function rename(kept: Kept, typed = refused.get(kept.id)): void {
     name,
     (now: string | null, keep: boolean, entered: boolean) => {
       label.textContent = name;
-      const called = now !== null && (now || entered) ? call(kept, now, entered) : undefined;
+      const asIs = !!now && now === typed && !entered;
+      if (asIs) refused.set(id, now);
+      const called =
+        now !== null && (now || entered) && !asIs ? call(kept, now, entered) : undefined;
       if (entered || !keep) redrawSide();
       return called;
     },
