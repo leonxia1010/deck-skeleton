@@ -87,7 +87,7 @@ async function withDeck(
     await body(dir);
   } finally {
     await run(
-      `(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname))`,
+      `window.DECK.ed.discard().then(() => (localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname)))`,
     );
     void server.stop(true);
   }

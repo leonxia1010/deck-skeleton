@@ -13,6 +13,7 @@
     sel = null,
     hadGuides = false,
     live = {},
+    saved = {},
     saveTimer;
   var box = document.createElement("div"),
     label = document.createElement("span"),
@@ -67,6 +68,9 @@
     var out = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w) };
     if (el.tagName !== "IMG") out.h = Math.round(b.h);
     live[nameOf(el)] = out;
+    lay();
+  }
+  function lay() {
     css.textContent = Object.keys(live)
       .map(function (n) {
         return rule(n, live[n]);
@@ -97,10 +101,21 @@
           location.reload();
           return;
         }
+        saved[n] = b;
         D.knownMtime = t;
         D.toast(n + " 的位置已存进稿子", 1500);
       })
       .catch(function (e) {
+        if (e instanceof TypeError && D.ed.served()) {
+          if (saved[n]) live[n] = saved[n];
+          else delete live[n];
+          lay();
+          D.toast(
+            b === null ? "没恢复原值：本地服务停了" : "没存上：本地服务停了。元素回到原来的位置了",
+            4000,
+          );
+          return;
+        }
         D.toast(
           e instanceof TypeError
             ? "只是预览，存不下来：用 bun skeleton/cli.js serve 打开才能存"

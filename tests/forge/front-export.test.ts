@@ -37,7 +37,7 @@ describe.skipIf(!hasChrome())("在改稿页面上导出（真浏览器）", () =
       try {
         await run(desk);
       } finally {
-        await tab.run(`(window.DECK.ed.discard(), window.DECK.setVersion('internal'))`);
+        await tab.run(`window.DECK.ed.discard().then(() => (window.DECK.setVersion('internal')))`);
       }
     }, prepare);
 

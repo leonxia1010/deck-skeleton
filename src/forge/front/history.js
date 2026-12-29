@@ -23,6 +23,7 @@ import { keepFocus, keptRows, startOver } from "./kept.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
 import { takeHeld } from "./outside.ts";
+import { labelInEnglish, placeInEnglish, replacedIn, whatInEnglish } from "../recorded.ts";
 import { naming } from "./pages.js";
 import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
@@ -180,29 +181,43 @@ function why() {
   return "";
 }
 function swapped(what) {
-  var m = /^全部替换：(.+?) → (.*)$/.exec(what);
-  if (!m) return what;
-  return m[2]
-    ? t("把「" + m[1] + "」换成「" + m[2] + "」", "“" + m[1] + "” → “" + m[2] + "”")
-    : t("把「" + m[1] + "」删掉", "Removed “" + m[1] + "”");
+  var m = replacedIn(what);
+  return !m
+    ? whatOf(what)
+    : t(
+        m.to ? "把「" + m.name + "」换成「" + m.to + "」" : "把「" + m.name + "」删掉",
+        whatOf(what),
+      );
+}
+function whatOf(what) {
+  var readers = {};
+  host.versions().forEach(function (v) {
+    var zh = v.name.zh || v.id;
+    readers[zh] = v.name.en || zh;
+  });
+  return t(what, whatInEnglish(what, readers));
+}
+function tongueOf(lang) {
+  var own = languageName(lang);
+  return t(own, /^zh/.test(lang) ? "Chinese" : own);
 }
 function here(c) {
   return !isLook(c) && (isLayer(c) || !!numberOf(c));
 }
 function placeOf(c) {
   var page = isLayer(c)
-    ? c.page
+    ? t(c.page, placeInEnglish(c.page))
     : numberOf(c)
       ? t("第 " + numberOf(c) + " 页" + nameAt(c.file, "的"), "Slide " + numberOf(c))
       : t("删掉的页", "Deleted slide");
   return [
     page,
-    host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : "",
+    host.deck.langs.length > 1 && c.lang ? tongueOf(c.lang) : "",
     c.op === "notes" && c.batch
       ? t("讲稿", "Notes")
       : c.label || c.batch || c.op === "text"
         ? ""
-        : c.what,
+        : whatOf(c.what),
   ]
     .filter(Boolean)
     .join(t("，", ", "));
@@ -214,7 +229,7 @@ function stateOf(c, j) {
     ? [
         t(
           "只改了" + languageName(c.lang) + "，等着同步",
-          "Only " + languageName(c.lang) + " changed, to sync",
+          "Only " + tongueOf(c.lang) + " changed, to sync",
         ),
         "fe-waiting",
       ]
@@ -259,7 +274,12 @@ function oneRow(c, j) {
   var there = here(c) && c.op !== "restore",
     empty = t("（空）", "(empty)"),
     body = c.label
-      ? words([["ins", c.what + "　" + c.label]])
+      ? words([
+          [
+            "ins",
+            t(c.what + "　" + c.label, whatOf(c.what) + ": " + labelInEnglish(c.op, c.label)),
+          ],
+        ])
       : words([
           ["del", norm(c.old) || empty],
           ["ins", norm(c.new) || empty],

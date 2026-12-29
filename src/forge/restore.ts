@@ -31,6 +31,7 @@ import {
 } from "./pages.ts";
 import { drawable, type Past, UNREADABLE } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
+import { recorded, SAID } from "./recorded.ts";
 import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
@@ -322,7 +323,7 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
       by,
       file,
       "restore",
-      page === undefined ? "整份退回" : "退回一页",
+      recorded(page === undefined ? SAID.wholeRestored : SAID.pageRestored),
       {
         restore: {
           id,

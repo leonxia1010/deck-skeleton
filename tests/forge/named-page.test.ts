@@ -62,7 +62,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
         await body(desk);
       } finally {
         await tab.run(
-          `(window.DECK.ed.discard(), Object.keys(sessionStorage).filter(k => k.startsWith('deck-forge-name:')).forEach(k => sessionStorage.removeItem(k)))`,
+          `window.DECK.ed.discard().then(() => (Object.keys(sessionStorage).filter(k => k.startsWith('deck-forge-name:')).forEach(k => sessionStorage.removeItem(k))))`,
         );
       }
     }, prepare);

@@ -16,7 +16,8 @@
     ["foot-top", "y", "页脚上沿"],
     ["foot-bottom", "y", "页脚下沿"],
   ];
-  var handles = [];
+  var handles = [],
+    saved = {};
 
   function get(name) {
     return Math.round(parseFloat(getComputedStyle(root).getPropertyValue("--" + name)));
@@ -46,10 +47,22 @@
           location.reload();
           return;
         }
+        saved[h.name] = value;
         D.knownMtime = t;
         D.toast(h.text + " " + value + "，已存进稿子", 1500);
       })
       .catch(function (e) {
+        if (e instanceof TypeError && D.ed.served()) {
+          root.style.setProperty("--" + h.name, saved[h.name] + "px");
+          place();
+          D.toast(
+            value === null
+              ? "没恢复原值：本地服务停了"
+              : "没存上：本地服务停了。线回到原来的位置了",
+            4000,
+          );
+          return;
+        }
         D.toast(
           e instanceof TypeError
             ? "只是预览，存不下来：用 bun skeleton/cli.js serve 打开才能存"
@@ -67,6 +80,7 @@
     el.appendChild(label);
     guides.appendChild(el);
     handles.push(h);
+    saved[h.name] = get(h.name);
     el.addEventListener("pointerdown", function (e) {
       e.preventDefault();
       var moved = false;

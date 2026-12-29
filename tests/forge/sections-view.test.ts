@@ -126,7 +126,9 @@ async function withDeck(
   } finally {
     await until("放弃改动", () =>
       hands
-        .run(`(window.DECK.ed.discard(), sessionStorage.removeItem('deck-forge-sections:/'), true)`)
+        .run(
+          `window.DECK.ed.discard().then(() => (sessionStorage.removeItem('deck-forge-sections:/'), true))`,
+        )
         .catch(() => false),
     );
     void server.stop(true);
