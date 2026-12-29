@@ -55,9 +55,9 @@ const WONT: Record<Verb, { load: string; stand: string }> = {
 const pagesOf = (texts: Texts) => Object.keys(texts).filter(isPage);
 const readable = (texts: Texts) => DECK_FILE in texts && !duplicates(pagesOf(texts));
 
-export function still(unmoved: boolean, verb: Verb): void {
+export function still(unmoved: boolean, verb: Verb, again = "再点一次"): void {
   if (!unmoved)
-    throw new Conflict(`稿子在这期间改过了，没${verb}。再点一次，就从现在的样子${verb}`);
+    throw new Conflict(`稿子在这期间改过了，没${verb}。${again}，就从现在的样子${verb}`);
 }
 
 function cutsIn(before: Texts, after: Texts): Patch["cuts"] {

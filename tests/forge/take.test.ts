@@ -867,7 +867,7 @@ describe("清单和提示", () => {
     const { li, wang } = team();
     wang.adds("pages/06-appendix.forge", "附录」\n  sales  第 4 页，\u001b[31m小王改了");
     const parcel = wang.back(li),
-      shown = String.raw`小王加的「附录」\x0a  sales  第 4 页，\x1b[31m小王改了」`;
+      shown = "小王加的「附录」\\x0a  sales  第 4 页，\\x1b[31m小王改了」";
     expect(li.does("take", parcel).out).not.toContain("\u001b");
     expect(li.list(parcel)).toEqual([`appendix ${shown.replace(/\s+/g, " ")}`]);
     expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
@@ -1001,7 +1001,12 @@ describe("命令开始看稿子以后我又改了", () => {
       expect(desk.title(SUMMARY), when).toBe(took.length ? "小王的摘要" : title);
     }
     expect([...said].sort()).toEqual(
-      [STALE, `收了 1 页。${STALE}`, `收了 1 页。第 4 页收不了：${MOVED}`].sort(),
+      [
+        STALE,
+        `第 2 页收不了：${MOVED}。后面 1 页没动`,
+        `收了 1 页。${STALE}`,
+        `收了 1 页。第 4 页收不了：${MOVED}`,
+      ].sort(),
     );
   }, 120_000);
 });
