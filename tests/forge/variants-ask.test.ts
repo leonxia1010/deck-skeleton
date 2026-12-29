@@ -349,6 +349,220 @@ describe("撤销 AI 的一整次改动，方案回到交给它之前", () => {
   );
 });
 
+describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出来", () => {
+  const cutOff = (deck: Service, file: string) =>
+    writeFileSync(join(deck.dir, file), deck.text(file).trimEnd().slice(0, -1));
+  const put = (file: string, text: string) => (deck: Service) =>
+    writeFileSync(join(deck.dir, file), text);
+  const answer = (deck: Service, ask: string, ...more: string[]) => {
+    const { code, out, err } = spawn(
+      [process.execPath, CLI, "reply", ask, "好了", ...more, deck.dir],
+      deck.dir,
+      ENV,
+    );
+    return {
+      code,
+      err: err.trim(),
+      told: out.split("\n").filter(line => line && !line.startsWith("接着等下一句")),
+    };
+  };
+  const card = async (deck: Service) => {
+    const { state, did, left, undoable } = (await deck.call("GET", "/api/review")).body.ai.asks[0];
+    return { state, did: did?.map((d: any) => `${d.page} ${d.what}`), left, undoable };
+  };
+  const USE = `${RECORD} 写坏了，要写成 {"use": 2}，2 是这一页现在用的是方案几`,
+    LOST = "这一句改了什么没记下来：有文件读不出来。以后改好也补不上，网页上的「撤销这处」用不了",
+    CHANGES = "review/changes.json";
+  const unread = (file: string) =>
+    `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话。改好以后，撤销还是退不回它`;
+  const back = (...files: string[]) =>
+    `撤销这一句时退不回 ${files.join("、")}。用户要退回，就由你改回去`;
+
+  test.each([
+    ["记着用哪个方案的文件只写了一半", RECORD, "{", USE],
+    ["记着用哪个方案的文件里写的是 0", RECORD, '{"use":0}', USE],
+    ["记着用哪个方案的文件里数字写成了字", RECORD, '{"use":"2"}', USE],
+    ["改动记录只写了一半", CHANGES, "{", `${CHANGES} 写坏了`],
+    ["改动记录里有一条写坏了", CHANGES, '{"applied":[1],"undone":[]}', `${CHANGES} 写坏了`],
+  ])(
+    "%s：不收回话，点名那个文件；改好再跑同一条，改了什么一处不少，撤销都退得回",
+    (_, file, text, why) =>
+      Service.use(async deck => {
+        await two(deck);
+        const before = inside(deck),
+          held = existsSync(join(deck.dir, file)) ? deck.text(file) : null,
+          old = titleOf(deck, SUMMARY),
+          ask = await taken(deck);
+        say(deck, SUMMARY, "AI 改的");
+        put(file, text)(deck);
+        const refusal = answer(deck, ask);
+        expect([refusal.code, refusal.told]).toEqual([1, []]);
+        expect(refusal.err).toStartWith(
+          `还没回话：这一句改了什么现在算不出来，先改好再跑一次。${why}`,
+        );
+        if (held === null) remove(deck, file);
+        else put(file, held)(deck);
+        expect(answer(deck, ask)).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            "记下来了，这一句改了：",
+            `  - summary zh 块 title 改字：「${old}」→「AI 改的」`,
+          ],
+        });
+        await undoAsk(deck, ask);
+        expect(inside(deck)).toEqual(before);
+      }),
+    LONG,
+  );
+
+  test.each<[string, (deck: Service) => void, string[], string[]]>([
+    [
+      "页面文件和它的方案都写坏了",
+      deck => [STORES, SECOND].forEach(file => cutOff(deck, file)),
+      [STORES, SECOND],
+      [unread(STORES), unread(SECOND)],
+    ],
+    ["deck.forge 写坏了", deck => cutOff(deck, DECK), [DECK], [unread(DECK)]],
+    [
+      "记着用哪个方案的文件写坏了",
+      put(RECORD, '{"use":0}'),
+      [RECORD],
+      [`${USE}。现在就改好，不用再回话。改好以后，撤销还是退不回它`],
+    ],
+    [
+      "改动记录写坏了",
+      put(CHANGES, "{"),
+      [],
+      [`${CHANGES} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话`],
+    ],
+  ])(
+    "做不了，%s：照样收，说没记下来、哪些文件撤销退不回、哪个现在就改好；网页拿到的也是这些文件，改好以后还是",
+    (_, hurt, broken, told) =>
+      Service.use(async deck => {
+        await two(deck);
+        const before = inside(deck),
+          whole = deck.text(DECK),
+          changes = deck.text(CHANGES),
+          ask = await taken(deck);
+        say(deck, SUMMARY, "AI 改的");
+        hurt(deck);
+        const said = answer(deck, ask, "--failed"),
+          left = [DECK, SUMMARY, STORES, SECOND, RECORD].filter(
+            file => file === SUMMARY || broken.includes(file),
+          );
+        expect(said).toEqual({
+          code: 0,
+          err: "",
+          told: ["回好了，时间也写好了", LOST, back(...left), ...told],
+        });
+        put(STORES, before["03-stores.forge"]!)(deck);
+        put(SECOND, before["stores~2.forge"]!)(deck);
+        put(DECK, whole)(deck);
+        put(CHANGES, changes)(deck);
+        rmSync(join(deck.dir, RECORD), { force: true });
+        expect(await card(deck)).toEqual({
+          state: "failed",
+          did: undefined,
+          left,
+          undoable: false,
+        });
+        expect(await refused(deck, ask)).toContain("没有记下这一句改了什么，撤不了");
+      }),
+    LONG,
+  );
+
+  test(
+    "交给 AI 的时候改动记录就是坏的：改好也算不出来，照样收，说没记下来；网页上写着哪些文件退不回",
+    () =>
+      Service.use(async deck => {
+        await two(deck);
+        const changes = deck.text(CHANGES);
+        put(CHANGES, "{")(deck);
+        const ask = await taken(deck);
+        say(deck, SUMMARY, "AI 改的");
+        put(CHANGES, changes)(deck);
+        expect(answer(deck, ask)).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            `这一句改了什么没记下来：接这句话的时候 ${CHANGES} 就读不出来。以后改好也补不上，网页上的「撤销这处」用不了`,
+            back(SUMMARY),
+          ],
+        });
+        expect(await card(deck)).toEqual({
+          state: "done",
+          did: undefined,
+          left: [SUMMARY],
+          undoable: false,
+        });
+      }),
+    LONG,
+  );
+
+  test(
+    "改动记录坏着，AI 没动过稿子：说没有改稿子，也叫它把改动记录改好",
+    () =>
+      Service.use(async deck => {
+        await two(deck);
+        put(CHANGES, "{")(deck);
+        expect(answer(deck, await taken(deck)).told).toEqual([
+          "回好了，时间也写好了",
+          "记下来了：这一句没有改稿子",
+          `${CHANGES} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话`,
+        ]);
+      }),
+    LONG,
+  );
+
+  test.each<[string, string, unknown, string[]]>([
+    ["做不了，页面里新加的块没写 id", STORES, { tbox: "新", bbox: [1, 1, 90, 20] }, ["--failed"]],
+    ["做不了，页面里有一块写成了一串字", STORES, "新", ["--failed"]],
+    ["没在用的方案里有一块写成了一串字", SECOND, "新", []],
+    ["没在用的方案里有一块写成了 null", SECOND, null, []],
+  ])(
+    "%s：照样收，批注照样打得开，撤销退得回",
+    (_, file, block, more) =>
+      Service.use(async deck => {
+        await two(deck);
+        const before = inside(deck),
+          ask = await taken(deck);
+        say(deck, SUMMARY, "AI 改的");
+        deck.outside(file, raw => raw.zh.blocks.push(block));
+        const { code, err } = answer(deck, ask, ...more);
+        expect([code, err]).toEqual([0, ""]);
+        expect(await card(deck)).toMatchObject({ left: [], undoable: true });
+        await undoAsk(deck, ask);
+        expect(inside(deck)).toEqual(before);
+      }),
+    LONG,
+  );
+
+  test(
+    "没有先用 wait 接就回话：说改了什么没记下来",
+    () =>
+      Service.use(async deck => {
+        const msgs = [{ by: "", ts: "2026-01-01T09:00:00.000Z", text: "改一下" }],
+          marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
+        await ok(
+          deck.call("PUT", "/api/review", {
+            state: { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } },
+            md: "# 批注\n",
+          }),
+        );
+        const { ask } = await ok(deck.post("/api/ask", { id: "m1", msgs }));
+        say(deck, SUMMARY, "AI 改的");
+        expect(answer(deck, ask.id).told).toEqual([
+          "回好了，时间也写好了",
+          "这一句不是用 wait 接的，改了什么没记下来，网页上的「撤销这处」用不了。用户要退回，就由你改回去",
+        ]);
+      }),
+    LONG,
+  );
+});
+
 describe("回话以后用户又动过方案", () => {
   const made = async (deck: Service) => {
     const ask = await taken(deck);

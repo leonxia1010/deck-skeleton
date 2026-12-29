@@ -283,12 +283,20 @@ export function wholeKeys(page: string | undefined, before: Raw, after: Raw): To
   );
 }
 
+const hasId = (b: Json): boolean =>
+  isRaw(b) &&
+  typeof b.id === "string" &&
+  b.id !== "" &&
+  (!Array.isArray(b.group) || b.group.every(hasId));
+
 export function touchesOf(
   page: string | undefined,
   before: Raw,
   after: Raw,
   langs: readonly string[],
 ): Touch[] {
+  if ([before, after].some(doc => sidesOf(doc, page, langs).some(s => !s.blocks.every(hasId))))
+    return wholeKeys(page, before, after);
   const [was, now] = [structuredClone(before), structuredClone(after)];
   const olds = new Map(sidesOf(was, page, langs).map(s => [sideKey(s), s]));
   const found: Found = { keys: [], outs: [], ins: [] };

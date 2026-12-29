@@ -23,6 +23,7 @@ import {
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
+import { pageless, unclearUse, variantFiles, variantIn } from "./variants.ts";
 import { renderDeckHtml } from "./web/render.ts";
 import { folded, onDisk, type Shelf, swappedOn } from "./webfile.ts";
 
@@ -115,6 +116,24 @@ function load(state: State): Pick<Look, "deck" | "why"> {
     return { deck: null, why: e.message };
   }
 }
+
+const unreadVariants = ({ root, raw, pages }: Deck): string[] =>
+  variantFiles(root).flatMap(file => {
+    if (!pages.some(p => p.name === variantIn(file)!.page)) return [];
+    try {
+      loadDeck(root, false, new Map([[DECK_FILE, raw]]), [basename(file)]);
+      return [];
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return [e.message];
+    }
+  });
+
+export const variantProblems = (deck: Deck): string[] => [
+  ...pageless(deck),
+  ...unclearUse(deck),
+  ...unreadVariants(deck),
+];
 
 const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] =>
   faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));

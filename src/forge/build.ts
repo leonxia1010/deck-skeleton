@@ -31,8 +31,8 @@ import { drift, keptLine, requireImported } from "./import.ts";
 import { keepMoment, moment } from "./kept.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
-import { chartProblems } from "./stands.ts";
-import { align, pageless, variantFiles, variantIn } from "./variants.ts";
+import { chartProblems, variantProblems } from "./stands.ts";
+import { align, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
@@ -573,7 +573,8 @@ function report(
     "页号：" +
       info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "),
   );
-  for (const w of [...info.warnings, ...chartProblems(deck), ...pageless(deck)]) say("注意，" + w);
+  for (const w of [...info.warnings, ...chartProblems(deck), ...variantProblems(deck)])
+    say("注意，" + w);
   const changed = drift(deck),
     kept = keptLine(deck);
   if (changed) say("注意，" + changed);

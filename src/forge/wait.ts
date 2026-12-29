@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { isPage } from "./archive.ts";
 import {
   around,
   type Ask,
@@ -22,11 +23,11 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, pageIn, parsed, walk } from "./edit.ts";
+import { bookNow, HISTORY, pageIn, parsed, walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
-import { type Group, groupsNow, keyOf } from "./variants.ts";
-import { snapshot, worked } from "./worked.ts";
+import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
+import { snapshot, turnedFiles, unreadIn, worked } from "./worked.ts";
 
 const POLL_MS = 300;
 
@@ -197,6 +198,8 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
   sweep(root);
   beat(root, me);
   console.log(`${by} 在等网页上的话。来了就打印在这里，这条命令也就结束了`);
+  let stuck = "",
+    told = "";
   for (let last = Date.now(); ; await Bun.sleep(POLL_MS)) {
     if (gone(program)) {
       console.log("开着这条命令的程序已经退了，不等了");
@@ -216,15 +219,19 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
       console.log(brief);
       return;
     } catch (e) {
-      if (!(e instanceof BrokenFile || (e instanceof Error && "code" in e && e.code === "ENOENT")))
-        throw e;
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") continue;
+      if (!(e instanceof BrokenFile)) throw e;
+      if (e.message === stuck && told !== stuck) {
+        console.log(`有一句话在等，先把这个文件改好才接得了：${e.message}`);
+        told = stuck;
+      }
+      stuck = e.message;
     }
   }
 }
 
 function changedLines(done: Done): string[] {
-  if (!done.patch) return [];
-  const did = didIn(done.patch),
+  const did = didIn(done.patch!),
     clip = (s: string) => (oneLine(s).length > 40 ? oneLine(s).slice(0, 40) + "…" : oneLine(s));
   if (!did.length) return done.left.length ? [] : ["记下来了：这一句没有改稿子"];
   return [
@@ -236,19 +243,22 @@ function changedLines(done: Done): string[] {
   ];
 }
 
-function leftLines(root: string, left: readonly string[]): string[] {
-  if (!left.length) return [];
-  const broken = left.filter(file => {
-    const path = join(root, file);
-    return existsSync(path) && !parsed(readFileSync(path, "utf8"));
-  });
-  return [
-    `撤销这一句时退不回 ${left.join("、")}。用户要退回，就由你改回去`,
-    ...broken.map(
-      file =>
-        `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
-    ),
-  ];
+const leftLines = (left: readonly string[]): string[] =>
+  left.length ? [`撤销这一句时退不回 ${left.join("、")}。用户要退回，就由你改回去`] : [];
+
+function brokenLines(root: string, left: readonly string[]): string[] {
+  const texts = snapshot(root);
+  return unreadIn(texts)
+    .filter(
+      ({ file }) => left.includes(file) || [DECK_FILE, HISTORY].includes(file) || isPage(file),
+    )
+    .map(({ file, why }) => {
+      const said =
+        isRecord(file) || parsed(texts[file]!)
+          ? why
+          : `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}`;
+      return `${said}。现在就改好，不用再回话${left.includes(file) ? "。改好以后，撤销还是退不回它" : ""}`;
+    });
 }
 
 export function reply(
@@ -275,37 +285,47 @@ export function reply(
   }
   const { ask } = found,
     name = by ?? found.take?.by ?? "AI";
-  if (!failed) settle(root);
+  settle(root, failed);
   if (!found.take) take(root, ask.id, name);
   const turn = found.take ? found : { ...found, take: { ask: ask.id, by: name, ts: ask.ts } };
+  const { lost, ...work } = workOf(root, turn, failed);
   const done = finish(root, turn, {
     by: name,
     text: said,
     ...(failed ? { failed: true as const } : {}),
-    ...workOf(root, turn),
+    ...work,
   });
   writeReplies(root);
   console.log(
-    ["回好了，时间也写好了", ...changedLines(done), ...leftLines(root, done.left)].join("\n"),
+    [
+      "回好了，时间也写好了",
+      ...(lost === undefined ? changedLines(done) : [lost]),
+      ...leftLines(done.left),
+      ...brokenLines(root, done.left),
+    ].join("\n"),
   );
   next(name);
 }
 
-function settle(root: string): void {
+function settle(root: string, failed: boolean): void {
   try {
     stampIds(loadDeck(root), line => console.log(line));
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
+    if (failed) return;
     throw new DeckError(`还没回话：稿子现在拼不出来，先改好再跑一次。${e.message}`);
   }
 }
 
-function workOf(
-  root: string,
-  turn: Parameters<typeof around>[1],
-): Pick<Done, "patch" | "own" | "left"> {
+type Work = Pick<Done, "patch" | "own" | "left"> & { lost?: string };
+
+function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolean): Work {
   const { before, ts, by } = turn.take!;
-  if (!before) return { left: [] };
+  if (!before)
+    return {
+      left: [],
+      lost: "这一句不是用 wait 接的，改了什么没记下来，网页上的「撤销这处」用不了。用户要退回，就由你改回去",
+    };
   try {
     const { finished, busy, kept } = around(root, turn);
     const now = snapshot(root),
@@ -321,6 +341,14 @@ function workOf(
     };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
-    return { left: [] };
+    const early = unreadIn(before).find(({ why }) => why === e.message);
+    if (!failed && !early)
+      throw new DeckError(`还没回话：这一句改了什么现在算不出来，先改好再跑一次。${e.message}`);
+    const left = turnedFiles(before, snapshot(root));
+    if (!left.length) return { patch: { touches: [], cuts: [] }, left };
+    return {
+      left,
+      lost: `这一句改了什么没记下来：${early ? `接这句话的时候 ${early.file} 就读不出来` : "有文件读不出来"}。以后改好也补不上，网页上的「撤销这处」用不了`,
+    };
   }
 }
