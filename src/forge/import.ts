@@ -5,7 +5,6 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -13,6 +12,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
+import { checkOutput, type Output, writeOutput } from "../deck/output.ts";
 import {
   type Convert,
   type Kept,
@@ -171,11 +171,7 @@ const inside = (root: string, path: string) =>
 const sizeText = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-function replaceFile(path: string, bytes: Uint8Array): void {
-  const real = realpathSync(path);
-  writeFileSync(`${real}.tmp`, bytes);
-  renameSync(`${real}.tmp`, real);
-}
+const ownFile = (path: string): Output => ({ path: realpathSync(path), given: false });
 
 export function templateOf(root: string, template: string): string {
   const path = resolve(root, template);
@@ -676,7 +672,7 @@ export async function importTemplate(
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, image.bytes);
     }
-  if (!whole.equals(stored)) replaceFile(path, stored);
+  if (!whole.equals(stored)) writeOutput(ownFile(path), stored);
   raw.imported = mark;
   raw.converted = [...CONVERTED];
   raw.width = width;
@@ -813,11 +809,12 @@ export function slimDeck(
   print(`会去掉${LEFT_OUT}。整份原稿请自己留好`);
   for (const line of dropped) print(`注意，${line}`);
   if (!replace) return print("没写任何文件。要去掉，加 --replace 再跑一次");
+  checkOutput(ownFile(path));
   if (deck.imported === markOf(whole)) {
     deck.raw.imported = markOf(slim);
     save(deck, [DECK_FILE]);
   }
-  replaceFile(path, slim);
+  writeOutput(ownFile(path), slim);
   print(`改好了：${given}`);
 }
 

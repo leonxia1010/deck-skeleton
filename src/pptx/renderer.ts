@@ -20,7 +20,7 @@ import {
   Presentation,
   type Slide,
 } from "./presentation.ts";
-import { writeOutput } from "../deck/output.ts";
+import { checkOutput, writeOutput } from "../deck/output.ts";
 import { osError } from "../oserror.ts";
 import { formatG, OSError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
@@ -84,6 +84,8 @@ export function renderFiles(
   output: string,
   assetDirs: readonly string[] = [],
 ): RenderResult {
+  const file = { path: output, given: true };
+  checkOutput(file);
   const { document, raw } = loadDocument(inputs);
   const baseDir = dirname(realpathSync(inputs[0]!));
   const mergedPath = join(baseDir, MERGED_NAME);
@@ -92,7 +94,7 @@ export function renderFiles(
       ? keepMerged(mergedPath, raw)
       : [];
   const { bytes, slideCount, warnings } = renderDocument(document, baseDir, assetDirs);
-  writeOutput({ path: output, given: true }, bytes);
+  writeOutput(file, bytes);
   return { output, slideCount, warnings: [...notes, ...warnings] };
 }
 

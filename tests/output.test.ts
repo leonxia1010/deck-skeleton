@@ -172,6 +172,7 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
     chmodSync(at(`kept${ext}`), 0o444);
     mkdirSync(at("locked"));
     writeFileSync(at("locked", `kept${ext}`), "旧的");
+    symlinkSync(at("没有的"), at("断的"));
     const files = place.files();
     locked(at("locked"), () => {
       for (const [out, why] of [
@@ -179,6 +180,8 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
         [`${at("交付")}/`, "这是一个文件夹"],
         [at("file", `x${ext}`), "上级路径里有一段是文件"],
         [at("file", "new", `x${ext}`), "上级路径里有一段是文件"],
+        [at("断的", `x${ext}`), "上级路径里有一段是断了的链接"],
+        [at("断的", "new", `x${ext}`), "上级路径里有一段是断了的链接"],
         [at(`kept${ext}`), "没有写权限"],
         [at("locked", `x${ext}`), "没有写权限"],
         [at("locked", `kept${ext}`), "没有写权限"],
@@ -190,6 +193,7 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
           err: `${before}写不了 ${out}：${why}，换一个输出路径\n`,
         });
     });
+    expect(to(place, "")).toMatchObject({ code: 1, err: `${before}-o 后面要写一个文件名\n` });
     expect([place.browsed, place.files()]).toEqual([false, files]);
     expect(to(place, at(`x${ext}`)).code).toBe(0);
     expect([place.browsed, isNew(at(`x${ext}`))]).toEqual([browser, true]);
@@ -249,6 +253,17 @@ test("写到一半写不下去：原来的文件还是完整的，不留半个",
     done = place.run([...args(place), "-o", out], place.dir, "ulimit -f 20; ");
   expect(done).toMatchObject({ code: 1, err: expect.stringContaining(`写不了 ${out}：`) });
   expect(place.files()).toEqual(files);
+});
+
+test("forge 命令合并几个输入：输出写不了就停在前面，不留下合并出来的那个文件", () => {
+  const { place: make } = NAMED["forge 命令"]!,
+    place = make(),
+    merged = join(place.dir, "merged.forge"),
+    to = (out: string) => place.run([HTML, "forge", "in.forge", "b.forge", "-o", out]);
+  writeFileSync(join(place.dir, "b.forge"), readFileSync(join(place.dir, "in.forge")));
+  mkdirSync(join(place.desk, "folder.pptx"));
+  expect([to(join(place.desk, "folder.pptx")).code, existsSync(merged)]).toEqual([1, false]);
+  expect([to(join(place.desk, "x.pptx")).code, existsSync(merged)]).toEqual([0, true]);
 });
 
 describe.each(Object.entries(OWN))("%s，没写输出文件", (_, made) => {
