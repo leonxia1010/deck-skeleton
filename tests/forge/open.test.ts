@@ -679,6 +679,12 @@ describe("只把改动发回去", () => {
     const dir = opened(plain);
     expect(run(dir, ["variant", "add", "stores"]).code).toBe(0);
     sent(dir, "改了 stores");
+
+    const two = opened(gives(at => void run(at, ["variant", "add", "stores"])));
+    nothing(two);
+    expect(run(two, ["variant", "use", "stores", "2"])).toMatchObject({ code: 0, err: "" });
+    const { manifest, bytes } = sent(two, "改了 stores");
+    expect([...bytes.keys()]).toEqual([manifest.tree["pages/stores~.json"]!]);
   });
 
   test("往 assets/ 里放了图，哪一页都没用：不发，说为什么", () => {
