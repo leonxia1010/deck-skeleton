@@ -64,11 +64,15 @@ function onLine(root: string, id: string): boolean {
   }
 }
 
-function minute(ts: string): string {
+export function wholeMinute(ts: string): string {
   const d = new Date(ts),
-    two = (n: number) => String(n).padStart(2, "0"),
-    year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}-`;
-  return `${year}${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+    two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+function minute(ts: string): string {
+  const whole = wholeMinute(ts),
+    year = `${new Date().getFullYear()}-`;
+  return whole.startsWith(year) ? whole.slice(year.length) : whole;
 }
 export const keptMinute = (root: string, id: string): string => minute(keptOn(root, id));
 
@@ -193,7 +197,7 @@ export function snapshotsOf(root: string): Snapshot[] {
   const names = namesNow(root);
   return keptTimes(root).map(([id, ts]) => {
     const name = names.get(id);
-    return { id, ...(name !== undefined && { name }), when: minute(ts) };
+    return { id, ...(name !== undefined && { name }), ts, when: minute(ts) };
   });
 }
 
@@ -226,6 +230,7 @@ export function snapshotOf(root: string, said: string): Snapshot {
     );
   }
   const id = held?.id ?? onTheLine(root, said),
-    own = all.find(r => r.id === id)?.name;
-  return { id, ...(own !== undefined && { name: own }), when: keptMinute(root, id) };
+    own = all.find(r => r.id === id)?.name,
+    ts = keptOn(root, id);
+  return { id, ...(own !== undefined && { name: own }), ts, when: minute(ts) };
 }
