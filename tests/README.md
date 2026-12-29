@@ -62,7 +62,7 @@ test("页面上改一个字", async () => {
 - 源文件快照：`deck.sources()`，`pages/`、`assets/`、`master.html`、`tokens.css`、`theme.css`、`deck.json` 逐字节，拿来比恢复前后。
 - 命令：`deck.run("build", "--final")` 回 `{ code, out, err }`，不管退出码；`deck.runOk("build")` 退出码不是 0 就报错，回标准输出。命令名：`build`、`check`、`pptx`、`tokens`。
 - `deck.git(...)` 在稿子目录里跑 git，回标准输出。
-- 本地服务：`const s = await deck.serve({ lan, env })`，端口自己找空的，能应答了才返回。`env` 合进服务的环境变量，比如把 `PATH` 指到一个假的 `open`。
+- 本地服务：`const s = await deck.serve({ lan, env, port })`，不给 `port` 就自己找空的端口，能应答了才返回。停掉以后在原来的端口上再起一个：`deck.serve({ port: s.port })`。`env` 合进服务的环境变量，比如把 `PATH` 指到一个假的 `open`。
   - `s.get(path)`、`s.post(path, body)`、`s.put(path, body)` 回 `{ status, body }`，回的是 JSON 就已经解析好。要换请求格式或主机，加第三个参数 `{ kind, host }`。
   - `s.save(edits, by)` 发 `/api/save`，不是 200 就报错。
   - `s.find(page, lang, { text, tag, nth })` 照浏览器的算法算出改字要带的 `at`，再给出那个元素里面的源码 `inner`。`s.at(...)` 只要 `at`。都从 `/api/page` 拿当前的页面。
