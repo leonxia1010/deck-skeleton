@@ -419,9 +419,16 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       `(row => [row.querySelector('.fe-called').textContent, row.querySelector('.fe-rename').textContent])(document.querySelector(${js(ROW)}))`,
     ) as Promise<[string, string]>;
   const inField = () => tab.run(`document.activeElement.value`);
+  const unheard = async () => {
+    await tab.run(
+      `(real => void (window.fetch = (path, how) => (path === 'api/mtime' ? new Promise(() => {}) : real(path, how))))(window.fetch)`,
+    );
+    await Bun.sleep(200);
+  };
 
   test("命令刚给这一份起了名，网页的那一行还是「起名」：写了按回车，不换，说清现在叫什么；那一行换成现在的名字，再点「改名」写过的字还在，这回才换", () =>
     withDeck(async desk => {
+      await unheard();
       await desk.post("archive/name", { name: "命令起的" });
       expect(await face()).toEqual(["", "起名"]);
       await click(0, "起名");
@@ -445,6 +452,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await desk.post("archive/name", { name: FIRST });
       await tab.go("sales");
       await until("名字在列表里", async () => (await names())[0] === FIRST);
+      await unheard();
       await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: "命令起的" });
       await click(0, "改名");
       await tab.run(`document.execCommand('delete')`);
@@ -461,6 +469,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await desk.post("archive/name", { name: FIRST });
       await tab.go("sales");
       await until("名字在列表里", async () => (await names())[0] === FIRST);
+      await unheard();
       await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: "" });
       await click(0, "改名");
       await insert("终稿");
@@ -502,6 +511,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
           await tab.go("sales");
           await until("名字在列表里", async () => (await names())[0] === given);
         }
+        await unheard();
         await desk.post("archive/name", { id, name: "命令起的" });
         expect(await face()).toEqual([seen, label]);
         await click(0, label);

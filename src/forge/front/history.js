@@ -41,7 +41,8 @@ var signer = null,
   archives = null,
   opened = {},
   shown = PER_PAGE,
-  picky = false;
+  picky = false,
+  behind = false;
 only.type = "button";
 only.onmousedown = function (e) {
   e.preventDefault();
@@ -355,7 +356,8 @@ export function closeRename() {
   return naming && list.querySelector("input") ? naming(true) : undefined;
 }
 function draw() {
-  if (list.querySelector("input")) return;
+  behind = !!list.querySelector("input");
+  if (behind) return;
   var timeline = (archives && archives.timeline) || [],
     some = timeline.some(function (k) {
       return k.name !== undefined;
@@ -453,6 +455,11 @@ export function refetch() {
       draw();
     })
     .catch(function () {});
+}
+export function hearNames(names) {
+  if (!list.isConnected || !archives) return;
+  if (archives.names !== names) void refetch();
+  else if (behind) draw();
 }
 function signature() {
   var row = el("label", "fe-who"),

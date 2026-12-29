@@ -6,6 +6,7 @@ import {
   onTheLine,
   whyUnavailable,
 } from "../deck/archive.ts";
+import { sha1 } from "../deck/serve.ts";
 import { type Kept, keptOn, keptTimes, newest, timeline, treeNow, treeOf } from "./archive.ts";
 import type { Snapshot } from "./order.ts";
 
@@ -53,6 +54,14 @@ function refsNow(root: string): Ref[] {
       name = Buffer.from(ref.slice(NAMES.length), "hex").toString();
     return refOf(regular(name)) === ref ? [{ ref, id, name }] : [];
   });
+}
+
+export function namesRev(root: string): string {
+  try {
+    return sha1(gitBytes(root, ["for-each-ref", NAMES])!);
+  } catch {
+    return "";
+  }
 }
 
 function onLine(root: string, id: string): boolean {
