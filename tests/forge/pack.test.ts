@@ -1,0 +1,464 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { type Parcel, readParcel } from "../../src/forge/parcel.ts";
+import { cleanUp, copyDemo, type Done, REPO, spawn, tempDir } from "../harness.ts";
+import { type Block, DECK, idsOf, named, ownRepo, rewrite, STORES, SUMMARY } from "./service.ts";
+
+afterAll(cleanUp);
+
+const CLI = join(REPO, "src", "forge", "cli.ts"),
+  TITLE = "开店计划",
+  PARCEL = `${TITLE}-给同事.deck`,
+  GIVEN = "refs/deck-given/",
+  INSIDE = "里面有讲稿、对内的页和批注，只给自己人";
+const PIC = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`;
+
+type Env = Record<string, string | undefined>;
+
+function deckIn(up: string, prepare: (dir: string) => void = () => {}): string {
+  const dir = join(up, TITLE);
+  mkdirSync(dir);
+  copyDemo(dir);
+  prepare(dir);
+  return dir;
+}
+const deck = (prepare?: (dir: string) => void) => deckIn(tempDir("forge-pack-"), prepare);
+const run = (dir: string, args: string[], env: Env = {}): Done =>
+  spawn([process.execPath, CLI, ...args], dir, { ...process.env, ...env });
+
+function put(dir: string, file: string, body: string | Uint8Array): void {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), body);
+}
+const picture = (dir: string, page: string, path: string) =>
+  rewrite(
+    dir,
+    page,
+    raw => void raw.zh.blocks.push({ id: "photo", image: path, bbox: [0, 0, 9, 9] }),
+  );
+
+function files(dir: string, inside = ""): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(join(dir, inside))
+      .filter(name => name !== ".git")
+      .sort()
+      .flatMap(name => {
+        const file = join(inside, name);
+        return statSync(join(dir, file)).isDirectory()
+          ? Object.entries(files(dir, file))
+          : [[file, readFileSync(join(dir, file), "base64")]];
+      }),
+  );
+}
+const refs = (dir: string, under = GIVEN): string[] =>
+  spawn(["git", "for-each-ref", "--format=%(refname)", under], dir).out.split("\n").filter(Boolean);
+const treesOf = (dir: string) =>
+  refs(dir).map(ref => spawn(["git", "rev-parse", `${ref}:deck`], dir).out.trim());
+
+function packed(dir: string, args: string[] = [], env: Env = {}): Parcel {
+  const done = run(dir, ["pack", ...args], env);
+  expect([done.code, done.err]).toEqual([0, ""]);
+  return readParcel(readFileSync(join(dir, PARCEL)));
+}
+
+function refused(dir: string, sentence: string | RegExp, env: Env = {}): void {
+  const done = run(dir, ["pack", "--by", "小李"], env);
+  expect(done).toEqual({
+    code: 1,
+    out: expect.any(String),
+    err:
+      typeof sentence === "string"
+        ? `${sentence}\n`
+        : expect.stringMatching(new RegExp(`^${sentence.source}\n$`)),
+  });
+  expect(readdirSync(dir).filter(name => name.endsWith(".deck"))).toEqual([]);
+  if (existsSync(join(dir, ".git"))) expect(refs(dir)).toEqual([]);
+}
+
+function globally(settings: string): Env {
+  const file = join(tempDir("forge-git-"), "gitconfig");
+  writeFileSync(file, settings);
+  return { GIT_CONFIG_GLOBAL: file };
+}
+
+describe("把稿子打包给同事", () => {
+  test("一条命令打成一个文件：里面是整份稿子，每个文件逐字节一样，抬头写着谁打的、什么标题", () => {
+    const dir = deck(at => {
+      put(at, "skeleton/VERSION", "v0.26.0\n");
+      put(at, "review/changes.json", "[]\n");
+    });
+    const before = Date.now(),
+      done = run(dir, ["pack", "--by", " 小李  "]);
+    const { manifest, bytes } = readParcel(readFileSync(join(dir, PARCEL)));
+    const size = Math.ceil(statSync(join(dir, PARCEL)).size / 1024);
+    expect(done).toEqual({
+      code: 0,
+      out: `打包好了：${PARCEL}，5 页，${size} KB。${INSIDE}\n`,
+      err: "",
+    });
+    const { ts, ...header } = manifest.header;
+    expect(header).toEqual({
+      v: 1,
+      kind: "deck",
+      by: "小李",
+      title: "云杉咖啡 2027 年开店计划",
+      skeleton: "v0.26.0",
+      base: null,
+      baseBy: "",
+      after: [],
+    });
+    expect(Date.parse(ts)).toBeWithin(before, Date.now() + 1);
+    expect(manifest.comments).toBeNull();
+    expect(
+      Object.fromEntries(
+        Object.entries(manifest.tree).map(([path, id]) => [
+          path,
+          Buffer.from(bytes.get(id)!).toString("base64"),
+        ]),
+      ),
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(files(dir)).filter(([path]) => /^(pages\/|assets\/|deck\.)/.test(path)),
+      ),
+    );
+  });
+
+  test("打两次包：两份的稿子是同一棵树，每次多留一份底", () => {
+    const dir = deck(ownRepo);
+    const first = packed(dir);
+    expect(refs(dir)).toEqual([GIVEN + first.id]);
+    const second = packed(dir);
+    expect(second.id).not.toBe(first.id);
+    expect(second.manifest.tree).toEqual(first.manifest.tree);
+    expect(refs(dir).sort()).toEqual([GIVEN + first.id, GIVEN + second.id].sort());
+    expect(new Set(treesOf(dir)).size).toBe(1);
+  });
+
+  test("块没有 id 的稿子：打包先补上，同事打开以后拼一次，一个文件都不变", () => {
+    const VARIANT = "pages/stores~2.forge";
+    const dir = deck(at => {
+      put(at, VARIANT, readFileSync(join(at, STORES)));
+      for (const file of [SUMMARY, VARIANT])
+        rewrite(at, file, raw => void raw.zh.blocks.forEach((b: Block) => delete b.id));
+      rewrite(at, DECK, raw => void raw.master.zh.forEach((b: Block) => delete b.id));
+    });
+    const done = run(dir, ["pack"]);
+    expect([done.code, done.err]).toEqual([0, ""]);
+    expect(done.out.split("\n").slice(0, -2).sort()).toEqual(
+      [DECK, SUMMARY, VARIANT].map(file => `补上了块的 id：${file}`).sort(),
+    );
+    for (const file of [SUMMARY, VARIANT])
+      expect(
+        idsOf(JSON.parse(readFileSync(join(dir, file), "utf8")).zh.blocks).every(Boolean),
+      ).toBe(true);
+
+    const copy = join(tempDir("forge-copy-"), "拷贝"),
+      { manifest, bytes } = readParcel(readFileSync(join(dir, PARCEL)));
+    for (const [path, id] of Object.entries(manifest.tree)) put(copy, path, bytes.get(id)!);
+    const opened = files(copy);
+    expect(run(copy, ["build"])).toMatchObject({ code: 0, err: "" });
+    const { "index.html": html, ...after } = files(copy);
+    expect(html).toBeString();
+    expect(after).toEqual(opened);
+  });
+
+  test("稿子文件夹没有自己的仓库：建一个，别的文件不动", () => {
+    const dir = deck(),
+      before = files(dir);
+    expect(existsSync(join(dir, ".git"))).toBe(false);
+    const { id } = packed(dir);
+    expect(refs(dir)).toEqual([GIVEN + id]);
+    const { [PARCEL]: parcel, ...after } = files(dir);
+    expect(parcel).toBeString();
+    expect(after).toEqual(before);
+  });
+
+  test("这台电脑的 git 默认用别的编号、名字和邮箱没设：照样建得出来，打得了包", () => {
+    const dir = deck(),
+      env = globally("[init]\n\tdefaultObjectFormat = sha256\n[user]\n\tuseConfigOnly = true\n");
+    const { id } = packed(dir, [], env);
+    expect(refs(dir)).toEqual([GIVEN + id]);
+  });
+
+  test("AI 回过的话在包里是批注里的一句留言，署名 AI，按时间排", () => {
+    const said = (by: string, minute: number, text: string) => ({
+      by,
+      ts: `2026-12-28T07:0${minute}:00.000Z`,
+      text,
+    });
+    const thread = (id: string, ...msgs: Block[]) => ({
+      id,
+      kind: "page",
+      lang: "zh",
+      quote: "",
+      msgs,
+    });
+    const state = {
+      v: 2,
+      deck: "",
+      pages: {
+        summary: {
+          marks: [
+            thread("m1", said("小李", 1, "改短一点"), said("小李", 3, "再短一点")),
+            thread("m2", said("小李", 1, "这个数对吗")),
+          ],
+        },
+      },
+      all: [{ ...thread("m3", said("小李", 1, "整份换个颜色")), resolved: true }],
+      choices: {},
+    };
+    const dir = deck(at => {
+      put(at, "review/comments.json", JSON.stringify(state));
+      put(
+        at,
+        "review/replies.json",
+        JSON.stringify({
+          m1: [said("Codex", 2, "改短了")],
+          m3: [said("Claude", 2, "换好了")],
+          早就删了的: [said("Codex", 2, "好了")],
+        }),
+      );
+    });
+    const before = files(dir),
+      { comments } = packed(dir).manifest;
+    expect(comments).toEqual({
+      ...state,
+      pages: {
+        summary: {
+          marks: [
+            thread(
+              "m1",
+              said("小李", 1, "改短一点"),
+              said("AI", 2, "改短了"),
+              said("小李", 3, "再短一点"),
+            ),
+            state.pages.summary.marks[1]!,
+          ],
+        },
+      },
+      all: [
+        {
+          ...thread("m3", said("小李", 1, "整份换个颜色"), said("AI", 2, "换好了")),
+          resolved: true,
+        },
+      ],
+    });
+    const { [PARCEL]: _, ...after } = files(dir);
+    expect(after).toEqual(before);
+  });
+
+  test("留的底不在存档那条线上：存档没多，没多出名字，拿它的编号也导不出来", () => {
+    const dir = deck(ownRepo),
+      line = () => spawn(["git", "log", "--format=%H", "refs/deck-archive/main"], dir).out;
+    expect(run(dir, ["build"]).code).toBe(0);
+    const before = line();
+    const { id } = packed(dir),
+      commit = spawn(["git", "rev-parse", GIVEN + id], dir).out.trim();
+    expect(line()).toBe(before);
+    expect(run(dir, ["name", "--list"]).out).toBe("还没有起过名字的存档\n");
+    for (const at of [commit, id])
+      expect(run(dir, ["build", "--final", "--at", at])).toMatchObject({
+        code: 1,
+        err: "没有这一份存档\n",
+      });
+  });
+
+  test("放网页的块没有静止图：不开浏览器也打得了包", () => {
+    const up = tempDir("forge-pack-"),
+      dir = join(up, TITLE),
+      opened = join(up, "开过浏览器"),
+      browser = join(up, "browser");
+    cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+    writeFileSync(browser, `#!/bin/sh\ntouch '${opened}'\nexit 1\n`);
+    chmodSync(browser, 0o755);
+    const dropped = readdirSync(join(dir, "pages")).filter(name => {
+      const text = readFileSync(join(dir, "pages", name), "utf8"),
+        bare = text.replace(/,\s*"poster": "[^"]*"/g, "");
+      writeFileSync(join(dir, "pages", name), bare);
+      return bare !== text;
+    });
+    expect(dropped.length).toBeGreaterThan(0);
+    packed(dir, [], { CHROME: browser });
+    expect(existsSync(opened)).toBe(false);
+  });
+
+  test("-o 写到别处、deck.json 写了文件名，都照写的来；-o 不是 .deck 就不写", () => {
+    const dir = deck(at => rewrite(at, "deck.json", raw => void (raw.output = "store-plan"))),
+      away = tempDir("forge-out-");
+    expect(run(dir, ["pack"]).out).toStartWith("打包好了：store-plan-给同事.deck，5 页，");
+    const out = join(away, "给小王.deck");
+    expect(run(away, ["pack", dir, "-o", "给小王.deck"]).out).toStartWith(
+      "打包好了：给小王.deck，5 页，",
+    );
+    expect(readParcel(readFileSync(out)).manifest.header).toMatchObject({ kind: "deck", by: "" });
+    const before = files(dir),
+      kept = refs(dir),
+      no = run(dir, ["pack", "-o", DECK]);
+    expect([no.code, no.err.trim().split("\n").at(-1)]).toEqual([
+      2,
+      "-o 要写成 .deck 结尾的文件名，如 -o 给小王.deck",
+    ]);
+    expect([files(dir), refs(dir)]).toEqual([before, kept]);
+  });
+});
+
+describe("打不了包时说清楚是哪个东西、怎么改", () => {
+  test("稿子拼不出来", () => {
+    refused(
+      deck(dir => put(dir, SUMMARY, "{")),
+      /稿子现在拼不出来，没打包：pages\/02-summary\.forge 写坏了，.+/,
+    );
+    refused(
+      deck(dir => rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").st = 5))),
+      "稿子现在拼不出来，没打包：st must be a string, not 5",
+    );
+  });
+
+  test("不是稿子的文件夹：不在里面建仓库", () => {
+    const dir = tempDir("forge-not-");
+    refused(dir, `稿子现在拼不出来，没打包：${dir} 里没有 deck.forge，这里不是 forge 版的稿子目录`);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("页里的图、deck.json 里的模板不在 assets/ 里，链接不是网址：一次说全", () =>
+    refused(
+      deck(dir => {
+        put(dir, "logo.svg", PIC);
+        picture(dir, STORES, "~/Desktop/a.png");
+        picture(dir, SUMMARY, "logo.svg");
+        rewrite(dir, SUMMARY, raw => {
+          named(raw.zh.blocks, "photo").href = "javascript:alert(1)";
+        });
+        rewrite(dir, "deck.json", raw => void (raw.pptx = { template: "../x.pptx" }));
+        rewrite(dir, DECK, raw => void (raw.imported = "0".repeat(16)));
+      }),
+      [
+        "模板 ../x.pptx 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包",
+        "第 2 页的图 logo.svg 不在 assets/ 里，带不过去。放进 assets/ 再打包",
+        "第 2 页有个链接不是网址（javascript:alert(1)）。改成网址或去掉再打包",
+        "第 3 页的图 ~/Desktop/a.png 在稿子目录外面，带不过去。放进 assets/ 再打包",
+      ].join("\n"),
+    ));
+
+  test("用着的字体、图被 .gitignore 排除了；没用着的不管", () => {
+    const FONT = "assets/fonts/x.woff2",
+      dir = deck(at => {
+        put(at, FONT, "x");
+        put(at, "assets/草图/旧.png", "x");
+        put(at, "assets/草图/新.png", "x");
+        put(at, ".gitignore", "*.woff2\n");
+        put(at, "assets/草图/.gitignore", "*.png\n");
+        picture(at, SUMMARY, "assets/草图/新.png");
+        rewrite(at, "deck.json", raw => void (raw.fonts = [{ file: FONT, family: "X" }]));
+      });
+    const says = (path: string) =>
+      `${path} 被这份稿子的 .gitignore 排除了，带不过去。从 .gitignore 里去掉这一行再打包`;
+    refused(dir, [says(FONT), says("assets/草图/新.png")].join("\n"));
+  });
+
+  test("一页、这一页在用哪个方案的记录、deck.json 被排除了：不悄悄少带", () => {
+    for (const file of ["deck.json", STORES, "pages/stores~2.forge", "pages/stores~.json"])
+      refused(
+        deck(dir => {
+          put(dir, "pages/stores~2.forge", readFileSync(join(dir, STORES)));
+          put(dir, "pages/stores~.json", `{"use": 1}\n`);
+          put(dir, ".gitignore", `${file}\n`);
+        }),
+        `${file} 被这份稿子的 .gitignore 排除了，带不过去。从 .gitignore 里去掉这一行再打包`,
+      );
+  });
+
+  test("排除它的是这台电脑上 git 的设置，不是稿子的 .gitignore：说出是哪个文件", () => {
+    const list = join(tempDir("forge-git-"), "都不要");
+    writeFileSync(list, "*.gif\n");
+    refused(
+      deck(dir => {
+        put(dir, "assets/logo.gif", "x");
+        picture(dir, SUMMARY, "assets/logo.gif");
+      }),
+      `assets/logo.gif 被 ${list} 排除了，带不过去。从那个文件里去掉这一行再打包`,
+      globally(`[core]\n\texcludesFile = ${list}\n`),
+    );
+  });
+
+  test("用着的图是个链接，或者在另一个 git 仓库里", () => {
+    const away = tempDir("forge-away-");
+    writeFileSync(join(away, "a.svg"), PIC);
+    refused(
+      deck(dir => {
+        mkdirSync(join(dir, "assets"), { recursive: true });
+        symlinkSync(join(away, "a.svg"), join(dir, "assets", "a.svg"));
+        picture(dir, SUMMARY, "assets/a.svg");
+      }),
+      "assets/a.svg 是个链接，或者在链接里，指到稿子目录外面，带不过去。把文件本身放进 assets/ 再打包",
+    );
+    refused(
+      deck(dir => {
+        put(dir, "assets/别人的/a.svg", PIC);
+        ownRepo(join(dir, "assets/别人的"));
+        picture(dir, SUMMARY, "assets/别人的/a.svg");
+      }),
+      "assets/别人的/a.svg 在一个链接后面，或者在另一个 git 仓库里，带不过去。把文件本身直接放进 assets/，改掉稿子里的路径再打包",
+    );
+  });
+
+  test("pages/ 里有不是页面的文件；访达留下的 .DS_Store 不算", () => {
+    const dir = deck(at => {
+      for (const file of ["pages/.DS_Store", "assets/.DS_Store"]) put(at, file, "x");
+      put(at, "pages/草稿.md", "x");
+    });
+    const bare = globally("");
+    refused(dir, "pages/草稿.md 不是页面文件，带不过去。从 pages/ 里挪走再打包", bare);
+    spawn(["mv", "pages/草稿.md", "."], dir);
+    expect(
+      Object.keys(packed(dir, [], bare).manifest.tree).filter(p => /DS_Store|草稿/.test(p)),
+    ).toEqual([]);
+  });
+
+  test("稿子文件夹在另一个 git 仓库里面：不建仓库，不补 id，外面那个仓库里什么都不留", () => {
+    const up = tempDir("forge-pack-");
+    ownRepo(up);
+    const dir = deckIn(up, at =>
+      rewrite(at, SUMMARY, raw => void raw.zh.blocks.forEach((b: Block) => delete b.id)),
+    );
+    const before = files(dir);
+    refused(dir, "稿子文件夹放在另一个 git 仓库里面，打不了包。把稿子文件夹挪到那个仓库外面再打包");
+    expect(files(dir)).toEqual(before);
+    expect(existsSync(join(dir, ".git"))).toBe(false);
+    expect(refs(up, "refs/")).toEqual([]);
+  });
+
+  test("没装 git，或者 git 只是 macOS 那个让人去装的空壳", () => {
+    const NO_GIT =
+      "打包要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再打包";
+    const none = tempDir("forge-path-"),
+      stub = tempDir("forge-path-");
+    writeFileSync(join(stub, "git"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(stub, "git"), 0o755);
+    for (const PATH of [none, stub]) refused(deck(), NO_GIT, { PATH });
+  });
+
+  test("批注的文件写坏了：说是哪个文件，不丢掉批注去打包", () =>
+    refused(
+      deck(dir => put(dir, "review/comments.json", "{")),
+      /review\/comments\.json 写坏了，.+/,
+    ));
+});
+
+test("跑 pack 不认识的写法：说用法", () => {
+  const dir = deck();
+  const done = run(dir, ["pack", dir, "多写的"]);
+  expect([done.code, done.err.includes("pack [--by 名字] [-o 文件.deck]")]).toEqual([2, true]);
+  expect(readdirSync(dir)).not.toContain(PARCEL);
+});

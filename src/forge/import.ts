@@ -168,7 +168,7 @@ const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const fingerprint = (path: string) => markOf(readFileSync(path));
 const inside = (root: string, path: string) =>
   !relative(realpathSync(root), realpathSync(path)).startsWith("..");
-const sizeText = (bytes: number) =>
+export const sizeText = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 function replaceFile(path: string, bytes: Uint8Array): void {

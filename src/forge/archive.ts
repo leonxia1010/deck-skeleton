@@ -52,7 +52,7 @@ export const isPage = (path: string) => isForge(path) && variantIn(path) === nul
 export const isAside = (path: string) =>
   (isForge(path) && !isPage(path)) || (path.startsWith("pages/") && isRecord(path));
 
-function fed(root: string, args: string[], stdin: string | Buffer, index?: string): Buffer {
+export function fed(root: string, args: string[], stdin: string | Buffer, index?: string): Buffer {
   const r = Bun.spawnSync(["git", "-C", root, ...args], {
     stdin: typeof stdin === "string" ? Buffer.from(stdin) : stdin,
     stdout: "pipe",
@@ -223,7 +223,7 @@ export const between = (root: string, before: string, after: string): Files =>
     new: id,
   }));
 
-function blobs(root: string, ids: Iterable<string>): Map<string, Buffer> {
+export function blobs(root: string, ids: Iterable<string>): Map<string, Buffer> {
   const want = [...new Set(ids)],
     out = new Map<string, Buffer>();
   if (!want.length) return out;
