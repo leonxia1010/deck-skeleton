@@ -48,7 +48,8 @@ const LISTING = "parcel.json",
 const MOST_FILES = 20_000,
   MOST_BYTES = 2 ** 30,
   MOST_LEVELS = 200,
-  LONGEST_PATH = 1000;
+  LONGEST_PATH = 1000,
+  LONGEST_NAME = 240;
 const SHA = /^[0-9a-f]{40}$/,
   STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/,
   SKELETON = /^(v\d+\.\d+\.\d+|dev)$/;
@@ -121,6 +122,7 @@ export function sourcePath(path: string): boolean {
   if (
     !isSource(path) ||
     path.length > LONGEST_PATH ||
+    path.split("/").some(name => Buffer.byteLength(name) > LONGEST_NAME) ||
     !path.isWellFormed() ||
     path.normalize() !== path ||
     /[\\\p{Cc}]/u.test(path)

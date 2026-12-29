@@ -250,6 +250,14 @@ describe("路径不对的文件，不打开也不往外写", () => {
       ).toBe(STRANGE(path));
     });
 
+  test("一个名字长过 240 个字节，文件系统存不下：拦下；刚好 240 的照收", () => {
+    const fits = `pages/01-${"长".repeat(77)}.forge`,
+      long = [`pages/${"a".repeat(235)}.forge`, `assets/${"长".repeat(81)}/a.png`];
+    expect(readParcel(carrying({ [fits]: "{}" })).manifest.tree[fits]).toBeDefined();
+    for (const path of long)
+      expect(refused(carrying({ [path]: "{}" }))).toBe(STRANGE(`${path.slice(0, 80)}…`));
+  });
+
   test("路径里有控制字符：照样拦，报出来的字不带控制字符", () => {
     expect(refused(carrying({ "assets/\x1b[2J.png": "x" }))).toBe(STRANGE("assets/\\x1b[2J.png"));
   });
@@ -740,12 +748,14 @@ describe("打包时就拦下带不过去的文件，说的是它真正的毛病"
   });
 
   test("文件名里有反斜杠或看不见的字符，或者太长", () => {
-    const long = `assets/${"长".repeat(1000)}.png`;
+    const long = `assets/${"长".repeat(1000)}.png`,
+      name = `assets/${"长".repeat(79)}.png`;
     for (const [path, shown] of [
       ["assets/a\\b.png", "assets/a\\b.png"],
       ["assets/a\nb.png", "assets/a\\x0ab.png"],
       ["pages/a\\b.forge", "pages/a\\b.forge"],
       [long, `${long.slice(0, 80)}…`],
+      [name, `${name.slice(0, 80)}…`],
     ] as const) {
       expect(told(path)).toBe(
         `${shown} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
