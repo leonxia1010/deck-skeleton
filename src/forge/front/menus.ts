@@ -1,5 +1,6 @@
 import { type CommandId, menuItem, perform, tickItem } from "./commands.ts";
 import { dirtyState } from "./chrome.ts";
+import { copied } from "./doc.js";
 import { exporting, openExport } from "./export.ts";
 import * as host from "./host.ts";
 import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
@@ -61,7 +62,10 @@ export const keptExportMenu = (at: Spot, id: string) =>
     ),
   );
 const exportItems = (): Item[] => [
+  ...(copied ? [menuItem("export-changes")] : []),
   ...EXPORTS.map(([command]) => menuItem(command)),
+  "-",
+  menuItem("export-deck"),
   "-",
   menuItem("print"),
 ];
@@ -87,6 +91,7 @@ export function moreMenu(at: Spot): void {
     { label: "导出", icon: "export", sub: exportItems() },
     "-",
     menuItem("history-open", { icon: "clock" }),
+    menuItem("receive-open", { icon: "down" }),
   ]);
 }
 export const viewMenu = (at: Spot) => openMenu(at, viewItems());

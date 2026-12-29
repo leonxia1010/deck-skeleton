@@ -190,7 +190,7 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     await chrome?.close();
   });
 
-  test("放映时按 Tab 看那时的、开总览、挑批注位置：底下那一页停住，是原来的字；回来接着活", async () => {
+  test("放映时开总览、挑批注位置：底下那一页停住，是原来的字；按 Tab 看那时的：那时的块在放，页面效果不跑；回来接着活", async () => {
     const dir = deck([page([num(), demo()], { web: WEB })]);
     spawn(["git", "init", "-q"], dir);
     await serving(dir, async base => {
@@ -208,7 +208,6 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
       await present(base, "&again");
       await until("对比条", () => run(`/存档对比/.test(document.body.textContent)`));
       for (const [there, shown, back] of [
-        ["Tab", "fe-then", "Tab"],
         ["o", "fe-overview", "o"],
         ["c", "rv-pick", "Escape"],
       ] as const) {
@@ -218,6 +217,16 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
         expect([shown, await resting()]).toEqual([shown, STILL]);
         await key(back);
       }
+      await bothAlive();
+      await key("Tab");
+      await until("那时的块在放", () =>
+        run(
+          `document.body.classList.contains("fe-then") && !!document.querySelector("#stage > .slide.old .fz-web")?.shadowRoot?.querySelector("iframe")`,
+        ),
+      );
+      const [frames, heard, ticks, words] = (await resting()) as [number, number, number, string];
+      expect([frames, heard > 0, ticks, words]).toEqual([1, true, 0, "1280"]);
+      await key("Tab");
       await bothAlive();
     });
   });

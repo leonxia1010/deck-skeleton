@@ -35,9 +35,20 @@ import {
   showResolvedToo,
   threadOpen,
 } from "./comments.ts";
-import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
+import {
+  act,
+  canRedo,
+  canUndo,
+  copied,
+  discard,
+  opFor,
+  rawOf,
+  redo,
+  undo,
+  unsaved,
+} from "./doc.js";
 import { t } from "./dom.js";
-import { exporting, openExport } from "./export.ts";
+import { exporting, openExport, openPack } from "./export.ts";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import { closeGoto, gotoOpen, openGoto } from "./goto.ts";
@@ -103,6 +114,7 @@ import {
   rowOf,
 } from "./pages.js";
 import { sectionMenu, startsHere, startSection } from "./sections.ts";
+import { askReceived } from "./received.ts";
 import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
@@ -1004,6 +1016,13 @@ const COMMANDS = {
     scope: "edit",
     run: () => revealSide("history"),
   },
+  "receive-open": {
+    name: ["收稿", "Take in changes"],
+    tip: "收同事发回来的 .deck 文件，先看再定要不要",
+    icon: "down",
+    scope: "edit",
+    run: () => askReceived(),
+  },
   "view-edit": {
     name: ["编辑", "Edit"],
     scope: "edit",
@@ -1104,6 +1123,20 @@ const COMMANDS = {
     when: onPages,
     grey: exporting,
     run: () => void openExport("web"),
+  },
+  "export-deck": {
+    name: ["打包给同事", "Pack for a colleague"],
+    scope: "edit",
+    when: onPages,
+    grey: exporting,
+    run: () => void openPack("deck"),
+  },
+  "export-changes": {
+    name: ["发回改动", "Send changes back"],
+    scope: "edit",
+    when: () => onPages() && copied,
+    grey: exporting,
+    run: () => void openPack("changes"),
   },
   "print": {
     name: ["打印，或存成 PDF", "Print or save as PDF"],
@@ -1220,7 +1253,7 @@ const COMMANDS = {
     run: () => toggleBar(),
   },
   "compare-flip": {
-    name: ["和存档换着看", "Flip with the saved copy"],
+    name: ["换着看", "Flip between the two"],
     keys: ["Tab"],
     scope: "show",
     when: canFlip,

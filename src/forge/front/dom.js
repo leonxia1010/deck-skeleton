@@ -61,10 +61,13 @@ export function keep(b) {
   return b;
 }
 export function post(path, body) {
+  return send(path, JSON.stringify(body), "application/json");
+}
+export function send(path, body, type) {
   return fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": type || "application/octet-stream" },
+    body: body,
   }).then(function (r) {
     return r.text().then(function (said) {
       return {
