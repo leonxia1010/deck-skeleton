@@ -32647,11 +32647,18 @@ function slimDeck(root, replace, print = (line) => console.log(line)) {
   if (!replace)
     return print("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u8981\u53BB\u6389\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
   checkOutput(ownFile(path));
+  const own = join16(root, DECK_FILE), before = readFileSync20(own);
   if (deck.imported === markOf2(whole)) {
     deck.raw.imported = markOf2(slim);
     save2(deck, [DECK_FILE]);
   }
-  writeOutput(ownFile(path), slim);
+  try {
+    writeOutput(ownFile(path), slim);
+  } catch (e) {
+    if (!readFileSync20(own).equals(before))
+      writeFileSync13(own, before);
+    throw e;
+  }
   print(`\u6539\u597D\u4E86\uFF1A${given}`);
 }
 function report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
