@@ -5,6 +5,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmdirSync,
@@ -61,6 +62,21 @@ function quietly(job: () => void): void {
   } catch {}
 }
 
+function running(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+function sweep(folder: string, mark: string): void {
+  for (const name of readdirSync(folder)) {
+    const pid = name.startsWith(mark) && /^(\d+)\.tmp$/.exec(name.slice(mark.length))?.[1];
+    if (pid && !running(Number(pid))) rmSync(`${folder}/${name}`, { force: true });
+  }
+}
+
 function spotFor({ path, given }: Output): Spot | null {
   const link = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink(),
     found = link && !given ? undefined : statSync(path, { throwIfNoEntry: false });
@@ -89,10 +105,11 @@ export function writeOutput(output: Output, bytes: string | Uint8Array): void {
     const spot = spotFor(output);
     if (!spot) return writeFileSync(output.path, bytes);
     const { at, folder, missing, mode } = spot;
-    const name = [...basename(at)].slice(0, NAME_KEPT).join(""),
-      temp = `${folder}/.${name}.${process.pid}.tmp`;
+    const mark = `.${[...basename(at)].slice(0, NAME_KEPT).join("")}.`,
+      temp = `${folder}/${mark}${process.pid}.tmp`;
     try {
       mkdirSync(folder, { recursive: true });
+      quietly(() => sweep(folder, mark));
       writeFileSync(temp, bytes);
       if (mode !== undefined) chmodSync(temp, mode);
       renameSync(temp, at);
