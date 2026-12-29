@@ -3,7 +3,7 @@ import { DeckError } from "../deck/error.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { requireImported } from "./import.ts";
-import { snapshotOf } from "./named.ts";
+import { snapshotOf, snapshotsOf } from "./named.ts";
 import { called, type Snapshot } from "./order.ts";
 import { drawable, type Past } from "./past.ts";
 
@@ -12,7 +12,7 @@ export type Sent = { readonly at: Snapshot; readonly deck: Deck; readonly notes:
 const inFile = ({ name = "", when }: Snapshot): string =>
   name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[. ]+|[. ]+$/g, "") ||
   when.replace(" ", "-").replace(":", "");
-const folded = (name: string) => name.normalize().toLowerCase();
+const folded = (name: string) => name.toLowerCase().toUpperCase().normalize();
 
 function namesOf(deck: Deck): string[] {
   const { home, config, langs } = deck,
@@ -35,13 +35,18 @@ function namesNow(root: string): string[] {
 }
 
 function filedApart(deck: Deck, at: Snapshot): Deck {
+  const meets = (own: Deck, names: ReadonlySet<string>) =>
+    namesOf(own).some(name => names.has(folded(name)));
   const taken = new Set([...namesOf(deck), ...namesNow(deck.home)].map(folded)),
     stem = outputName(deck.home, deck.config, "external").slice(0, -".html".length),
     filed = (label: string): Deck => {
       const own = { ...deck, config: { ...deck.config, output: `${stem}-${label}.html` } };
-      return namesOf(own).some(name => taken.has(folded(name))) ? filed(`存档-${label}`) : own;
+      return meets(own, taken) ? filed(`存档-${label}`) : own;
     };
-  return filed(inFile(at));
+  const others = snapshotsOf(deck.home).filter(({ id }) => id !== at.id),
+    theirs = new Set(others.flatMap(other => namesOf(filed(inFile(other)))).map(folded)),
+    own = filed(inFile(at));
+  return meets(own, theirs) ? filed(`${inFile(at)}-${at.id.slice(0, 7)}`) : own;
 }
 
 export async function sentFrom(past: Past, root: string, said: string): Promise<Sent> {
