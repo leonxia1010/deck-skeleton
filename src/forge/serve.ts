@@ -3,6 +3,7 @@ import { basename, join, relative } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import {
   KEPT_AFTER_RESTORE,
+  KEPT_AFTER_TAKE,
   KEPT_AT_BUILD,
   KEPT_AT_PAGE_SAVE,
   whyUnavailable,
@@ -64,7 +65,7 @@ import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
-import { preview as previewTheirs, receive, standingOf, treeSent } from "./take.ts";
+import { preview as previewTheirs, receive, standingOf, take, treeSent } from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -87,6 +88,7 @@ const WRITES = [
   "/api/archive/restore",
   "/api/archive/name",
   "/api/receive",
+  "/api/take",
 ];
 const EXPORTS = ["/api/export", "/api/export/reveal"];
 const ARCHIVED = [
@@ -496,6 +498,13 @@ export class ForgeService {
     }
   }
 
+  private async takes(body: ForgeJson): Promise<object> {
+    const took = await take(this.root, this.past, body, this.shown);
+    if (took.changes.some(change => change.take?.side === "theirs"))
+      await this.rebuildNow(KEPT_AFTER_TAKE);
+    return { ...took, reload: true };
+  }
+
   private async received(url: URL): Promise<Response> {
     const id = url.searchParams.get("id") ?? "",
       item = url.searchParams.get("item") ?? "";
@@ -699,6 +708,8 @@ export class ForgeService {
       const file = new Uint8Array(await req.arrayBuffer());
       return this.told(() => this.serial(() => receive(this.root, file)));
     }
+    if (req.method === "POST" && path === "/api/take")
+      return this.onceRebuilt(req, body => this.takes(body));
     if (req.method === "POST" && path === "/api/archive/name")
       return this.changeSource(req, body => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
