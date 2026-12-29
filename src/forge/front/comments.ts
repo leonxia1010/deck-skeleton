@@ -11,7 +11,7 @@ import { watch } from "./live.js";
 import { MV_NO, say } from "./notice.ts";
 import { chosen, type Said, type Target, targetOf, targetOfAll, type Thread, type To } from "./place.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
-import { addThread, byId, changed, closed, drop, each, flush, forAi, fresh, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
+import { addThread, byId, changed, closed, drop, each, flush, forAi, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
 import { closeSide, editing, enter, inMaster, openSide, reopenSide, revealSide, ui } from "./ui.ts";
 import { seenTake } from "./variants.ts";
 

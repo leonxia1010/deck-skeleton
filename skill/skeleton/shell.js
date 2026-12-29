@@ -1058,7 +1058,7 @@
     });
   }
   function handDlg() {
-    dialog('交给同事', function (body, foot) {
+    dialog('交给同事', function (body) {
       var out = el('div'), back = el('div'), seg = pick(['交出去', '同事发回']);
       seg.onclick = function () { var k = seg.firstChild.classList.contains('on'); out.style.display = k ? '' : 'none'; back.style.display = k ? 'none' : ''; };
       body.appendChild(seg);

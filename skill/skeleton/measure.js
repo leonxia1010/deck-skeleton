@@ -747,7 +747,7 @@
       var rr = rect(tr);
       rowH.push(rr.h);
       var cells = [];
-      [].forEach.call(tr.cells, function (td, j) {
+      [].forEach.call(tr.cells, function (td) {
         var c = getComputedStyle(td), cr = rect(td);
         if (td.colSpan > 1 || td.rowSpan > 1) warn('表格里有合并的格子，PPT 里不合并', td);
         if (i === 0) colW.push(cr.w);
