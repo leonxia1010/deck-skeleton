@@ -1461,19 +1461,38 @@ function why(res) {
 function kept(n) {
   return t("。另外 " + n + " 处已经存好了", ". " + n + " other changes are saved");
 }
+function filesTouched() {
+  return Object.keys(pend)
+    .map(function (k) {
+      return pend[k].file;
+    })
+    .concat(
+      ops.map(function (o) {
+        return o.file;
+      }),
+    );
+}
 export function discard() {
+  return readFirst(filesTouched).then(function (got) {
+    if (got.error) return { error: got.error };
+    var count = unsaved();
+    letGo();
+    got.pages.forEach(function (page) {
+      apply(page, ++paints);
+    });
+    emit();
+    return { count: count };
+  });
+}
+function letGo() {
   settleNote(false);
   if (cur) {
     cur.el.innerHTML = cur.orig;
     finish();
   }
   if (naming) naming(false);
-  var files = {};
-  Object.keys(pend).forEach(function (k) {
-    files[pend[k].file] = 1;
-  });
-  ops.forEach(function (o) {
-    files[o.file] = 1;
+  Object.keys(asked).forEach(function (file) {
+    asked[file]++;
   });
   pend = {};
   ops = [];
@@ -1488,7 +1507,6 @@ export function discard() {
   next = [];
   landing = null;
   layPages();
-  return Promise.all(Object.keys(files).filter(known).map(reload)).then(emit);
 }
 
 function apply(page, at) {
@@ -1790,21 +1808,61 @@ export function swapIn(pages, at) {
   layPages();
   return news;
 }
+function read(file) {
+  reading++;
+  return get("api/page?file=" + encodeURIComponent(file)).finally(function () {
+    reading--;
+  });
+}
 export function reload(file) {
   var at = ++paints;
-  reading++;
-  return get("api/page?file=" + encodeURIComponent(file))
-    .finally(function () {
-      reading--;
-    })
-    .then(function (res) {
-      if (res.code !== 200) return res.body.error;
-      if (sending) {
-        held[file] = 1;
-        return;
-      }
-      return Promise.resolve(apply(res.body, at)).then(function () {});
+  return read(file).then(function (res) {
+    if (res.code !== 200) return res.body.error;
+    if (sending) {
+      held[file] = 1;
+      return;
+    }
+    return Promise.resolve(apply(res.body, at)).then(function () {});
+  });
+}
+function readFirst(wanted) {
+  if (sending)
+    return new Promise(function (done) {
+      onceSaved(done);
+    }).then(function () {
+      return readFirst(wanted);
     });
+  function files() {
+    return once(wanted()).filter(function (f) {
+      return f === DECK_FILE || disk.indexOf(pageFile(f)) >= 0;
+    });
+  }
+  var asking = files(),
+    at = ++paints;
+  return Promise.all(asking.map(read)).then(
+    function (got) {
+      var bad = got.filter(function (res) {
+        return res.code !== 200;
+      })[0];
+      if (bad) return { error: bad.body.error };
+      return sending ||
+        files().some(function (f) {
+          return asking.indexOf(f) < 0 || movedAt[f] > at;
+        })
+        ? readFirst(wanted)
+        : {
+            pages: got.map(function (res) {
+              return res.body;
+            }),
+          };
+    },
+    function () {
+      return { error: stopped() };
+    },
+  );
+}
+function stopped() {
+  return t("本地服务停了", "the local server stopped");
 }
 
 export function showClash(r, wrote) {
@@ -1819,35 +1877,46 @@ export function showClash(r, wrote) {
   function end() {
     if (clashes().length) showClash(clashes()[0]);
   }
+  function giveUp(failed, first) {
+    return function () {
+      void drop(r, first).then(function (error) {
+        if (!error) {
+          end();
+          return;
+        }
+        calmly(function () {
+          showClash(r, wrote);
+          say(failed + t("：", ": ") + error);
+        });
+      });
+    };
+  }
   var ways = [
-    [
-      gone ? t("放弃这一处", "Discard mine") : t("用文件里的", "Use the file’s"),
-      function () {
-        drop(r);
-        end();
-      },
-    ],
+    gone
+      ? [
+          t("放弃这一处", "Discard mine"),
+          giveUp(t("没放弃这一处", "Your change was not discarded")),
+        ]
+      : [
+          t("用文件里的", "Use the file’s"),
+          giveUp(t("没换成文件里的", "Not switched to the file’s")),
+        ],
   ];
   if (!pages)
     ways.unshift([
       t("写成批注给 AI", "Turn it into a comment"),
-      function () {
+      giveUp(t("没写成批注", "No comment was written"), function () {
         var n = nodeOf(r);
-        if (
-          !addMark(
-            "element",
-            "fix",
-            norm(gone ? "" : plainOf(there)).slice(0, 40),
-            n ? n.closest(".b[data-id]") : slide(r, r.lang),
-            (isNotes(r)
-              ? t("我想把这一页的讲稿改成：", "I wanted the notes to read: ")
-              : t("我在页面上想改成：", "I wanted this to read: ")) + norm(plainOf(r.value)),
-          )
-        )
-          return;
-        drop(r);
-        end();
-      },
+        return addMark(
+          "element",
+          "fix",
+          norm(gone ? "" : plainOf(there)).slice(0, 40),
+          n ? n.closest(".b[data-id]") : slide(r, r.lang),
+          (isNotes(r)
+            ? t("我想把这一页的讲稿改成：", "I wanted the notes to read: ")
+            : t("我在页面上想改成：", "I wanted this to read: ")) + norm(plainOf(r.value)),
+        );
+      }),
     ]);
   if (!gone)
     ways.push([
@@ -1880,32 +1949,61 @@ export function showClash(r, wrote) {
     ways: ways,
   });
 }
-function drop(r) {
-  var k = ops.indexOf(r),
-    rest = kin(r).filter(function (x) {
-      return x !== r;
+function goneWith(r) {
+  var k = ops.indexOf(r);
+  if (isNotes(r) || k < 0) return [r];
+  return [r].concat(
+    kin(r).filter(function (x) {
+      return (
+        x !== r &&
+        x.lang === r.lang &&
+        !(ops.indexOf(x) < k && ops.indexOf(x) >= 0) &&
+        ((/^para-/.test(x.op) && !r.cell) ||
+          ((!x.op || x.op === "text") && same(x.cell || null, r.cell || null)))
+      );
     }),
-    gone = [r];
-  if (!isNotes(r) && k >= 0)
-    gone = gone.concat(
-      rest.filter(function (x) {
-        return (
-          x.lang === r.lang &&
-          !(ops.indexOf(x) < k && ops.indexOf(x) >= 0) &&
-          ((/^para-/.test(x.op) && !r.cell) ||
-            ((!x.op || x.op === "text") && same(x.cell || null, r.cell || null)))
-        );
-      }),
-    );
-  rest
-    .filter(function (x) {
-      return !isTyped(x);
-    })
-    .forEach(seat);
-  gone.forEach(forget);
-  reload(r.file).then(function () {
-    layPages();
-    emit();
+  );
+}
+function drop(r, first) {
+  return readFirst(function () {
+    return [r.file];
+  }).then(function (got) {
+    if (got.error) return got.error;
+    if (forgotten(r)) return;
+    var page = got.pages[0],
+      left = page && shownOn(r.file, goneWith(r)),
+      at = ++paints;
+    function leave() {
+      if (first && !first()) return false;
+      kin(r)
+        .filter(function (x) {
+          return x !== r && !isTyped(x);
+        })
+        .forEach(seat);
+      goneWith(r).forEach(forget);
+      if (page) asked[r.file] = (asked[r.file] || 0) + 1;
+      return true;
+    }
+    function rest() {
+      layPages();
+      emit();
+    }
+    if (!left) {
+      if (!leave()) return;
+      if (page) apply(page, at);
+      rest();
+      return;
+    }
+    return drawing(r.file, left).then(function (res) {
+      if (res.code !== 200) return res.body.error;
+      if (sending || movedAt[r.file] > at || !same(left, shownOn(r.file, goneWith(r))))
+        return drop(r, first);
+      if (!leave()) return;
+      reseat(page.file, page.rev, page.raw, false, at);
+      if (res.body.failed) void preview(r.file);
+      else drawn(r.file, left, res.body, ++paints);
+      rest();
+    }, stopped);
   });
 }
 function forget(r) {
@@ -2100,13 +2198,44 @@ function unstageOps(x) {
   });
   emit();
 }
-function shownOn(file) {
+function shownOn(file, going) {
+  function stays(e) {
+    return !going || going.indexOf(e) < 0;
+  }
   var paged = ops.some(isList),
-    list = ops.filter(function (o) {
+    list = ops.filter(stays).filter(function (o) {
       return paged || file === DECK_FILE || o.file === file || isLayer(o) || o.op === "layout";
     });
-  var texts = dirty().filter(isLayer).map(typedOp);
+  var texts = dirty().filter(stays).filter(isLayer).map(typedOp);
   return list.length || texts.length ? { ops: list, texts: texts } : null;
+}
+function drawing(file, sent) {
+  return post("api/preview", { file: file, ops: sent.ops, texts: sent.texts });
+}
+function drawn(file, sent, body, at) {
+  body.added.forEach(function (x) {
+    var o = sent.ops[x.at];
+    if (x.ids) o.ids = o.ids || x.ids;
+    else o.id = o.id || x.id;
+  });
+  work[file] =
+    sent.ops.some(function (o) {
+      return o.file === file;
+    }) || ops.some(isRename)
+      ? body.raw
+      : null;
+  if (file === DECK_FILE)
+    once(
+      Object.keys(raws).concat(
+        pagesNow().map(function (p) {
+          return p.file;
+        }),
+      ),
+    ).forEach(function (f) {
+      var now = body.raws[f];
+      if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
+    });
+  paintPage(body, at);
 }
 export function preview(file, again) {
   if (sending) {
@@ -2118,11 +2247,6 @@ export function preview(file, again) {
     return Promise.resolve();
   }
   var sent = shownOn(file),
-    mine = sent
-      ? sent.ops.filter(function (o) {
-          return o.file === file;
-        })
-      : [],
     named = sent
       ? sent.ops.map(function (o) {
           return o.value;
@@ -2130,9 +2254,7 @@ export function preview(file, again) {
       : [],
     n = (asked[file] = (asked[file] || 0) + 1),
     at = ++paints;
-  var ask = sent
-    ? post("api/preview", { file: file, ops: sent.ops, texts: sent.texts })
-    : get("api/page?file=" + encodeURIComponent(file));
+  var ask = sent ? drawing(file, sent) : get("api/page?file=" + encodeURIComponent(file));
   function turnedDown(res) {
     var bad = sent.ops[res.body.failed.at],
       deck = res.body.raws[DECK_FILE],
@@ -2210,24 +2332,7 @@ export function preview(file, again) {
         apply(res.body, at);
         return;
       }
-      res.body.added.forEach(function (x) {
-        var o = sent.ops[x.at];
-        if (x.ids) o.ids = o.ids || x.ids;
-        else o.id = o.id || x.id;
-      });
-      work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
-      if (file === DECK_FILE)
-        once(
-          Object.keys(raws).concat(
-            pagesNow().map(function (p) {
-              return p.file;
-            }),
-          ),
-        ).forEach(function (f) {
-          var now = res.body.raws[f];
-          if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
-        });
-      paintPage(res.body, at);
+      drawn(file, sent, res.body, at);
     },
     function () {
       answered();
