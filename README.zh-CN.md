@@ -36,7 +36,7 @@ forge 版另外有：
 - [Bun](https://bun.com) 1.4.5 或更新。所有命令都用它跑。
 - git。没有它不能新建稿子：每份稿子自己是一个 git 仓库，存档也记在里面。头一回用 git，先设好名字和邮箱（`git config --global user.name "名字"` 和 `git config --global user.email "邮箱"`），不然新建到最后一步会失败。
 - Chrome，Chromium 和 Edge 也行。查版面、转 PDF 要用；HTML 版转 PPTX 也要用；forge 版的页面里嵌了网页块（一小块能动的网页，比如能点的图表）、又没配静止图时，用它截一张。
-- LibreOffice，可以不装。v0.25.2 之后的版本，forge 版导入 PPT 时用它把搬进来的版式和原模板对照，并把 EMF、WMF 这两种老格式的图片转成 PNG。没装就跳过这两步，输出里会说。
+- LibreOffice，可以不装。从 v0.26.0 起，forge 版导入 PPT 时用它把搬进来的版式和原模板对照，并把 EMF、WMF 这两种老格式的图片转成 PNG。没装就跳过这两步，输出里会说。
 
 目前只在 macOS 上用过，Linux 和 Windows 上没跑过。安装脚本用到 `/bin/dash` 和 `rsync`，macOS 自带。
 
@@ -52,7 +52,7 @@ cd deck-skeleton
 TAG=$(git tag --sort=-v:refname | head -n 1)
 ```
 
-这样取到的 `TAG` 是最新的版本标签，比如 `v0.25.2`。要装旧版，换成那个标签：`TAG=v0.25.1`。
+这样取到的 `TAG` 是最新的版本标签，比如 `v0.26.0`。要装旧版，换成那个标签：`TAG=v0.25.2`。
 
 HTML 版，装成 `deck-skeleton`：
 
@@ -107,7 +107,7 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from 原稿.pptx
 
 ## 版本和升级
 
-- 发过的版本都是标签，像 `v0.25.2`。每一版改了什么、已有的稿子要不要动、怎么验的，写在 [`CHANGELOG.md`](CHANGELOG.md)。
+- 发过的版本都是标签，像 `v0.26.0`。每一版改了什么、已有的稿子要不要动、怎么验的，写在 [`CHANGELOG.md`](CHANGELOG.md)。
 - `main` 和 `versions` 两个分支是开发中的最新，比最新的标签多一些还没发版的改动，列在 `CHANGELOG.md` 最上面的「还没发版」。
 - 每份稿子自带一份骨架程序：稿子目录里的 `skeleton/`，版本写在 `skeleton/VERSION`。所以装了新版技能，已有的稿子不会跟着变。
 
@@ -126,7 +126,7 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js upgrade my-deck
 - 它换掉那份稿子的 `skeleton/` 并重拼一次，页面、图片和设置不动。
 - 升级前先停掉这份稿子的本地服务。`skeleton/` 里有没提交的改动时它不升，先提交或还原。
 - 升完打开看一眼，没问题再提交。
-- 两份别混用。v0.25.2 的 HTML 版不会拦 forge 版的稿子，会先换掉它的 `skeleton/` 再报错；碰上了用 git 把 `skeleton/` 还原。
+- 两份别混用。从 v0.26.0 起，HTML 版升级时碰到 forge 版的稿子，动手之前就拒绝。v0.25.2 和更早的版本会先换掉它的 `skeleton/` 再报错；碰上过的，用 git 把 `skeleton/` 还原。
 
 ## 许可
 

@@ -38,7 +38,7 @@ Only the forge edition lets you:
 - [Bun](https://bun.com) 1.4.5 or newer. Every command runs on it.
 - git. Without it you cannot create a deck: each deck is its own git repository, and the snapshots are stored there too. If you have never used git before, set your name and email first (`git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`), or creating a deck fails at its last step.
 - Chrome. Chromium and Edge work too. It is needed for the layout check and for PDF export. The HTML edition also needs it for PPTX export. The forge edition also uses it when a web block (a small live web page inside a slide, such as an interactive chart) has no still picture: Chrome takes one.
-- LibreOffice, optional. In versions after v0.25.2 the forge edition uses it when importing a PowerPoint file, to compare the imported layouts with the original template and to convert EMF and WMF pictures (two legacy formats) to PNG. Without it those two steps are skipped and the output says so.
+- LibreOffice, optional. From v0.26.0 on, the forge edition uses it when importing a PowerPoint file, to compare the imported layouts with the original template and to convert EMF and WMF pictures (two legacy formats) to PNG. Without it those two steps are skipped and the output says so.
 
 So far it has only been used on macOS. It has not been run on Linux or Windows. The install script uses `/bin/dash` and `rsync`, both of which ship with macOS.
 
@@ -52,7 +52,7 @@ cd deck-skeleton
 TAG=$(git tag --sort=-v:refname | head -n 1)
 ```
 
-`TAG` now holds the newest version tag, for example `v0.25.2`. To install an older version, set it yourself: `TAG=v0.25.1`.
+`TAG` now holds the newest version tag, for example `v0.26.0`. To install an older version, set it yourself: `TAG=v0.25.2`.
 
 The HTML edition, installed as `deck-skeleton`:
 
@@ -107,7 +107,7 @@ Every command, and the rules for writing slides, are in each skill's own instruc
 
 ## Versions and upgrading
 
-- Every released version is a tag, such as `v0.25.2`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
+- Every released version is a tag, such as `v0.26.0`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
 - The `main` and `versions` branches hold the latest development state. They also contain changes that are not released yet, which are listed at the top of `CHANGELOG.md` under 「还没发版」 (not yet released).
 - Each deck carries its own copy of the skeleton program: the `skeleton/` folder in the deck, with its version in `skeleton/VERSION`. So installing a newer skill does not change existing decks.
 
@@ -126,7 +126,7 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js upgrade my-deck
 - It replaces the deck's `skeleton/` and rebuilds once. Slides, pictures and settings stay as they are.
 - Stop the deck's local server before upgrading. If `skeleton/` has uncommitted changes the upgrade refuses, so commit or discard them first.
 - Open the deck after the upgrade, and commit once it looks right.
-- Do not mix up the two skills. In v0.25.2 the HTML edition does not stop you from upgrading a forge deck: it replaces the deck's `skeleton/` and then fails. If that happens, restore `skeleton/` with git.
+- Do not mix up the two skills. From v0.26.0 on, the HTML edition refuses to upgrade a forge deck before it changes anything. Up to v0.25.2 it replaced the deck's `skeleton/` first and then failed; if that happened to a deck, restore `skeleton/` with git.
 
 ## License
 
