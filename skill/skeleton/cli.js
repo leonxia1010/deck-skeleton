@@ -13568,8 +13568,8 @@ import {
 import { dirname as dirname2, join as join2 } from "path";
 
 // src/deck/assets.ts
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "fs";
-import { basename, dirname, join, posix, relative, resolve } from "path";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "path";
 
 // src/deck/error.ts
 import { tmpdir } from "os";
@@ -13628,6 +13628,7 @@ function plainMessage(e) {
 }
 
 // src/deck/assets.ts
+var MOST_LINKS = 32;
 var inAssets = (path) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
 function isLink(path) {
   try {
@@ -13636,6 +13637,46 @@ function isLink(path) {
     return false;
   }
 }
+function walked(from, names, hops) {
+  let at = from;
+  for (const [i, name] of names.entries()) {
+    if (name === "" || name === ".")
+      continue;
+    if (name === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, name);
+    if (!isLink(next)) {
+      at = next;
+      continue;
+    }
+    if (hops.left === 0)
+      return null;
+    hops.left -= 1;
+    const target = readlinkSync(next), end = walked(isAbsolute(target) ? "/" : at, target.split("/"), hops);
+    if (end === null)
+      return null;
+    if (!existsSync(end))
+      return [next, ...names.slice(i + 1)].join("/");
+    at = end;
+  }
+  return at;
+}
+function spot(base, text, hops) {
+  const names = text.split("/"), last = names.pop(), folder = walked(isAbsolute(text) ? "/" : base, names, hops);
+  return folder === null ? null : `${folder === "/" ? "" : folder}/${last}`;
+}
+function ended(at, hops) {
+  if (!isLink(at))
+    return at;
+  if (hops.left === 0)
+    return null;
+  hops.left -= 1;
+  const next = spot(dirname(at), readlinkSync(at), hops);
+  return next === null ? null : ended(next, hops);
+}
+var followed = (path) => isLink(path) ? ended(join(realpathSync.native(dirname(path)), basename(path)), { left: MOST_LINKS }) : path;
 function landsAt(path) {
   if (existsSync(path))
     return realpathSync(path);
@@ -17199,7 +17240,7 @@ import {
   writeFileSync as writeFileSync2
 } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { isAbsolute, join as join4 } from "path";
+import { isAbsolute as isAbsolute2, join as join4 } from "path";
 import { parentPort, Worker } from "worker_threads";
 var KEEP = 40;
 var ALL_NAME_IDS = Array.from({ length: 65536 }, (_, k) => k);
@@ -17310,7 +17351,7 @@ async function fontFaces(root, text, fonts) {
   const out = [];
   for (const f of fonts) {
     readIn(root, f.file);
-    const data = await subset(f.file, isAbsolute(f.file) ? f.file : join4(root, f.file), chars);
+    const data = await subset(f.file, isAbsolute2(f.file) ? f.file : join4(root, f.file), chars);
     out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');` + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join(`
@@ -18388,6 +18429,7 @@ var PROBLEMS = {
   EEXIST: FILE_ABOVE,
   ENOSPC: ["\u78C1\u76D8\u6EE1\u4E86", "\u817E\u51FA\u4E00\u4E9B\u7A7A\u95F4"],
   ENAMETOOLONG: ["\u540D\u5B57\u592A\u957F", "\u628A\u7A3F\u5B50\u6587\u4EF6\u5939\u7684\u540D\u5B57\u6216 deck.json \u91CC\u7684 output \u6539\u77ED"],
+  ELOOP: ["\u94FE\u63A5\u7ED5\u6210\u4E86\u4E00\u5708", "\u628A\u90A3\u4E2A\u94FE\u63A5\u5220\u6389\u6216\u6539\u5BF9"],
   [DANGLING]: ["\u4E0A\u7EA7\u8DEF\u5F84\u91CC\u6709\u4E00\u6BB5\u662F\u65AD\u4E86\u7684\u94FE\u63A5", "\u628A\u90A3\u4E2A\u94FE\u63A5\u5220\u6389\u6216\u6539\u5BF9"]
 };
 var NAME_KEPT = 60;
@@ -18428,14 +18470,16 @@ function sweep(folder, mark) {
 function spotFor({ path, given }) {
   if (!path)
     throw new DeckError("-o \u540E\u9762\u8981\u5199\u4E00\u4E2A\u6587\u4EF6\u540D");
-  const link = lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink(), found = link && !given ? undefined : statSync3(path, { throwIfNoEntry: false });
-  if (found?.isDirectory() || path.endsWith("/"))
+  const link = lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink(), found = link && !given ? undefined : statSync3(path, { throwIfNoEntry: false }), end = found || !given ? path : followed(path);
+  if (end === null)
+    throw Object.assign(new Error(path), { code: "ELOOP" });
+  if (found?.isDirectory() || end.endsWith("/"))
     throw Object.assign(new Error(path), { code: "EISDIR" });
   if (found)
     accessSync(path, constants.W_OK);
   if (found && !found.isFile())
     return null;
-  const at = found ? realpathSync3(path) : path, folder = dirname3(at), missing = [];
+  const at = found ? realpathSync3.native(path) : end, folder = dirname3(at), missing = [];
   let above = folder;
   while (!existsSync5(above)) {
     if (lstatSync2(above, { throwIfNoEntry: false }))
@@ -23414,6 +23458,7 @@ class ExportRefused extends DeckError {
 var WRONG_ADDRESS = "\u6253\u5F00\u7684\u5730\u5740\u4E0D\u5BF9\u3002\u7528\u542F\u52A8\u65F6\u7ED9\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00\uFF0C\u5982 http://127.0.0.1:8765/";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+var NEAR_ONLY = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 var BOX_KEYS = ["x", "y", "w", "h"];
@@ -23989,7 +24034,7 @@ class Service {
     "/api/export": (_, local) => local ? json(200, this.exportState()) : json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u5BFC\u51FA" }),
     "/api/check": (url, local) => local ? this.check(url) : json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u5BFC\u51FA" }),
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
-    "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
+    "/api/archives": async (_, local) => local ? json(200, await this.writes.run(() => this.archives())) : json(403, NEAR_ONLY),
     "/api/archive/view": async (url, local) => {
       if (!local)
         return reply(403, "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B", "text/plain; charset=utf-8");
@@ -24019,7 +24064,9 @@ class Service {
       taken: [...namesTaken(this.root, records(this.root))].sort(byCodePoint),
       noArchive: whyUnavailable(this.root)
     }))),
-    "/api/archive/pages": async (url) => {
+    "/api/archive/pages": async (url, local) => {
+      if (!local)
+        return json(403, NEAR_ONLY);
       try {
         return json(200, {
           pages: await this.writes.run(() => deletedIn(this.root, url.searchParams.get("id") ?? "", records(this.root)))
@@ -24669,7 +24716,7 @@ function loadDocument(paths) {
 // src/pptx/renderer.ts
 import { existsSync as existsSync14, readFileSync as readFileSync14, realpathSync as realpathSync6, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname7, isAbsolute as isAbsolute2, join as join16 } from "path";
+import { dirname as dirname7, isAbsolute as isAbsolute3, join as join16 } from "path";
 
 // src/pptx/animation.ts
 var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
@@ -30056,7 +30103,7 @@ function scheme(presentation, theme) {
 }
 function templatePath(value, baseDir) {
   const path = value.replace(/^~(?=\/|$)/, homedir5());
-  return isAbsolute2(path) ? path : join16(baseDir, path);
+  return isAbsolute3(path) ? path : join16(baseDir, path);
 }
 function prepareTemplate(presentation) {
   find(presentation.root, "p:sldSz").removeAttribute("type");

@@ -13299,12 +13299,13 @@ import {
   writeFileSync
 } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { isAbsolute, join as join2 } from "path";
+import { isAbsolute as isAbsolute2, join as join2 } from "path";
 import { parentPort, Worker } from "worker_threads";
 
 // src/deck/assets.ts
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "fs";
-import { basename, dirname, join, posix, relative, resolve } from "path";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "path";
+var MOST_LINKS = 32;
 var inAssets = (path) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
 function isLink(path) {
   try {
@@ -13313,6 +13314,46 @@ function isLink(path) {
     return false;
   }
 }
+function walked(from, names, hops) {
+  let at = from;
+  for (const [i, name] of names.entries()) {
+    if (name === "" || name === ".")
+      continue;
+    if (name === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, name);
+    if (!isLink(next)) {
+      at = next;
+      continue;
+    }
+    if (hops.left === 0)
+      return null;
+    hops.left -= 1;
+    const target = readlinkSync(next), end = walked(isAbsolute(target) ? "/" : at, target.split("/"), hops);
+    if (end === null)
+      return null;
+    if (!existsSync(end))
+      return [next, ...names.slice(i + 1)].join("/");
+    at = end;
+  }
+  return at;
+}
+function spot(base, text, hops) {
+  const names = text.split("/"), last = names.pop(), folder = walked(isAbsolute(text) ? "/" : base, names, hops);
+  return folder === null ? null : `${folder === "/" ? "" : folder}/${last}`;
+}
+function ended(at, hops) {
+  if (!isLink(at))
+    return at;
+  if (hops.left === 0)
+    return null;
+  hops.left -= 1;
+  const next = spot(dirname(at), readlinkSync(at), hops);
+  return next === null ? null : ended(next, hops);
+}
+var followed = (path) => isLink(path) ? ended(join(realpathSync.native(dirname(path)), basename(path)), { left: MOST_LINKS }) : path;
 function landsAt(path) {
   if (existsSync(path))
     return realpathSync(path);
@@ -13337,8 +13378,10 @@ function readIn(root, path) {
     throw new Conflict(`\u6CA1\u8BFB\uFF1A${linkLine(root, path)}\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50\uFF0C\u518D\u8BD5\u4E00\u6B21`);
 }
 function outTo(root, path) {
-  const at = resolve(path);
-  if (linkedOut(root, at) || isLink(at) && strays(root, at))
+  const hops = { left: MOST_LINKS }, at = spot(realpathSync.native(process.cwd()), path, hops), end = at === null ? null : ended(at, hops);
+  if (at === null || end === null)
+    return;
+  if ((isLink(at) || !relative(root, resolve(path)).startsWith("..")) && strays(root, end))
     throw new Conflict(`\u6CA1\u5199\uFF1A${path} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u5199\u8FC7\u53BB\u4F1A\u76D6\u6389\u90A3\u8FB9\u7684\u6587\u4EF6\uFF0C\u7528 -o \u6362\u4E2A\u6587\u4EF6\u540D`);
 }
 function assetsIn(root) {
@@ -13846,7 +13889,7 @@ async function fontFaces(root, text, fonts) {
   const out = [];
   for (const f of fonts) {
     readIn(root, f.file);
-    const data = await subset(f.file, isAbsolute(f.file) ? f.file : join2(root, f.file), chars);
+    const data = await subset(f.file, isAbsolute2(f.file) ? f.file : join2(root, f.file), chars);
     out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');` + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join(`
@@ -17563,6 +17606,7 @@ var PROBLEMS = {
   EEXIST: FILE_ABOVE,
   ENOSPC: ["\u78C1\u76D8\u6EE1\u4E86", "\u817E\u51FA\u4E00\u4E9B\u7A7A\u95F4"],
   ENAMETOOLONG: ["\u540D\u5B57\u592A\u957F", "\u628A\u7A3F\u5B50\u6587\u4EF6\u5939\u7684\u540D\u5B57\u6216 deck.json \u91CC\u7684 output \u6539\u77ED"],
+  ELOOP: ["\u94FE\u63A5\u7ED5\u6210\u4E86\u4E00\u5708", "\u628A\u90A3\u4E2A\u94FE\u63A5\u5220\u6389\u6216\u6539\u5BF9"],
   [DANGLING]: ["\u4E0A\u7EA7\u8DEF\u5F84\u91CC\u6709\u4E00\u6BB5\u662F\u65AD\u4E86\u7684\u94FE\u63A5", "\u628A\u90A3\u4E2A\u94FE\u63A5\u5220\u6389\u6216\u6539\u5BF9"]
 };
 var NAME_KEPT = 60;
@@ -17603,14 +17647,16 @@ function sweep(folder, mark) {
 function spotFor({ path, given }) {
   if (!path)
     throw new DeckError("-o \u540E\u9762\u8981\u5199\u4E00\u4E2A\u6587\u4EF6\u540D");
-  const link = lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink(), found = link && !given ? undefined : statSync3(path, { throwIfNoEntry: false });
-  if (found?.isDirectory() || path.endsWith("/"))
+  const link = lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink(), found = link && !given ? undefined : statSync3(path, { throwIfNoEntry: false }), end = found || !given ? path : followed(path);
+  if (end === null)
+    throw Object.assign(new Error(path), { code: "ELOOP" });
+  if (found?.isDirectory() || end.endsWith("/"))
     throw Object.assign(new Error(path), { code: "EISDIR" });
   if (found)
     accessSync(path, constants.W_OK);
   if (found && !found.isFile())
     return null;
-  const at = found ? realpathSync3(path) : path, folder = dirname2(at), missing = [];
+  const at = found ? realpathSync3.native(path) : end, folder = dirname2(at), missing = [];
   let above = folder;
   while (!existsSync5(above)) {
     if (lstatSync2(above, { throwIfNoEntry: false }))
@@ -18369,13 +18415,6 @@ var zlh = function(c, o) {
     wbytes(c, 2, h.d());
   }
 };
-var zls = function(d, dict) {
-  if ((d[0] & 15) != 8 || d[0] >> 4 > 7 || (d[0] << 8 | d[1]) % 31)
-    err(6, "invalid zlib data");
-  if ((d[1] >> 5 & 1) == +!dict)
-    err(6, "invalid zlib data: " + (d[1] & 32 ? "need" : "unexpected") + " dictionary");
-  return (d[1] >> 3 & 4) + 2;
-};
 function deflateSync(data, opts) {
   return dopt(data, opts || {}, 0, 0);
 }
@@ -18389,9 +18428,6 @@ function zlibSync(data, opts) {
   a.p(data);
   var d = dopt(data, opts, opts.dictionary ? 6 : 2, 4);
   return zlh(d, opts), wbytes(d, d.length - 4, a.d()), d;
-}
-function unzlibSync(data, opts) {
-  return inflt(data.subarray(zls(data, opts && opts.dictionary), -4), { i: 2 }, opts && opts.out, opts && opts.dictionary);
 }
 var fltn = function(d, p, t, o) {
   for (var k in d) {
@@ -22309,7 +22345,7 @@ function effectFaults(shelf, { raw: { web } }) {
 // src/pptx/renderer.ts
 import { existsSync as existsSync14, readFileSync as readFileSync12, realpathSync as realpathSync5, writeFileSync as writeFileSync9 } from "fs";
 import { homedir as homedir4 } from "os";
-import { dirname as dirname4, isAbsolute as isAbsolute2, join as join12 } from "path";
+import { dirname as dirname4, isAbsolute as isAbsolute3, join as join12 } from "path";
 
 // src/pptx/animation.ts
 var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
@@ -27730,7 +27766,7 @@ function scheme(presentation, theme) {
 }
 function templatePath(value, baseDir) {
   const path = value.replace(/^~(?=\/|$)/, homedir4());
-  return isAbsolute2(path) ? path : join12(baseDir, path);
+  return isAbsolute3(path) ? path : join12(baseDir, path);
 }
 function prepareTemplate(presentation) {
   find(presentation.root, "p:sldSz").removeAttribute("type");
@@ -31324,35 +31360,63 @@ function applyBaselines(pptx) {
 }
 
 // src/forge/png.ts
+import { constants as constants2, deflateSync as deflateSync2, inflateSync as inflateSync2 } from "zlib";
 var SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 var CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 var TRUECOLOR = 2;
 var PALETTE = 3;
 var WITH_ALPHA = 6;
+var FILTERS = [2, 1, 4, 0];
 function paeth(left, up, corner) {
-  const guess = left + up - corner, [a, b, c] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)];
+  const guess = left + up - corner, a = Math.abs(guess - left), b = Math.abs(guess - up), c = Math.abs(guess - corner);
   return a <= b && a <= c ? left : b <= c ? up : corner;
 }
+var predicted = (filter, left, up, corner) => filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up : filter === 3 ? left + up >> 1 : paeth(left, up, corner);
 function unfiltered(raw, stride, height, step) {
   const out = new Uint8Array(stride * height);
   for (let y = 0;y < height; y++) {
     const filter = raw[y * (stride + 1)], from = y * (stride + 1) + 1, to = y * stride;
     for (let x = 0;x < stride; x++) {
       const left = x < step ? 0 : out[to + x - step], up = y ? out[to + x - stride] : 0, corner = x < step || !y ? 0 : out[to + x - stride - step];
-      out[to + x] = raw[from + x] + (filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up : filter === 3 ? left + up >> 1 : paeth(left, up, corner));
+      out[to + x] = raw[from + x] + predicted(filter, left, up, corner);
     }
   }
   return out;
 }
-function readPng(bytes) {
+function filtered(raw, values, stride, step) {
+  const most = stride * 128 + 1;
+  const row = (y, filter, enough) => {
+    const from = y * (stride + 1), to = y * stride;
+    let sum = 0;
+    raw[from] = filter;
+    for (let x = 0;x < stride && sum < enough; x++) {
+      const left = x < step ? 0 : values[to + x - step], up = y ? values[to + x - stride] : 0, corner = x < step || !y ? 0 : values[to + x - stride - step], value = values[to + x] - predicted(filter, left, up, corner) & 255;
+      raw[from + 1 + x] = value;
+      sum += value < 128 ? value : 256 - value;
+    }
+    return sum;
+  };
+  for (let y = 0;y * stride < values.length; y++) {
+    let best = 0, least = most;
+    for (const filter of FILTERS) {
+      const sum = row(y, filter, least);
+      if (sum < least)
+        [best, least] = [filter, sum];
+    }
+    row(y, best, most);
+  }
+}
+function opened(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), packed = [];
-  let palette = new Uint8Array;
+  let palette = new Uint8Array, body = [bytes.length, bytes.length];
   for (let at = 8;at < bytes.length; at += 12 + view.getUint32(at)) {
     const kind = String.fromCharCode(...bytes.subarray(at + 4, at + 8)), data = bytes.subarray(at + 8, at + 8 + view.getUint32(at));
     if (kind === "PLTE")
       palette = Uint8Array.from(data);
-    if (kind === "IDAT")
-      packed.push(data);
+    if (kind !== "IDAT")
+      continue;
+    body = [packed.length ? body[0] : at, at + 12 + data.length];
+    packed.push(data);
   }
   const [width, height, depth, kind, interlaced] = [
     view.getUint32(16),
@@ -31363,10 +31427,13 @@ function readPng(bytes) {
   ], step = CHANNELS[kind];
   if (depth !== 8 || interlaced || !step)
     throw new Error(`\u8BFB\u4E0D\u4E86\u8FD9\u79CD PNG\uFF1A\u4F4D\u6DF1 ${depth}\uFF0C\u989C\u8272\u7C7B\u578B ${kind}\uFF0C\u9694\u884C ${interlaced}`);
-  const raw = unzlibSync(Buffer.concat(packed));
+  const raw = inflateSync2(Buffer.concat(packed));
   if (raw.length !== (width * step + 1) * height)
     throw new Error("PNG \u4E0D\u5B8C\u6574");
-  const values = unfiltered(raw, width * step, height, step);
+  return { width, height, kind, step, palette, raw, body };
+}
+function readPng(bytes) {
+  const { width, height, kind, step, palette, raw } = opened(bytes), values = unfiltered(raw, width * step, height, step);
   if (kind === TRUECOLOR)
     return { width, height, rgb: values };
   const rgb = new Uint8Array(width * height * 3);
@@ -31382,6 +31449,51 @@ function chunk(kind, data) {
   out.set(data, 8);
   view.setUint32(8 + data.length, Bun.hash.crc32(out.subarray(4, 8 + data.length)));
   return out;
+}
+function bleed(rgba, width, height) {
+  const count = width * height, line = new Int32Array(count), reached = new Uint8Array(count);
+  let end = 0;
+  for (let k = 0;k < count; k++)
+    if (rgba[k * 4 + 3])
+      reached[line[end++] = k] = 1;
+  const take = (to, from) => {
+    if (reached[to])
+      return;
+    reached[to] = 1;
+    for (let c = 0;c < 3; c++)
+      rgba[to * 4 + c] = rgba[from * 4 + c];
+    line[end++] = to;
+  };
+  for (let next = 0;next < end; next++) {
+    const from = line[next], x = from % width;
+    if (x > 0)
+      take(from - 1, from);
+    if (x < width - 1)
+      take(from + 1, from);
+    if (from >= width)
+      take(from - width, from);
+    if (from < count - width)
+      take(from + width, from);
+  }
+  return rgba;
+}
+function bled(png) {
+  const { width, height, kind, step, raw, body } = opened(png);
+  if (kind !== WITH_ALPHA)
+    return png;
+  const stride = width * step, rgba = unfiltered(raw, stride, height, step);
+  let clear = 0;
+  for (let alpha = 3;alpha < rgba.length; alpha += step)
+    if (!rgba[alpha])
+      clear++;
+  if (!clear || clear === width * height)
+    return png;
+  filtered(raw, bleed(rgba, width, height), stride, step);
+  return Uint8Array.from(Buffer.concat([
+    png.subarray(0, body[0]),
+    chunk("IDAT", deflateSync2(raw, { strategy: constants2.Z_FILTERED })),
+    png.subarray(body[1])
+  ]));
 }
 function writePng(picture) {
   const { width, height } = picture, [pixels, kind] = "rgba" in picture ? [picture.rgba, WITH_ALPHA] : [picture.rgb, TRUECOLOR];
@@ -31891,33 +32003,6 @@ function pixelsOf(image) {
     }
   return seen ? { type: "image/png", bytes: writePng({ width, height, rgba: bleed(rgba, width, height) }) } : "empty";
 }
-function bleed(rgba, width, height) {
-  const count = width * height, line = new Int32Array(count), reached = new Uint8Array(count);
-  let end = 0;
-  for (let k = 0;k < count; k++)
-    if (rgba[k * 4 + 3])
-      reached[line[end++] = k] = 1;
-  const take = (to, from) => {
-    if (reached[to])
-      return;
-    reached[to] = 1;
-    for (let c = 0;c < 3; c++)
-      rgba[to * 4 + c] = rgba[from * 4 + c];
-    line[end++] = to;
-  };
-  for (let next = 0;next < end; next++) {
-    const from = line[next], x = from % width;
-    if (x > 0)
-      take(from - 1, from);
-    if (x < width - 1)
-      take(from + 1, from);
-    if (from >= width)
-      take(from - width, from);
-    if (from < count - width)
-      take(from + width, from);
-  }
-  return rgba;
-}
 function boxOf3(ratio) {
   const [width, height] = [LONG * Math.min(1, ratio), LONG / Math.max(1, ratio)].map((side) => Math.max(1, Math.round(side)));
   return [Math.floor((SIDE - width) / 2), Math.floor((SIDE - height) / 2), width, height];
@@ -32120,7 +32205,7 @@ function asIs(bytes) {
 }
 function readTiff(bytes) {
   try {
-    return { type: "image/png", bytes: tiffToPng(bytes) };
+    return { type: "image/png", bytes: bled(tiffToPng(bytes)) };
   } catch (error) {
     if (!(error instanceof ValueError))
       throw error;
@@ -33065,7 +33150,7 @@ import {
   statSync as statSync12,
   writeFileSync as writeFileSync15
 } from "fs";
-import { isAbsolute as isAbsolute4, join as join20 } from "path";
+import { isAbsolute as isAbsolute5, join as join20 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 
 // src/forge/number-format.ts
@@ -34357,7 +34442,7 @@ function idsWithin(node) {
 }
 
 // src/forge/paste.ts
-import { isAbsolute as isAbsolute3 } from "path";
+import { isAbsolute as isAbsolute4 } from "path";
 
 // src/forge/stands.ts
 import { existsSync as existsSync20 } from "fs";
@@ -36427,7 +36512,7 @@ function piecesFor({ blocks, frames = {} }, ids, langs, here, onPage) {
 }
 function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
   const shelf = onDisk(root), file = `pages/${TRIAL}.forge`, sides = Object.fromEntries(Object.entries(pieces).map(([lang, blocks]) => [lang, { blocks }]));
-  const lost = filesUsed(shelf, sides).find((path) => isAbsolute3(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
+  const lost = filesUsed(shelf, sides).find((path) => isAbsolute4(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
   try {
     const trial = loadDeck(root, false, new Map([
       [DECK_FILE, structuredClone(deck)],
@@ -37720,7 +37805,7 @@ function storeData(root, data, name, old) {
   return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0], bytes);
 }
 function insideSrc(root, src) {
-  if (typeof src !== "string" || !src || isAbsolute4(src) || src.split(/[/\\]/).includes(".."))
+  if (typeof src !== "string" || !src || isAbsolute5(src) || src.split(/[/\\]/).includes(".."))
     throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
   if (!existsSync22(join20(root, src)) || strays(root, src))
     throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
@@ -42307,9 +42392,13 @@ function onLine(root, id) {
     return false;
   }
 }
+function wholeMinute(ts) {
+  const d = new Date(ts), two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 function minute(ts) {
-  const d = new Date(ts), two = (n) => String(n).padStart(2, "0"), year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}-`;
-  return `${year}${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  const whole = wholeMinute(ts), year = `${new Date().getFullYear()}-`;
+  return whole.startsWith(year) ? whole.slice(year.length) : whole;
 }
 var keptMinute = (root, id) => minute(keptOn(root, id));
 var taken = (root, { id, name }) => new ArchiveError(`\u5DF2\u7ECF\u6709\u4E00\u4EFD\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\u4E86\uFF0C\u662F ${keptMinute(root, id)} \u90A3\u4EFD\u3002\u6362\u4E2A\u540D\u5B57\uFF0C\u6216\u8005\u5148\u628A\u90A3\u4EFD\u7684\u540D\u5B57\u62FF\u6389`);
@@ -42402,7 +42491,7 @@ function snapshotsOf(root) {
   const names = namesNow(root);
   return keptTimes(root).map(([id, ts]) => {
     const name = names.get(id);
-    return { id, ...name !== undefined && { name }, when: minute(ts) };
+    return { id, ...name !== undefined && { name }, ts, when: minute(ts) };
   });
 }
 function listed7(root) {
@@ -42425,8 +42514,8 @@ function snapshotOf(root, said) {
 ${names.join(`
 `)}` : `\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\uFF0C\u8FD9\u4EFD\u7A3F\u5B50\u7684\u5B58\u6863\u90FD\u8FD8\u6CA1\u8D77\u540D\u3002\u4E5F\u53EF\u4EE5\u5199\u5B58\u6863\u7684 id\uFF0C\u8981\u5199\u5168 ${idLength(root)} \u4F4D`);
   }
-  const id = held?.id ?? onTheLine(root, said), own = all.find((r) => r.id === id)?.name;
-  return { id, ...own !== undefined && { name: own }, when: keptMinute(root, id) };
+  const id = held?.id ?? onTheLine(root, said), own = all.find((r) => r.id === id)?.name, ts = keptOn(root, id);
+  return { id, ...own !== undefined && { name: own }, ts, when: minute(ts) };
 }
 
 // src/forge/past.ts
@@ -42442,21 +42531,14 @@ import {
   symlinkSync
 } from "fs";
 import { tmpdir as tmpdir5 } from "os";
-import { dirname as dirname8, isAbsolute as isAbsolute5, join as join27, resolve as resolve8 } from "path";
+import { dirname as dirname8, isAbsolute as isAbsolute6, join as join27, resolve as resolve8 } from "path";
 var HELD = /^deck-then-(\d+)-/;
 var open2 = new Set;
 var closeAll = () => open2.forEach((past) => past.close());
-function running2(pid) {
-  try {
-    return process.kill(pid, 0);
-  } catch (e) {
-    return e.code !== "ESRCH";
-  }
-}
 function sweep3() {
   for (const name of readdirSync17(tmpdir5())) {
     const pid = HELD.exec(name)?.[1];
-    if (pid !== undefined && !running2(Number(pid)))
+    if (pid !== undefined && !running(Number(pid)))
       rmSync12(join27(tmpdir5(), name), { recursive: true, force: true });
   }
 }
@@ -42480,7 +42562,7 @@ function lend(root, deck) {
   const fonts = deck.config.fonts.map(({ file }) => file), fromHome = pictures(deck), isFile = (path) => existsSync26(path) && statSync14(path).isFile(), lent = [];
   for (const path of new Set([...fonts, ...named6(deck)])) {
     const outside = fromHome.has(path) ? expandUser2(path) : path;
-    if (isAbsolute5(outside)) {
+    if (isAbsolute6(outside)) {
       if (isFile(outside))
         lent.push(path);
       continue;
@@ -42565,7 +42647,7 @@ class Past {
 }
 
 // src/forge/sent.ts
-var inFile = ({ name = "", when }) => name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[. ]+|[. ]+$/g, "") || when.replace(" ", "-").replace(":", "");
+var inFile = ({ name = "", ts }) => name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[. ]+|[. ]+$/g, "") || wholeMinute(ts).replace(" ", "-").replace(":", "");
 var folded2 = (name) => name.toLowerCase().toUpperCase().normalize();
 function namesOf(deck) {
   const { home, config, langs } = deck, files = [...config.versions.keys()].flatMap((vid) => [false, true].map((withNotes) => cutOf(deck, { vid, withNotes }).file));
@@ -44215,7 +44297,7 @@ async function upgrade(skill, argv) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync35, mkdirSync as mkdirSync18, readdirSync as readdirSync21, readFileSync as readFileSync26, statSync as statSync19 } from "fs";
+import { existsSync as existsSync35, mkdirSync as mkdirSync18, readdirSync as readdirSync22, readFileSync as readFileSync26, statSync as statSync19 } from "fs";
 import { basename as basename22, join as join38, relative as relative4 } from "path";
 
 // src/forge/bring.ts
@@ -44625,27 +44707,39 @@ import { isDeepStrictEqual as isDeepStrictEqual13 } from "util";
 var stayed = (left) => recorded(STAYED, { names: left.join("\u3001") });
 
 // src/forge/worked.ts
-import { existsSync as existsSync34 } from "fs";
+import { existsSync as existsSync34, readdirSync as readdirSync21 } from "fs";
 import { join as join37 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual12 } from "util";
 var quiet2 = () => "";
 var textNow = (root, file) => textAt(join37(root, file));
+var besidePages = (root) => [HISTORY, "deck.json"].filter((file) => existsSync34(join37(root, file)));
 var filesNow2 = (root) => [
   ...sourceFiles(root),
   ...recordFiles(root),
-  ...[HISTORY, "deck.json"].filter((file) => existsSync34(join37(root, file)))
+  ...besidePages(root)
 ];
 var snapshot = (root) => Object.fromEntries(filesNow2(root).map((file) => [file, textNow(root, file)]));
+function unreadAt(file, e, reason = reasonOf(e)) {
+  if (reason === null)
+    throw e;
+  return { file, why: `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A${reason}` };
+}
+function unreadFolder(root, folder) {
+  try {
+    readdirSync21(join37(root, folder));
+    return null;
+  } catch (e) {
+    const isFile = e instanceof Error && "code" in e && e.code === "ENOTDIR";
+    return unreadAt(folder, e, isFile ? "\u662F\u6587\u4EF6\uFF0C\u4E0D\u662F\u76EE\u5F55" : reasonOf(e));
+  }
+}
 function readable2(root) {
-  const texts = {}, unread = [];
-  for (const file of filesNow2(root))
+  const texts = {}, pages = unreadFolder(root, "pages"), unread = pages ? [pages] : [];
+  for (const file of pages ? [DECK_FILE, ...besidePages(root)] : filesNow2(root))
     try {
       texts[file] = textNow(root, file);
     } catch (e) {
-      const reason = reasonOf(e);
-      if (reason === null)
-        throw e;
-      unread.push({ file, why: `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A${reason}` });
+      unread.push(unreadAt(file, e));
     }
   return { texts, unread };
 }
@@ -45425,10 +45519,11 @@ var ARCHIVED = [
   "/api/archive/compare",
   "/api/archive/cuts"
 ];
+var NOT_NEAR = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const folder = join38(root, "pages");
-  const pages = existsSync35(folder) ? readdirSync21(folder).filter((f) => f.endsWith(".forge")).map((f) => join38(folder, f)) : [];
+  const pages = existsSync35(folder) ? readdirSync22(folder).filter((f) => f.endsWith(".forge")).map((f) => join38(folder, f)) : [];
   pages.push(...recordFiles(root).map((f) => join38(root, f)));
   const assets = assetsIn(root).files.map((path) => join38(root, path));
   return stamps([join38(root, "deck.json"), join38(root, DECK_FILE), ...pages, ...assets]);
@@ -45915,7 +46010,7 @@ class ForgeService {
       }));
     if (path === "/api/webs") {
       if (!near)
-        return json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" });
+        return json(403, NOT_NEAR);
       const files = htmlIn(this.root), file = url.searchParams.get("file");
       if (file === null)
         return json(200, { files });
@@ -45930,7 +46025,7 @@ class ForgeService {
     if (path === "/api/changes")
       return this.changeSource(req, () => ({ ...listing2(this.root), local }));
     if (ARCHIVED.includes(path))
-      return local ? this.archived(url) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B" });
+      return near ? this.archived(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts")
@@ -46014,7 +46109,7 @@ function variant(root, verb, wanted, which, by, say) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync36 } from "fs";
+import { existsSync as existsSync36, lstatSync as lstatSync4 } from "fs";
 import { join as join39, relative as relative5 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
@@ -46115,14 +46210,6 @@ function owner2() {
     throw new DeckError("\u627E\u4E0D\u5230\u662F\u54EA\u4E2A\u7A0B\u5E8F\u5F00\u7684\u8FD9\u6761\u547D\u4EE4\uFF0C\u4E0D\u7B49\uFF1A\u7A0B\u5E8F\u9000\u4E86\u6CA1\u4EBA\u77E5\u9053\uFF0C\u8BDD\u4F1A\u88AB\u767D\u767D\u63A5\u8D70\u3002\u522B\u5728\u547D\u4EE4\u540E\u9762\u52A0 &\uFF0C\u7528\u4F60\u7684\u5DE5\u5177\u81EA\u5DF1\u7684\u540E\u53F0\u8FD0\u884C");
   return pid;
 }
-function gone(pid) {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (e) {
-    return e instanceof Error && "code" in e && e.code === "ESRCH";
-  }
-}
 async function wait(root, by, self2) {
   if (!existsSync36(join39(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
@@ -46138,7 +46225,7 @@ async function wait(root, by, self2) {
   console.log(`${by} \u5728\u7B49\u7F51\u9875\u4E0A\u7684\u8BDD\u3002\u6765\u4E86\u5C31\u6253\u5370\u5728\u8FD9\u91CC\uFF0C\u8FD9\u6761\u547D\u4EE4\u4E5F\u5C31\u7ED3\u675F\u4E86`);
   let stuck = "", told = "";
   for (let last = Date.now();; await Bun.sleep(POLL_MS)) {
-    if (gone(program)) {
+    if (!running(program)) {
       console.log("\u5F00\u7740\u8FD9\u6761\u547D\u4EE4\u7684\u7A0B\u5E8F\u5DF2\u7ECF\u9000\u4E86\uFF0C\u4E0D\u7B49\u4E86");
       quit();
     }
@@ -46188,8 +46275,12 @@ function brokenLines(root, left) {
 }
 function reply2(root, id, said, by, failed, self2) {
   const found = find3(root, id);
-  if (found === null)
+  if (found === null) {
+    const lost = lstatSync4(join39(root, "review"), { throwIfNoEntry: false }) ? unreadFolder(root, "review") : null;
+    if (lost)
+      throw new DeckError(`\u8FD8\u6CA1\u56DE\u8BDD\uFF1A${lost.why}\u3002\u4EA4\u7ED9 AI \u7684\u8BDD\u548C\u56DE\u8BDD\u90FD\u8BB0\u5728\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\uFF0C\u5148\u628A\u5B83\u653E\u56DE\u6765\u518D\u8DD1\u4E00\u6B21`);
     throw new DeckError(`\u6CA1\u6709\u7F16\u53F7\u662F ${id} \u7684\u8BDD\u3002\u7F16\u53F7\u5728 wait \u6253\u5370\u7684\u7B2C\u4E00\u884C\uFF0C\u6216 review/review.md \u91CC`);
+  }
   const next = (name) => console.log(`\u63A5\u7740\u7B49\u4E0B\u4E00\u53E5\uFF1A${self2("wait", "--by", quotedName(name))}`);
   if (found === "thread") {
     writeReplies(root, { thread: id, by: by ?? "AI", text: said });
@@ -46260,12 +46351,7 @@ function workOf(root, turn, failed) {
     const early = unreadIn(before).find(({ why }) => why === e.message);
     if (!failed && !early)
       throw new DeckError(`\u8FD8\u6CA1\u56DE\u8BDD\uFF1A\u8FD9\u4E00\u53E5\u6539\u4E86\u4EC0\u4E48\u73B0\u5728\u7B97\u4E0D\u51FA\u6765\uFF0C\u5148\u6539\u597D\u518D\u8DD1\u4E00\u6B21\u3002${e.message}`);
-    const left = [
-      ...new Set([
-        ...turnedFiles(before, now),
-        ...unread.map(({ file }) => file).filter((file) => file !== HISTORY)
-      ])
-    ];
+    const lost = unread.map(({ file }) => file).filter((file) => file !== HISTORY), turned = turnedFiles(before, now).filter((file) => !lost.some((at) => file.startsWith(`${at}/`))), left = [...new Set([...turned, ...lost])];
     if (!left.length)
       return { patch: { touches: [], cuts: [] }, left };
     return {
@@ -46341,7 +46427,7 @@ function version() {
   }
   return "dev";
 }
-function opened(positionals) {
+function opened2(positionals) {
   const deck = loadDeck(deckRoot(positionals));
   requireImported(deck);
   stampIds(deck, print);
@@ -46349,7 +46435,7 @@ function opened(positionals) {
 }
 async function exporting(positionals, { at, version, lang }, make) {
   if (at === undefined)
-    return void await make(opened(positionals));
+    return void await make(opened2(positionals));
   if (positionals.length && !isFolder(positionals.at(-1)))
     throw new UsageError(`${USAGE}
 \u5B58\u6863\u7684\u540D\u5B57\u91CC\u6709\u7A7A\u683C\u5C31\u7528\u5F15\u53F7\u62EC\u8D77\u6765`);
