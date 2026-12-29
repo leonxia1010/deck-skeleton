@@ -397,7 +397,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await tab.press("Escape");
         await presses("Take this slide");
         await says(
-          `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English is copied from Chinese, not translated yet`,
+          `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English: copied from Chinese, not translated yet`,
           "History",
         );
         await shows(EN, "1 slide", "Theirs [Mine]", "Taken", "Undo");
