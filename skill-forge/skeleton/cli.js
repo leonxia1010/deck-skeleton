@@ -20269,6 +20269,220 @@ function checkBlocks(blocks, where) {
   });
 }
 
+// src/forge/recorded.ts
+var CHANGED = {
+  text: ["\u6539\u5B57", "Edited text"],
+  bbox: ["\u632A\u4F4D\u7F6E", "Moved"],
+  line: ["\u6539\u7EBF", "Changed the line"],
+  fill: ["\u6539\u586B\u5145", "Changed the fill"],
+  set: ["\u6539\u6837\u5F0F", "Changed the style"],
+  image: ["\u6362\u56FE", "Replaced the picture"],
+  add: ["\u52A0\u4E00\u6837", "Added"],
+  paste: ["\u7C98\u8D34", "Pasted"],
+  delete: ["\u5220\u4E00\u6837", "Deleted"],
+  "para-add": ["\u52A0\u4E00\u6BB5", "Added a paragraph"],
+  "para-del": ["\u5220\u4E00\u6BB5", "Deleted a paragraph"],
+  "para-move": ["\u632A\u4E00\u6BB5", "Moved a paragraph"],
+  "row-add": ["\u52A0\u4E00\u884C", "Added a row"],
+  "row-del": ["\u5220\u4E00\u884C", "Deleted a row"],
+  "row-move": ["\u632A\u4E00\u884C", "Moved a row"],
+  chart: ["\u6539\u56FE\u8868", "Edited the chart"],
+  layout: ["\u6362\u7248\u5F0F", "Changed the layout"],
+  transition: ["\u6539\u5207\u6362", "Changed the transition"],
+  rename: ["\u7248\u5F0F\u6539\u540D", "Renamed the layout"],
+  "layout-add": ["\u65B0\u5EFA\u7248\u5F0F", "Added a layout"],
+  "layout-copy": ["\u590D\u5236\u7248\u5F0F", "Duplicated a layout"],
+  "layout-del": ["\u5220\u9664\u7248\u5F0F", "Deleted a layout"],
+  "page-add": ["\u65B0\u5EFA\u9875", "Added a slide"],
+  "page-copy": ["\u590D\u5236\u9875", "Duplicated a slide"],
+  "page-del": ["\u5220\u9875", "Deleted a slide"],
+  "page-order": ["\u8C03\u987A\u5E8F", "Reordered the slides"],
+  "page-hide": ["\u9690\u85CF", "Hid a slide"],
+  "page-show": ["\u53D6\u6D88\u9690\u85CF", "Unhid a slide"],
+  "page-section": ["\u6539\u8282", "Changed a section"],
+  for: ["\u6807\u7ED9\u8C01\u770B", "Set who sees it"],
+  "page-for": ["\u6807\u7ED9\u8C01\u770B", "Set who sees it"],
+  notes: ["\u6539\u8BB2\u7A3F", "Edited the notes"],
+  look: ["\u6362\u98CE\u683C", "Changed the look"],
+  "variant-add": ["\u52A0\u65B9\u6848", "Added a variant"],
+  "variant-use": ["\u6362\u65B9\u6848", "Switched the variant"],
+  "variant-del": ["\u5220\u65B9\u6848", "Deleted a variant"],
+  "ai-undo": ["\u64A4\u9500 AI \u7684\u6539\u52A8", "Undid the AI\u2019s changes"],
+  restore: ["\u9000\u56DE", "Restored"]
+};
+var STYLED = {
+  font_size: ["\u6539\u5B57\u53F7", "Changed the text size"],
+  alignment: ["\u6539\u5BF9\u9F50", "Changed the alignment"],
+  line_spacing: ["\u6539\u884C\u8DDD", "Changed the line spacing"],
+  corner_radius: ["\u6539\u5706\u89D2", "Changed the corner radius"],
+  opacity: ["\u6539\u900F\u660E\u5EA6", "Changed the opacity"],
+  stroke: ["\u6539\u8FB9\u7EBF\u989C\u8272", "Changed the outline colour"],
+  line_width: ["\u6539\u8FB9\u7EBF\u7C97\u7EC6", "Changed the outline width"],
+  dash: ["\u6539\u865A\u5B9E", "Changed the outline dash"]
+};
+var ADDED = {
+  tbox: ["\u52A0\u6587\u5B57\u6846", "Added a text box"],
+  line: ["\u52A0\u7EBF", "Added a line"],
+  table: ["\u52A0\u8868\u683C", "Added a table"],
+  image: ["\u52A0\u56FE\u7247", "Added a picture"],
+  html: ["\u52A0\u7F51\u9875\u5757", "Added a web block"],
+  shape: ["\u52A0\u5F62\u72B6", "Added a shape"]
+};
+var CHART = {
+  axis: ["{edge}\u4ECE{was}\u6539\u6210{now}", "Changed {edge} from {was} to {now}"],
+  type: ["\u6362\u6210{kind}", "Switched to {kind}"],
+  series: ["\u300C{name}\u300D\u8FD9\u7EC4\u6570\u6539\u540D\u300C{to}\u300D", "Renamed the series \u201C{name}\u201D to \u201C{to}\u201D"],
+  category: ["\u7C7B\u522B\u300C{name}\u300D\u6539\u540D\u300C{to}\u300D", "Renamed the category \u201C{name}\u201D to \u201C{to}\u201D"],
+  cell: [
+    "\u300C{row}\u300D\u7684\u300C{name}\u300D\u4ECE {was} \u6539\u6210 {now}",
+    "Changed \u201C{row}\u201D, \u201C{name}\u201D from {was} to {now}"
+  ],
+  unit: ["\u5355\u4F4D\u6539\u6210\u300C{name}\u300D", "Set the unit to \u201C{name}\u201D"],
+  unitless: ["\u53BB\u6389\u5355\u4F4D", "Removed the unit"],
+  labels: ["\u6807\u51FA\u6570", "Showed the values"],
+  unlabelled: ["\u4E0D\u6807\u6570", "Hid the values"],
+  categoryAdded: ["\u52A0\u7C7B\u522B\u300C{name}\u300D", "Added the category \u201C{name}\u201D"],
+  categoryDeleted: ["\u5220\u6389\u7C7B\u522B\u300C{name}\u300D", "Deleted the category \u201C{name}\u201D"],
+  seriesAdded: ["\u52A0\u4E00\u7EC4\u6570\u300C{name}\u300D", "Added the series \u201C{name}\u201D"],
+  seriesDeleted: ["\u5220\u6389\u300C{name}\u300D\u8FD9\u7EC4\u6570", "Deleted the series \u201C{name}\u201D"]
+};
+var CHART_TOO = {
+  freed: ["\uFF0C{edge}\u4ECE{was}\u6539\u6210{now}", ", {edge} from {was} to {now}"],
+  counted: ["\uFF0C\u539F\u6765\u7684 {was} \u8BB0\u6210 {now}", ", {was} is now {now}"]
+};
+var CHART_KINDS = {
+  bar: ["\u67F1\u72B6\u56FE", "a bar chart"],
+  line: ["\u6298\u7EBF\u56FE", "a line chart"],
+  area: ["\u9762\u79EF\u56FE", "an area chart"],
+  pie: ["\u997C\u56FE", "a pie chart"],
+  doughnut: ["\u73AF\u5F62\u56FE", "a doughnut chart"]
+};
+var CHART_EDGES = {
+  min: ["\u523B\u5EA6\u7684\u6700\u5C0F\u503C", "the axis minimum"],
+  max: ["\u523B\u5EA6\u7684\u6700\u5927\u503C", "the axis maximum"]
+};
+var CHART_VALUES = {
+  empty: ["\u7A7A", "empty"],
+  auto: ["\u81EA\u52A8", "auto"]
+};
+var LISTS = {
+  ul: ["\u5706\u70B9", "bulleted"],
+  ol: ["\u6570\u5B57", "numbered"]
+};
+var SAID = {
+  resized: ["\u6539\u5927\u5C0F", "Resized"],
+  pasted: ["\u7C98\u8D34 {n} \u6837", "Pasted {n}"],
+  component: ["\u52A0\u7EC4\u4EF6\u300C{title}\u300D", "Added the component \u201C{title}\u201D"],
+  look: ["\u6362\u6210\u300C{title}\u300D\u98CE\u683C", "Switched to the \u201C{title}\u201D look"],
+  style: ["\u6362\u6210\u6837\u5F0F\u300C{name}\u300D", "Applied the text style \u201C{name}\u201D"],
+  list: ["\u6539\u6210{list}\u5217\u8868", "Made a {list} list"],
+  listless: ["\u4E0D\u7528\u5217\u8868", "Removed the list"],
+  stillSwapped: ["\u6362\u9759\u6B62\u56FE", "Replaced the still picture"],
+  stillRemoved: ["\u53BB\u6389\u9759\u6B62\u56FE", "Removed the still picture"],
+  sectionAdded: ["\u65B0\u5EFA\u8282", "Added a section"],
+  sectionRemoved: ["\u5220\u8282", "Removed a section"],
+  sectionRenamed: ["\u8282\u6539\u540D", "Renamed a section"],
+  everyone: ["\u90FD\u80FD\u770B", "For everyone"],
+  only: ["\u53EA\u7ED9{readers}\u770B", "Only for {readers}"],
+  undone: ["\u64A4\u9500 {name} \u7684\u6539\u52A8", "Undid {name}\u2019s changes"],
+  wholeRestored: ["\u6574\u4EFD\u9000\u56DE", "Restored the whole deck"],
+  pageRestored: ["\u9000\u56DE\u4E00\u9875", "Restored one slide"],
+  erased: ["\u5168\u90E8\u66FF\u6362\uFF1A{name} \u2192 ", "Removed \u201C{name}\u201D"],
+  replaced: ["\u5168\u90E8\u66FF\u6362\uFF1A{name} \u2192 {to}", "\u201C{name}\u201D \u2192 \u201C{to}\u201D"]
+};
+var STAYED = [
+  "{names} \u522B\u7684\u9875\u4E5F\u5728\u7528\uFF0C\u6CA1\u52A8",
+  "other slides also use {names}, left as is"
+];
+var LABELS = {
+  stayed: [`{before}\uFF0C${STAYED[0]}`, `{before}; ${STAYED[1]}`],
+  restored: ["\u5230 {time} \u7684\u5B58\u6863", "to the snapshot of {time}"],
+  variantUsed: ["\u65B9\u6848 {from} \u2192 \u65B9\u6848 {n}", "variant {from} \u2192 variant {n}"],
+  variantAdded: ["\u65B9\u6848 {n}\uFF0C\u7167\u65B9\u6848 {from} \u52A0\u7684", "variant {n}, from variant {from}"],
+  variantDeleted: ["\u65B9\u6848 {n}", "variant {n}"],
+  pageDeleted: ["\u5220\u6389\u8FD9\u4E00\u9875", "this slide"],
+  pageCopied: ["\u7167 {name} \u590D\u5236", "from {name}"],
+  sectionMoved: ["\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86\u300C{name}\u300D\u8FD9\u4E00\u8282", "moved the section \u201C{name}\u201D"],
+  pagesMoved: ["\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86 {names}", "moved {names}"],
+  pageBlank: ["\u65B0\u5EFA\u7A7A\u767D\u9875", "blank"],
+  pageSampled: ["\u7167\u6837\u9875\u300C{title}\u300D\u65B0\u5EFA", "from the sample \u201C{title}\u201D"],
+  pageHidden: ["\u9690\u85CF\u8FD9\u4E00\u9875", "this slide"],
+  pageShown: ["\u53D6\u6D88\u9690\u85CF", "this slide"],
+  sectionStarted: ["\u4ECE\u8FD9\u4E00\u9875\u5F00\u59CB\u300C{name}\u300D", "starts \u201C{name}\u201D here"],
+  sectionEnded: ["\u300C{name}\u300D\uFF0C\u9875\u90FD\u7559\u7740", "\u201C{name}\u201D, its slides stay"],
+  page: ["\u6574\u9875", "the whole slide"],
+  colours: ["\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F\u7684\u989C\u8272", "theme colours and text style colours"],
+  notes: ["\u8BB2\u7A3F\u300C{name}\u300D", "notes \u201C{name}\u201D"],
+  blocks: ["\u5757 {names}", "block {names}"],
+  swapped: ["\u300C{was}\u300D\u2192\u300C{now}\u300D", "\u201C{was}\u201D \u2192 \u201C{now}\u201D"],
+  named: ["\u300C{name}\u300D", "\u201C{name}\u201D"]
+};
+var PLACES = {
+  master: ["\u6BCD\u7248", "Master"],
+  layout: ["\u7248\u5F0F {name}", "Layout {name}"],
+  deck: ["\u6574\u4EFD\u7A3F\u5B50", "Whole deck"],
+  variant: ["{name} \u7684\u65B9\u6848 {n}", "{name}, variant {n}"]
+};
+var NONE = ["\u65E0", "None"];
+var FOLLOW = ["\u8DDF\u6574\u4EFD\u7A3F", "Same as the deck"];
+var TRANSITIONS = {
+  none: NONE,
+  fade: ["\u6DE1\u5165", "Fade"],
+  push: ["\u63A8\u5165", "Push"],
+  morph: ["\u5E73\u6ED1", "Morph"]
+};
+var TITLES = {
+  cover: ["\u5C01\u9762", "Cover"],
+  agenda: ["\u76EE\u5F55", "Agenda"],
+  section: ["\u7AE0\u8282\u9875", "Section"],
+  points: ["\u7ED3\u8BBA\u52A0\u4F9D\u636E", "Point and reasons"],
+  compare: ["\u4E24\u680F\u5BF9\u6BD4", "Two columns"],
+  columns: ["\u4E09\u680F", "Three columns"],
+  chart: ["\u56FE\u8868\u52A0\u7ED3\u8BBA", "Chart and point"],
+  picture: ["\u56FE\u7247\u52A0\u8BF4\u660E", "Picture and text"],
+  "text-box": ["\u6587\u5B57\u76D2", "Text box"],
+  "number-card": ["\u6570\u5B57\u5361", "Number card"],
+  timeline: ["\u65F6\u95F4\u7EBF", "Timeline"],
+  process: ["\u6D41\u7A0B", "Process"],
+  "price-table": ["\u62A5\u4EF7\u8868", "Price table"],
+  quote: ["\u5F15\u8BED", "Quote"],
+  green: ["\u58A8\u7EFF", "Green"],
+  navy: ["\u6DF1\u84DD", "Navy"],
+  mono: ["\u9ED1\u767D", "Black and white"]
+};
+var HOLE = /\{(\w+)\}/;
+var filled = (template, holes) => template.split(HOLE).map((part, k) => k % 2 ? String(holes[part]) : part).join("");
+var recorded = ([zh], holes = {}) => filled(zh, holes);
+var chinese = (table) => Object.fromEntries(Object.entries(table).map(([key, [zh]]) => [key, zh]));
+var phrase = ([zh, en]) => {
+  const parts = zh.split(HOLE);
+  return {
+    pattern: new RegExp(`^${parts.map((part, k) => k % 2 ? part === "before" ? "(.+)" : "(.*?)" : part.replace(/[$.*+?^(){}|[\]\\]/g, "\\$&")).join("")}$`, "s"),
+    holes: parts.filter((_, k) => k % 2),
+    en
+  };
+};
+var phrases = (...tables) => tables.flatMap((table) => Object.values(table)).map(phrase);
+var names = (...tables) => Object.fromEntries(tables.flatMap((table) => Object.values(table)));
+var WHATS = [
+  ...Object.values(CHART_TOO).map(([zh, en]) => phrase([`{before}${zh}`, `{before}${en}`])),
+  ...phrases(CHANGED, STYLED, ADDED, CHART, SAID)
+];
+var LABELLED = phrases(LABELS);
+var PLACED = phrases(PLACES);
+var REPLACED = phrase(SAID.replaced);
+var ONE_OF = {
+  kind: names(CHART_KINDS),
+  edge: names(CHART_EDGES),
+  list: names(LISTS)
+};
+var TITLED = names(TITLES);
+var VALUES = names(CHART_VALUES);
+var SWAPPED = {
+  transition: names(TRANSITIONS, { FOLLOW }),
+  layout: names({ NONE })
+};
+
 // src/forge/audience.ts
 var isRaw = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var meet = (a, b) => a === null ? b : b === null ? a : a.filter((x) => b.includes(x));
@@ -20310,7 +20524,7 @@ var readerNames = (versions, who) => who.flatMap((a) => {
   const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
   return names.length ? names : [a];
 }).join("\u3001");
-var readerWords = (versions, who) => who ? `\u53EA\u7ED9${readerNames(versions, who)}\u770B` : "\u90FD\u80FD\u770B";
+var readerWords = (versions, who) => who ? recorded(SAID.only, { readers: readerNames(versions, who) }) : recorded(SAID.everyone);
 function spots(list, within) {
   if (!Array.isArray(list))
     return [];
@@ -20376,7 +20590,7 @@ import { existsSync as existsSync11, readdirSync as readdirSync8, readFileSync a
 import { join as join9 } from "path";
 
 // src/forge/format.ts
-var LISTS = new Set(["blocks", "notes"]);
+var LISTS2 = new Set(["blocks", "notes"]);
 var OPEN_DEPTH = 3;
 var pad = (depth) => "  ".repeat(depth);
 var key = (k) => JSON.stringify(k);
@@ -20406,7 +20620,7 @@ function list3(items, depth) {
   return lines(items.map((b) => block(b, depth + 1)), depth, "[]");
 }
 function node(v, depth, name, parent2, grand = "") {
-  if (Array.isArray(v) && (LISTS.has(name) || parent2 === "master" || grand === "layouts"))
+  if (Array.isArray(v) && (LISTS2.has(name) || parent2 === "master" || grand === "layouts"))
     return list3(v, depth);
   if (isRaw2(v) && depth < OPEN_DEPTH)
     return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name, parent2)}`), depth, "{}");
@@ -27266,7 +27480,7 @@ var THEME_SCRIPT_FONTS = {
   Hans: "\u5FAE\u8F6F\u96C5\u9ED1",
   Hant: "\u5FAE\u8EDF\u6B63\u9ED1\u9AD4"
 };
-var TRANSITIONS = new Set([
+var TRANSITIONS2 = new Set([
   "blinds",
   "checker",
   "circle",
@@ -27457,7 +27671,7 @@ function transition(slide, value, ctx) {
     return;
   if (typeof effect === "object")
     throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
-  if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
+  if (typeof effect !== "string" || !TRANSITIONS2.has(effect)) {
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;
   }
@@ -27487,7 +27701,7 @@ function purePath2(path) {
 }
 
 // src/forge/motion.ts
-var TRANSITIONS2 = ["fade", "push", "morph"];
+var TRANSITIONS3 = ["fade", "push", "morph"];
 var MOTION = ["step", "enter", "build"];
 var TEXT_SHAPES = new Set([
   "rect",
@@ -27503,7 +27717,7 @@ var TEXT_SHAPES = new Set([
   "preset"
 ]);
 var quote3 = (v) => v === undefined ? "\u6CA1\u5199" : JSON.stringify(v);
-var named3 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
+var named3 = (v) => typeof v === "string" && TRANSITIONS3.includes(v);
 function transitionOf(deck, page) {
   const own = page.raw.transition ?? deck.raw.transition;
   return named3(own) ? own : null;
@@ -27559,7 +27773,7 @@ function motionProblems(deck) {
   const out = [];
   const transition = (v, where) => {
     if (v !== undefined && v !== "none" && !named3(v))
-      out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS2, "none"].join("\u3001")}`);
+      out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS3, "none"].join("\u3001")}`);
   };
   transition(deck.raw.transition, DECK_FILE);
   for (const [where, layer] of layersOf(deck)) {
@@ -27998,7 +28212,7 @@ function drawing(definition, w, h) {
 }
 
 // src/forge/web/geometry.ts
-var NONE = [0, 0, 0, 0];
+var NONE2 = [0, 0, 0, 0];
 var ARC_DEFAULTS = {
   arc: [270, 0],
   pie: [0, 270],
@@ -28010,7 +28224,7 @@ function segmentsPath(segments) {
 function polygon(points) {
   return `M${points.map(([x, y]) => `${num(x)},${num(y)}`).join(" L")} Z`;
 }
-function closed(d, insets = NONE) {
+function closed(d, insets = NONE2) {
   return { layers: [{ d, fill: "norm", stroke: true }], insets };
 }
 var SHADES = {
@@ -28078,7 +28292,7 @@ function arcs(kind, block, w, h) {
         { d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false },
         { d: head, fill: null, stroke: true }
       ],
-      insets: NONE
+      insets: NONE2
     };
   if (kind === "pie")
     return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
@@ -29162,7 +29376,7 @@ var KINDS2 = {
 var STYLES = { title: "p:titleStyle", body: "p:bodyStyle" };
 var LAYERED = /^(spPr|ln|txBody|bodyPr|lstStyle|lvl\dpPr|defRPr)$/;
 var KEPT = new Set(["nvSpPr", "nvPicPr", "p", "extLst"]);
-var ONE_OF = {
+var ONE_OF2 = {
   ...Object.fromEntries(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map((name) => [
     name,
     "fill"
@@ -29174,7 +29388,7 @@ var ONE_OF = {
   ...Object.fromEntries(["buSzPts", "buSzPct", "buSzTx"].map((name) => [name, "bullet size"])),
   ...Object.fromEntries(["buFont", "buFontTx"].map((name) => [name, "bullet font"]))
 };
-var slotOf2 = (node) => ONE_OF[node.localName ?? ""] ?? node.localName;
+var slotOf2 = (node) => ONE_OF2[node.localName ?? ""] ?? node.localName;
 var holderOf = (shape) => {
   const visual = elements(shape)[0] && find(elements(shape)[0], "p:nvPr");
   return visual && find(visual, "p:ph");
@@ -29596,7 +29810,7 @@ var SHOWN = [
   "c:showLegendKey"
 ];
 var showsAny = (labels) => !flag2(find(labels, "c:delete")) && SHOWN.some((tag) => flag2(find(labels, tag)));
-var LABELS = (line) => rule("numFmt showVal showCatName showSerName showPercent showBubbleSize separator showLeaderLines leaderLines delete dLbl", {
+var LABELS2 = (line) => rule("numFmt showVal showCatName showSerName showPercent showBubbleSize separator showLeaderLines leaderLines delete dLbl", {
   children: {
     spPr: dressed("\u6807\u7B7E"),
     txPr: written,
@@ -29616,7 +29830,7 @@ var labels = (line) => (node) => {
   ];
   return [
     ...single.length && (shown || single.some(showsAny)) ? ["\u5355\u72EC\u6539\u8FC7\u7684\u6807\u7B7E"] : [],
-    ...shown ? unread([node], LABELS(line)) : []
+    ...shown ? unread([node], LABELS2(line)) : []
   ];
 };
 var MARKER = rule("size extLst", {
@@ -29786,7 +30000,7 @@ var LEGEND2 = rule("extLst", {
     txPr: written
   }
 });
-var CHART = rule("date1904 lang pivotSource protection externalData printSettings txPr extLst", {
+var CHART2 = rule("date1904 lang pivotSource protection externalData printSettings txPr extLst", {
   children: {
     roundedCorners: set2("\u5706\u89D2\u7684\u5916\u6846"),
     userShapes: "\u753B\u5728\u56FE\u8868\u4E0A\u7684\u5F62\u72B6",
@@ -29890,7 +30104,7 @@ var FRAMES2 = {
   "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
 };
-var REPLACED = {
+var REPLACED2 = {
   am3d: "\u80FD\u8F6C\u52A8\u7684 3D \u6A21\u578B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
   p14: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
   aink: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
@@ -30031,7 +30245,7 @@ function readShape(element, scope, reader) {
 function replaced(element) {
   const [choice, fallback] = ["Choice", "Fallback"].map((name) => elements(element).find((option) => option.localName === name));
   return choice && fallback ? [
-    REPLACED[choice.getAttribute("Requires") ?? ""] ?? "\u65B0\u7248 PowerPoint \u624D\u6709\u7684\u753B\u6CD5\uFF08\u642C\u7684\u662F\u5B83\u81EA\u5E26\u7684\u66FF\u4EE3\u753B\u9762\uFF09"
+    REPLACED2[choice.getAttribute("Requires") ?? ""] ?? "\u65B0\u7248 PowerPoint \u624D\u6709\u7684\u753B\u6CD5\uFF08\u642C\u7684\u662F\u5B83\u81EA\u5E26\u7684\u66FF\u4EE3\u753B\u9762\uFF09"
   ] : [];
 }
 function lose(reader, where, items) {
@@ -32886,15 +33100,8 @@ function malformed(edit) {
   const fault = EDITS[key].fault(edit);
   return fault && `\u6539\u56FE\u8868${fault.at}${fault.says}`;
 }
-var KINDS4 = {
-  bar: "\u67F1\u72B6\u56FE",
-  line: "\u6298\u7EBF\u56FE",
-  area: "\u9762\u79EF\u56FE",
-  pie: "\u997C\u56FE",
-  doughnut: "\u73AF\u5F62\u56FE"
-};
+var KINDS4 = chinese(CHART_KINDS);
 var EDGES = ["min", "max"];
-var EDGE_NAMES = { min: "\u523B\u5EA6\u7684\u6700\u5C0F\u503C", max: "\u523B\u5EA6\u7684\u6700\u5927\u503C" };
 var isRaw7 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var cellsIn = (row) => Array.isArray(row) ? row : row.tr;
 var isRow = (row) => Array.isArray(row) || isRaw7(row) && Array.isArray(row.tr);
@@ -33176,40 +33383,54 @@ function turned3(chart, edit, lang) {
   }
 }
 function chartWhat(was, now, edit) {
-  const [old, next] = [readChart(was), readChart(now)], limit = (value) => value === null ? "\u81EA\u52A8" : ` ${value} `;
-  const moved = (edge) => `${EDGE_NAMES[edge]}\u4ECE${limit(old.limits[edge])}\u6539\u6210${limit(next.limits[edge])}`.trimEnd();
+  const [old, next] = [readChart(was), readChart(now)], limit = (value) => value === null ? recorded(CHART_VALUES.auto) : ` ${value} `;
+  const moved = (edge) => ({
+    edge: recorded(CHART_EDGES[edge]),
+    was: limit(old.limits[edge]),
+    now: limit(next.limits[edge]).trimEnd()
+  });
   if (edit.key === "axis")
-    return moved(edit.edge);
-  const freed = EDGES.filter((edge) => old.limits[edge] !== null && next.limits[edge] === null).map((edge) => `\uFF0C${moved(edge)}`).join("");
+    return recorded(CHART.axis, moved(edit.edge));
+  const freed = EDGES.filter((edge) => old.limits[edge] !== null && next.limits[edge] === null).map((edge) => recorded(CHART_TOO.freed, moved(edge))).join("");
   return whatOf(old, next, edit) + freed;
 }
 function whatOf(old, next, edit) {
-  const said = (value) => value == null ? "\u7A7A" : str(value);
+  const said = (value) => value == null ? recorded(CHART_VALUES.empty) : str(value);
   switch (edit.key) {
     case "type":
-      return `\u6362\u6210${KINDS4[next.kind]}`;
+      return recorded(CHART.type, { kind: KINDS4[next.kind] });
     case "cell": {
       const [row, column] = edit.cell;
       if (!row)
-        return `\u300C${old.header[column]}\u300D\u8FD9\u7EC4\u6570\u6539\u540D\u300C${next.header[column]}\u300D`;
+        return recorded(CHART.series, { name: old.header[column], to: next.header[column] });
       if (!column)
-        return `\u7C7B\u522B\u300C${label(old.rows[row - 1][0] ?? "")}\u300D\u6539\u540D\u300C${label(next.rows[row - 1][0])}\u300D`;
-      return `\u300C${nameAt(next, row - 1)}\u300D\u7684\u300C${next.groups.find((group) => group.column === column)?.name ?? next.header[column]}\u300D\u4ECE ${said(old.rows[row - 1][column])} \u6539\u6210 ${said(next.rows[row - 1][column])}`;
+        return recorded(CHART.category, {
+          name: label(old.rows[row - 1][0] ?? ""),
+          to: label(next.rows[row - 1][0])
+        });
+      return recorded(CHART.cell, {
+        row: nameAt(next, row - 1),
+        name: next.groups.find((group) => group.column === column)?.name ?? next.header[column],
+        was: said(old.rows[row - 1][column]),
+        now: said(next.rows[row - 1][column])
+      });
     }
     case "unit": {
-      const [counted] = old.rows.flatMap((cells, row) => cells.flatMap((cell, k) => cell === next.rows[row][k] ? [] : [`\uFF0C\u539F\u6765\u7684 ${said(cell)} \u8BB0\u6210 ${said(next.rows[row][k])}`]));
-      return (edit.value ? `\u5355\u4F4D\u6539\u6210\u300C${edit.value}\u300D` : "\u53BB\u6389\u5355\u4F4D") + (counted ?? "");
+      const [counted] = old.rows.flatMap((cells, row) => cells.flatMap((cell, k) => cell === next.rows[row][k] ? [] : [recorded(CHART_TOO.counted, { was: said(cell), now: said(next.rows[row][k]) })]));
+      return (edit.value ? recorded(CHART.unit, { name: edit.value }) : recorded(CHART.unitless)) + (counted ?? "");
     }
     case "labels":
-      return edit.value ? "\u6807\u51FA\u6570" : "\u4E0D\u6807\u6570";
+      return recorded(edit.value ? CHART.labels : CHART.unlabelled);
     case "category-add":
-      return `\u52A0\u7C7B\u522B\u300C${nameAt(next, next.rows.length - 1)}\u300D`;
+      return recorded(CHART.categoryAdded, { name: nameAt(next, next.rows.length - 1) });
     case "category-del":
-      return `\u5220\u6389\u7C7B\u522B\u300C${nameAt(old, edit.at - 1)}\u300D`;
+      return recorded(CHART.categoryDeleted, { name: nameAt(old, edit.at - 1) });
     case "series-add":
-      return `\u52A0\u4E00\u7EC4\u6570\u300C${next.header.at(-1)}\u300D`;
+      return recorded(CHART.seriesAdded, { name: next.header.at(-1) });
     case "series-del":
-      return `\u5220\u6389\u300C${old.groups.find(({ column }) => column === edit.at).name}\u300D\u8FD9\u7EC4\u6570`;
+      return recorded(CHART.seriesDeleted, {
+        name: old.groups.find(({ column }) => column === edit.at).name
+      });
   }
 }
 function twinOf(edit, mine, other) {
@@ -33248,6 +33469,10 @@ var PHOTO = {
   svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080"><rect width="960" height="1080" fill="currentColor" fill-opacity="0.25"/><path d="M0 1080L330 640L540 880L700 700L960 1000V1080Z" fill="currentColor" fill-opacity="0.35"/><circle cx="690" cy="430" r="80" fill="currentColor" fill-opacity="0.35"/></svg>
 `
 };
+var titled = (name) => {
+  const [zh, en] = TITLES[name];
+  return { name, title: { zh, en } };
+};
 var flush = { margin: [0, 0, 0, 0] };
 var prose = { ...flush, line_spacing: 1.3 };
 var words = (id, tbox, bbox, st, more = flush) => ({
@@ -33272,8 +33497,7 @@ var heading = (title, sub) => [
 var spaced2 = (list) => list.map((text) => ({ text, space_after: 12 }));
 var SAMPLES = [
   {
-    name: "cover",
-    title: { zh: "\u5C01\u9762", en: "Cover" },
+    ...titled("cover"),
     ground: { master: false, bg_color: "#accent1" },
     blocks: ({ blank, ground }) => {
       const ink = ground ? ", #bg1" : "";
@@ -33286,8 +33510,7 @@ var SAMPLES = [
     }
   },
   {
-    name: "agenda",
-    title: { zh: "\u76EE\u5F55", en: "Agenda" },
+    ...titled("agenda"),
     blocks: ({ say, blank }) => [
       words("title", say("\u76EE\u5F55", "Agenda"), [56, 52, 240, 36], "@title"),
       ...[
@@ -33308,8 +33531,7 @@ var SAMPLES = [
     ]
   },
   {
-    name: "section",
-    title: { zh: "\u7AE0\u8282\u9875", en: "Section" },
+    ...titled("section"),
     ground: { bg_color: "#bg2" },
     blocks: ({ blank }) => [
       words("num", "1", [56, 172, 120, 104], "@figure, 80pt"),
@@ -33318,8 +33540,7 @@ var SAMPLES = [
     ]
   },
   {
-    name: "points",
-    title: { zh: "\u7ED3\u8BBA\u52A0\u4F9D\u636E", en: "Point and reasons" },
+    ...titled("points"),
     blocks: ({ blank }) => [
       ...heading(blank("\u4E00\u53E5\u8BDD\u5199\u51FA\u8FD9\u4E00\u9875\u7684\u7ED3\u8BBA", "State the point of this page in one sentence"), blank("\u4E0B\u9762\u4E09\u6761\u662F\u4F9D\u636E", "Three reasons below")),
       ...[
@@ -33337,8 +33558,7 @@ var SAMPLES = [
     ]
   },
   {
-    name: "compare",
-    title: { zh: "\u4E24\u680F\u5BF9\u6BD4", en: "Two columns" },
+    ...titled("compare"),
     blocks: ({ say, blank }) => [
       ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u4E24\u8FB9\u5DEE\u5728\u54EA", "Say in one sentence how the two sides differ"), blank("\u5DE6\u8FB9\u662F\u73B0\u5728\uFF0C\u53F3\u8FB9\u662F\u4EE5\u540E", "Now on the left, later on the right")),
       plate("left-bg", [56, 140, 412, 324], "#bg2"),
@@ -33358,8 +33578,7 @@ var SAMPLES = [
     ]
   },
   {
-    name: "columns",
-    title: { zh: "\u4E09\u680F", en: "Three columns" },
+    ...titled("columns"),
     blocks: ({ blank }) => [
       ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u8FD9\u4E09\u4EF6\u4E8B\u5408\u8D77\u6765\u7684\u610F\u601D", "Say in one sentence what the three add up to"), blank("\u4E09\u4EF6\u5E76\u5217\u7684\u4E8B\uFF0C\u4E00\u680F\u4E00\u4EF6", "Three things side by side, one per column")),
       ...[
@@ -33378,8 +33597,7 @@ var SAMPLES = [
     ]
   },
   {
-    name: "chart",
-    title: { zh: "\u56FE\u8868\u52A0\u7ED3\u8BBA", en: "Chart and point" },
+    ...titled("chart"),
     blocks: ({ say, blank }) => {
       const [before, after] = [say("\u53BB\u5E74", "Last year"), say("\u4ECA\u5E74", "This year")], sums = blank([
         [8, 9],
@@ -33420,8 +33638,7 @@ var SAMPLES = [
     }
   },
   {
-    name: "picture",
-    title: { zh: "\u56FE\u7247\u52A0\u8BF4\u660E", en: "Picture and text" },
+    ...titled("picture"),
     photo: true,
     blocks: ({ blank, photo }) => [
       { id: "photo", image: photo, bbox: [0, 0, 480, 540], fill: "#tx2" },
@@ -33438,8 +33655,7 @@ var priced = (cells, more = {}) => ({
 });
 var COMPONENTS = [
   {
-    name: "text-box",
-    title: { zh: "\u6587\u5B57\u76D2", en: "Text box" },
+    ...titled("text-box"),
     block: ({ blank }) => ({
       id: "text-box",
       group: [
@@ -33450,8 +33666,7 @@ var COMPONENTS = [
     })
   },
   {
-    name: "number-card",
-    title: { zh: "\u6570\u5B57\u5361", en: "Number card" },
+    ...titled("number-card"),
     block: ({ blank }) => ({
       id: "number-card",
       group: [
@@ -33464,8 +33679,7 @@ var COMPONENTS = [
     })
   },
   {
-    name: "timeline",
-    title: { zh: "\u65F6\u95F4\u7EBF", en: "Timeline" },
+    ...titled("timeline"),
     block: ({ say, blank }) => ({
       id: "timeline",
       group: [
@@ -33494,8 +33708,7 @@ var COMPONENTS = [
     })
   },
   {
-    name: "process",
-    title: { zh: "\u6D41\u7A0B", en: "Process" },
+    ...titled("process"),
     block: ({ say, blank }) => ({
       id: "process",
       group: [
@@ -33522,8 +33735,7 @@ var COMPONENTS = [
     })
   },
   {
-    name: "price-table",
-    title: { zh: "\u62A5\u4EF7\u8868", en: "Price table" },
+    ...titled("price-table"),
     block: ({ say, blank }) => ({
       id: "price-table",
       bbox: [56, 140, 848, 220],
@@ -33548,8 +33760,7 @@ var COMPONENTS = [
     })
   },
   {
-    name: "quote",
-    title: { zh: "\u5F15\u8BED", en: "Quote" },
+    ...titled("quote"),
     block: ({ blank }) => ({
       id: "quote",
       group: [
@@ -33570,8 +33781,7 @@ var inked2 = (accent) => ({
 });
 var LOOKS = [
   {
-    name: "green",
-    title: { zh: "\u58A8\u7EFF", en: "Green" },
+    ...titled("green"),
     styles: inked2("accent1"),
     colors: {
       tx1: "#1F2328",
@@ -33589,8 +33799,7 @@ var LOOKS = [
     }
   },
   {
-    name: "navy",
-    title: { zh: "\u6DF1\u84DD", en: "Navy" },
+    ...titled("navy"),
     styles: inked2("accent1"),
     colors: {
       tx1: "#1B2430",
@@ -33608,8 +33817,7 @@ var LOOKS = [
     }
   },
   {
-    name: "mono",
-    title: { zh: "\u9ED1\u767D", en: "Black and white" },
+    ...titled("mono"),
     styles: inked2("accent2"),
     colors: {
       tx1: "#1A1A1A",
@@ -33828,36 +34036,51 @@ var corner = {
   }
 };
 var STYLES2 = {
-  font_size: { what: "\u6539\u5B57\u53F7", on: WORDED, value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"), ...fontSize },
+  font_size: {
+    what: recorded(STYLED.font_size),
+    on: WORDED,
+    value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"),
+    ...fontSize
+  },
   alignment: {
-    what: "\u6539\u5BF9\u9F50",
+    what: recorded(STYLED.alignment),
     on: WORDED,
     value: oneOf(["left", "center", "right", "justify", "distributed"]),
     ...worded("alignment")
   },
-  line_spacing: { what: "\u6539\u884C\u8DDD", on: WORDED, value: SPACING, ...worded("line_spacing") },
-  corner_radius: { what: "\u6539\u5706\u89D2", on: ["rect", "image"], value: RADIUS, ...corner },
+  line_spacing: {
+    what: recorded(STYLED.line_spacing),
+    on: WORDED,
+    value: SPACING,
+    ...worded("line_spacing")
+  },
+  corner_radius: {
+    what: recorded(STYLED.corner_radius),
+    on: ["rect", "image"],
+    value: RADIUS,
+    ...corner
+  },
   opacity: {
-    what: "\u6539\u900F\u660E\u5EA6",
+    what: recorded(STYLED.opacity),
     on: [...LINED, "image"],
     value: between2(0, 1),
     ...own("opacity", 1)
   },
   stroke: {
-    what: "\u6539\u8FB9\u7EBF\u989C\u8272",
+    what: recorded(STYLED.stroke),
     on: LINED,
     value: PAINT,
     read: stroke.read,
     write: (block, value, styles) => stroke.write(block, value ?? "none", styles)
   },
   line_width: {
-    what: "\u6539\u8FB9\u7EBF\u7C97\u7EC6",
+    what: recorded(STYLED.line_width),
     on: LINED,
     value: between2(0.1, 1584, "\uFF0C\u5355\u4F4D pt"),
     ...own("line_width", null)
   },
   dash: {
-    what: "\u6539\u865A\u5B9E",
+    what: recorded(STYLED.dash),
     on: LINED,
     value: oneOf(["solid", "dashed", "dotted"]),
     ...own("dash", "solid")
@@ -33945,9 +34168,7 @@ var SIZES = {
   html: [480, 270]
 };
 var round6 = (n) => Math.round(n * 100) / 100;
-function addedWhat({ kind }) {
-  return kind === "tbox" ? "\u52A0\u6587\u5B57\u6846" : kind === "line" ? "\u52A0\u7EBF" : kind === "table" ? "\u52A0\u8868\u683C" : kind === "image" ? "\u52A0\u56FE\u7247" : kind === "html" ? "\u52A0\u7F51\u9875\u5757" : "\u52A0\u5F62\u72B6";
-}
+var addedWhat = ({ kind }) => recorded(Object.hasOwn(ADDED, kind) ? ADDED[kind] : ADDED.shape);
 function pictureSize(path) {
   try {
     const info = identify(imageBytes(path, [0, 0, ...PICTURE]));
@@ -34345,7 +34566,7 @@ var DEFAULT_GAP2 = 150;
 var LABEL_OFFSET = 3;
 var LINE_LABEL_GAP = 8.5;
 var EDGE_SLACK = 0.000001;
-var HOLE = 0.5;
+var HOLE2 = 0.5;
 var LABELLED_SHARE = 0.859;
 var MAX_STEPS = 10;
 var TICK_PITCH = 1.14;
@@ -34900,7 +35121,7 @@ function drawRound(kind, series, style, plot, draw) {
   const radius = Math.max(fit / 2 * (labelled ? LABELLED_SHARE : 1), 1);
   const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const box = [cx - radius, cy - radius, radius * 2, radius * 2];
-  const hole = kind === "doughnut" ? radius * HOLE : 0;
+  const hole = kind === "doughnut" ? radius * HOLE2 : 0;
   const thickness = (radius - hole) / Math.max(rings.length, 1);
   rings.forEach((item, ring) => {
     const values = item.values.map((value) => value !== null && value > 0 ? value : 0);
@@ -35845,7 +36066,7 @@ function section2(document2, index, usual, options, warnings) {
   if (panel.hidden)
     attributes.push("data-hidden");
   const effect = panel.transition?.effect;
-  if (typeof effect === "string" && TRANSITIONS2.includes(effect))
+  if (typeof effect === "string" && TRANSITIONS3.includes(effect))
     attributes.push(`data-transition="${effect}"`);
   const style = [
     ...variables(look, Object.keys(layout?.color_map ?? {})),
@@ -36551,8 +36772,14 @@ function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
   }
   return { list, files: sameList2(here, now) ? [...want] : undefined };
 }
-function pagesLabel(op, pages) {
-  return op === "page-del" ? "\u5220\u6389\u8FD9\u4E00\u9875" : op === "page-copy" ? `\u7167 ${pages.of} \u590D\u5236` : op === "page-order" ? `\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86${pages.section === undefined ? ` ${pages.moved.join("\u3001")}` : `\u300C${pages.section}\u300D\u8FD9\u4E00\u8282`}` : pages.sample === undefined ? "\u65B0\u5EFA\u7A7A\u767D\u9875" : `\u7167\u6837\u9875\u300C${pages.sample}\u300D\u65B0\u5EFA`;
+function pagesLabel(op, { of, section, moved, sample }) {
+  if (op === "page-del")
+    return recorded(LABELS.pageDeleted);
+  if (op === "page-copy")
+    return recorded(LABELS.pageCopied, { name: of });
+  if (op === "page-order")
+    return section === undefined ? recorded(LABELS.pagesMoved, { names: moved.join("\u3001") }) : recorded(LABELS.sectionMoved, { name: section });
+  return sample === undefined ? recorded(LABELS.pageBlank) : recorded(LABELS.pageSampled, { title: sample });
 }
 function layoutIn(body) {
   return JSON.parse(body).layout;
@@ -36662,20 +36889,11 @@ function tearsSpan(at, to, spans) {
   });
 }
 
-// src/forge/stayed.ts
-var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7528\uFF0C\u6CA1\u52A8`;
-
 // src/forge/transition.ts
-var FOLLOW = "\u8DDF\u6574\u4EFD\u7A3F";
-var TRANSITION_NAMES = {
-  none: "\u65E0",
-  fade: "\u6DE1\u5165",
-  push: "\u63A8\u5165",
-  morph: "\u5E73\u6ED1"
-};
+var TRANSITION_NAMES = chinese(TRANSITIONS);
 var isTransition = (v) => typeof v === "string" && Object.hasOwn(TRANSITION_NAMES, v);
 function transitionName(own) {
-  return own === undefined || own === null ? FOLLOW : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
+  return own === undefined || own === null ? recorded(FOLLOW) : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
 }
 
 // src/forge/edit.ts
@@ -36732,17 +36950,17 @@ var JOINABLE = [
   "look"
 ];
 var SHEETS = ["layout-add", "layout-copy", "layout-del"];
-var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
+var LISTS3 = ["page-add", "page-copy", "page-del", "page-order"];
 var HIDES = ["page-hide", "page-show"];
 var VARIED2 = ["variant-add", "variant-use", "variant-del"];
 var SHARING = [...HIDES, "page-section", "page-for", "transition"];
-var ON_PAGE = [...SHARING, ...LISTS2, ...VARIED2, "ai-undo", "restore"];
+var ON_PAGE = [...SHARING, ...LISTS3, ...VARIED2, "ai-undo", "restore"];
 var PAGED = [
   "layout",
   "transition",
   "rename",
   ...SHEETS,
-  ...LISTS2,
+  ...LISTS3,
   ...HIDES,
   ...VARIED2,
   "page-section",
@@ -36751,46 +36969,7 @@ var PAGED = [
 ];
 var MARKS = ["for", "page-for"];
 var COUNTED = [...HIDES, "page-for"];
-var WHAT2 = {
-  text: "\u6539\u5B57",
-  bbox: "\u632A\u4F4D\u7F6E",
-  line: "\u6539\u7EBF",
-  fill: "\u6539\u586B\u5145",
-  set: "\u6539\u6837\u5F0F",
-  image: "\u6362\u56FE",
-  add: "\u52A0\u4E00\u6837",
-  paste: "\u7C98\u8D34",
-  delete: "\u5220\u4E00\u6837",
-  "para-add": "\u52A0\u4E00\u6BB5",
-  "para-del": "\u5220\u4E00\u6BB5",
-  "para-move": "\u632A\u4E00\u6BB5",
-  "row-add": "\u52A0\u4E00\u884C",
-  "row-del": "\u5220\u4E00\u884C",
-  "row-move": "\u632A\u4E00\u884C",
-  chart: "\u6539\u56FE\u8868",
-  layout: "\u6362\u7248\u5F0F",
-  transition: "\u6539\u5207\u6362",
-  rename: "\u7248\u5F0F\u6539\u540D",
-  "layout-add": "\u65B0\u5EFA\u7248\u5F0F",
-  "layout-copy": "\u590D\u5236\u7248\u5F0F",
-  "layout-del": "\u5220\u9664\u7248\u5F0F",
-  "page-add": "\u65B0\u5EFA\u9875",
-  "page-copy": "\u590D\u5236\u9875",
-  "page-del": "\u5220\u9875",
-  "page-order": "\u8C03\u987A\u5E8F",
-  "page-hide": "\u9690\u85CF",
-  "page-show": "\u53D6\u6D88\u9690\u85CF",
-  "page-section": "\u6539\u8282",
-  for: "\u6807\u7ED9\u8C01\u770B",
-  "page-for": "\u6807\u7ED9\u8C01\u770B",
-  notes: "\u6539\u8BB2\u7A3F",
-  look: "\u6362\u98CE\u683C",
-  "variant-add": "\u52A0\u65B9\u6848",
-  "variant-use": "\u6362\u65B9\u6848",
-  "variant-del": "\u5220\u65B9\u6848",
-  "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8",
-  restore: "\u9000\u56DE"
-};
+var WHAT2 = chinese(CHANGED);
 var ROW_VERB = {
   "row-add": "\u52A0",
   "row-del": "\u5220",
@@ -36859,7 +37038,7 @@ var CHANGE = rule2(object2({
   const ops = {
     rename: ["rename"],
     sheet: SHEETS,
-    pages: LISTS2,
+    pages: LISTS3,
     variants: VARIED2,
     copied: ["paste"],
     ask: ["ai-undo"],
@@ -36868,7 +37047,7 @@ var CHANGE = rule2(object2({
   const extra = ["rename", "sheet", "pages", "variants", "copied", "ask", "restore"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
   if (extra)
     return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
-  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS2.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : null;
+  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS3.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : null;
 });
 var patchIn2 = (c) => (c.ask ?? c.restore)?.patch;
 var whole2 = (c) => c.op === "look" || c.restore !== undefined && c.restore.page === undefined;
@@ -36882,7 +37061,7 @@ function partOf(at) {
 }
 function partName(part) {
   const aside = part.kind === "page" ? variantIn(part.file) : null;
-  return aside ? `${aside.page} \u7684\u65B9\u6848 ${aside.n}` : part.kind === "page" ? pageName(part.file) : part.kind === "master" ? "\u6BCD\u7248" : `\u7248\u5F0F ${part.name}`;
+  return aside ? recorded(PLACES.variant, { name: aside.page, n: aside.n }) : part.kind === "page" ? pageName(part.file) : part.kind === "master" ? recorded(PLACES.master) : recorded(PLACES.layout, { name: part.name });
 }
 function placeOf2(part) {
   return part.kind === "page" ? part.file : part.kind === "master" ? `${DECK_FILE} \u7684\u6BCD\u7248` : `${DECK_FILE} \u7684\u7248\u5F0F\u300C${part.name}\u300D`;
@@ -38249,7 +38428,7 @@ function parseEdit(body) {
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
   if (!OPS.includes(body.op))
     throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
-  const paged = PAGED.includes(body.op), listed = LISTS2.includes(body.op);
+  const paged = PAGED.includes(body.op), listed = LISTS3.includes(body.op);
   for (const k of body.op === "page-add" || body.op === "page-order" || VARIED2.includes(body.op) ? ["file"] : paged ? ["file", "rev"] : body.op === "add" || body.op === "paste" || body.op === "notes" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"])
     if (typeof body[k] !== "string" || !body[k])
       throw new BadRequest(`\u8981\u5199 ${k}`);
@@ -38573,24 +38752,24 @@ function whatOf2(root, doc, e, steps) {
     return now.length && plain4(was) === plain4(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0].for)) : undefined;
   }
   if (e.op === "page-section")
-    return steps[0].old === undefined ? "\u65B0\u5EFA\u8282" : steps[0].new === undefined ? "\u5220\u8282" : "\u8282\u6539\u540D";
+    return recorded(steps[0].old === undefined ? SAID.sectionAdded : steps[0].new === undefined ? SAID.sectionRemoved : SAID.sectionRenamed);
   if (e.op === "add")
     return addedWhat(e.value);
   if (e.op === "paste")
-    return `\u7C98\u8D34 ${steps.filter((s) => s.lang === e.lang).length} \u6837`;
+    return recorded(SAID.pasted, { n: steps.filter((s) => s.lang === e.lang).length });
   if (e.op === "set")
     return STYLES2[e.key].what;
   if (e.op === "look")
-    return `\u6362\u6210\u300C${lookNamed(e.value).title.zh}\u300D\u98CE\u683C`;
+    return recorded(SAID.look, { title: lookNamed(e.value).title.zh });
   if (e.op === "chart")
     return chartWhat(steps[0].old, steps[0].new, e);
   if (e.op === "image" && steps[0]?.key === "poster")
-    return e.value === null ? "\u53BB\u6389\u9759\u6B62\u56FE" : "\u6362\u9759\u6B62\u56FE";
+    return recorded(e.value === null ? SAID.stillRemoved : SAID.stillSwapped);
   if (e.op !== "bbox")
     return;
   const mine = steps.find((s) => s.lang === e.lang && s.key === "bbox");
   const size = (v) => Array.isArray(v) ? JSON.stringify(v.slice(2)) : "";
-  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "\u6539\u5927\u5C0F" : undefined;
+  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? recorded(SAID.resized) : undefined;
 }
 function resumed(before, steps) {
   return steps.map((s) => {
@@ -38615,7 +38794,7 @@ function edit(root, body, shown) {
 }
 function written2(root, given, shown) {
   const history = readHistory(root), was = flawsOf(stateNow(root));
-  if (LISTS2.includes(given.op))
+  if (LISTS3.includes(given.op))
     return listEdit(root, given, was, history, shown);
   if (VARIED2.includes(given.op))
     return variantEdit(root, given, was, history, shown);
@@ -38815,7 +38994,7 @@ function desk(root, home, shown) {
   const step = (op, at) => {
     if (!isRaw10(op))
       throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
-    if (LISTS2.includes(op.op))
+    if (LISTS3.includes(op.op))
       return turn(op);
     const doc = docOf(op.file ?? home);
     const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
@@ -39146,7 +39325,7 @@ function askTurn(root, { id, ts, by, said, page, patch }, who) {
     lang: "",
     block: PAGE2,
     steps: [],
-    what: `\u64A4\u9500 ${by} \u7684\u6539\u52A8`,
+    what: recorded(SAID.undone, { name: by }),
     ask: { id, said, patch: inverse(patch) }
   }, later.filter(turnsLayout));
   notStolen(root, lost, "\u64A4\u9500");
@@ -39193,7 +39372,7 @@ function recordRestore(root, shown, by, file, restore, moves) {
     lang: "",
     block: PAGE2,
     steps: [],
-    what: restore.page === undefined ? "\u6574\u4EFD\u9000\u56DE" : "\u9000\u56DE\u4E00\u9875",
+    what: recorded(restore.page === undefined ? SAID.wholeRestored : SAID.pageRestored),
     restore
   };
   history.applied.push(change);
@@ -39426,7 +39605,11 @@ function cellChange(old, now) {
 }
 function variantLabel({ op, variants }) {
   const { n, from } = variants;
-  return op === "variant-use" ? `\u65B9\u6848 ${from} \u2192 \u65B9\u6848 ${n}` : op === "variant-add" ? `\u65B9\u6848 ${n}\uFF0C\u7167\u65B9\u6848 ${from} \u52A0\u7684` : `\u65B9\u6848 ${n}`;
+  return op === "variant-use" ? recorded(LABELS.variantUsed, { from, n }) : op === "variant-add" ? recorded(LABELS.variantAdded, { n, from }) : recorded(LABELS.variantDeleted, { n });
+}
+function restoredTo({ ts, left }) {
+  const label = recorded(LABELS.restored, { time: local2(ts) });
+  return left ? recorded(LABELS.stayed, { before: label, names: left.join("\u3001") }) : label;
 }
 var oneLine = (name) => name.replace(/\s*\n\s*/g, " ");
 function listed6(c, langs, applied) {
@@ -39440,16 +39623,21 @@ function listed6(c, langs, applied) {
       if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block)
         touched.add(x.lang);
   }
-  const named = c.op === "transition" ? transitionName : (v) => typeof v === "string" ? v : "\u65E0";
+  const named = c.op === "transition" ? transitionName : (v) => typeof v === "string" ? v : recorded(NONE);
   return {
     id: c.id,
     ts: c.ts,
     by: c.by,
     op: c.op,
     what: c.what ?? WHAT2[c.op],
-    label: oneLine(c.ask ? `\u300C${clip(c.ask.said)}\u300D` : c.variants ? variantLabel(c) : c.restore ? `\u5230 ${local2(c.restore.ts)} \u7684\u5B58\u6863${c.restore.left ? `\uFF0C${stayed(c.restore.left)}` : ""}` : c.rename ? `\u300C${c.rename.was}\u300D\u2192\u300C${c.layout}\u300D` : c.sheet ? `${c.sheet.of === undefined ? "" : `\u300C${c.sheet.of}\u300D\u2192`}\u300C${c.layout}\u300D` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "\u9690\u85CF\u8FD9\u4E00\u9875" : c.op === "page-show" ? "\u53D6\u6D88\u9690\u85CF" : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? step?.old === undefined ? `\u4ECE\u8FD9\u4E00\u9875\u5F00\u59CB\u300C${plain4(step?.new)}\u300D` : `\u300C${plain4(step.old)}\u300D\uFF0C\u9875\u90FD\u7559\u7740` : c.op === "page-for" ? "\u6574\u9875" : c.op === "look" ? "\u4E3B\u9898\u8272\u548C\u6587\u5B57\u6837\u5F0F\u7684\u989C\u8272" : spoken ? onlyMarked ? `\u8BB2\u7A3F\u300C${clip(spoken[1])}\u300D` : "" : c.block === PAGE2 ? `\u300C${named(step?.old)}\u300D\u2192\u300C${named(step?.new)}\u300D` : textual ? "" : `\u5757 ${c.op === "paste" ? c.steps.filter((s) => s.lang === c.lang).map(wholeId).join("\u3001") : c.block}`),
+    label: oneLine(c.ask ? recorded(LABELS.named, { name: clip(c.ask.said) }) : c.variants ? variantLabel(c) : c.restore ? restoredTo(c.restore) : c.rename ? recorded(LABELS.swapped, { was: c.rename.was, now: c.layout }) : c.sheet ? c.sheet.of === undefined ? recorded(LABELS.named, { name: c.layout }) : recorded(LABELS.swapped, { was: c.sheet.of, now: c.layout }) : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? recorded(LABELS.pageHidden) : c.op === "page-show" ? recorded(LABELS.pageShown) : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? step?.old === undefined ? recorded(LABELS.sectionStarted, { name: plain4(step?.new) }) : recorded(LABELS.sectionEnded, { name: plain4(step.old) }) : c.op === "page-for" ? recorded(LABELS.page) : c.op === "look" ? recorded(LABELS.colours) : spoken ? onlyMarked ? recorded(LABELS.notes, { name: clip(spoken[1]) }) : "" : c.block === PAGE2 ? recorded(LABELS.swapped, {
+      was: named(step?.old),
+      now: named(step?.new)
+    }) : textual ? "" : recorded(LABELS.blocks, {
+      names: c.op === "paste" ? c.steps.filter((s) => s.lang === c.lang).map(wholeId).join("\u3001") : c.block
+    })),
     ...whereOf(partOf(c)),
-    page: whole2(c) ? "\u6574\u4EFD\u7A3F\u5B50" : partName(partOf(c)),
+    page: whole2(c) ? recorded(PLACES.deck) : partName(partOf(c)),
     lang: c.lang,
     block: cell?.at ? `${c.block} ${cell.at}` : c.block,
     batch: c.batch ?? null,
@@ -39761,7 +39949,7 @@ function asked3(root, body) {
     to,
     langs: all.filter((l) => wanted.includes(l)),
     batch: "b" + Date.now().toString(36),
-    what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}`
+    what: recorded(to ? SAID.replaced : SAID.erased, { name: find, to })
   };
 }
 var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({
@@ -39851,7 +40039,7 @@ var REPLIES = join21("review", "replies.json");
 var ALIVE_MS = 6000;
 var BUSY_MS = 30 * 60000;
 var BEAT_MS = 1500;
-var SAID = object2({ by: text3, ts: text3, text: text3 });
+var SAID2 = object2({ by: text3, ts: text3, text: text3 });
 var PLACE = object2({ e: text3, text: maybe(text3) });
 var THREAD = object2({
   id: text3,
@@ -39861,7 +40049,7 @@ var THREAD = object2({
   at: maybe(PLACE),
   area: maybe(raw),
   variant: maybe(number4),
-  msgs: list4(SAID)
+  msgs: list4(SAID2)
 });
 var TO = object2({ id: text3, by: text3 });
 var ASK = object2({ id: text3, ts: text3, page: textOrNull, thread: THREAD, to: maybe(TO) });
@@ -39880,7 +40068,7 @@ var KEPT3 = object2({ ts: text3, after: textOrNull, keep: number4, drop: number4
 var LATEST = object2({ snapshot: text3, changes: list4(text3) });
 var CHECKED = object2({ ask: text3, found: list4(text3), error: maybe(text3) });
 var WAITER = object2({ id: text3, by: text3, since: text3, beat: text3 });
-var HAND = object2({ id: text3, msgs: list4(SAID), to: maybe(text3), again: maybe(oneOf([true])) });
+var HAND = object2({ id: text3, msgs: list4(SAID2), to: maybe(text3), again: maybe(oneOf([true])) });
 var now = () => new Date().toISOString();
 var seq2 = 0;
 var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
@@ -41856,7 +42044,7 @@ import { parentPort as parentPort2, Worker as Worker3, workerData } from "worker
 
 // src/forge/order.ts
 var KINDS6 = { pptx: "PPTX", pdf: "PDF", web: "\u7F51\u9875" };
-var phrase = (before, kind, after = "") => kind === "web" ? [before, KINDS6.web, after].join("") : [before, KINDS6[kind], after].filter(Boolean).join(" ");
+var phrase2 = (before, kind, after = "") => kind === "web" ? [before, KINDS6.web, after].join("") : [before, KINDS6[kind], after].filter(Boolean).join(" ");
 var called2 = ({ name, when }) => name === undefined ? `${when} \u7684\u5B58\u6863` : `\u5B58\u6863\u300C${name}\u300D\uFF08${when}\uFF09`;
 var notNow = (at) => `\u5BFC\u51FA\u7684\u662F${at.name === undefined ? " " : ""}${called2(at)}\uFF0C\u4E0D\u662F\u73B0\u5728\u7684\u6837\u5B50`;
 
@@ -42364,7 +42552,7 @@ class Exporter {
   job = null;
   requireIdle() {
     if (this.job?.end === null)
-      throw new DeckError(`${phrase("\u6B63\u5728\u5BFC\u51FA", this.job.kind)}\uFF0C\u597D\u4E86\u518D\u5BFC\u51FA\u4E0B\u4E00\u4EFD`);
+      throw new DeckError(`${phrase2("\u6B63\u5728\u5BFC\u51FA", this.job.kind)}\uFF0C\u597D\u4E86\u518D\u5BFC\u51FA\u4E0B\u4E00\u4EFD`);
   }
   start({ deck, at, notes = [] }, order, done = quiet) {
     this.requireIdle();
@@ -42602,7 +42790,7 @@ var AUTO_SYMBOLS = [
   "dot",
   "dash"
 ];
-var LABELS2 = {
+var LABELS3 = {
   outEnd: "outside",
   inEnd: "inside",
   ctr: "center"
@@ -42656,7 +42844,7 @@ function readChart2(frame, scope, reader) {
   }).filter(([, axis]) => Object.keys(axis).length);
   if (!ROUND3.has(kind) && axes.length)
     spec.axes = Object.fromEntries(axes);
-  lose(reader, `${where}\u8FD9\u5F20\u56FE\u8868\u91CC`, unread([space], CHART));
+  lose(reader, `${where}\u8FD9\u5F20\u56FE\u8868\u91CC`, unread([space], CHART2));
   const [x, y, w, h] = at.box;
   const title = titleOf(chart, names, scope, look, where);
   const room = title ? title.size * TITLE_ROOM : 0;
@@ -42782,7 +42970,7 @@ function seriesOf(series, at, name, plot, kind, look, warn) {
   if (!sum && !percent)
     return out;
   const format = find(labels, "c:numFmt");
-  const position = LABELS2[value2(labels, "c:dLblPos", "")];
+  const position = LABELS3[value2(labels, "c:dLblPos", "")];
   const spec = {};
   if (position)
     spec.position = position;
@@ -43712,7 +43900,7 @@ function importSlides(root, { presentation, slides }, changedLayers, print = (li
   report3(slides, changedLayers, say, sections, starts.size);
   return slides.length;
 }
-var carried2 = ({ transition }) => TRANSITIONS2.includes(transition);
+var carried2 = ({ transition }) => TRANSITIONS3.includes(transition);
 function pageOf2(slide, layout, lang, section) {
   return {
     ...section === undefined ? {} : { section },
@@ -44315,6 +44503,9 @@ function noteDiff(root, id, pages) {
 // src/forge/restore.ts
 import { basename as basename20 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual13 } from "util";
+
+// src/forge/stayed.ts
+var stayed = (left) => recorded(STAYED, { names: left.join("\u3001") });
 
 // src/forge/worked.ts
 import { existsSync as existsSync33, readFileSync as readFileSync39 } from "fs";
