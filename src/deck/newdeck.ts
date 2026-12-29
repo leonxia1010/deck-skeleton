@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { strip } from "../python.ts";
@@ -50,6 +50,17 @@ export function run(args: string[], cwd: string): void {
   if (done.exitCode !== 0) throw new DeckError(`${args.join(" ")} 失败，退出码 ${done.exitCode}`);
 }
 
+export function askWhoCommits(deck: string): void {
+  const made = mkdirSync(deck, { recursive: true }) ?? join(deck, ".git");
+  try {
+    run(["git", "init", "-q"], deck);
+    const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every(who => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
+    if (!known) throw new DeckError('git 还不知道你的名字和邮箱，新稿子的第一次提交做不成，所以没有建。先跑下面两条，把引号里的换成你自己的，再新建一次：\n  git config --global user.name "名字"\n  git config --global user.email "邮箱"');
+  } finally {
+    rmSync(made, { recursive: true, force: true });
+  }
+}
+
 export function copySkeleton(skill: string, deck: string): void {
   cpSync(join(skill, "skeleton"), join(deck, "skeleton"), { recursive: true, filter: src => !SKIP.has(basename(src)) });
   writeFileSync(join(deck, "skeleton", "VERSION"), versionOf(skill) + "\n");
@@ -72,6 +83,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   if (!langs.length) throw new DeckError("--langs 里一种语言都没写。用逗号隔开，第一种是默认语言，如 --langs zh-Hans,en");
   if (existsSync(deck) && readdirSync(deck).length) throw new DeckError(`目录已有内容，不覆盖：${deck}`);
   if (!Bun.which("git")) throw new DeckError("新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建");
+  askWhoCommits(deck);
   cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
   copySkeleton(skill, deck);
   const cfgPath = join(deck, "deck.json");
