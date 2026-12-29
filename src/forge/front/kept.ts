@@ -144,7 +144,11 @@ function act(
     const named = settled();
     if (!named) return run(button);
     const again = unfolded(button);
-    void named.then(saved => saved && again()?.click());
+    void named.then(saved => {
+      const now = saved ? again() : undefined;
+      now?.scrollIntoView({ block: "nearest" });
+      now?.click();
+    });
   };
   return button;
 }
@@ -171,7 +175,7 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<boolean
     else if (name) refused.set(id, name);
     return false;
   }
-  if (!name) opened.add(id);
+  opened.add(id);
   say(
     name
       ? t(`记下了：「${body.name}」`, `Named “${body.name}”`)
@@ -306,7 +310,7 @@ export function keptRows(
   { timeline }: Archives,
   redraw: () => void,
   onlyNamed: boolean,
-): { ts: string; node: HTMLElement }[] {
+): { ts: string; node: HTMLElement; open: boolean }[] {
   const groups: Kept[][] = [];
   let last: Kept[] | undefined;
   for (const kept of timeline) {
@@ -317,16 +321,16 @@ export function keptRows(
   }
   return groups.map(group => {
     const [newest, ...rest] = group,
-      node = row(newest!, onlyNamed);
-    if (!rest.length) return { ts: newest!.ts, node };
-    const open = group.some(({ id }) => opened.has(id)),
-      more = el(
-        "button",
-        "fe-older",
-        open
-          ? t("收起", "Show less")
-          : t(`这十分钟里还有 ${rest.length} 份`, `${rest.length} more in these ten minutes`),
-      );
+      node = row(newest!, onlyNamed),
+      open = group.some(({ id }) => opened.has(id));
+    if (!rest.length) return { ts: newest!.ts, node, open };
+    const more = el(
+      "button",
+      "fe-older",
+      open
+        ? t("收起", "Show less")
+        : t(`这十分钟里还有 ${rest.length} 份`, `${rest.length} more in these ten minutes`),
+    );
     more.onclick = () => {
       for (const { id } of group)
         if (open) opened.delete(id);
@@ -339,6 +343,6 @@ export function keptRows(
       kids.append(...rest.map(kept => row(kept)));
       node.append(kids);
     }
-    return { ts: newest!.ts, node };
+    return { ts: newest!.ts, node, open };
   });
 }

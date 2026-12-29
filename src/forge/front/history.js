@@ -395,6 +395,7 @@ function draw() {
       .map(function (x) {
         return {
           ts: x.ts,
+          open: x.open,
           node: function () {
             return x.node;
           },
@@ -404,6 +405,10 @@ function draw() {
   entries.sort(function (a, b) {
     return Date.parse(b.ts) - Date.parse(a.ts);
   });
+  var lastOpen = entries.findLastIndex(function (x) {
+    return x.open;
+  });
+  shown = Math.max(shown, Math.ceil((lastOpen + 1) / PER_PAGE) * PER_PAGE);
   if (!entries.length && last && !last.error)
     list.appendChild(el("p", "fe-nothing", t("还没有存过改动", "No saved changes yet")));
   entries.slice(0, shown).forEach(function (x) {
