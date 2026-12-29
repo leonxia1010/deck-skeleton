@@ -10,15 +10,31 @@ type Spot = { at: Point; says: string };
 type Tip = { text: string; box: [left: number, top: number, right: number, bottom: number] } | null;
 
 let hands: Hands;
-const hover = ([x, y]: Point) => hands.chrome.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 }, hands.session);
-const tip = (): Promise<Tip> => hands.run(`(() => { const t = document.getElementById('fe-tip'); if (!t || t.hidden) return null; const r = t.getBoundingClientRect(); return { text: t.textContent, box: [r.left, r.top, r.right, r.bottom] }; })()`);
-const says = (text: string) => until(`提示写着「${text}」`, async () => (await tip())?.text === text, 3);
+const hover = ([x, y]: Point) =>
+  hands.chrome.call(
+    "Input.dispatchMouseEvent",
+    { type: "mouseMoved", x, y, button: "none", buttons: 0 },
+    hands.session,
+  );
+const tip = (): Promise<Tip> =>
+  hands.run(
+    `(() => { const t = document.getElementById('fe-tip'); if (!t || t.hidden) return null; const r = t.getBoundingClientRect(); return { text: t.textContent, box: [r.left, r.top, r.right, r.bottom] }; })()`,
+  );
+const says = (text: string) =>
+  until(`提示写着「${text}」`, async () => (await tip())?.text === text, 3);
 const gone = () => until("提示收起", async () => (await tip()) === null, 3);
-const spots = (css: string): Promise<Spot[]> => hands.run(`[...document.querySelectorAll(${JSON.stringify(css)})].filter(n => n.title && n.getClientRects().length).map(n => { const r = n.getBoundingClientRect(); return { at: [r.left + r.width / 2, r.top + r.height / 2], says: n.title }; }).filter(s => document.elementFromPoint(s.at[0], s.at[1])?.closest('[title]')?.title === s.says)`);
+const spots = (css: string): Promise<Spot[]> =>
+  hands.run(
+    `[...document.querySelectorAll(${JSON.stringify(css)})].filter(n => n.title && n.getClientRects().length).map(n => { const r = n.getBoundingClientRect(); return { at: [r.left + r.width / 2, r.top + r.height / 2], says: n.title }; }).filter(s => document.elementFromPoint(s.at[0], s.at[1])?.closest('[title]')?.title === s.says)`,
+  );
 const spot = async (css: string): Promise<Spot> => (await spots(css))[0]!;
-const titleOf = (css: string): Promise<string | null> => hands.run(`document.querySelector(${JSON.stringify(css)}).getAttribute('title')`);
-const nameOf = (css: string): Promise<string | null> => hands.run(`document.querySelector(${JSON.stringify(css)}).getAttribute('aria-label')`);
-const AWAY: Point = [640, 450], PLAY = '.fe-b[data-cmd="show-from-current"]', PROPS = '.fe-b[data-cmd="view-right-toggle"]';
+const titleOf = (css: string): Promise<string | null> =>
+  hands.run(`document.querySelector(${JSON.stringify(css)}).getAttribute('title')`);
+const nameOf = (css: string): Promise<string | null> =>
+  hands.run(`document.querySelector(${JSON.stringify(css)}).getAttribute('aria-label')`);
+const AWAY: Point = [640, 450],
+  PLAY = '.fe-b[data-cmd="show-from-current"]',
+  PROPS = '.fe-b[data-cmd="view-right-toggle"]';
 
 describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
   beforeAll(async () => {
@@ -39,7 +55,9 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
       await hover(play.at);
       await says(play.says);
       expect(performance.now() - began).toBeLessThan(1000);
-      const { box: [left, top, right, bottom] } = (await tip())!;
+      const {
+        box: [left, top, right, bottom],
+      } = (await tip())!;
       expect([left >= 0, top >= 0, right <= 1280, bottom <= 900]).toEqual([true, true, true, true]);
       expect(Math.abs((left + right) / 2 - play.at[0])).toBeLessThan(40);
       expect(top - play.at[1]).toBeGreaterThan(0);
@@ -61,7 +79,8 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
 
   test("从一个按钮挪到旁边的按钮，说明马上换，不用再等", () =>
     hands.withDeck(async () => {
-      const play = await spot(PLAY), props = await spot(PROPS);
+      const play = await spot(PLAY),
+        props = await spot(PROPS);
       await hover(play.at);
       await says(play.says);
       await hover(props.at);
@@ -93,9 +112,20 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
       for (const { at, says: text } of all) {
         await hover(AWAY);
         await hover(at);
-        const shown = await until(`「${text}」`, async () => ((await tip())?.text === text ? tip() : false), 3).catch(() => null);
+        const shown = await until(
+          `「${text}」`,
+          async () => ((await tip())?.text === text ? tip() : false),
+          3,
+        ).catch(() => null);
         if (!shown) missed.push(text);
-        else expect([text, shown.box[0] >= 0, shown.box[1] >= 0, shown.box[2] <= 1280, shown.box[3] <= 900]).toEqual([text, true, true, true, true]);
+        else
+          expect([
+            text,
+            shown.box[0] >= 0,
+            shown.box[1] >= 0,
+            shown.box[2] <= 1280,
+            shown.box[3] <= 900,
+          ]).toEqual([text, true, true, true, true]);
       }
       expect(missed).toEqual([]);
     }));
@@ -106,7 +136,11 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
       await hands.run(`document.querySelector(${JSON.stringify(PLAY)}).focus()`);
       await hands.key("Tab", SHIFT);
       await hands.key("Tab");
-      expect(await hands.run(`document.activeElement === document.querySelector(${JSON.stringify(PLAY)})`)).toBe(true);
+      expect(
+        await hands.run(
+          `document.activeElement === document.querySelector(${JSON.stringify(PLAY)})`,
+        ),
+      ).toBe(true);
       await says("从这一页放映（⌘↩）");
       await hands.run(`document.activeElement.blur()`);
       await gone();
@@ -120,8 +154,14 @@ describe.skipIf(!hasChrome())("发出去的网页：放映工具条的悬停说�
     copyDemo(dir);
     const done = spawn([process.execPath, FORGE_CLI, "build", dir, "--with-notes"], dir);
     expect([done.code, done.err]).toEqual([0, ""]);
-    await hands.chrome.call("Page.navigate", { url: asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!)) }, hands.session);
-    await until("页面拼好", () => hands.run(`document.readyState === 'complete' && !!window.DECK?.stepAt`).catch(midReload));
+    await hands.chrome.call(
+      "Page.navigate",
+      { url: asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!)) },
+      hands.session,
+    );
+    await until("页面拼好", () =>
+      hands.run(`document.readyState === 'complete' && !!window.DECK?.stepAt`).catch(midReload),
+    );
   });
   afterAll(async () => {
     await hands?.close();
@@ -130,14 +170,28 @@ describe.skipIf(!hasChrome())("发出去的网页：放映工具条的悬停说�
 
   test("停在每个按钮上，页面自己出那个按钮的一句，和改稿页面一样，不出窗口；挪开就收起", async () => {
     const all = await spots("#bar [title]");
-    expect(all.map(s => s.says)).toEqual(["总览（Esc）", "切换语言（L）", "全屏（F）", "讲稿（N）", "快捷键（?）"]);
+    expect(all.map(s => s.says)).toEqual([
+      "总览（Esc）",
+      "切换语言（L）",
+      "全屏（F）",
+      "讲稿（N）",
+      "快捷键（?）",
+    ]);
     for (const { at, says: text } of all) {
       await hover(AWAY);
       await gone();
       await hover(at);
       await says(text);
-      const { box: [left, top, right, bottom] } = (await tip())!;
-      expect([left >= 0, top >= 0, right <= 1280, bottom <= 900, bottom < at[1]]).toEqual([true, true, true, true, true]);
+      const {
+        box: [left, top, right, bottom],
+      } = (await tip())!;
+      expect([left >= 0, top >= 0, right <= 1280, bottom <= 900, bottom < at[1]]).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+      ]);
       expect(await hands.run(`document.querySelectorAll('#bar [title="${text}"]').length`)).toBe(0);
     }
     await hover(AWAY);

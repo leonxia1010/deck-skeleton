@@ -67,7 +67,8 @@ function layouts(pkg: Package, pres: PartName): Map<string, PartName> {
     const layoutIds = child(pkg.xml(master).documentElement!, NS.p, "sldLayoutIdLst");
     for (const layoutId of layoutIds ? children(layoutIds, NS.p, "sldLayoutId") : []) {
       const layout = pkg.rel(master, layoutId.getAttributeNS(NS.r, "id") ?? "").target as PartName;
-      const name = child(pkg.xml(layout).documentElement!, NS.p, "cSld")?.getAttribute("name") ?? "";
+      const name =
+        child(pkg.xml(layout).documentElement!, NS.p, "cSld")?.getAttribute("name") ?? "";
       if (!found.has(name)) found.set(name, layout);
     }
   }
@@ -86,7 +87,12 @@ function slideIdList(doc: Document): Element {
   return list;
 }
 
-function addSlide(pkg: Package, pres: PartName, layout: PartName, shapes: (slide: PartName) => string): PartName {
+function addSlide(
+  pkg: Package,
+  pres: PartName,
+  layout: PartName,
+  shapes: (slide: PartName) => string,
+): PartName {
   const slide = pkg.nextPartname(number => `/ppt/slides/slide${number}.xml`);
   pkg.add(
     slide,
@@ -146,11 +152,19 @@ function table(id: number, box: Box, rows: string[][]): string {
   const grid = `<a:gridCol w="${emu(box.width / columns)}"/>`.repeat(columns);
   const body = rows
     .map((row, index) => {
-      const cells = Array.from({ length: columns }, (_, column) => cell(row[column] ?? "", index === 0));
+      const cells = Array.from({ length: columns }, (_, column) =>
+        cell(row[column] ?? "", index === 0),
+      );
       return `<a:tr h="${emu(box.height / rows.length)}">${cells.join("")}</a:tr>`;
     })
     .join("");
-  return frame(id, "Table", box, TABLE_URI, `<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>${grid}</a:tblGrid>${body}</a:tbl>`);
+  return frame(
+    id,
+    "Table",
+    box,
+    TABLE_URI,
+    `<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>${grid}</a:tblGrid>${body}</a:tbl>`,
+  );
 }
 
 function column(index: number): string {
@@ -169,7 +183,9 @@ function workbook(data: ChartData): Uint8Array {
     .join("");
   const rows = data.categories.map((category, row) => {
     const values = data.series
-      .map((series, index) => `<c r="${column(index + 1)}${row + 2}"><v>${series.values[row]}</v></c>`)
+      .map(
+        (series, index) => `<c r="${column(index + 1)}${row + 2}"><v>${series.values[row]}</v></c>`,
+      )
       .join("");
     return `<row r="${row + 2}"><c r="A${row + 2}" t="s"><v>${shared(category)}</v></c>${values}</row>`;
   });
@@ -212,7 +228,9 @@ function chartXml(data: ChartData, workbookRel: string): string {
   const count = data.categories.length;
   const points = (values: (string | number)[]) =>
     `<c:ptCount val="${values.length}"/>` +
-    values.map((value, index) => `<c:pt idx="${index}"><c:v>${escapeXml(String(value))}</c:v></c:pt>`).join("");
+    values
+      .map((value, index) => `<c:pt idx="${index}"><c:v>${escapeXml(String(value))}</c:v></c:pt>`)
+      .join("");
   const categories = `${SHEET}!$A$2:$A$${count + 1}`;
   const series = data.series
     .map((item, index) => {
@@ -247,7 +265,9 @@ function chartXml(data: ChartData, workbookRel: string): string {
 
 function addChart(pkg: Package, slide: PartName, id: number, box: Box, data: ChartData): string {
   const chart = pkg.nextPartname(number => `/ppt/charts/chart${number}.xml`);
-  const embedding = pkg.nextPartname(number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`);
+  const embedding = pkg.nextPartname(
+    number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`,
+  );
   pkg.add(embedding, CONTENT_TYPE.xlsx, workbook(data));
   pkg.add(chart, CONTENT_TYPE.chart, chartXml(data, pkg.relate(chart, REL.package, embedding)));
   const body = `<c:chart xmlns:c="${NS.c}" r:id="${pkg.relate(slide, REL.chart, chart)}"/>`;
@@ -258,7 +278,8 @@ function guideList(doc: Document): Element {
   const root = doc.documentElement!;
   const extensions = child(root, NS.p, "extLst") ?? sub(root, NS.p, "p:extLst");
   for (const ext of children(extensions, NS.p, "ext")) {
-    const list = ext.getAttribute("uri") === GUIDES_EXT_URI ? child(ext, NS.p15, "sldGuideLst") : undefined;
+    const list =
+      ext.getAttribute("uri") === GUIDES_EXT_URI ? child(ext, NS.p15, "sldGuideLst") : undefined;
     if (list) return list;
   }
   return sub(sub(extensions, NS.p, "p:ext", { uri: GUIDES_EXT_URI }), NS.p15, "p15:sldGuideLst");
@@ -285,7 +306,11 @@ function clear(element: Element): void {
   while (element.firstChild) element.removeChild(element.firstChild);
 }
 
-function writeGuides(pkg: Package, pres: PartName, guides: { horizontal: boolean; pos: number }[]): void {
+function writeGuides(
+  pkg: Package,
+  pres: PartName,
+  guides: { horizontal: boolean; pos: number }[],
+): void {
   const positions = guides.map(({ horizontal, pos }) => ({
     pos: Math.round(pos * GUIDE_UNITS_PER_PT),
     ...(horizontal ? { orient: "horz" } : {}),
@@ -355,13 +380,19 @@ addSlide(
       ["甲", "3", "第一行"],
       ["乙", "5", "第二行"],
     ]) +
-    addChart(pkg, slide, 4, { x: margin * 2 + half, y: top, width: half, height: height * 0.55 }, {
-      categories: ["一季度", "二季度", "三季度", "四季度"],
-      series: [
-        { name: "今年", values: [12, 18, 15, 22] },
-        { name: "去年", values: [9, 14, 13, 17] },
-      ],
-    }),
+    addChart(
+      pkg,
+      slide,
+      4,
+      { x: margin * 2 + half, y: top, width: half, height: height * 0.55 },
+      {
+        categories: ["一季度", "二季度", "三季度", "四季度"],
+        series: [
+          { name: "今年", values: [12, 18, 15, 22] },
+          { name: "去年", values: [9, 14, 13, 17] },
+        ],
+      },
+    ),
 );
 writeGuides(pkg, pres, [{ horizontal: false, pos: width / 2 }]);
 writeFileSync(output, pkg.save());

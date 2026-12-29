@@ -1,16 +1,30 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 
-
 type Message = { text: string };
 type Thread = { id: string; kind: string; msgs: Message[]; at?: { e: string }; resolved?: boolean };
 type State = { v: number; all: Thread[]; pages: Record<string, { marks: Thread[] }> };
-type Tab = { run: (js: string) => Promise<any>; comment: (id: string, text: string) => Promise<void>; reply: (first: string, text: string) => Promise<void>; remove: (first: string) => Promise<void>; seen: () => Promise<string[]>; toast: () => Promise<string> };
+type Tab = {
+  run: (js: string) => Promise<any>;
+  comment: (id: string, text: string) => Promise<void>;
+  reply: (first: string, text: string) => Promise<void>;
+  remove: (first: string) => Promise<void>;
+  seen: () => Promise<string[]>;
+  toast: () => Promise<string>;
+};
 type Desk = { dir: string; stop: () => void; state: () => State; tabs: Tab[] };
 
 const HELPERS = `(() => {
@@ -62,7 +76,9 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
     const session = await openPage(chrome);
     const run = (js: string) => evaluate(chrome, session, js);
     await chrome.call("Page.navigate", { url }, session);
-    await until("网页拿到改稿状态", () => run(`!!window.DECK && !!window.DECK.ed && document.body.classList.contains('sh')`));
+    await until("网页拿到改稿状态", () =>
+      run(`!!window.DECK && !!window.DECK.ed && document.body.classList.contains('sh')`),
+    );
     await run(HELPERS);
     return {
       run,
@@ -70,28 +86,52 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       reply: (first, text) => run(`C.reply(${JSON.stringify(first)}, ${JSON.stringify(text)})`),
       remove: first => run(`C.remove(${JSON.stringify(first)})`),
       seen: () => run(`C.seen()`),
-      toast: () => run(`(t => t && t.classList.contains('open') ? t.textContent : '')(document.getElementById('toast'))`),
+      toast: () =>
+        run(
+          `(t => t && t.classList.contains('open') ? t.textContent : '')(document.getElementById('toast'))`,
+        ),
     };
   }
 
-  async function withTabs(count: number, body: (desk: Desk) => Promise<void>, old?: object): Promise<void> {
-    const dir = tempDir("forge-comments-"), file = join(dir, "review", "comments.json");
+  async function withTabs(
+    count: number,
+    body: (desk: Desk) => Promise<void>,
+    old?: object,
+  ): Promise<void> {
+    const dir = tempDir("forge-comments-"),
+      file = join(dir, "review", "comments.json");
     copyDemo(dir);
     if (old) {
       mkdirSync(join(dir, "review"), { recursive: true });
       writeFileSync(file, JSON.stringify(old));
     }
-    const pages = async (): Promise<string[]> => (await chrome.call("Target.getTargets")).targetInfos.filter((t: { type: string }) => t.type === "page").map((t: { targetId: string }) => t.targetId);
-    const had = await pages(), service = new ForgeService(dir);
+    const pages = async (): Promise<string[]> =>
+      (await chrome.call("Target.getTargets")).targetInfos
+        .filter((t: { type: string }) => t.type === "page")
+        .map((t: { targetId: string }) => t.targetId);
+    const had = await pages(),
+      service = new ForgeService(dir);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1"), error: e => new Response(plainMessage(e) ?? "出错了", { status: 500 }) });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: req => service.handle(req, "127.0.0.1"),
+      error: e => new Response(plainMessage(e) ?? "出错了", { status: 500 }),
+    });
     try {
       const tabs: Tab[] = [];
       for (let k = 0; k < count; k++) tabs.push(await openTab(`http://127.0.0.1:${server.port}/`));
-      await body({ dir, tabs, stop: () => void server.stop(true), state: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 2, all: [], pages: {} }) });
+      await body({
+        dir,
+        tabs,
+        stop: () => void server.stop(true),
+        state: () =>
+          existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 2, all: [], pages: {} },
+      });
     } finally {
       void server.stop(true);
-      for (const id of await pages()) if (!had.includes(id)) await chrome.call("Target.closeTarget", { targetId: id });
+      for (const id of await pages())
+        if (!had.includes(id)) await chrome.call("Target.closeTarget", { targetId: id });
     }
   }
 
@@ -103,8 +143,16 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       await one!.comment("title", "标题短一点");
       await two!.comment("sub", "副标题换一句");
       await until("两条都存进文件", async () => marks(state()).length === 2);
-      expect(marks(state()).map(th => [th.at!.e, said(th)]).sort()).toEqual([["sub", ["副标题换一句"]], ["title", ["标题短一点"]]]);
-      for (const tab of [one!, two!]) await until("标签上两条都在", async () => (await tab.seen()).length === 2);
+      expect(
+        marks(state())
+          .map(th => [th.at!.e, said(th)])
+          .sort(),
+      ).toEqual([
+        ["sub", ["副标题换一句"]],
+        ["title", ["标题短一点"]],
+      ]);
+      for (const tab of [one!, two!])
+        await until("标签上两条都在", async () => (await tab.seen()).length === 2);
       expect(await one!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
       expect(await two!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
     }));
@@ -116,7 +164,9 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       symlinkSync(away, join(dir, "review"));
       await tab!.comment("title", "标题短一点");
       await until("说一句", async () => (await tab!.toast()).includes("没存上"));
-      expect(await tab!.toast()).toBe("没存上：review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次");
+      expect(await tab!.toast()).toBe(
+        "没存上：review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次",
+      );
       expect([await tab!.seen(), readdirSync(away)]).toEqual([["标题短一点"], []]);
     }));
 
@@ -144,7 +194,9 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       await two!.reply("标题短一点", "别丢了数字");
       await until("两句回复都存进文件", async () => marks(state())[0]!.msgs.length === 3);
       expect(marks(state())).toHaveLength(1);
-      expect(said(marks(state())[0])).toEqual(["别丢了数字", "改到十个字以内", "标题短一点"].sort());
+      expect(said(marks(state())[0])).toEqual(
+        ["别丢了数字", "改到十个字以内", "标题短一点"].sort(),
+      );
     }));
 
   test("一个标签删掉一条，另一个标签同时写新的：删掉的不回来，新写的留着", () =>
@@ -153,22 +205,49 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       await until("另一个标签也看到这一条", async () => (await two!.seen()).length === 1);
       await one!.remove("标题短一点");
       await two!.comment("sub", "副标题换一句");
-      await until("只剩新写的那条", async () => marks(state()).length === 1 && said(marks(state())[0])[0] === "副标题换一句");
-      for (const tab of [one!, two!]) await until("标签上也只剩新写的", async () => (await tab.seen()).join() === "副标题换一句");
+      await until(
+        "只剩新写的那条",
+        async () => marks(state()).length === 1 && said(marks(state())[0])[0] === "副标题换一句",
+      );
+      for (const tab of [one!, two!])
+        await until("标签上也只剩新写的", async () => (await tab.seen()).join() === "副标题换一句");
       expect(marks(state()).map(th => said(th))).toEqual([["副标题换一句"]]);
     }));
 
   test("旧格式的批注读得进来：整份的、整页的、挂在块上的都变成新格式存回去，也写进 review.md", () =>
-    withTabs(1, async ({ dir, tabs: [tab], state }) => {
-      await until("存回新格式", async () => state().v === 2);
-      const { all, pages } = state();
-      expect(all.map(th => [th.kind, said(th)])).toEqual([["deck", ["整体再紧凑些"]]]);
-      expect(pages.summary!.marks.map(th => [th.kind, th.at?.e, said(th)])).toEqual([["page", undefined, ["要改：这一页太满"]], ["el", "title", ["有疑问：数字对吗"]]]);
-      expect(await tab!.seen()).toEqual(["有疑问：数字对吗", "要改：这一页太满"].sort());
-      const md = readFileSync(join(dir, "review", "review.md"), "utf8");
-      for (const text of ["整体再紧凑些", "要改：这一页太满", "有疑问：数字对吗"]) expect(md).toContain(text);
-    }, {
-      deck: "整体再紧凑些",
-      pages: { summary: { status: "revise", note: "这一页太满", marks: [{ id: "k1", tag: "ask", lang: "zh", quote: "", note: "数字对吗", at: { e: "title", tag: "div", text: "2027 年开 12 家店，重心放在华东" } }] } },
-    }));
+    withTabs(
+      1,
+      async ({ dir, tabs: [tab], state }) => {
+        await until("存回新格式", async () => state().v === 2);
+        const { all, pages } = state();
+        expect(all.map(th => [th.kind, said(th)])).toEqual([["deck", ["整体再紧凑些"]]]);
+        expect(pages.summary!.marks.map(th => [th.kind, th.at?.e, said(th)])).toEqual([
+          ["page", undefined, ["要改：这一页太满"]],
+          ["el", "title", ["有疑问：数字对吗"]],
+        ]);
+        expect(await tab!.seen()).toEqual(["有疑问：数字对吗", "要改：这一页太满"].sort());
+        const md = readFileSync(join(dir, "review", "review.md"), "utf8");
+        for (const text of ["整体再紧凑些", "要改：这一页太满", "有疑问：数字对吗"])
+          expect(md).toContain(text);
+      },
+      {
+        deck: "整体再紧凑些",
+        pages: {
+          summary: {
+            status: "revise",
+            note: "这一页太满",
+            marks: [
+              {
+                id: "k1",
+                tag: "ask",
+                lang: "zh",
+                quote: "",
+                note: "数字对吗",
+                at: { e: "title", tag: "div", text: "2027 年开 12 家店，重心放在华东" },
+              },
+            ],
+          },
+        },
+      },
+    ));
 });

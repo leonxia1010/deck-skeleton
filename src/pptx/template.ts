@@ -6,7 +6,12 @@ import { type Layout, Presentation } from "./presentation.ts";
 import { ForgeError } from "./schema.ts";
 import { keepShell } from "./shell.ts";
 
-export type Template = Readonly<{ presentation: Presentation; mainType: string; macros: boolean; dropped: readonly string[] }>;
+export type Template = Readonly<{
+  presentation: Presentation;
+  mainType: string;
+  macros: boolean;
+  dropped: readonly string[];
+}>;
 
 export const BLANK_LAYOUT_NAMES = ["空白", "Blank"] as const;
 export const BLANK_LAYOUT_INDEX = 6;
@@ -16,7 +21,9 @@ export function openTemplate(path: string, convert?: Convert): Template {
   try {
     presentation = Presentation.open(readFileSync(path), path, convert);
   } catch (error) {
-    throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new ForgeError(
+      `cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
   findAll(presentation.slideIdList(), "p:sldId").forEach(remove);
   const mainType = presentation.pkg.contentType(presentation.part);
@@ -25,7 +32,10 @@ export function openTemplate(path: string, convert?: Convert): Template {
 }
 
 export function slimTemplate(path: string): Uint8Array {
-  const { presentation: { pkg, part }, mainType } = openTemplate(path);
+  const {
+    presentation: { pkg, part },
+    mainType,
+  } = openTemplate(path);
   pkg.retype(part, mainType);
   return pkg.save(rels => rels);
 }

@@ -18,7 +18,12 @@ options:
   -h, --help   show this help message and exit
   --lang LANG  只查这一种语言`;
 
-export async function inspect(root: string, cfg: Config, langs: string[], audiences: string[]): Promise<Finding[]> {
+export async function inspect(
+  root: string,
+  cfg: Config,
+  langs: string[],
+  audiences: string[],
+): Promise<Finding[]> {
   const script = readText(join(root, "skeleton", "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.within(work.path);
@@ -26,13 +31,22 @@ export async function inspect(root: string, cfg: Config, langs: string[], audien
   try {
     const s = await openPage(chrome);
     for (const audience of audiences) {
-      const [html] = await assemble(root, cfg, { view: { audience, notes: "internal" }, inline: false, notesUi: false });
+      const [html] = await assemble(root, cfg, {
+        view: { audience, notes: "internal" },
+        inline: false,
+        notesUi: false,
+      });
       const page = join(work.path, `check-${audience}.html`);
-      writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
+      writeFileSync(
+        page,
+        html.replace("<head>", () => `<head><base href="${asUri(root)}/">`),
+      );
       for (const lang of langs) {
         await load(chrome, s, page, lang, script);
-        const pages: { page: string; n: number; found: { kind: Kind; text: string }[] }[] = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(lang)})`);
-        for (const p of pages) for (const f of p.found) out.push({ page: p.page, n: p.n, lang, ...f });
+        const pages: { page: string; n: number; found: { kind: Kind; text: string }[] }[] =
+          await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(lang)})`);
+        for (const p of pages)
+          for (const f of p.found) out.push({ page: p.page, n: p.n, lang, ...f });
       }
     }
   } finally {
@@ -53,7 +67,15 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const langs = cfg.langs;
   if (lang && !langs.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   const audiences = [...new Set([...cfg.versions.values()].map(v => v.audience))];
-  const found = [...new Set((await inspect(root, cfg, lang ? [lang] : langs, audiences)).map(f => `${f.page}（${f.lang}）：${f.text}`))];
+  const found = [
+    ...new Set(
+      (await inspect(root, cfg, lang ? [lang] : langs, audiences)).map(
+        f => `${f.page}（${f.lang}）：${f.text}`,
+      ),
+    ),
+  ];
   for (const line of found) console.log("注意，" + line);
-  console.log(found.length ? `版面查完：${found.length} 处要看` : "版面查完：没有叠住、超出、没写位置的");
+  console.log(
+    found.length ? `版面查完：${found.length} 处要看` : "版面查完：没有叠住、超出、没写位置的",
+  );
 }

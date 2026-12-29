@@ -56,10 +56,13 @@ function utf8Step(bytes: Uint8Array, at: number): Utf8Step {
 }
 
 export function decodeUtf8(bytes: Uint8Array): string {
-  for (let at = 0; at < bytes.length; ) {
+  for (let at = 0; at < bytes.length;) {
     const { size, error } = utf8Step(bytes, at);
     if (error !== null) {
-      const where = size === 1 ? `byte 0x${bytes[at]!.toString(16).padStart(2, "0")} in position ${at}` : `bytes in position ${at}-${at + size - 1}`;
+      const where =
+        size === 1
+          ? `byte 0x${bytes[at]!.toString(16).padStart(2, "0")} in position ${at}`
+          : `bytes in position ${at}-${at + size - 1}`;
       throw new UnicodeDecodeError(`'utf-8' codec can't decode ${where}: ${error}`);
     }
     at += size;
@@ -90,7 +93,8 @@ export function at<T>(items: readonly T[], index: number): T {
   return found;
 }
 
-export const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+export const SPACE =
+  "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 const LEFT_SPACE = new RegExp(`^[${SPACE}]+`);
 const RIGHT_SPACE = new RegExp(`[${SPACE}]+$`);
@@ -98,7 +102,8 @@ const GAPS = new RegExp(`[${SPACE}]+`);
 const IS_SPACE = new RegExp(`^[${SPACE}]$`);
 const NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
 const DIGIT = /^\p{Nd}$/u;
-const DECIMAL = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+const DECIMAL =
+  /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
 const SPECIAL = /^([+-]?)(inf|infinity|nan)$/i;
 
 export function strip(text: string): string {
@@ -136,7 +141,15 @@ export function typeName(value: Json): string {
 
 function asciiNumber(value: string): string {
   return [...value]
-    .map(char => (char.codePointAt(0)! < 0x80 ? char : DIGIT.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char))
+    .map(char =>
+      char.codePointAt(0)! < 0x80
+        ? char
+        : DIGIT.test(char)
+          ? String(digitValue(char))
+          : IS_SPACE.test(char)
+            ? " "
+            : char,
+    )
     .join("")
     .replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
 }
@@ -144,36 +157,48 @@ function asciiNumber(value: string): string {
 export function toFloat(value: Json): number {
   if (typeof value === "number") return value;
   if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value !== "string") throw new PythonTypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
+  if (typeof value !== "string")
+    throw new PythonTypeError(
+      `float() argument must be a string or a real number, not '${typeName(value)}'`,
+    );
   const ascii = asciiNumber(value);
   const special = SPECIAL.exec(ascii);
-  if (special) return special[2]!.toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
-  if (!DECIMAL.test(ascii)) throw new ValueError(`could not convert string to float: ${repr(value)}`);
+  if (special)
+    return special[2]!.toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
+  if (!DECIMAL.test(ascii))
+    throw new ValueError(`could not convert string to float: ${repr(value)}`);
   return Number(ascii.replaceAll("_", ""));
 }
 
 export function toInt(value: Json): bigint {
   if (typeof value === "number") {
     if (Number.isNaN(value)) throw new ValueError("cannot convert float NaN to integer");
-    if (!Number.isFinite(value)) throw new OverflowError("cannot convert float infinity to integer");
+    if (!Number.isFinite(value))
+      throw new OverflowError("cannot convert float infinity to integer");
     return BigInt(Math.trunc(value));
   }
   if (typeof value === "boolean") return value ? 1n : 0n;
-  if (typeof value !== "string") throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
+  if (typeof value !== "string")
+    throw new PythonTypeError(
+      `int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`,
+    );
   const ascii = asciiNumber(value);
-  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii)) throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
+  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii))
+    throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
   return BigInt(ascii.replaceAll("_", ""));
 }
 
 export function scaled(value: Json, factor: number): number {
   if (typeof value === "number") return roundInt(value * factor);
   if (typeof value === "boolean") return value ? factor : 0;
-  if (typeof value === "string" || Array.isArray(value)) throw new PythonTypeError(`type ${typeName(value)} doesn't define __round__ method`);
+  if (typeof value === "string" || Array.isArray(value))
+    throw new PythonTypeError(`type ${typeName(value)} doesn't define __round__ method`);
   throw new PythonTypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
 }
 
 export function lookup<T>(table: Readonly<Record<string, T>>, key: Json): T | undefined {
-  if (typeof key === "object" && key !== null) throw new PythonTypeError(`unhashable type: '${typeName(key)}'`);
+  if (typeof key === "object" && key !== null)
+    throw new PythonTypeError(`unhashable type: '${typeName(key)}'`);
   return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
@@ -212,14 +237,18 @@ function exactDigits(value: number): readonly [digits: string, exponent: number]
   const fraction = bits & 0xfffffffffffffn;
   const mantissa = biased ? fraction | 0x10000000000000n : fraction;
   const power = Math.max(biased, 1) - 1075;
-  return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
+  return power >= 0
+    ? [(mantissa << BigInt(power)).toString(), 0]
+    : [(mantissa * 5n ** BigInt(-power)).toString(), power];
 }
 
 function halfEven(digits: string, keep: number): bigint {
   if (keep < 0) return 0n;
   const head = BigInt(digits.slice(0, keep) || "0");
   const rest = digits.slice(keep);
-  return rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n)) ? head + 1n : head;
+  return rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n))
+    ? head + 1n
+    : head;
 }
 
 export function formatGeneral(value: number, precision: number): string {
@@ -240,7 +269,12 @@ export function formatGeneral(value: number, precision: number): string {
   }
   if (exponent >= 0) return sign + trimmed + "0".repeat(exponent);
   const whole = trimmed.length + exponent;
-  return sign + (whole > 0 ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}` : `0.${"0".repeat(-whole)}${trimmed}`);
+  return (
+    sign +
+    (whole > 0
+      ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}`
+      : `0.${"0".repeat(-whole)}${trimmed}`)
+  );
 }
 
 export function formatG(value: number): string {
@@ -268,7 +302,8 @@ export function fixed(value: number, digits: number): string {
   const sign = value < 0 || Object.is(value, -0) ? "-" : "";
   const [all, exponent] = exactDigits(value);
   const shift = exponent + digits;
-  const scaled = shift >= 0 ? BigInt(all) * 10n ** BigInt(shift) : halfEven(all, all.length + shift);
+  const scaled =
+    shift >= 0 ? BigInt(all) * 10n ** BigInt(shift) : halfEven(all, all.length + shift);
   const text = scaled.toString().padStart(digits + 1, "0");
   return digits ? `${sign}${text.slice(0, -digits)}.${text.slice(-digits)}` : sign + text;
 }
@@ -298,7 +333,9 @@ export function repr(value: Json): string {
   if (typeof value === "boolean") return value ? "True" : "False";
   if (typeof value === "number") return numberRepr(value);
   if (Array.isArray(value)) return `[${value.map(repr).join(", ")}]`;
-  return `{${Object.entries(value).map(([key, item]) => `${repr(key)}: ${repr(item)}`).join(", ")}}`;
+  return `{${Object.entries(value)
+    .map(([key, item]) => `${repr(key)}: ${repr(item)}`)
+    .join(", ")}}`;
 }
 
 export function str(value: Json): string {

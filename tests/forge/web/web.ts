@@ -7,17 +7,31 @@ import { renderDeckHtml } from "../../../src/forge/web/render.ts";
 
 export type Found = { attrs: Record<string, string>; text: string };
 
-const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), char => char.charCodeAt(0));
+const PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  ),
+  char => char.charCodeAt(0),
+);
 
 export function deck(blocks: readonly JsonObject[], extra: JsonObject = {}) {
   const dir = mkdtempSync(join(tmpdir(), "forge-web-"));
   writeFileSync(join(dir, "dot.png"), PNG);
-  const document = validateDocument({ schema_version: "forge.v1", margin: [0, 0, 0, 0], panels: [{ blocks }], ...extra });
+  const document = validateDocument({
+    schema_version: "forge.v1",
+    margin: [0, 0, 0, 0],
+    panels: [{ blocks }],
+    ...extra,
+  });
   return renderDeckHtml(document, { baseDir: dir, pages: ["01-cover"], lang: "zh" });
 }
 
 function decode(text: string): string {
-  return text.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  return text
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
 }
 
 export function select(html: string, selector: string): Found[] {
@@ -26,7 +40,12 @@ export function select(html: string, selector: string): Found[] {
   new HTMLRewriter()
     .on(selector, {
       element(element) {
-        const item = { attrs: Object.fromEntries([...element.attributes].map(([name, value]) => [name, decode(value)])), text: "" };
+        const item = {
+          attrs: Object.fromEntries(
+            [...element.attributes].map(([name, value]) => [name, decode(value)]),
+          ),
+          text: "",
+        };
         found.push(item);
         if (!element.canHaveContent || element.selfClosing) return;
         open.push(item);
@@ -49,6 +68,10 @@ export function style(found: Found): Record<string, string> {
   );
 }
 
-export function only(blocks: readonly JsonObject[], selector: string, extra: JsonObject = {}): Found[] {
+export function only(
+  blocks: readonly JsonObject[],
+  selector: string,
+  extra: JsonObject = {},
+): Found[] {
   return select(deck(blocks, extra).sections[0]!, selector);
 }

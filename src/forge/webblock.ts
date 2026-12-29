@@ -7,34 +7,78 @@ import { faultsIn, webBlocks } from "./uses.ts";
 import { readyStills, stillOf } from "./stills.ts";
 import { onDisk, pack } from "./webfile.ts";
 
-const GAP: Raw = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666", margin: [2, 2, 2, 2], alignment: "center", v_alignment: "center" };
+const GAP: Raw = {
+  fill: "#F2F2F2",
+  stroke: "#999999",
+  line_width: 0.75,
+  dash: "dashed",
+  st: "Arial, 10pt, #666666",
+  margin: [2, 2, 2, 2],
+  alignment: "center",
+  v_alignment: "center",
+};
 const BEFORE_ANY_TAG = /^\uFEFF?(?:\s|<!--[\s\S]*?-->|<\?[^>]*>)*(?:<!doctype[^>]*>)?/i;
-const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc", "_off"];
+const CARRIED = [
+  "id",
+  "bbox",
+  "left",
+  "top",
+  "width",
+  "height",
+  "rot",
+  "for",
+  "step",
+  "enter",
+  "desc",
+  "_off",
+];
 
 const isWeb = (block: Raw) => block.html !== undefined;
-const fileName = (path: Raw[string] | undefined) => String(path).slice(String(path).lastIndexOf("/") + 1);
+const fileName = (path: Raw[string] | undefined) =>
+  String(path).slice(String(path).lastIndexOf("/") + 1);
 const shownStill = (deck: Deck, block: Raw, editing: boolean): Raw => {
   const image = typeof block.poster === "string" ? block.poster : stillOf(deck, block, editing);
-  return image === null ? { ...GAP, rect: `缺静止图：${block.desc || fileName(block.html)}` } : { image };
+  return image === null
+    ? { ...GAP, rect: `缺静止图：${block.desc || fileName(block.html)}` }
+    : { image };
 };
 
 export function asPicture(deck: Deck, block: Raw, editing: boolean): Raw {
-  if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(kid => asPicture(deck, kid, editing)) };
+  if (Array.isArray(block.group))
+    return { ...block, group: (block.group as Raw[]).map(kid => asPicture(deck, kid, editing)) };
   if (!isWeb(block)) return block;
-  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), ...shownStill(deck, block, editing), _web: block.html! };
+  return {
+    ...Object.fromEntries(
+      CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]])),
+    ),
+    ...shownStill(deck, block, editing),
+    _web: block.html!,
+  };
 }
 
 export function checkWeb(deck: Deck): string[] {
-  const shelf = onDisk(deck.root), wrong = faultsIn(shelf, deck);
-  if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
-  const pages = new Set([...webBlocks(deck).map(({ block }) => block.html as string), ...effectFiles(deck).map(([, path]) => path)]);
-  return [...new Set([...pages].flatMap(page => {
-    const { remote, links } = pack(shelf, page);
-    return [
-      ...remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`),
-      ...links.map(([from, to]) => `${from} 里有链接指到本机的文件 ${to}，发出去以后点不开。那个文件不会装进网页。改成网址，或者去掉这个链接`),
-    ];
-  }))];
+  const shelf = onDisk(deck.root),
+    wrong = faultsIn(shelf, deck);
+  if (wrong.length)
+    throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
+  const pages = new Set([
+    ...webBlocks(deck).map(({ block }) => block.html as string),
+    ...effectFiles(deck).map(([, path]) => path),
+  ]);
+  return [
+    ...new Set(
+      [...pages].flatMap(page => {
+        const { remote, links } = pack(shelf, page);
+        return [
+          ...remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`),
+          ...links.map(
+            ([from, to]) =>
+              `${from} 里有链接指到本机的文件 ${to}，发出去以后点不开。那个文件不会装进网页。改成网址，或者去掉这个链接`,
+          ),
+        ];
+      }),
+    ),
+  ];
 }
 
 export async function readyWeb(deck: Deck): Promise<string[]> {
@@ -42,11 +86,27 @@ export async function readyWeb(deck: Deck): Promise<string[]> {
 }
 
 const shadowsOpen = (html: string) =>
-  new HTMLRewriter().on("template[shadowrootmode]", { element: el => void el.setAttribute("shadowrootmode", "open") }).transform(html).replace(BEFORE_ANY_TAG, start => start + OPEN_SHADOWS_SCRIPT);
+  new HTMLRewriter()
+    .on("template[shadowrootmode]", {
+      element: el => void el.setAttribute("shadowrootmode", "open"),
+    })
+    .transform(html)
+    .replace(BEFORE_ANY_TAG, start => start + OPEN_SHADOWS_SCRIPT);
 
-export const webSource = (root: string, html: string) => shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
+export const webSource = (root: string, html: string) =>
+  shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
-  const files = [...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const), ...effectFiles(deck)];
-  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text]));
+  const files = [
+    ...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const),
+    ...effectFiles(deck),
+  ];
+  return Object.fromEntries(
+    files
+      .filter(([key, path]) => drawn.includes(fileMark(key, path)))
+      .map(([key, path]) => [
+        path,
+        key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text,
+      ]),
+  );
 }

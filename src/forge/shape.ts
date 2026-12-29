@@ -5,11 +5,19 @@ export type Shape<T> = { fault: (v: unknown) => Fault | null; fits: (v: unknown)
 export type Shaped<S> = S extends Shape<infer T> ? T : never;
 
 type Fields = Record<string, Shape<unknown>>;
-type MayMiss<F extends Fields> = { [K in keyof F]: undefined extends Shaped<F[K]> ? K : never }[keyof F];
-type Filled<F extends Fields> = { [K in Exclude<keyof F, MayMiss<F>>]: Shaped<F[K]> } & { [K in MayMiss<F>]?: Shaped<F[K]> };
+type MayMiss<F extends Fields> = {
+  [K in keyof F]: undefined extends Shaped<F[K]> ? K : never;
+}[keyof F];
+type Filled<F extends Fields> = { [K in Exclude<keyof F, MayMiss<F>>]: Shaped<F[K]> } & {
+  [K in MayMiss<F>]?: Shaped<F[K]>;
+};
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const wrong = (v: unknown, want: string): Fault => ({ at: "", says: `${v === undefined ? "没写" : "不对"}，要写成${want}` });
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const wrong = (v: unknown, want: string): Fault => ({
+  at: "",
+  says: `${v === undefined ? "没写" : "不对"}，要写成${want}`,
+});
 
 function shape<T>(fault: (v: unknown) => Fault | null): Shape<T> {
   return { fault, fits: (v): v is T => fault(v) === null };
@@ -20,7 +28,10 @@ export function leaf<T>(want: string, is: (v: unknown) => v is T): Shape<T> {
 }
 
 export const text = leaf("一串字", (v): v is string => typeof v === "string");
-export const textOrNull = leaf("一串字或 null", (v): v is string | null => typeof v === "string" || v === null);
+export const textOrNull = leaf(
+  "一串字或 null",
+  (v): v is string | null => typeof v === "string" || v === null,
+);
 export const number = leaf("一个数", (v): v is number => typeof v === "number");
 export const raw = leaf(" {…}", (v): v is Raw => isObject(v));
 export const source = leaf("这一页的源文件：一整段合法的 JSON {…}", (v): v is string => {

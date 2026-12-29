@@ -8,8 +8,10 @@ const HIDDEN = "<!-- hidden -->";
 const PAGE_FOR = /<!--\s*for:\s*([\w\- ]+?)\s*-->/;
 const CARD_1 = "第一步 标了组的容器 这张卡片转成 PPT 后是一个组合，整体拖动不会散。";
 const CARD_2 = "第二步 胶囊和里面的字 只含文字的色块会合成一个带字的形状，不用另外标。";
-const CARD_3 = '第三步 这一页标题居中 这页的 section 上写了 data-title="center"，别的页跟整稿的默认走。';
-const CARD_1_EN = "Step 1 A marked container This card exports as one group, so it moves as a whole.";
+const CARD_3 =
+  '第三步 这一页标题居中 这页的 section 上写了 data-title="center"，别的页跟整稿的默认走。';
+const CARD_1_EN =
+  "Step 1 A marked container This card exports as one group, so it moves as a whole.";
 const OLD_MARKS = "这里有只给某类人的字，在页面上改会丢，写成意见给 AI";
 const TIED = "另一种语言的那一块后来又改过，两种语言要一起撤，没撤。要退回去就到存档里找";
 const TAKEN_TABLE = "现在有一页也叫 table，先改掉那一页的名字或删掉它";
@@ -23,18 +25,28 @@ type From = { copy: string } | { blank: true };
 type Want = { name: string; hidden: boolean; for: string[] | null; from: From | null };
 type Lists = { base?: string[]; was?: Want[] };
 
-const files = (deck: Deck): string[] => readdirSync(deck.path("pages")).filter(f => f.endsWith(".html")).sort();
+const files = (deck: Deck): string[] =>
+  readdirSync(deck.path("pages"))
+    .filter(f => f.endsWith(".html"))
+    .sort();
 const nameOf = (file: string) => file.replace(/^\d+[-_]/, "").slice(0, -".html".length);
 const names = (deck: Deck) => files(deck).map(nameOf);
-const byName = (deck: Deck) => Object.fromEntries(files(deck).map(f => [nameOf(f), deck.read(`pages/${f}`)]));
-const records = (deck: Deck): any[] => (deck.has("review/changes.json") ? deck.json("review/changes.json") : []);
+const byName = (deck: Deck) =>
+  Object.fromEntries(files(deck).map(f => [nameOf(f), deck.read(`pages/${f}`)]));
+const records = (deck: Deck): any[] =>
+  deck.has("review/changes.json") ? deck.json("review/changes.json") : [];
 const fresh = (name: string, from: From): Want => ({ name, hidden: false, for: null, from });
 
 function want(deck: Deck): Want[] {
   return files(deck).map(f => {
     const head = deck.read(`pages/${f}`).split("<section")[0]!;
     const who = PAGE_FOR.exec(head);
-    return { name: nameOf(f), hidden: head.includes(HIDDEN), for: who ? who[1]!.trim().split(/\s+/) : null, from: null };
+    return {
+      name: nameOf(f),
+      hidden: head.includes(HIDDEN),
+      for: who ? who[1]!.trim().split(/\s+/) : null,
+      from: null,
+    };
   });
 }
 
@@ -51,7 +63,10 @@ function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 async function pageOps(s: Server, deck: Deck, list: Want[], lists: Lists = {}): Promise<any> {
-  const r = await s.post("/api/save", { edits: [], pages: { base: lists.base ?? files(deck), was: lists.was ?? want(deck), want: list } });
+  const r = await s.post("/api/save", {
+    edits: [],
+    pages: { base: lists.base ?? files(deck), was: lists.was ?? want(deck), want: list },
+  });
   expect(r.status).toBe(200);
   return r.body;
 }
@@ -75,7 +90,8 @@ async function undo(s: Server, id: string): Promise<any> {
   return r.body;
 }
 
-const lastOf = (deck: Deck, kind: string) => records(deck).findLast(c => c.kind === kind)!.id as string;
+const lastOf = (deck: Deck, kind: string) =>
+  records(deck).findLast(c => c.kind === kind)!.id as string;
 
 function built(deck: Deck, version: string): string {
   const said = deck.runOk("build", "--version", version);
@@ -86,13 +102,15 @@ function built(deck: Deck, version: string): string {
 
 const shownIn = (deck: Deck, version: string): string[] => builtConfig(built(deck, version)).pages;
 const timeline = async (s: Server): Promise<any[]> => (await s.get("/api/archives")).body.timeline;
-const keptAt = async (s: Server, kind: string): Promise<string> => (await timeline(s)).find(a => a.kept_at === kind)!.id;
+const keptAt = async (s: Server, kind: string): Promise<string> =>
+  (await timeline(s)).find(a => a.kept_at === kind)!.id;
 const newestPageSave = (s: Server) =>
   until("页面操作以后的存档", async () => {
     const [newest] = await timeline(s);
     return newest?.kept_at === "page-save" && newest;
   });
-const deletedIn = async (s: Server, id: string): Promise<string[]> => (await s.get(`/api/archive/pages?id=${id}`)).body.pages;
+const deletedIn = async (s: Server, id: string): Promise<string[]> =>
+  (await s.get(`/api/archive/pages?id=${id}`)).body.pages;
 
 function bringBack(s: Server, id: string, page: string) {
   return s.post("/api/archive/restore", { id, page, deleted: true });
@@ -115,11 +133,16 @@ describe("Numbers", () => {
     await saved(s, deck, [...want(deck), fresh("page", { blank: true })]);
     expect(files(deck)).toEqual(["01-cover.html", "02_text.html", "03-table.html", "04-page.html"]);
 
-    for (let k = 0; k < 96; k++) deck.write(`pages/50-p${String(k).padStart(2, "0")}.html`, deck.page("text"));
+    for (let k = 0; k < 96; k++)
+      deck.write(`pages/50-p${String(k).padStart(2, "0")}.html`, deck.page("text"));
     const order = move(want(deck), 1, 0);
     expect(order).toHaveLength(100);
     await saved(s, deck, order);
-    expect(files(deck)).toEqual(order.map((w, k) => `${String(k + 1).padStart(3, "0")}${w.name === "text" ? "_" : "-"}${w.name}.html`));
+    expect(files(deck)).toEqual(
+      order.map(
+        (w, k) => `${String(k + 1).padStart(3, "0")}${w.name === "text" ? "_" : "-"}${w.name}.html`,
+      ),
+    );
     expect(files(deck)[0]).toBe("001_text.html");
   });
 
@@ -155,11 +178,16 @@ describe("Hide", () => {
   test("缺一种语言的隐藏页不能取消隐藏", async () => {
     await using deck = newDeck();
     const text = deck.read("pages/06-backup.html");
-    deck.write("pages/06-backup.html", text.slice(0, text.indexOf('<section class="slide" lang="en"')));
+    deck.write(
+      "pages/06-backup.html",
+      text.slice(0, text.indexOf('<section class="slide" lang="en"')),
+    );
     const s = await deck.serve();
     const list = want(deck);
     entry(list, "backup").hidden = false;
-    expect(await refused(s, deck, list)).toBe("这一页没有英文，取消隐藏以后整份稿子拼不出来，先让 AI 补上");
+    expect(await refused(s, deck, list)).toBe(
+      "这一页没有英文，取消隐藏以后整份稿子拼不出来，先让 AI 补上",
+    );
   });
 
   test("两页同名时页面操作和改字都等改掉一个名字", async () => {
@@ -202,7 +230,11 @@ describe("Delete", () => {
     await using deck = newDeck();
     const s = await deck.serve();
     const table = deck.bytes("pages/03-table.html");
-    await saved(s, deck, want(deck).filter(w => w.name !== "table"));
+    await saved(
+      s,
+      deck,
+      want(deck).filter(w => w.name !== "table"),
+    );
     expect(names(deck)).toEqual(["cover", "text", "chart", "group", "backup"]);
     expect(files(deck)[2]).toBe("03-chart.html");
     await saved(s, deck, move(want(deck), 1, 0));
@@ -224,7 +256,9 @@ describe("Delete", () => {
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: deck.tmp }).exitCode).toBe(0);
     const s = await deck.serve();
     const list = want(deck).filter(w => w.name !== "table");
-    expect(await refused(s, deck, list)).toBe("这份稿子留不了存档，删了就找不回来。先用隐藏；要能删，在稿子目录里跑一次 git init");
+    expect(await refused(s, deck, list)).toBe(
+      "这份稿子留不了存档，删了就找不回来。先用隐藏；要能删，在稿子目录里跑一次 git init",
+    );
     expect(names(deck)).toContain("table");
   });
 
@@ -233,7 +267,11 @@ describe("Delete", () => {
     const s = await deck.serve();
     deck.swap("table", "<td>", "<td>手改了没拼 ");
     const table = deck.bytes("pages/03-table.html");
-    await saved(s, deck, want(deck).filter(w => w.name !== "table"));
+    await saved(
+      s,
+      deck,
+      want(deck).filter(w => w.name !== "table"),
+    );
     expect(names(deck)).not.toContain("table");
     const kept = await keptAt(s, "before-page-ops");
     const newest = await newestPageSave(s);
@@ -250,7 +288,11 @@ describe("Delete", () => {
   test("删掉的页名字又被占了，照样列出来能退回", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    await saved(s, deck, want(deck).filter(w => w.name !== "table"));
+    await saved(
+      s,
+      deck,
+      want(deck).filter(w => w.name !== "table"),
+    );
     const kept = await keptAt(s, "before-page-ops");
     expect(await deletedIn(s, kept)).toEqual(["table"]);
     await saved(s, deck, [...want(deck), fresh("page", { blank: true })]);
@@ -270,7 +312,14 @@ describe("Order", () => {
     const contents = byName(deck);
     deck.runOk("build");
     await saved(s, deck, move(want(deck), 1, 3));
-    expect(files(deck)).toEqual(["01-cover.html", "02-table.html", "03-chart.html", "04-text.html", "05-group.html", "06-backup.html"]);
+    expect(files(deck)).toEqual([
+      "01-cover.html",
+      "02-table.html",
+      "03-chart.html",
+      "04-text.html",
+      "05-group.html",
+      "06-backup.html",
+    ]);
     expect(byName(deck)).toEqual(contents);
     const newest = await newestPageSave(s);
     expect([newest.pages, newest.other, newest.reordered]).toEqual([[], [], true]);
@@ -303,7 +352,9 @@ describe("Order", () => {
     const base = files(deck);
     deck.write("pages/09-extra.html", deck.page("text"));
     const list = move(want(deck).slice(0, 6), 1, 0);
-    expect(await refused(s, deck, list, { base })).toBe("稿子的页在这期间变了（多了 extra），页面操作没存。新页上的字先复制出来或写成意见，再重新载入");
+    expect(await refused(s, deck, list, { base })).toBe(
+      "稿子的页在这期间变了（多了 extra），页面操作没存。新页上的字先复制出来或写成意见，再重新载入",
+    );
   });
 
   test("载入以后在别处隐藏或标过的页，不会被写回去", async () => {
@@ -311,11 +362,23 @@ describe("Order", () => {
     const s = await deck.serve();
     const was = want(deck);
     const before = deck.sources();
-    for (const [name, line] of [["table", "<!-- hidden -->\n"], ["chart", "<!-- for: internal -->\n"]] as const) {
+    for (const [name, line] of [
+      ["table", "<!-- hidden -->\n"],
+      ["chart", "<!-- for: internal -->\n"],
+    ] as const) {
       deck.write(deck.pageFile(name), line + deck.page(name));
     }
     const changed = deck.sources();
-    const message = await refused(s, deck, move(was.map(w => ({ ...w })), 1, 0), { was });
+    const message = await refused(
+      s,
+      deck,
+      move(
+        was.map(w => ({ ...w })),
+        1,
+        0,
+      ),
+      { was },
+    );
     expect(message).toContain("table 隐藏了");
     expect(message).toContain("chart 改了给谁看");
     expect(deck.sources()).toEqual(changed);
@@ -353,7 +416,12 @@ describe("NewPages", () => {
       pages: { base: files(deck), was: want(deck), want: list },
     });
     expect(r.status).toBe(200);
-    expect([r.body.pagesError, r.body.saved, r.body.failed, Object.keys(r.body.pages)]).toEqual(["", [0], [], ["text-2"]]);
+    expect([r.body.pagesError, r.body.saved, r.body.failed, Object.keys(r.body.pages)]).toEqual([
+      "",
+      [0],
+      [],
+      ["text-2"],
+    ]);
     expect(names(deck)).toEqual(["cover", "text", "text-2", "table", "chart", "group", "backup"]);
     expect(files(deck)[2]).toBe("03-text-2.html");
     expect(deck.page("text-2")).toContain("复制出来的页上改的");
@@ -370,7 +438,9 @@ describe("NewPages", () => {
     const list = want(deck);
     list.splice(1, 0, fresh("page", { blank: true }));
     await saved(s, deck, list);
-    expect(deck.page("page")).toBe('<section class="slide" lang="zh-Hans">\n</section>\n\n<section class="slide" lang="en">\n</section>\n');
+    expect(deck.page("page")).toBe(
+      '<section class="slide" lang="zh-Hans">\n</section>\n\n<section class="slide" lang="en">\n</section>\n',
+    );
     expect(shownIn(deck, "external")).toContain("page");
   });
 
@@ -384,14 +454,20 @@ describe("NewPages", () => {
     };
     await saved(s, deck, withCopy());
     deck.runOk("build");
-    await saved(s, deck, want(deck).filter(w => w.name !== "text-2"));
+    await saved(
+      s,
+      deck,
+      want(deck).filter(w => w.name !== "text-2"),
+    );
     expect((await s.get("/api/pages")).body.taken).toContain("text-2");
     expect(await refused(s, deck, withCopy())).toBe("新页的名字 text-2 已经用过了，重新载入再做");
   });
 
   test("撤销以后某个版本一页不剩的，不让撤", async () => {
     await using deck = newDeck();
-    files(deck).filter(f => f !== "01-cover.html" && f !== "02-text.html").forEach(f => deck.remove(`pages/${f}`));
+    files(deck)
+      .filter(f => f !== "01-cover.html" && f !== "02-text.html")
+      .forEach(f => deck.remove(`pages/${f}`));
     deck.write("pages/01-cover.html", HIDDEN + "\n" + deck.read("pages/01-cover.html"));
     const s = await deck.serve();
     const list = want(deck);
@@ -409,11 +485,23 @@ describe("Marks", () => {
     await using deck = newDeck();
     const s = await deck.serve();
     const text = deck.page("text");
-    const out = await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["external"], synced: [EN] }]);
+    const out = await s.save([
+      {
+        page: "text",
+        lang: ZH,
+        at: await s.at("text", ZH, { tag: "ul" }),
+        for: ["external"],
+        synced: [EN],
+      },
+    ]);
     expect(out.failed).toEqual([]);
-    expect(deck.page("text")).toContain('<ul style="position:absolute;left:0;top:240px;width:100%" data-for="external">');
+    expect(deck.page("text")).toContain(
+      '<ul style="position:absolute;left:0;top:240px;width:100%" data-for="external">',
+    );
     expect(records(deck).at(-1).sync).toEqual([]);
-    await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: null }]);
+    await s.save([
+      { page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: null },
+    ]);
     expect(deck.page("text")).toBe(text);
     expect(records(deck)).toEqual([]);
   });
@@ -423,17 +511,39 @@ describe("Marks", () => {
     const s = await deck.serve();
     const text = deck.page("text");
     await s.save([
-      { page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["internal"], synced: [EN], tie: "text|mark|8" },
-      { page: "text", lang: EN, at: await s.at("text", EN, { tag: "ul" }), for: ["internal"], synced: [ZH], tie: "text|mark|8" },
+      {
+        page: "text",
+        lang: ZH,
+        at: await s.at("text", ZH, { tag: "ul" }),
+        for: ["internal"],
+        synced: [EN],
+        tie: "text|mark|8",
+      },
+      {
+        page: "text",
+        lang: EN,
+        at: await s.at("text", EN, { tag: "ul" }),
+        for: ["internal"],
+        synced: [ZH],
+        tie: "text|mark|8",
+      },
     ]);
     const [zh, en] = records(deck);
     expect(zh.batch).toBeTruthy();
     expect([zh.batch, zh.sync, en.sync]).toEqual([en.batch, [], []]);
-    deck.swap("text", 'top:290px;width:100%" data-for="internal"', 'top:300px;width:100%" data-for="internal"');
+    deck.swap(
+      "text",
+      'top:290px;width:100%" data-for="internal"',
+      'top:300px;width:100%" data-for="internal"',
+    );
     const r = await s.post("/api/undo", { id: zh.id });
     expect([r.status, r.body.error]).toEqual([409, TIED]);
     expect(records(deck)).toHaveLength(2);
-    deck.swap("text", 'top:300px;width:100%" data-for="internal"', 'top:290px;width:100%" data-for="internal"');
+    deck.swap(
+      "text",
+      'top:300px;width:100%" data-for="internal"',
+      'top:290px;width:100%" data-for="internal"',
+    );
     await undo(s, en.id);
     expect([deck.page("text"), records(deck)]).toEqual([text, []]);
   });
@@ -441,7 +551,14 @@ describe("Marks", () => {
   test("表格的一行能标", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    await s.save([{ page: "table", lang: ZH, at: await s.at("table", ZH, { tag: "tr", nth: 2 }), for: ["internal"] }]);
+    await s.save([
+      {
+        page: "table",
+        lang: ZH,
+        at: await s.at("table", ZH, { tag: "tr", nth: 2 }),
+        for: ["internal"],
+      },
+    ]);
     expect(deck.page("table")).toContain('<tr data-for="internal"><td>一堆小方块拼的</td>');
     expect(built(deck, "external")).not.toContain("一堆小方块拼的");
   });
@@ -449,24 +566,46 @@ describe("Marks", () => {
   test("给不同人的标记里外都不能套", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["external"] }]);
-    let out = await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "li" }), for: ["internal"] }]);
+    await s.save([
+      { page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["external"] },
+    ]);
+    let out = await s.save([
+      { page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "li" }), for: ["internal"] },
+    ]);
     expect(out.failed[0].error).toContain("外面一层已经只给客户看");
-    out = await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "div", nth: 1 }), for: ["internal"] }]);
+    out = await s.save([
+      {
+        page: "text",
+        lang: ZH,
+        at: await s.at("text", ZH, { tag: "div", nth: 1 }),
+        for: ["internal"],
+      },
+    ]);
     expect(out.failed).toEqual([]);
     deck.swap("text", ' data-for="internal"', "");
-    out = await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "div", nth: 0 }), for: ["internal"] }]);
+    out = await s.save([
+      {
+        page: "text",
+        lang: ZH,
+        at: await s.at("text", ZH, { tag: "div", nth: 0 }),
+        for: ["internal"],
+      },
+    ]);
     expect(out.failed[0].error).toContain("里面已经有只给别的类人看的内容");
   });
 
   test("页里有一块要丢的人，整页不能只给他们", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["external"] }]);
+    await s.save([
+      { page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "ul" }), for: ["external"] },
+    ]);
     const before = deck.page("text");
     const list = want(deck);
     entry(list, "text").for = ["internal"];
-    expect(await refused(s, deck, list)).toContain("text 这一页里面已经有只给别的类人看的内容，整页不能再只给自己人");
+    expect(await refused(s, deck, list)).toContain(
+      "text 这一页里面已经有只给别的类人看的内容，整页不能再只给自己人",
+    );
     entry(list, "text").for = ["external"];
     await saved(s, deck, list);
     expect(deck.page("text")).toBe("<!-- for: external -->\n" + before);
@@ -475,19 +614,36 @@ describe("Marks", () => {
   test("重打一段里面带标记的字，不写进去", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    deck.swap("text", "像这样，第二行从这里开始。", '像这样<span data-for="external">（对外的说法）</span>，第二行从这里开始。');
-    const out = await s.save([{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "p", nth: 1 }), html: "重新打的一段" }]);
+    deck.swap(
+      "text",
+      "像这样，第二行从这里开始。",
+      '像这样<span data-for="external">（对外的说法）</span>，第二行从这里开始。',
+    );
+    const out = await s.save([
+      {
+        page: "text",
+        lang: ZH,
+        at: await s.at("text", ZH, { tag: "p", nth: 1 }),
+        html: "重新打的一段",
+      },
+    ]);
     expect([out.failed[0].error, out.failed[0].current]).toEqual([OLD_MARKS, null]);
   });
 
   test("讲稿里有标过的段落，不写进去", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    deck.swap("text", "<p>讲者备注写在这里", '<p data-for="external">给客户讲者的话</p>\n    <p>讲者备注写在这里');
+    deck.swap(
+      "text",
+      "<p>讲者备注写在这里",
+      '<p data-for="external">给客户讲者的话</p>\n    <p>讲者备注写在这里',
+    );
     const src = deck.page("text");
     const open = '<aside class="notes">';
     const inner = src.slice(src.indexOf(open) + open.length, src.indexOf("</aside>"));
-    const out = await s.save([{ page: "text", lang: ZH, notes: true, text: plain(inner), html: "<p>全选重打的讲稿</p>" }]);
+    const out = await s.save([
+      { page: "text", lang: ZH, notes: true, text: plain(inner), html: "<p>全选重打的讲稿</p>" },
+    ]);
     expect([out.failed[0].error, deck.page("text")]).toEqual([OLD_MARKS, src]);
   });
 });
@@ -498,15 +654,39 @@ describe("Split", () => {
     const s = await deck.serve();
     const before = deck.page("group");
     const third = await s.at("group", ZH, { tag: "div", text: CARD_3 });
-    deck.write("review/comments.json", JSON.stringify({ v: 2, pages: { group: { marks: [{ id: "m1", lang: ZH, kind: "el", at: third, quote: "" }] } } }));
+    deck.write(
+      "review/comments.json",
+      JSON.stringify({
+        v: 2,
+        pages: { group: { marks: [{ id: "m1", lang: ZH, kind: "el", at: third, quote: "" }] } },
+      }),
+    );
     const out = await s.save([
-      { page: "group", lang: ZH, at: await s.at("group", ZH, { tag: "div", text: CARD_1 }), split: "internal", synced: [EN], tie: "group|split|9" },
-      { page: "group", lang: EN, at: await s.at("group", EN, { tag: "div", text: CARD_1_EN }), split: "internal", synced: [ZH], tie: "group|split|9" },
+      {
+        page: "group",
+        lang: ZH,
+        at: await s.at("group", ZH, { tag: "div", text: CARD_1 }),
+        split: "internal",
+        synced: [EN],
+        tie: "group|split|9",
+      },
+      {
+        page: "group",
+        lang: EN,
+        at: await s.at("group", EN, { tag: "div", text: CARD_1_EN }),
+        split: "internal",
+        synced: [ZH],
+        tie: "group|split|9",
+      },
     ]);
     expect(out.failed).toEqual([]);
     const text = deck.page("group");
     const count = (piece: string) => text.split(piece).length - 1;
-    expect(count('class="card" data-ppt="group" style="position:absolute;left:0;top:0;width:564px;height:360px" data-for="internal"')).toBe(2);
+    expect(
+      count(
+        'class="card" data-ppt="group" style="position:absolute;left:0;top:0;width:564px;height:360px" data-for="internal"',
+      ),
+    ).toBe(2);
     expect(count('data-for="external"')).toBe(2);
     const [mark] = deck.json("review/comments.json").pages.group.marks;
     const section = await s.section("group", ZH);
@@ -520,12 +700,37 @@ describe("Split", () => {
   test("样子写在 id 上，或者不是正好两类人，不让分", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    deck.swap("group", 'class="card" data-ppt="group" style="position:absolute;left:0;top:0;', 'id="first" class="card" data-ppt="group" style="position:absolute;left:0;top:0;');
+    deck.swap(
+      "group",
+      'class="card" data-ppt="group" style="position:absolute;left:0;top:0;',
+      'id="first" class="card" data-ppt="group" style="position:absolute;left:0;top:0;',
+    );
     deck.write("theme.css", deck.read("theme.css") + "\n#first{color:red}\n");
-    let out = await s.save([{ page: "group", lang: ZH, at: await s.at("group", ZH, { tag: "div", text: CARD_1 }), split: "internal" }]);
-    expect(out.failed[0].error).toBe("这一块的样子写在 #first 上，分开会丢样子，写一条批注让 AI 分");
-    deck.setConfig({ versions: { ...DEFAULT_VERSIONS, partner: { name: "合作方", audience: "partner", notes: false } } });
-    out = await s.save([{ page: "group", lang: ZH, at: await s.at("group", ZH, { tag: "div", text: CARD_2 }), split: "internal" }]);
+    let out = await s.save([
+      {
+        page: "group",
+        lang: ZH,
+        at: await s.at("group", ZH, { tag: "div", text: CARD_1 }),
+        split: "internal",
+      },
+    ]);
+    expect(out.failed[0].error).toBe(
+      "这一块的样子写在 #first 上，分开会丢样子，写一条批注让 AI 分",
+    );
+    deck.setConfig({
+      versions: {
+        ...DEFAULT_VERSIONS,
+        partner: { name: "合作方", audience: "partner", notes: false },
+      },
+    });
+    out = await s.save([
+      {
+        page: "group",
+        lang: ZH,
+        at: await s.at("group", ZH, { tag: "div", text: CARD_2 }),
+        split: "internal",
+      },
+    ]);
     expect(out.failed[0].error).toContain("正好两类人");
   });
 });
@@ -534,12 +739,18 @@ describe("ServedPages", () => {
   test("连着两次带页面操作的保存都落下，改动记录能一条条撤回", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    let r = await s.post("/api/save", { edits: [], pages: { base: files(deck), was: want(deck), want: move(want(deck), 1, 0) } });
+    let r = await s.post("/api/save", {
+      edits: [],
+      pages: { base: files(deck), was: want(deck), want: move(want(deck), 1, 0) },
+    });
     expect([r.status, r.body.pagesError]).toEqual([200, ""]);
     expect(r.body.files[0]).toBe("01-text.html");
     const list = want(deck);
     list.splice(1, 0, fresh("page", { blank: true }));
-    r = await s.post("/api/save", { edits: [], pages: { base: r.body.files, was: want(deck), want: list } });
+    r = await s.post("/api/save", {
+      edits: [],
+      pages: { base: r.body.files, was: want(deck), want: list },
+    });
     expect([r.status, r.body.pagesError, r.body.files[1]]).toEqual([200, "", "02-page.html"]);
     expect(r.body.pages).toHaveProperty("page");
     const changes: any[] = (await s.get("/api/changes")).body.changes;
@@ -559,9 +770,17 @@ describe("ServedPages", () => {
     const base = files(deck);
     const was = want(deck);
     deck.write("pages/09-extra.html", deck.read("pages/02-text.html"));
-    const list = move(want(deck).filter(w => w.name !== "extra"), 1, 0);
+    const list = move(
+      want(deck).filter(w => w.name !== "extra"),
+      1,
+      0,
+    );
     const at = await s.at("text", ZH, { text: OLD_LINE });
-    const r = await s.post("/api/save", { by: "小王", edits: [{ page: "text", lang: ZH, at, html: "别的页照常存" }], pages: { base, was, want: list } });
+    const r = await s.post("/api/save", {
+      by: "小王",
+      edits: [{ page: "text", lang: ZH, at, html: "别的页照常存" }],
+      pages: { base, was, want: list },
+    });
     expect(r.status).toBe(200);
     expect(r.body.pagesError).toContain("多了 extra");
     expect(r.body.saved).toEqual([0]);
@@ -572,7 +791,14 @@ describe("ServedPages", () => {
   test("删掉的页列出来，能从存档里退回", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    const r = await s.post("/api/save", { edits: [], pages: { base: files(deck), was: want(deck), want: want(deck).filter(w => w.name !== "table") } });
+    const r = await s.post("/api/save", {
+      edits: [],
+      pages: {
+        base: files(deck),
+        was: want(deck),
+        want: want(deck).filter(w => w.name !== "table"),
+      },
+    });
     expect(r.status).toBe(200);
     const held = await keptAt(s, "before-page-ops");
     expect(await deletedIn(s, held)).toContain("table");

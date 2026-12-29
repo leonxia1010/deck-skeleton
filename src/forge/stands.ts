@@ -10,14 +10,28 @@ import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { isPage, isText, swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
 import { chartIn, faultTags, whyUndrawn, whyWrong } from "./chart-edit.ts";
-import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
+import {
+  CONFIG_FILE,
+  type Deck,
+  DECK_FILE,
+  isRaw,
+  type Json,
+  loadDeck,
+  pageFiles,
+  type Raw,
+} from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { renderDeckHtml } from "./web/render.ts";
 import { folded, onDisk, type Shelf, swappedOn } from "./webfile.ts";
 
-export type State = { root: string; raws: ReadonlyMap<string, Raw>; pages: readonly string[]; shelf: Shelf };
+export type State = {
+  root: string;
+  raws: ReadonlyMap<string, Raw>;
+  pages: readonly string[];
+  shelf: Shelf;
+};
 type Flaw = ["empty" | "unseen" | "missing" | "broken" | "chart", ...string[]];
 type Look = { flaws: Set<string>; deck: Deck | null; why: string; faults: Fault[] };
 
@@ -31,82 +45,149 @@ function rawOf(text: string): Raw | null {
   }
 }
 
-const rawsIn = (texts: Iterable<readonly [string, string]>) => new Map([...texts].flatMap(([file, text]) => {
-  const raw = rawOf(text);
-  return raw ? [[file, raw] as const] : [];
-}));
+const rawsIn = (texts: Iterable<readonly [string, string]>) =>
+  new Map(
+    [...texts].flatMap(([file, text]) => {
+      const raw = rawOf(text);
+      return raw ? [[file, raw] as const] : [];
+    }),
+  );
 
 export function stateOf(root: string, texts: Readonly<Record<string, string>>): State {
-  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
+  return {
+    root,
+    raws: rawsIn(Object.entries(texts)),
+    pages: Object.keys(texts).filter(isPage),
+    shelf: onDisk(root),
+  };
 }
 
 export function stateNow(root: string): State {
-  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map(f => `pages/${f}`)].filter(f => existsSync(resolve(root, f)));
-  return stateOf(root, Object.fromEntries(files.map(f => [f, readFileSync(resolve(root, f), "utf8")])));
+  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map(f => `pages/${f}`)].filter(f =>
+    existsSync(resolve(root, f)),
+  );
+  return stateOf(
+    root,
+    Object.fromEntries(files.map(f => [f, readFileSync(resolve(root, f), "utf8")])),
+  );
 }
 
 export function swapped(state: State, files: Files): State {
-  const made = swappedIn(state.root, files), gone = files.filter(f => f.new === null);
-  const texts = [...made].flatMap(([path, { bytes }]) => (isText(path) ? [[path, Buffer.from(bytes).toString()] as const] : []));
-  const swaps = new Map([...gone.map(f => [folded(f.path), null] as const), ...[...made].map(([path, file]) => [folded(path), file] as const)]);
+  const made = swappedIn(state.root, files),
+    gone = files.filter(f => f.new === null);
+  const texts = [...made].flatMap(([path, { bytes }]) =>
+    isText(path) ? [[path, Buffer.from(bytes).toString()] as const] : [],
+  );
+  const swaps = new Map([
+    ...gone.map(f => [folded(f.path), null] as const),
+    ...[...made].map(([path, file]) => [folded(path), file] as const),
+  ]);
   const raws = new Map(state.raws);
   for (const { path } of files) raws.delete(path);
   const pages = new Set(state.pages);
   for (const { path } of gone) pages.delete(path);
   for (const [path] of texts) if (isPage(path)) pages.add(path);
-  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), shelf: swappedOn(state.shelf, swaps) };
+  return {
+    ...state,
+    raws: new Map([...raws, ...rawsIn(texts)]),
+    pages: [...pages].sort(byCodePoint),
+    shelf: swappedOn(state.shelf, swaps),
+  };
 }
 
 function load(state: State): Pick<Look, "deck" | "why"> {
-  const lost = [DECK_FILE, CONFIG_FILE].find(f => !state.shelf.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find(f => !state.raws.has(f));
-  if (lost ?? bad) return { deck: null, why: lost ? `${lost} 没了` : `${bad} 写坏了，不是合法的 JSON` };
+  const lost = [DECK_FILE, CONFIG_FILE].find(f => !state.shelf.has(f)),
+    bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find(f => !state.raws.has(f));
+  if (lost ?? bad)
+    return { deck: null, why: lost ? `${lost} 没了` : `${bad} 写坏了，不是合法的 JSON` };
   try {
-    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map(f => basename(f))), why: "" };
+    return {
+      deck: loadDeck(
+        state.root,
+        false,
+        new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])),
+        state.pages.map(f => basename(f)),
+      ),
+      why: "",
+    };
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
     return { deck: null, why: e.message };
   }
 }
 
-const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] => faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));
+const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] =>
+  faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));
 
-export const chartProblems = (deck: Deck, langs: readonly string[] = deck.langs): string[] => chartBlocks(deck).flatMap(({ lang, where, block }) => (langs.includes(lang) ? whyUndrawn(chartIn(block)).map(why => `${where}：${why}`) : []));
+export const chartProblems = (deck: Deck, langs: readonly string[] = deck.langs): string[] =>
+  chartBlocks(deck).flatMap(({ lang, where, block }) =>
+    langs.includes(lang) ? whyUndrawn(chartIn(block)).map(why => `${where}：${why}`) : [],
+  );
 
 function chartsHeld(node: Json | undefined): string[] {
   if (Array.isArray(node)) return node.flatMap(chartsHeld);
-  return isRaw(node) ? [...faultTags(chartIn(node)).map(tag => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
+  return isRaw(node)
+    ? [
+        ...faultTags(chartIn(node)).map(tag => JSON.stringify([String(node.id), tag])),
+        ...Object.values(node).flatMap(chartsHeld),
+      ]
+    : [];
 }
 
-const shownIn = (deck: Deck) => deck.pages.map((p): [boolean, readonly string[] | null] => [p.hidden, p.for]);
+const shownIn = (deck: Deck) =>
+  deck.pages.map((p): [boolean, readonly string[] | null] => [p.hidden, p.for]);
 
 function emptyIn(config: Config, deck: Deck): string[] {
-  return [...config.versions].flatMap(([id, v]) => (shownIn(deck).some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))) ? [] : [id]));
+  return [...config.versions].flatMap(([id, v]) =>
+    shownIn(deck).some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience)))
+      ? []
+      : [id],
+  );
 }
 
 function look(state: State): Look {
-  const { deck, why } = load(state), found: Flaw[] = [], faults = deck ? faultsIn(state.shelf, deck) : [];
-  for (const file of [DECK_FILE, ...state.pages]) for (const path of filesUsed(state.shelf, state.raws.get(file))) if (!state.shelf.has(path)) found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
+  const { deck, why } = load(state),
+    found: Flaw[] = [],
+    faults = deck ? faultsIn(state.shelf, deck) : [];
+  for (const file of [DECK_FILE, ...state.pages])
+    for (const path of filesUsed(state.shelf, state.raws.get(file)))
+      if (!state.shelf.has(path))
+        found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
   if (deck) {
-    for (const { file } of deck.config.fonts) if (!state.shelf.has(file)) found.push(["missing", "", file]);
+    for (const { file } of deck.config.fonts)
+      if (!state.shelf.has(file)) found.push(["missing", "", file]);
     for (const { page } of faults) found.push(["broken", page]);
     for (const id of emptyIn(deck.config, deck)) found.push(["empty", id]);
     const audiences = [...deck.config.versions.values()].map(v => v.audience);
-    for (const page of deck.pages) for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences)) found.push(["unseen", page.name, lang, id]);
+    for (const page of deck.pages)
+      for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences))
+        found.push(["unseen", page.name, lang, id]);
   }
-  const charts = deck ? chartBlocks(deck).flatMap(({ page, lang, block }) => chartFlaws(page, lang, String(block.id), chartIn(block))) : [];
+  const charts = deck
+    ? chartBlocks(deck).flatMap(({ page, lang, block }) =>
+        chartFlaws(page, lang, String(block.id), chartIn(block)),
+      )
+    : [];
   return { flaws: new Set([...found.map(f => JSON.stringify(f)), ...charts]), deck, why, faults };
 }
 
 export const flawsOf = (state: State): Set<string> => look(state).flaws;
 
-export function flawsTurned(before: ReadonlySet<string>, after: ReadonlySet<string>): { flaws?: string[] } {
+export function flawsTurned(
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): { flaws?: string[] } {
   const flaws = [...before.symmetricDifference(after)];
   return flaws.length ? { flaws } : {};
 }
 
 export function cantDraw(deck: Deck): string | null {
   try {
-    for (const lang of deck.langs) renderDeckHtml(validateDocument(flatten(deck, lang, null).doc as JsonObject), { baseDir: deck.root, assetUrl: path => path });
+    for (const lang of deck.langs)
+      renderDeckHtml(validateDocument(flatten(deck, lang, null).doc as JsonObject), {
+        baseDir: deck.root,
+        assetUrl: path => path,
+      });
     return null;
   } catch (e) {
     if (!(e instanceof DeckError || e instanceof ForgeError)) throw e;
@@ -114,20 +195,54 @@ export function cantDraw(deck: Deck): string | null {
   }
 }
 
-export function mustStand(now: State, next: State, known: readonly string[], verb: string, held: Json = []): void {
-  const [was, is] = [look(now), look(next)], charts = new Set(chartsHeld(held));
-  const fresh = [...is.flaws].filter(f => !was.flaws.has(f) && !known.includes(f)).map(f => JSON.parse(f) as Flaw).filter(([kind, , , id, tag]) => kind !== "chart" || !charts.has(JSON.stringify([id, tag])));
-  const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE), torn = is.deck ? cantDraw(is.deck) : is.why;
-  if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null))) throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${torn}`);
-  if (is.deck && fresh.some(([kind]) => kind === "empty")) checkLeft(is.deck.config, shownIn(is.deck) as [boolean, readonly string[] | null][]);
-  if (fresh.some(([kind]) => kind === "unseen")) throw new Conflict(`${verb}以后有的内容哪个版本都看不到，没${verb}。先把里面或外面标的那一处改掉`);
+export function mustStand(
+  now: State,
+  next: State,
+  known: readonly string[],
+  verb: string,
+  held: Json = [],
+): void {
+  const [was, is] = [look(now), look(next)],
+    charts = new Set(chartsHeld(held));
+  const fresh = [...is.flaws]
+    .filter(f => !was.flaws.has(f) && !known.includes(f))
+    .map(f => JSON.parse(f) as Flaw)
+    .filter(([kind, , , id, tag]) => kind !== "chart" || !charts.has(JSON.stringify([id, tag])));
+  const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE),
+    torn = is.deck ? cantDraw(is.deck) : is.why;
+  if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null)))
+    throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${torn}`);
+  if (is.deck && fresh.some(([kind]) => kind === "empty"))
+    checkLeft(is.deck.config, shownIn(is.deck) as [boolean, readonly string[] | null][]);
+  if (fresh.some(([kind]) => kind === "unseen"))
+    throw new Conflict(
+      `${verb}以后有的内容哪个版本都看不到，没${verb}。先把里面或外面标的那一处改掉`,
+    );
   const [, page, path] = fresh.find(([kind]) => kind === "missing") ?? [];
-  if (path !== undefined) throw new Conflict(`${verb}以后${page ? ` ${page} 这一页里` : "整份稿子"}用的 ${path} 就没了，没${verb}。先把用它的地方换掉，或者把这个文件放回来`);
-  const broken = is.faults.find(f => fresh.some(([kind, name]) => kind === "broken" && name === f.page));
-  if (broken) throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${broken.where}：${broken.why}`);
+  if (path !== undefined)
+    throw new Conflict(
+      `${verb}以后${page ? ` ${page} 这一页里` : "整份稿子"}用的 ${path} 就没了，没${verb}。先把用它的地方换掉，或者把这个文件放回来`,
+    );
+  const broken = is.faults.find(f =>
+    fresh.some(([kind, name]) => kind === "broken" && name === f.page),
+  );
+  if (broken)
+    throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${broken.where}：${broken.why}`);
   const [, on, lang, id] = fresh.find(([kind]) => kind === "chart") ?? [];
   if (id === undefined) return;
-  const at = JSON.stringify([on, lang, id]), wrong = new Set(fresh.flatMap(([kind, page, l, block, tag]) => (kind === "chart" && JSON.stringify([page, l, block]) === at ? [tag] : [])));
-  const chart = chartIn(chartBlocks(is.deck!).find(({ page, lang: l, block }) => JSON.stringify([page, l, String(block.id)]) === at)!.block), old = new Set(faultTags(chart).filter(tag => !wrong.has(tag)));
-  throw new Conflict(`${verb}以后${on ? ` ${on} 这一页` : "母版里"}的图表画不对，没${verb}：${whyWrong(chart, old)}`);
+  const at = JSON.stringify([on, lang, id]),
+    wrong = new Set(
+      fresh.flatMap(([kind, page, l, block, tag]) =>
+        kind === "chart" && JSON.stringify([page, l, block]) === at ? [tag] : [],
+      ),
+    );
+  const chart = chartIn(
+      chartBlocks(is.deck!).find(
+        ({ page, lang: l, block }) => JSON.stringify([page, l, String(block.id)]) === at,
+      )!.block,
+    ),
+    old = new Set(faultTags(chart).filter(tag => !wrong.has(tag)));
+  throw new Conflict(
+    `${verb}以后${on ? ` ${on} 这一页` : "母版里"}的图表画不对，没${verb}：${whyWrong(chart, old)}`,
+  );
 }

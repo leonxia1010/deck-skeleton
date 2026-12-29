@@ -10,7 +10,9 @@ export const GUIDE_COLOR = "A4A3A4";
 export const GUIDE_UNITS_PER_PT = 8;
 
 export function writeGuides(presentation: Presentation, guides: readonly Guide[]): void {
-  const positions = guides.map(guide => [guide.orient === "h", roundInt(guide.pos * GUIDE_UNITS_PER_PT)] as const);
+  const positions = guides.map(
+    guide => [guide.orient === "h", roundInt(guide.pos * GUIDE_UNITS_PER_PT)] as const,
+  );
   const guideList = presentationGuideList(presentation.root);
   elements(guideList).forEach(remove);
   positions.forEach(([horizontal, pos], index) => {
@@ -37,14 +39,20 @@ function viewProperties({ pkg, part }: Presentation): Element {
   const found = pkg.related(part, REL.viewProps)[0];
   if (found) return pkg.xml(found).documentElement!;
   const created: PartName = "/ppt/viewProps.xml";
-  pkg.add(created, CONTENT_TYPE.viewProps, `<p:viewPr xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"/>`);
+  pkg.add(
+    created,
+    CONTENT_TYPE.viewProps,
+    `<p:viewPr xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"/>`,
+  );
   pkg.relate(part, REL.viewProps, created);
   return pkg.xml(created).documentElement!;
 }
 
 function presentationGuideList(root: Element): Element {
   const extensions = find(root, "p:extLst") ?? sub(root, "p:extLst");
-  const existing = findAll(extensions, "p:ext").find(extension => extension.getAttribute("uri") === GUIDES_EXT_URI);
+  const existing = findAll(extensions, "p:ext").find(
+    extension => extension.getAttribute("uri") === GUIDES_EXT_URI,
+  );
   if (existing) return find(existing, "p15:sldGuideLst")!;
   return sub(sub(extensions, "p:ext", { uri: GUIDES_EXT_URI }), "p15:sldGuideLst");
 }

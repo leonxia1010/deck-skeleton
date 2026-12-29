@@ -13286,7 +13286,16 @@ function plainMessage(e) {
 // src/deck/fonts.ts
 var import_subset_font = __toESM(require_subset_font(), 1);
 import { createHash, randomUUID } from "crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync as readdirSync2, readFileSync, renameSync, statSync as statSync2, unlinkSync, writeFileSync } from "fs";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync as readdirSync2,
+  readFileSync,
+  renameSync,
+  statSync as statSync2,
+  unlinkSync,
+  writeFileSync
+} from "fs";
 import { tmpdir as tmpdir2 } from "os";
 import { isAbsolute, join as join2 } from "path";
 import { parentPort, Worker } from "worker_threads";
@@ -13682,7 +13691,15 @@ function asText(value) {
     return dump(value);
   return str(value ?? null);
 }
-var SHORT = { '"': "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
+var SHORT = {
+  '"': "\\\"",
+  "\\": "\\\\",
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+  "\b": "\\b",
+  "\f": "\\f"
+};
 function quote(text, ascii) {
   const escaped = text.replace(ascii ? /["\\]|[^ -~]/g : /["\\\x00-\x1f]/g, (c) => SHORT[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
   return `"${escaped}"`;
@@ -13720,7 +13737,11 @@ ${" ".repeat(how.indent * depth)}${close}`;
 // src/deck/fonts.ts
 var KEEP = 40;
 var ALL_NAME_IDS = Array.from({ length: 65536 }, (_, k) => k);
-var ALWAYS = [...range(32, 127), ...range(160, 256), ...[..."\u2018\u2019\u201C\u201D\u2013\u2026\xD7\u2192\u2190"].map((c) => c.codePointAt(0))];
+var ALWAYS = [
+  ...range(32, 127),
+  ...range(160, 256),
+  ...[..."\u2018\u2019\u201C\u201D\u2013\u2026\xD7\u2192\u2190"].map((c) => c.codePointAt(0))
+];
 function range(from, to) {
   return Array.from({ length: to - from }, (_, k) => from + k);
 }
@@ -13748,7 +13769,10 @@ function subsetInHelper(entry) {
   helperEntry = entry;
 }
 async function subsetHere(path, text) {
-  return new Uint8Array(await import_subset_font.default(readFileSync(path), text, { targetFormat: "woff2", preserveNameIds: ALL_NAME_IDS }));
+  return new Uint8Array(await import_subset_font.default(readFileSync(path), text, {
+    targetFormat: "woff2",
+    preserveNameIds: ALL_NAME_IDS
+  }));
 }
 function inHelper(entry, path, text) {
   if (!helper) {
@@ -13779,9 +13803,15 @@ function inHelper(entry, path, text) {
 function answerSubsets() {
   parentPort.on("message", async (data) => {
     try {
-      parentPort.postMessage({ id: data.id, woff2: await subsetHere(data.path, data.text) });
+      parentPort.postMessage({
+        id: data.id,
+        woff2: await subsetHere(data.path, data.text)
+      });
     } catch (e) {
-      parentPort.postMessage({ id: data.id, error: e instanceof Error ? e.message : String(e) });
+      parentPort.postMessage({
+        id: data.id,
+        error: e instanceof Error ? e.message : String(e)
+      });
     }
   });
 }
@@ -13827,7 +13857,15 @@ import { existsSync as existsSync24, readFileSync as readFileSync30, renameSync 
 import { basename as basename12, join as join23, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync as readdirSync3, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync as writeFileSync2 } from "fs";
+import {
+  existsSync as existsSync3,
+  mkdirSync as mkdirSync2,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync2,
+  realpathSync as realpathSync2,
+  rmSync,
+  writeFileSync as writeFileSync2
+} from "fs";
 
 // src/deck/chars.ts
 var S = `[${SPACE}]`;
@@ -13876,7 +13914,11 @@ class ArchiveError extends DeckError {
 }
 function gitBytes(root, args, how = {}) {
   const env = { ...process.env, ...COMMITTER, ...how.index ? { GIT_INDEX_FILE: how.index } : {} };
-  const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], { env, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
+    env,
+    stdout: "pipe",
+    stderr: "pipe"
+  });
   if (r.exitCode === 0)
     return r.stdout;
   if (how.tolerate?.includes(r.exitCode))
@@ -13925,7 +13967,14 @@ function onTheLine(root, sha) {
 }
 
 // src/deck/build.ts
-import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync4, renameSync as renameSync2, statSync as statSync3, writeFileSync as writeFileSync3 } from "fs";
+import {
+  existsSync as existsSync5,
+  readdirSync as readdirSync4,
+  readFileSync as readFileSync4,
+  renameSync as renameSync2,
+  statSync as statSync3,
+  writeFileSync as writeFileSync3
+} from "fs";
 import { basename as basename4, join as join4 } from "path";
 // src/deck/entities.json
 var entities_default = {
@@ -16238,7 +16287,16 @@ function escape2(text) {
 // src/deck/config.ts
 import { existsSync as existsSync4, readFileSync as readFileSync3 } from "fs";
 import { basename as basename3, join as join3 } from "path";
-var GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
+var GRID_KEYS = [
+  "bleed-x",
+  "title-top",
+  "title-bottom",
+  "title2-bottom",
+  "body-top",
+  "body-bottom",
+  "foot-top",
+  "foot-bottom"
+];
 var NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var DEFAULT_VERSIONS = {
   internal: { name: { zh: "\u5BF9\u5185", en: "Internal" }, audience: "internal", notes: "internal" },
@@ -16319,7 +16377,12 @@ function fontsIn(v) {
     const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
     if (!file || !family)
       bad(`\u7684 ${where} \u8981\u5199 file\uFF08\u5B57\u4F53\u6587\u4EF6\uFF09\u548C family\uFF08\u5B57\u4F53\u540D\uFF09`);
-    return { file, family, weight: asText("weight" in f ? f.weight : "400"), style: asText("style" in f ? f.style : "normal") };
+    return {
+      file,
+      family,
+      weight: asText("weight" in f ? f.weight : "400"),
+      style: asText("style" in f ? f.style : "normal")
+    };
   });
 }
 function gridIn(v) {
@@ -16343,7 +16406,12 @@ function masterIn(v) {
       bad(`\u7684 master.${name} \u7F3A ${missing.join("\u3001")}\uFF1A\u6BCD\u7248\u5143\u7D20\u7684\u4F4D\u7F6E\u8981\u5199 x\u3001y\u3001w\uFF08\u50CF\u7D20\uFF09\uFF0Ch \u53EF\u4EE5\u4E0D\u5199`);
     if ("h" in b && !isNum(b.h))
       bad(`\u7684 master.${name}.h \u8981\u5199\u6570\u5B57\uFF08\u50CF\u7D20\uFF09`);
-    out.set(name, { x: b.x, y: b.y, w: b.w, h: "h" in b ? b.h : null });
+    out.set(name, {
+      x: b.x,
+      y: b.y,
+      w: b.w,
+      h: "h" in b ? b.h : null
+    });
   }
   return out;
 }
@@ -16359,7 +16427,11 @@ function versionsIn(v) {
     if (!(notes === false || typeof notes === "string" && NAME.test(notes)))
       bad(`\u7684 versions.${vid}.notes \u5199 false\uFF08\u4E0D\u5E26\u8BB2\u7A3F\uFF09\uFF0C\u6216\u5199\u8BB2\u7A3F\u6309\u8C01\u7B5B\uFF0C\u5982 "internal"`);
     const name = truthy(one.name) ? one.name : vid;
-    out.set(vid, { name: isObj(name) ? name : { zh: name, en: name }, audience: aud, notes });
+    out.set(vid, {
+      name: isObj(name) ? name : { zh: name, en: name },
+      audience: aud,
+      notes
+    });
   }
   return out;
 }
@@ -16373,7 +16445,12 @@ function pptxIn(v) {
     const g = group(px.guides, "pptx.guides");
     guides = { x: numbers(g.x, "pptx.guides.x"), y: numbers(g.y, "pptx.guides.y") };
   }
-  return { template: text(px.template, "pptx.template"), layout: text(px.layout, "pptx.layout") || null, layouts: new Map(Object.entries(layouts)), guides };
+  return {
+    template: text(px.template, "pptx.template"),
+    layout: text(px.layout, "pptx.layout") || null,
+    layouts: new Map(Object.entries(layouts)),
+    guides
+  };
 }
 function readConfig(root, raw = readRaw(root)) {
   const langs = langsIn(raw.langs);
@@ -18510,7 +18587,13 @@ var CONTENT_TYPE = {
   styles: "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
   sharedStrings: "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 };
-var IMAGE = { bmp: "image/bmp", gif: "image/gif", jpeg: "image/jpeg", png: "image/png", tiff: "image/tiff" };
+var IMAGE = {
+  bmp: "image/bmp",
+  gif: "image/gif",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  tiff: "image/tiff"
+};
 var ALREADY_COMPRESSED = new Set([IMAGE.gif, IMAGE.jpeg, IMAGE.png]);
 var PRINTER_SETTINGS = ["presentationml", "spreadsheetml", "wordprocessingml"].map((kind) => `application/vnd.openxmlformats-officedocument.${kind}.printerSettings`);
 var DEFAULT_TYPES = new Map([
@@ -18559,7 +18642,15 @@ function children(parent2, ns, localName) {
   return found;
 }
 function escapeXml(text) {
-  return text.replace(/[<>&"\t\n\r]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" })[ch]);
+  return text.replace(/[<>&"\t\n\r]/g, (ch) => ({
+    "<": "&lt;",
+    ">": "&gt;",
+    "&": "&amp;",
+    '"': "&quot;",
+    "\t": "&#9;",
+    "\n": "&#10;",
+    "\r": "&#13;"
+  })[ch]);
 }
 function extension(name) {
   return posix2.extname(name).slice(1).toLowerCase();
@@ -18759,7 +18850,10 @@ class Package {
   }
   save(order = byId) {
     this.prune();
-    const defaults = new Map([["rels", CONTENT_TYPE.rels], ["xml", CONTENT_TYPE.xml]]);
+    const defaults = new Map([
+      ["rels", CONTENT_TYPE.rels],
+      ["xml", CONTENT_TYPE.xml]
+    ]);
     const overrides = new Map;
     for (const [name, part] of this.parts) {
       const ext = extension(name);
@@ -18795,7 +18889,14 @@ class Package {
 
 // src/pptx/oxml.ts
 var EMU_PER_PT = 12700;
-var FILL_TAGS = ["a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill"];
+var FILL_TAGS = [
+  "a:noFill",
+  "a:solidFill",
+  "a:gradFill",
+  "a:blipFill",
+  "a:pattFill",
+  "a:grpFill"
+];
 var NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 var SURROGATE = /^[\ud800-\udfff]$/;
 function emu(points) {
@@ -18937,11 +19038,36 @@ function removeChildren(parent2, tags) {
 }
 
 // src/pptx/theme.ts
-var SCHEME_COLORS = ["tx1", "bg1", "tx2", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+var SCHEME_COLORS = [
+  "tx1",
+  "bg1",
+  "tx2",
+  "bg2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink"
+];
 var THEME_FONTS = ["major", "minor"];
 var FACES = ["latin", "ea"];
-var STANDARD_SLOT = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
-var COLOR_CHOICES = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
+var STANDARD_SLOT = {
+  tx1: "dk1",
+  bg1: "lt1",
+  tx2: "dk2",
+  bg2: "lt2"
+};
+var COLOR_CHOICES = [
+  "a:scrgbClr",
+  "a:srgbClr",
+  "a:hslClr",
+  "a:sysClr",
+  "a:schemeClr",
+  "a:prstClr"
+];
 var FONT_TAG = { major: "a:majorFont", minor: "a:minorFont" };
 var FACE_TAG = { latin: "a:latin", ea: "a:ea" };
 
@@ -18955,10 +19081,17 @@ function swapIn(root, usual) {
   if (!slots || !changed.length)
     return null;
   const shown = changed.map((name) => [name, SCHEME_COLORS.find((other) => slotOf(usual, other) === slotOf(slots, name))]);
-  return { slots, map: Object.fromEntries(shown.filter(([, other]) => other)), lost: shown.flatMap(([name, other]) => other ? [] : [name]) };
+  return {
+    slots,
+    map: Object.fromEntries(shown.filter(([, other]) => other)),
+    lost: shown.flatMap(([name, other]) => other ? [] : [name])
+  };
 }
 function seenThrough(colors, map) {
-  return map ? { ...colors, ...Object.fromEntries(Object.entries(map).map(([name, other]) => [name, colors[other]])) } : colors;
+  return map ? {
+    ...colors,
+    ...Object.fromEntries(Object.entries(map).map(([name, other]) => [name, colors[other]]))
+  } : colors;
 }
 function masters(pkg, main) {
   const list = find(pkg.xml(main).documentElement, "p:sldMasterIdLst");
@@ -19087,7 +19220,14 @@ var PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "
 var FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
 var NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
 var SECTION = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
-var SUFFIXES = { ".svgz": ".svg.gz", ".tgz": ".tar.gz", ".taz": ".tar.gz", ".tz": ".tar.gz", ".tbz2": ".tar.bz2", ".txz": ".tar.xz" };
+var SUFFIXES = {
+  ".svgz": ".svg.gz",
+  ".tgz": ".tar.gz",
+  ".taz": ".tar.gz",
+  ".tz": ".tar.gz",
+  ".tbz2": ".tar.bz2",
+  ".txz": ".tar.xz"
+};
 var ENCODINGS = new Set([".gz", ".Z", ".bz2", ".xz", ".br"]);
 var MIME = mime_default;
 var DUP_SCRIPT = `<script>
@@ -19161,7 +19301,19 @@ function audienceCss(versions) {
 
 // src/deck/serve.ts
 import { createHash as createHash2 } from "crypto";
-import { copyFileSync, cpSync, existsSync as existsSync9, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, readdirSync as readdirSync6, readFileSync as readFileSync7, renameSync as renameSync5, rmSync as rmSync3, statSync as statSync5, writeFileSync as writeFileSync6 } from "fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync as existsSync9,
+  mkdirSync as mkdirSync4,
+  mkdtempSync as mkdtempSync2,
+  readdirSync as readdirSync6,
+  readFileSync as readFileSync7,
+  renameSync as renameSync5,
+  rmSync as rmSync3,
+  statSync as statSync5,
+  writeFileSync as writeFileSync6
+} from "fs";
 
 // src/deck/chrome.ts
 import { spawn } from "child_process";
@@ -19380,11 +19532,21 @@ import { existsSync as existsSync8, mkdirSync as mkdirSync3, readFileSync as rea
 import { basename as basename6, dirname as dirname2, join as join7, posix as posix3 } from "path";
 
 // src/deck/pages.ts
-import { existsSync as existsSync7, readdirSync as readdirSync5, readFileSync as readFileSync5, renameSync as renameSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync4 } from "fs";
+import {
+  existsSync as existsSync7,
+  readdirSync as readdirSync5,
+  readFileSync as readFileSync5,
+  renameSync as renameSync3,
+  unlinkSync as unlinkSync2,
+  writeFileSync as writeFileSync4
+} from "fs";
 import { basename as basename5, join as join6 } from "path";
 import { getSystemErrorMessage } from "util";
 var STEPS = ["\u5EFA\u65B0\u9875", "\u6539\u9690\u85CF\u548C\u6574\u9875\u6807\u8BB0", "\u5220\u9875", "\u6539\u6587\u4EF6\u540D\u7684\u6570\u5B57"];
-var AUDIENCE_NAMES = new Map([["internal", "\u81EA\u5DF1\u4EBA"], ["external", "\u5BA2\u6237"]]);
+var AUDIENCE_NAMES = new Map([
+  ["internal", "\u81EA\u5DF1\u4EBA"],
+  ["external", "\u5BA2\u6237"]
+]);
 var NUMBERED = new RegExp(`^${DIGIT2}+([-_])`, "u");
 var LEFT_OVER = /^\.[\s\S]*\.(?:moving|tmp)$/;
 function listed(dir) {
@@ -19510,8 +19672,17 @@ function listChanged(base, now) {
 
 // src/deck/edit.ts
 var LOST = Symbol("lost");
-var KID_NOUN = new Map([["li", "\u6761"], ["p", "\u6BB5"], ["tr", "\u884C"]]);
-var KID_HOME = new Map([["\u6761", "\u5217\u8868"], ["\u6BB5", "\u6BB5\u843D"], ["\u884C", "\u8868\u683C"], ["\u6837", "\u6846\u91CC\u7684\u4E1C\u897F"]]);
+var KID_NOUN = new Map([
+  ["li", "\u6761"],
+  ["p", "\u6BB5"],
+  ["tr", "\u884C"]
+]);
+var KID_HOME = new Map([
+  ["\u6761", "\u5217\u8868"],
+  ["\u6BB5", "\u6BB5\u843D"],
+  ["\u884C", "\u8868\u683C"],
+  ["\u6837", "\u6846\u91CC\u7684\u4E1C\u897F"]
+]);
 var NOTE_BLOCKS = new Set(["p", "ul", "ol", "li"]);
 var LI = new Set(["li"]);
 var NO_BLOCKS = new Set;
@@ -19525,7 +19696,10 @@ var SECTION2 = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
 var LANG_ATTR = new RegExp(`${STARTS}lang="([^"]+)"`, "u");
 var ATTRIBUTE = new RegExp(`${S}+([^${SPACE}=>/]+)(?:${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+))?`, "dgu");
 var STEM_BAD = new RegExp(`[^${WORD_CHARS}\\u4e00-\\u9fff.\\-]+`, "gu");
-var SIZE = [new RegExp(`^-?${DIGIT2}+(?:\\.${DIGIT2}+)?(?:px|%)$`, "u"), "\u4F4D\u7F6E\u548C\u5927\u5C0F\u8981\u5199\u6210\u50CF\u7D20\u6216\u767E\u5206\u6BD4"];
+var SIZE = [
+  new RegExp(`^-?${DIGIT2}+(?:\\.${DIGIT2}+)?(?:px|%)$`, "u"),
+  "\u4F4D\u7F6E\u548C\u5927\u5C0F\u8981\u5199\u6210\u50CF\u7D20\u6216\u767E\u5206\u6BD4"
+];
 var THEMED = `var\\(--(?<theme>[${WORD_CHARS}-]+)\\)`;
 var RGB = `rgba?\\(${S}*(${DIGIT2}{1,3})${S}*,${S}*(${DIGIT2}{1,3})${S}*,${S}*(${DIGIT2}{1,3})${S}*(?:,${S}*(0|1|0?\\.${DIGIT2}+)${S}*)?\\)`;
 var THEMED_WHOLE = new RegExp(`^${THEMED}$`, "u");
@@ -19537,12 +19711,21 @@ var BOX_RULES = new Map([
   ["width", SIZE],
   ["height", SIZE],
   ["position", [/^absolute$/, "\u5B9A\u4F4D\u53EA\u80FD\u5199 absolute"]],
-  ["background", [
-    new RegExp(`^(?:${THEMED}|#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|${RGB})$`, "u"),
-    "\u586B\u5145\u53EA\u80FD\u662F\u4E00\u4E2A\u989C\u8272\uFF1A\u4E3B\u9898\u8272\u3001# \u5F00\u5934\u7684\u8272\u503C\u3001rgb()\u3001rgba() \u6216 transparent"
-  ]]
+  [
+    "background",
+    [
+      new RegExp(`^(?:${THEMED}|#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|${RGB})$`, "u"),
+      "\u586B\u5145\u53EA\u80FD\u662F\u4E00\u4E2A\u989C\u8272\uFF1A\u4E3B\u9898\u8272\u3001# \u5F00\u5934\u7684\u8272\u503C\u3001rgb()\u3001rgba() \u6216 transparent"
+    ]
+  ]
 ]);
-var BOX_NAMES = new Map([["left", "\u6A2A"], ["top", "\u7AD6"], ["width", "\u5BBD"], ["height", "\u9AD8"], ["background", "\u586B\u5145"]]);
+var BOX_NAMES = new Map([
+  ["left", "\u6A2A"],
+  ["top", "\u7AD6"],
+  ["width", "\u5BBD"],
+  ["height", "\u9AD8"],
+  ["background", "\u586B\u5145"]
+]);
 var IMAGE_TYPES = new Map([
   ["image/png", [".png"]],
   ["image/jpeg", [".jpg", ".jpeg"]],
@@ -19585,8 +19768,16 @@ function write(path, text) {
   renameSync4(tmp, path);
 }
 var REVIEW_FILES = {
-  "changes.json": { empty: () => [], fits: (v) => Array.isArray(v) && v.every(isObj), shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]" },
-  "done.json": { empty: () => [], fits: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"), shape: '\u7F16\u53F7\u7684\u5217\u8868\uFF0C\u5982 ["e1a2b3"]' },
+  "changes.json": {
+    empty: () => [],
+    fits: (v) => Array.isArray(v) && v.every(isObj),
+    shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]"
+  },
+  "done.json": {
+    empty: () => [],
+    fits: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+    shape: '\u7F16\u53F7\u7684\u5217\u8868\uFF0C\u5982 ["e1a2b3"]'
+  },
   "comments.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" },
   "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
 };
@@ -19872,11 +20063,17 @@ var guide = (value, loc) => {
   const unknown = Object.keys(source).find((key) => !GUIDE_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
+  return {
+    orient: field(source, "orient", loc, literal(["v", "h"]), undefined),
+    pos: field(source, "pos", loc, float, undefined)
+  };
 };
 var section = (value, loc) => {
   const source = model(value, loc, "Section");
-  return { name: field(source, "name", loc, text2, undefined), panels: field(source, "panels", loc, int, undefined) };
+  return {
+    name: field(source, "name", loc, text2, undefined),
+    panels: field(source, "panels", loc, int, undefined)
+  };
 };
 var THEME_FIELDS = ["colors", "fonts"];
 var THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
@@ -19907,7 +20104,10 @@ var theme = (value, loc) => {
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const part = (key, names, read) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
-  return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
+  return {
+    colors: part("colors", SCHEME_COLORS, themeRgb),
+    fonts: part("fonts", THEME_FONTS, typefaces)
+  };
 };
 var LAYOUT_REF_FIELDS = ["name", "nth"];
 var layoutRef = (value, loc) => {
@@ -19917,7 +20117,10 @@ var layoutRef = (value, loc) => {
   const unknown = Object.keys(source).find((key) => !LAYOUT_REF_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { name: field(source, "name", loc, text2, undefined), nth: field(source, "nth", loc, int, undefined) };
+  return {
+    name: field(source, "name", loc, text2, undefined),
+    nth: field(source, "nth", loc, int, undefined)
+  };
 };
 var colorMap = (value, loc) => named(object(value, loc), loc, SCHEME_COLORS, literal(SCHEME_COLORS));
 var LAYER_FIELDS = ["from", "color_map", "bg_color", "bg_image", "master", "as_is", "blocks"];
@@ -19927,10 +20130,34 @@ var layer = (value, loc, name = null) => {
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { from: at("from", optional(layoutRef), name), color_map: at("color_map", optional(colorMap), null), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
+  return {
+    from: at("from", optional(layoutRef), name),
+    color_map: at("color_map", optional(colorMap), null),
+    bg_color: at("bg_color", optional(text2), null),
+    bg_image: at("bg_image", optional(text2), null),
+    master: at("master", bool, true),
+    as_is: at("as_is", bool, false),
+    blocks: at("blocks", listOf(object), [])
+  };
 };
-var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`, name)]));
-var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [
+  name,
+  layer(entry, `${loc}/${name}`, name)
+]));
+var PANEL_FIELDS = [
+  "title",
+  "layout",
+  "master",
+  "bg_color",
+  "bg_image",
+  "st",
+  "hidden",
+  "memo",
+  "page_number",
+  "page_start",
+  "transition",
+  "blocks"
+];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
@@ -19950,7 +20177,24 @@ var panel = (value, loc) => {
     extra: extras(source, PANEL_FIELDS)
   };
 };
-var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "master", "layouts", "panels", "sections"];
+var DOCUMENT_FIELDS = [
+  "schema_version",
+  "template",
+  "source_mime",
+  "unit",
+  "width",
+  "height",
+  "st",
+  "margin",
+  "page_start",
+  "lang",
+  "guides",
+  "theme",
+  "master",
+  "layouts",
+  "panels",
+  "sections"
+];
 function parseDocument(raw) {
   const at = (key, read, fallback) => field(raw, key, "", read, fallback);
   try {
@@ -19985,7 +20229,15 @@ function dumpPanel(panel) {
   return { ...fields, ...extra };
 }
 function dumpDocument(document2) {
-  const { panels: _, extra, given: __, theme: ___, master: ____, layouts: _____, ...fields } = document2;
+  const {
+    panels: _,
+    extra,
+    given: __,
+    theme: ___,
+    master: ____,
+    layouts: _____,
+    ...fields
+  } = document2;
   return { ...fields, ...extra };
 }
 
@@ -20023,14 +20275,35 @@ var meet = (a, b) => a === null ? b : b === null ? a : a.filter((x) => b.include
 var readersOf = (v) => Array.isArray(v) && v.length ? v : null;
 var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7684\u7528\u4E0D\u5E26\u8BB2\u7A3F\u7684\u5BF9\u5916\u7248";
 var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
-var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
-var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
+var audiences = (versions) => [
+  ...new Set(versions.map((v) => v.audience))
+];
+var noteAudiences = (versions) => [
+  ...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))
+];
 var CLIENT = "external";
-var heldToo = (a, b) => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
-var everyLayer = (held) => ({ ...held, marked: [...held.marked, ...held.undrawn] });
-var versionList = (versions) => [...versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+var heldToo = (a, b) => ({
+  marked: [...a.marked, ...b.marked],
+  undrawn: [...a.undrawn, ...b.undrawn],
+  parked: a.parked || b.parked,
+  hidden: a.hidden || b.hidden
+});
+var everyLayer = (held) => ({
+  ...held,
+  marked: [...held.marked, ...held.undrawn]
+});
+var versionList = (versions) => [...versions].map(([id, v]) => ({
+  id,
+  name: v.name,
+  audience: v.audience,
+  notes: v.notes
+}));
 function oursInside(versions, { marked, parked, hidden }) {
-  const what = [marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "", parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "", hidden ? "\u9690\u85CF\u7684\u9875" : ""].filter(Boolean);
+  const what = [
+    marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "",
+    parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "",
+    hidden ? "\u9690\u85CF\u7684\u9875" : ""
+  ].filter(Boolean);
   return what.length ? `\u8FD9\u4E00\u4EFD\u5E26\u7740${what.join("\u3001")}\uFF0C\u4E0D\u8981\u53D1\u7ED9${versions.has(CLIENT) ? "\u5BA2\u6237" : "\u522B\u4EBA"}` : null;
 }
 var readerNames = (versions, who) => who.flatMap((a) => {
@@ -20248,7 +20521,10 @@ function emit(text, n, old, next, like, path = []) {
   const names = n.names;
   if (Array.isArray(old) && Array.isArray(next) && text[n.start] === "[") {
     const kept = pairs(old, next), whole = old.length < 2 || kept.every((from) => from < 0) ? like(next) : undefined;
-    return whole ?? joined(text, n, kept.map((from, j) => from < 0 ? { from: -1, fresh: (sep) => fresh(next[j], sep, like) } : { from, text: (reshaped(old[from], next[j]) ? like(next[j]) : undefined) ?? emit(text, n.items[from], old[from], next[j], like, path) }), true);
+    return whole ?? joined(text, n, kept.map((from, j) => from < 0 ? { from: -1, fresh: (sep) => fresh(next[j], sep, like) } : {
+      from,
+      text: (reshaped(old[from], next[j]) ? like(next[j]) : undefined) ?? emit(text, n.items[from], old[from], next[j], like, path)
+    }), true);
   }
   if (isRaw2(old) && isRaw2(next) && names && new Set(names).size === names.length) {
     const keys = keysIn(names, next);
@@ -20259,10 +20535,16 @@ function emit(text, n, old, next, like, path = []) {
     return joined(text, n, keys.map((k, j) => {
       const from = names.includes(k) ? names.indexOf(k) : renamed(j) ? j : -1;
       if (from < 0)
-        return { from: -1, fresh: (sep) => `${named(k)}${colon}${like(next[k]) ?? (roomy && sep.includes(`
-`) ? node(next[k], path.length + 1, k, path.at(-1) ?? "", path.at(-2)) : inline(next[k]))}` };
+        return {
+          from: -1,
+          fresh: (sep) => `${named(k)}${colon}${like(next[k]) ?? (roomy && sep.includes(`
+`) ? node(next[k], path.length + 1, k, path.at(-1) ?? "", path.at(-2)) : inline(next[k]))}`
+        };
       const head = text.slice(n.heads[from], n.items[from].start);
-      return { from, text: (names[from] === k ? head : head.replace(KEY, () => named(k))) + emit(text, n.items[from], old[names[from]], next[k], like, [...path, k]) };
+      return {
+        from,
+        text: (names[from] === k ? head : head.replace(KEY, () => named(k))) + emit(text, n.items[from], old[names[from]], next[k], like, [...path, k])
+      };
     }), roomy);
   }
   return fresh(next, indentAt(text, n.start), like);
@@ -20323,7 +20605,10 @@ var LOOSE = { zh: "\u9ED8\u8BA4\u8282", en: "Default Section" };
 var isLoose = (name) => Object.values(LOOSE).includes(name);
 function sectionsFor(pages, keeps, lang) {
   const left = sectionsOf(pages).map((s) => ({ name: s.name, panels: s.pages.filter(keeps).length })).filter((s) => s.panels > 0);
-  return left.some((s) => s.name !== null) ? left.map((s) => ({ name: s.name ?? LOOSE[lang.startsWith("zh") ? "zh" : "en"], panels: s.panels })) : [];
+  return left.some((s) => s.name !== null) ? left.map((s) => ({
+    name: s.name ?? LOOSE[lang.startsWith("zh") ? "zh" : "en"],
+    panels: s.panels
+  })) : [];
 }
 function startsIn(sections) {
   const full = sections.filter((s) => s.slides.length > 0), named = full[0] && isLoose(full[0].name) && Math.min(...full[0].slides) === 0 ? full.slice(1) : full;
@@ -20464,7 +20749,10 @@ function bodiesOf(root, page) {
   const files = variantFiles(root, page), use = usesNow(root)(page);
   if (!files.length && use === 1)
     return null;
-  return { use, bodies: Object.fromEntries(files.map((f) => [String(variantIn(f).n), readFileSync8(join8(root, f), "utf8")])) };
+  return {
+    use,
+    bodies: Object.fromEntries(files.map((f) => [String(variantIn(f).n), readFileSync8(join8(root, f), "utf8")]))
+  };
 }
 function putBodies(root, page, { use, bodies }) {
   const files = Object.entries(bodies).map(([n, text]) => {
@@ -20557,7 +20845,13 @@ function idMaker(root, staged) {
   return () => {
     texts ??= [
       ...[...staged()].map((raw) => JSON.stringify(raw)),
-      ...[DECK_FILE, "review/changes.json", "review/comments.json", ...pageFiles2(root).map((f) => `pages/${f}`), ...variantFiles(root)].map((f) => join9(root, f)).filter(existsSync11).map((f) => readFileSync9(f, "utf8"))
+      ...[
+        DECK_FILE,
+        "review/changes.json",
+        "review/comments.json",
+        ...pageFiles2(root).map((f) => `pages/${f}`),
+        ...variantFiles(root)
+      ].map((f) => join9(root, f)).filter(existsSync11).map((f) => readFileSync9(f, "utf8"))
     ];
     let id;
     do
@@ -20610,7 +20904,10 @@ function expandTree(node, styles, where, id = null) {
   if (!isRaw3(node))
     return node;
   const own = typeof node.id === "string" ? node.id : id;
-  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === "st" && typeof v === "string" ? expandSt(v, styles, where(own)) : expandTree(v, styles, where, own)]));
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [
+    k,
+    k === "st" && typeof v === "string" ? expandSt(v, styles, where(own)) : expandTree(v, styles, where, own)
+  ]));
 }
 function stylesIn(v) {
   if (v === undefined || v === null)
@@ -20700,7 +20997,11 @@ function fillSides(page) {
     const title = side.title;
     if (title !== undefined && title !== null && typeof title !== "string")
       fail(`${label} \u7684 ${l}.title \u8981\u5199\u6210\u6587\u5B57`);
-    page.sides.set(l, { title: title ?? null, blocks: side.blocks, notes: notesIn(side.notes, `${label} \u7684 ${l}`) });
+    page.sides.set(l, {
+      title: title ?? null,
+      blocks: side.blocks,
+      notes: notesIn(side.notes, `${label} \u7684 ${l}`)
+    });
   }
 }
 var isPageFile = (name) => name.endsWith(".forge") && variantIn(name) === null;
@@ -20715,7 +21016,11 @@ function ownConfig(root) {
 function configOf(root, langs, raw = ownConfig(root)) {
   if (raw.langs !== undefined && JSON.stringify(raw.langs) !== JSON.stringify(langs))
     fail(`deck.json \u548C ${DECK_FILE} \u7684 langs \u4E0D\u4E00\u6837\u3002forge \u7248\u53EA\u770B ${DECK_FILE} \u7684\uFF0C\u5220\u6389 deck.json \u91CC\u7684 langs`);
-  return readConfig(root, { ...raw, langs, versions: truthy(raw.versions) ? raw.versions : VERSIONS });
+  return readConfig(root, {
+    ...raw,
+    langs,
+    versions: truthy(raw.versions) ? raw.versions : VERSIONS
+  });
 }
 function loadDeck(root, importing = false, given = new Map, files = pageFiles2(root)) {
   if (!existsSync11(join9(root, DECK_FILE)))
@@ -20810,7 +21115,14 @@ function layerOf(raw, where, langs, layout) {
     fail(`${where} \u91CC\u4E0D\u80FD\u5199 master`);
   if (layout === null && raw?.color_map !== undefined)
     fail(`${where} \u91CC\u4E0D\u80FD\u5199 color_map\uFF0C\u5B83\u5199\u5728\u7248\u5F0F\u91CC`);
-  return { from: layout === null || raw?.from === undefined ? layout : fromOf(raw.from, where), colorMap: colorMapIn(raw?.color_map, where), bg, bgImage: image, master: flag(raw?.master, true, `${where} \u7684 master`), blocks };
+  return {
+    from: layout === null || raw?.from === undefined ? layout : fromOf(raw.from, where),
+    colorMap: colorMapIn(raw?.color_map, where),
+    bg,
+    bgImage: image,
+    master: flag(raw?.master, true, `${where} \u7684 master`),
+    blocks
+  };
 }
 function colorMapIn(v, where) {
   if (v === undefined || v === null)
@@ -20830,8 +21142,14 @@ function fromOf(v, where) {
   return fail(`${where} \u7684 from \u662F\u5BFC\u5165\u65F6\u8BB0\u4E0B\u7684\u6A21\u677F\u7248\u5F0F\uFF0C\u5199\u6210\u6A21\u677F\u91CC\u7684\u7248\u5F0F\u540D\uFF0C\u5982 "Title Slide"\uFF1B\u540C\u540D\u7684\u7B2C 2 \u4E2A\u5199\u6210 {"name": "Title Slide", "nth": 2}`);
 }
 function apartIds(master, layouts, langs) {
-  const ids = (list) => list.flatMap((b) => [...typeof b.id === "string" ? [b.id] : [], ...Array.isArray(b.group) ? ids(b.group) : []]);
-  const named = [["\u6BCD\u7248", master], ...[...layouts].map(([name, l]) => [`\u7248\u5F0F\u300C${name}\u300D`, l])];
+  const ids = (list) => list.flatMap((b) => [
+    ...typeof b.id === "string" ? [b.id] : [],
+    ...Array.isArray(b.group) ? ids(b.group) : []
+  ]);
+  const named = [
+    ["\u6BCD\u7248", master],
+    ...[...layouts].map(([name, l]) => [`\u7248\u5F0F\u300C${name}\u300D`, l])
+  ];
   for (const lang of langs) {
     const owner = new Map;
     for (const [name, layer] of named)
@@ -20844,7 +21162,13 @@ function apartIds(master, layouts, langs) {
   }
 }
 function layersOf(deck) {
-  return [[`${DECK_FILE} \u7684 master`, deck.master], ...[...deck.layouts].map(([name, l]) => [`${DECK_FILE} \u7684 layouts.${name}`, l])];
+  return [
+    [`${DECK_FILE} \u7684 master`, deck.master],
+    ...[...deck.layouts].map(([name, l]) => [
+      `${DECK_FILE} \u7684 layouts.${name}`,
+      l
+    ])
+  ];
 }
 function blockWhere(file, lang) {
   return (id) => `${file} \u7684 ${lang} \u91CC${id ? `\u7684\u5757 ${id}` : ""}`;
@@ -21422,7 +21746,14 @@ function packNow(shelf, page) {
   const source = shelf.has(page) ? textOf2(shelf.read(page)) : "", text = /\.css$/i.test(page) ? css(source, [page]) : /\.js$/i.test(page) ? source : markup(source, [page]);
   if (!shelf.has(page))
     wrong.add(`\u627E\u4E0D\u5230 ${page}`);
-  return { text, files: [...files], wrong: [...wrong], remote: [...remote], links: [...links.values()], sha: createHash3("sha1").update(text).digest("hex") };
+  return {
+    text,
+    files: [...files],
+    wrong: [...wrong],
+    remote: [...remote],
+    links: [...links.values()],
+    sha: createHash3("sha1").update(text).digest("hex")
+  };
 }
 var kept = new Map;
 function pack(shelf, page) {
@@ -21543,8 +21874,15 @@ function forgeEffects(given) {
 var EFFECTS_SCRIPT = `(${forgeEffects.toString()})(${JSON.stringify(EFFECT_GIVEN)});`;
 
 // src/forge/effects.ts
-var KINDS = { css: { example: "assets/web/sales.css", name: /\.css$/i, what: " CSS \u6587\u4EF6", wrong: cssFault }, js: { example: "assets/web/sales.js", name: /\.js$/i, what: " JS \u6587\u4EF6", wrong: jsFault } };
-var PAIRS = [["\u82B1\u62EC\u53F7", [u.OpenCurly], u.CloseCurly], ["\u65B9\u62EC\u53F7", [u.OpenSquare], u.CloseSquare], ["\u5706\u62EC\u53F7", [u.OpenParen, u.Function], u.CloseParen]];
+var KINDS = {
+  css: { example: "assets/web/sales.css", name: /\.css$/i, what: " CSS \u6587\u4EF6", wrong: cssFault },
+  js: { example: "assets/web/sales.js", name: /\.js$/i, what: " JS \u6587\u4EF6", wrong: jsFault }
+};
+var PAIRS = [
+  ["\u82B1\u62EC\u53F7", [u.OpenCurly], u.CloseCurly],
+  ["\u65B9\u62EC\u53F7", [u.OpenSquare], u.CloseSquare],
+  ["\u5706\u62EC\u53F7", [u.OpenParen, u.Function], u.CloseParen]
+];
 var isKind = (key) => Object.hasOwn(KINDS, key);
 function effectsOf({ raw: { web } }) {
   return isRaw3(web) ? Object.entries(web).flatMap(([key, path]) => isKind(key) && typeof path === "string" ? [[key, path]] : []) : [];
@@ -21613,7 +21951,12 @@ var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
 var SIDES = { top: 1, right: 2, bottom: 4, left: 8 };
 var EFFECT_MS = 500;
 var DIRECTED = new Set(["fly", "wipe"]);
-var WIPE_FILTER = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
+var WIPE_FILTER = {
+  top: "wipe(up)",
+  bottom: "wipe(down)",
+  left: "wipe(left)",
+  right: "wipe(right)"
+};
 var FLY_FROM = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],
@@ -21621,7 +21964,12 @@ var FLY_FROM = {
   right: ["1+#ppt_w/2", "#ppt_y"]
 };
 var ZOOM_SUBTYPE = 16;
-var AFTER_TIMING = ["mc:AlternateContent", "p:transition", "p:clrMapOvr", "p:cSld"];
+var AFTER_TIMING = [
+  "mc:AlternateContent",
+  "p:transition",
+  "p:clrMapOvr",
+  "p:cSld"
+];
 var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
 function readMotion(block, warn) {
   if (block.step === undefined)
@@ -21710,7 +22058,11 @@ function writeTiming(slide, clicks, builds) {
   const node = (parent2, attrs = {}) => sub(parent2, "p:cTn", { id: ++next, ...attrs });
   const start = (parent2, delay) => sub(sub(parent2, "p:stCondLst"), "p:cond", { delay });
   const timing = make(doc, "p:timing");
-  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), { dur: "indefinite", restart: "never", nodeType: "tmRoot" });
+  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), {
+    dur: "indefinite",
+    restart: "never",
+    nodeType: "tmRoot"
+  });
   const sequence = sub(sub(root, "p:childTnLst"), "p:seq", { concurrent: 1, nextAc: "seek" });
   const steps = sub(node(sequence, { dur: "indefinite", nodeType: "mainSeq" }), "p:childTnLst");
   for (const effects of clicks) {
@@ -21722,12 +22074,22 @@ function writeTiming(slide, clicks, builds) {
     effects.forEach((effect, index) => {
       const { kind, from } = effect.enter;
       const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
-      const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
+      const one = node(sub(list, "p:par"), {
+        presetID: ENTERS[kind],
+        presetClass: "entr",
+        presetSubtype: subtype,
+        fill: "hold",
+        grpId: 0,
+        nodeType: index ? "withEffect" : "clickEffect"
+      });
       start(one, 0);
       behaviors(sub(one, "p:childTnLst"), effect, node);
     });
   }
-  for (const [list, event] of [["p:prevCondLst", "onPrev"], ["p:nextCondLst", "onNext"]]) {
+  for (const [list, event] of [
+    ["p:prevCondLst", "onPrev"],
+    ["p:nextCondLst", "onNext"]
+  ]) {
     sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(make(doc, "p:sldTgt"));
   }
   const listed = sub(timing, "p:bldLst");
@@ -21735,7 +22097,12 @@ function writeTiming(slide, clicks, builds) {
     if (build.kind === "graphic")
       sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
     else
-      sub(listed, "p:bldP", { spid: build.spid, grpId: 0, ...build.kind === "paragraph" ? { build: "p" } : {}, ...build.bg ? { animBg: 1 } : {} });
+      sub(listed, "p:bldP", {
+        spid: build.spid,
+        grpId: 0,
+        ...build.kind === "paragraph" ? { build: "p" } : {},
+        ...build.bg ? { animBg: 1 } : {}
+      });
   }
   const anchor = AFTER_TIMING.map((tag) => find(slide, tag)).find((found) => found !== undefined);
   addNext(anchor, timing);
@@ -21950,13 +22317,29 @@ var INHERITED_PROPS = [
 ];
 var OOXML_DEFAULT_MARGIN = [7.2, 7.2, 3.6, 3.6];
 function rootContext(env) {
-  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null, parked: false };
+  return {
+    env,
+    slideNumber: 0,
+    pageNumber: 0,
+    style: {},
+    props: {},
+    offset: [0, 0],
+    path: "blocks",
+    link: null,
+    parked: false
+  };
 }
 var MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"];
 var BOX_KEYS = ["left", "top", "width", "height"];
 function child(ctx, node, path) {
   const own = Object.fromEntries(INHERITED_PROPS.filter((key) => Object.hasOwn(node, key)).map((key) => [key, node[key]]));
-  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path, parked: ctx.parked || node._off === true };
+  return {
+    ...ctx,
+    style: mergeStyle(ctx.style, parseSt(node.st)),
+    props: { ...ctx.props, ...own },
+    path: path ?? ctx.path,
+    parked: ctx.parked || node._off === true
+  };
 }
 function get(ctx, key) {
   return ctx.props[key] ?? null;
@@ -22017,7 +22400,14 @@ var MAIN_TYPES = [
 var SLIDE_SIZE_RANGE = [914400, 51206400];
 var FIRST_SLIDE_ID = 256;
 var UNNAMED_LAYOUT = "\u6CA1\u6709\u540D\u5B57\u7684\u7248\u5F0F";
-var SHAPE_TAGS = ["p:sp", "p:grpSp", "p:graphicFrame", "p:cxnSp", "p:pic", "p:contentPart"];
+var SHAPE_TAGS = [
+  "p:sp",
+  "p:grpSp",
+  "p:graphicFrame",
+  "p:cxnSp",
+  "p:pic",
+  "p:contentPart"
+];
 var NOTES_PLACEHOLDER_NAMES = {
   sldImg: "Slide Image Placeholder",
   body: "Notes Placeholder",
@@ -22108,7 +22498,10 @@ class Presentation {
   }
   setSlideSize(width, height) {
     const size = getOrAdd(this.root, "p:sldSz", ["p:notesSz"]);
-    for (const [name, side, value] of [["cx", "width", width], ["cy", "height", height]]) {
+    for (const [name, side, value] of [
+      ["cx", "width", width],
+      ["cy", "height", height]
+    ]) {
       if (value < SLIDE_SIZE_RANGE[0] || value > SLIDE_SIZE_RANGE[1]) {
         const [low, high] = SLIDE_SIZE_RANGE.map((emu) => formatG(emu / EMU_PER_PT));
         throw new ForgeError(`slide ${side} ${formatG(value / EMU_PER_PT)}pt is outside the ${low}-${high}pt PowerPoint allows`);
@@ -22117,7 +22510,13 @@ class Presentation {
     }
   }
   layouts() {
-    const masters = getOrAdd(this.root, "p:sldMasterIdLst", ["p:notesMasterIdLst", "p:handoutMasterIdLst", "p:sldIdLst", "p:sldSz", "p:notesSz"]);
+    const masters = getOrAdd(this.root, "p:sldMasterIdLst", [
+      "p:notesMasterIdLst",
+      "p:handoutMasterIdLst",
+      "p:sldIdLst",
+      "p:sldSz",
+      "p:notesSz"
+    ]);
     return findAll(masters, "p:sldMasterId").flatMap((entry) => {
       const master = this.pkg.rel(this.part, rId(entry)).target;
       const list = find(this.pkg.xml(master).documentElement, "p:sldLayoutIdLst");
@@ -22245,11 +22644,21 @@ function recalculateExtents(group) {
   const x = least(lefts);
   const y = least(tops);
   const transform = find(find(group, "p:grpSpPr"), "a:xfrm");
-  for (const [tag, name, value] of [["a:chOff", "x", x], ["a:off", "x", x], ["a:chOff", "y", y], ["a:off", "y", y]])
+  for (const [tag, name, value] of [
+    ["a:chOff", "x", x],
+    ["a:off", "x", x],
+    ["a:chOff", "y", y],
+    ["a:off", "y", y]
+  ])
     setPoint(transform, tag, [name, name], [value, value], COORDINATE);
   const cx = most(rights) - x;
   const cy = most(bottoms) - y;
-  for (const [tag, name, value] of [["a:chExt", "cx", cx], ["a:ext", "cx", cx], ["a:chExt", "cy", cy], ["a:ext", "cy", cy]])
+  for (const [tag, name, value] of [
+    ["a:chExt", "cx", cx],
+    ["a:ext", "cx", cx],
+    ["a:chExt", "cy", cy],
+    ["a:ext", "cy", cy]
+  ])
     setPoint(transform, tag, [name, name], [value, value], POSITIVE_COORDINATE);
   recalculateExtents(group.parentNode);
 }
@@ -22341,7 +22750,12 @@ function clonePlaceholder(notes, ph) {
   const doc = notes.ownerDocument;
   const shape = fragment(doc, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name=""/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>`);
   find(find(shape, "p:nvSpPr"), "p:cNvPr").setAttribute("name", `${base} ${number}`);
-  const attrs = [["type", type, "obj"], ["idx", String(index), "0"], ["orient", orient, "horz"], ["sz", size, "full"]];
+  const attrs = [
+    ["type", type, "obj"],
+    ["idx", String(index), "0"],
+    ["orient", orient, "horz"],
+    ["sz", size, "full"]
+  ];
   const added = sub(find(find(shape, "p:nvSpPr"), "p:nvPr"), "p:ph");
   for (const [name, value, fallback] of attrs)
     if (value !== fallback)
@@ -22612,7 +23026,9 @@ class Sheet {
     return `<c ${attributes}><f${array}>${escapeText(content.formula)}</f><v>0</v></c>`;
   }
   stylesXml(xfs, ids) {
-    const custom = [...new Set(ids.filter((id) => id !== null && id >= FIRST_CUSTOM_FORMAT))];
+    const custom = [
+      ...new Set(ids.filter((id) => id !== null && id >= FIRST_CUSTOM_FORMAT))
+    ];
     const codes = custom.map((id) => `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(this.formats[ids.indexOf(id)])}"/>`);
     const numberFormats = codes.length ? `<numFmts count="${codes.length}">${codes.join("")}</numFmts>` : "";
     const cellFormats = xfs.map((id) => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"${id ? ' applyNumberFormat="1"' : ""}/>`);
@@ -22915,7 +23331,14 @@ function addChart(pkg, slide, tree, kind, box, data) {
 }
 
 // src/pptx/chart-data.ts
-var TYPES = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
+var TYPES = {
+  bar: "column",
+  column: "column",
+  line: "line",
+  area: "area",
+  pie: "pie",
+  doughnut: "doughnut"
+};
 var ROUND2 = new Set(["pie", "doughnut"]);
 var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function guessEngine(spec) {
@@ -22984,16 +23407,64 @@ var BOLD_WEIGHT = 600;
 var CJK = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/;
 var INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
 var LIST_HEAD = /^(ul|ol)(\p{Nd})?$/u;
-var ALIGN = { left: "l", center: "ctr", right: "r", justify: "just", distributed: "dist" };
-var ANCHOR = { top: "t", center: "ctr", middle: "ctr", bottom: "b" };
-var VERTICAL = { vert: "eaVert", cw: "vert", ccw: "vert270", stacked: "wordArtVert" };
-var FIELDS = { page: "slidenum", date: "datetime1", datetime: "datetime1" };
-var NUMBER_BASE = { "1": "arabic", a: "alphaLc", A: "alphaUc", i: "romanLc", I: "romanUc" };
-var NUMBER_SUFFIX = { "{}.": "Period", "{})": "ParenR", "({})": "ParenBoth", "{}": "Plain" };
+var ALIGN = {
+  left: "l",
+  center: "ctr",
+  right: "r",
+  justify: "just",
+  distributed: "dist"
+};
+var ANCHOR = {
+  top: "t",
+  center: "ctr",
+  middle: "ctr",
+  bottom: "b"
+};
+var VERTICAL = {
+  vert: "eaVert",
+  cw: "vert",
+  ccw: "vert270",
+  stacked: "wordArtVert"
+};
+var FIELDS = {
+  page: "slidenum",
+  date: "datetime1",
+  datetime: "datetime1"
+};
+var NUMBER_BASE = {
+  "1": "arabic",
+  a: "alphaLc",
+  A: "alphaUc",
+  i: "romanLc",
+  I: "romanUc"
+};
+var NUMBER_SUFFIX = {
+  "{}.": "Period",
+  "{})": "ParenR",
+  "({})": "ParenBoth",
+  "{}": "Plain"
+};
 var HYPERLINK_COLOR_EXT = "{A12FA001-AC4F-418D-AE19-62706E023703}";
 var HYPERLINK_COLOR_NS = "http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor";
-var EMPTY_PARAGRAPH = { runs: [], style: {}, alignment: null, lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, bullet: null };
-var LIST_DEFAULTS = { ordered: false, level: 0n, marker: "\u2022", numberType: "arabicPeriod", font: null, color: null, sizePt: null };
+var EMPTY_PARAGRAPH = {
+  runs: [],
+  style: {},
+  alignment: null,
+  lineSpacing: null,
+  spaceBefore: null,
+  spaceAfter: null,
+  charSpacing: null,
+  bullet: null
+};
+var LIST_DEFAULTS = {
+  ordered: false,
+  level: 0n,
+  marker: "\u2022",
+  numberType: "arabicPeriod",
+  font: null,
+  color: null,
+  sizePt: null
+};
 function get2(node, key, fallback = null) {
   return Object.hasOwn(node, key) ? node[key] : fallback;
 }
@@ -23005,7 +23476,14 @@ function isUnset(style) {
   return Object.values(style).every((value) => value === undefined);
 }
 function isEmptyParagraph(spec) {
-  return spec.runs.length === 0 && isUnset(spec.style) && [spec.alignment, spec.lineSpacing, spec.spaceBefore, spec.spaceAfter, spec.charSpacing, spec.bullet].every((value) => value === null);
+  return spec.runs.length === 0 && isUnset(spec.style) && [
+    spec.alignment,
+    spec.lineSpacing,
+    spec.spaceBefore,
+    spec.spaceAfter,
+    spec.charSpacing,
+    spec.bullet
+  ].every((value) => value === null);
 }
 function parseList(value, indent) {
   if (value === null || value === false)
@@ -23024,7 +23502,13 @@ function parseList(value, indent) {
   const marker = strip(rawMarker);
   const extra = strip(rawExtra);
   if (match[1] === "ul")
-    return { ...LIST_DEFAULTS, level, marker: marker || "\u2022", font: extra || null, indent: baseIndent };
+    return {
+      ...LIST_DEFAULTS,
+      level,
+      marker: marker || "\u2022",
+      font: extra || null,
+      indent: baseIndent
+    };
   const base = lookup(NUMBER_BASE, marker || "1") ?? "arabic";
   let suffix = lookup(NUMBER_SUFFIX, extra || "{}.") ?? "Period";
   if (suffix === "Plain" && base !== "arabic")
@@ -23072,7 +23556,15 @@ function runs(text, style = {}, fieldName = null, charSpacing = null, href = nul
   const found = [];
   text.split(/[\v\n]/).forEach((piece, index) => {
     if (index)
-      found.push({ text: "", style, fieldName: null, lineBreak: true, charSpacing, lang, href: null });
+      found.push({
+        text: "",
+        style,
+        fieldName: null,
+        lineBreak: true,
+        charSpacing,
+        lang,
+        href: null
+      });
     const cleaned = piece.replace(INVALID_XML, "");
     if (cleaned || truthy(fieldName))
       found.push({ text: cleaned, style, fieldName, lineBreak: false, charSpacing, lang, href });
@@ -23306,16 +23798,44 @@ function roundedRectSegments(width, height, given, corners) {
     ["L", [[width - rt, 0]]]
   ];
   if (rt)
-    segments.push(["C", [[width - rt + handle, 0], [width, rt - handle], [width, rt]]]);
+    segments.push([
+      "C",
+      [
+        [width - rt + handle, 0],
+        [width, rt - handle],
+        [width, rt]
+      ]
+    ]);
   segments.push(["L", [[width, height - rb]]]);
   if (rb)
-    segments.push(["C", [[width, height - rb + handle], [width - rb + handle, height], [width - rb, height]]]);
+    segments.push([
+      "C",
+      [
+        [width, height - rb + handle],
+        [width - rb + handle, height],
+        [width - rb, height]
+      ]
+    ]);
   segments.push(["L", [[lb, height]]]);
   if (lb)
-    segments.push(["C", [[lb - handle, height], [0, height - lb + handle], [0, height - lb]]]);
+    segments.push([
+      "C",
+      [
+        [lb - handle, height],
+        [0, height - lb + handle],
+        [0, height - lb]
+      ]
+    ]);
   segments.push(["L", [[0, lt]]]);
   if (lt)
-    segments.push(["C", [[0, lt - handle], [lt - handle, 0], [lt, 0]]]);
+    segments.push([
+      "C",
+      [
+        [0, lt - handle],
+        [lt - handle, 0],
+        [lt, 0]
+      ]
+    ]);
   segments.push(["Z", []]);
   return segments;
 }
@@ -23324,7 +23844,10 @@ function customGeometry(doc, segments, width, height, filled = true) {
   for (const tag of ["a:avLst", "a:gdLst", "a:ahLst", "a:cxnLst"])
     sub(geometry, tag);
   sub(geometry, "a:rect", { l: "0", t: "0", r: "r", b: "b" });
-  const path = sub(sub(geometry, "a:pathLst"), "a:path", { w: Math.max(emu(width), 1), h: Math.max(emu(height), 1) });
+  const path = sub(sub(geometry, "a:pathLst"), "a:path", {
+    w: Math.max(emu(width), 1),
+    h: Math.max(emu(height), 1)
+  });
   if (!filled)
     path.setAttribute("fill", "none");
   for (const [command, points] of segments) {
@@ -23376,7 +23899,14 @@ function parseSvgPath(data) {
     } else if (upper === "Q") {
       segments.push(["Q", [[baseX + values[0], baseY + values[1]], target]]);
     } else if (upper === "C") {
-      segments.push(["C", [[baseX + values[0], baseY + values[1]], [baseX + values[2], baseY + values[3]], target]]);
+      segments.push([
+        "C",
+        [
+          [baseX + values[0], baseY + values[1]],
+          [baseX + values[2], baseY + values[3]],
+          target
+        ]
+      ]);
     } else {
       segments.push(...arcToCubics(current, values, target));
     }
@@ -23655,10 +24185,35 @@ var PRESETS = new Set([
 // src/pptx/blocks/shapes.ts
 var GEOMETRY_TAGS = ["a:prstGeom", "a:custGeom"];
 var DASHES = { dashed: "dash", dotted: "sysDot" };
-var LINE_ENDS = { triangle: true, stealth: true, diamond: true, oval: true, arrow: true };
-var ARROWS = { right: "rightArrow", left: "leftArrow", up: "upArrow", down: "downArrow" };
-var PLACEHOLDER = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666" };
-var PLACEHOLDER_TEXT = { alignment: "center", lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, pageNumber: 1, link: null };
+var LINE_ENDS = {
+  triangle: true,
+  stealth: true,
+  diamond: true,
+  oval: true,
+  arrow: true
+};
+var ARROWS = {
+  right: "rightArrow",
+  left: "leftArrow",
+  up: "upArrow",
+  down: "downArrow"
+};
+var PLACEHOLDER = {
+  fill: "#F2F2F2",
+  stroke: "#999999",
+  line_width: 0.75,
+  dash: "dashed",
+  st: "Arial, 10pt, #666666"
+};
+var PLACEHOLDER_TEXT = {
+  alignment: "center",
+  lineSpacing: null,
+  spaceBefore: null,
+  spaceAfter: null,
+  charSpacing: null,
+  pageNumber: 1,
+  link: null
+};
 var UNSUPPORTED = ["reflection", "3d", "image_fill", "transform"];
 function renderShape(shapes, block, kind, ctx) {
   const bbox = resolveBbox(block);
@@ -23838,7 +24393,10 @@ function geometry(kind, block, width, height, ctx) {
   if (kind === "chevron" || kind === "home_plate") {
     const preset = kind === "chevron" ? "chevron" : "homePlate";
     const depth = number2(block, "tip_depth");
-    return [preset, depth === null ? [] : [["adj", roundInt(depth * width / shorter * 1e5)]]];
+    return [
+      preset,
+      depth === null ? [] : [["adj", roundInt(depth * width / shorter * 1e5)]]
+    ];
   }
   if (kind === "arrow") {
     const direction = Object.hasOwn(block, "direction") ? block.direction : "right";
@@ -23884,7 +24442,17 @@ function geometry(kind, block, width, height, ctx) {
 }
 
 // src/pptx/blocks/chart.ts
-var SYMBOLS = ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"];
+var SYMBOLS = [
+  "circle",
+  "square",
+  "diamond",
+  "triangle",
+  "x",
+  "plus",
+  "star",
+  "dash",
+  "dot"
+];
 var MARKER_SIZE = 5;
 var MARKER_RANGE = [2, 72];
 var ACCENTS = 6;
@@ -23892,9 +24460,22 @@ var GRID = "#D9D9D9";
 var PERCENT = "0%";
 var FULL_OVERLAP = "100";
 var POSITIONED_LABELS = new Set(["bar", "column", "pie"]);
-var LEGEND_POSITIONS = { right: "r", left: "l", top: "t", bottom: "b" };
-var LABEL_POSITIONS = { outside: "outEnd", inside: "inEnd", center: "ctr" };
-var GROUPINGS = { no: "clustered", sum: "stacked", percent: "percentStacked" };
+var LEGEND_POSITIONS = {
+  right: "r",
+  left: "l",
+  top: "t",
+  bottom: "b"
+};
+var LABEL_POSITIONS = {
+  outside: "outEnd",
+  inside: "inEnd",
+  center: "ctr"
+};
+var GROUPINGS = {
+  no: "clustered",
+  sum: "stacked",
+  percent: "percentStacked"
+};
 var LEGEND_RIGHT = "r";
 var DEFAULT_GAP = 150n;
 var GAP_RANGE = [0n, 500n];
@@ -23905,23 +24486,196 @@ var EMU_PER_CENTIPOINT = 127n;
 var LINE_WIDTH = 2.25;
 var THIN = 0.75;
 var FIRST_AXIS_ID = 100001;
-var PLOT_TAGS = ["c:barChart", "c:lineChart", "c:areaChart", "c:pieChart", "c:doughnutChart"];
-var CHART_SEQUENCE = ["c:title", "c:autoTitleDeleted", "c:pivotFmts", "c:view3D", "c:floor", "c:sideWall", "c:backWall", "c:plotArea", "c:legend", "c:plotVisOnly", "c:dispBlanksAs", "c:showDLblsOverMax", "c:extLst"];
-var SERIES_SEQUENCE = ["c:idx", "c:order", "c:tx", "c:spPr", "c:invertIfNegative", "c:pictureOptions", "c:marker", "c:explosion", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:cat", "c:val", "c:xVal", "c:yVal", "c:shape", "c:smooth", "c:bubbleSize", "c:bubble3D", "c:extLst"];
+var PLOT_TAGS = [
+  "c:barChart",
+  "c:lineChart",
+  "c:areaChart",
+  "c:pieChart",
+  "c:doughnutChart"
+];
+var CHART_SEQUENCE = [
+  "c:title",
+  "c:autoTitleDeleted",
+  "c:pivotFmts",
+  "c:view3D",
+  "c:floor",
+  "c:sideWall",
+  "c:backWall",
+  "c:plotArea",
+  "c:legend",
+  "c:plotVisOnly",
+  "c:dispBlanksAs",
+  "c:showDLblsOverMax",
+  "c:extLst"
+];
+var SERIES_SEQUENCE = [
+  "c:idx",
+  "c:order",
+  "c:tx",
+  "c:spPr",
+  "c:invertIfNegative",
+  "c:pictureOptions",
+  "c:marker",
+  "c:explosion",
+  "c:dPt",
+  "c:dLbls",
+  "c:trendline",
+  "c:errBars",
+  "c:cat",
+  "c:val",
+  "c:xVal",
+  "c:yVal",
+  "c:shape",
+  "c:smooth",
+  "c:bubbleSize",
+  "c:bubble3D",
+  "c:extLst"
+];
 var MARKER_SEQUENCE = ["c:symbol", "c:size", "c:spPr", "c:extLst"];
-var POINT_SEQUENCE = ["c:idx", "c:invertIfNegative", "c:marker", "c:bubble3D", "c:explosion", "c:spPr", "c:pictureOptions", "c:extLst"];
-var LABELS_SEQUENCE = ["c:dLbl", "c:numFmt", "c:spPr", "c:txPr", "c:dLblPos", "c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize", "c:separator", "c:showLeaderLines", "c:leaderLines", "c:extLst"];
-var BAR_SEQUENCE = ["c:barDir", "c:grouping", "c:varyColors", "c:ser", "c:dLbls", "c:gapWidth", "c:overlap", "c:serLines", "c:axId", "c:extLst"];
-var AXIS_HEAD = ["c:axId", "c:scaling", "c:delete", "c:axPos", "c:majorGridlines", "c:minorGridlines", "c:title", "c:numFmt", "c:majorTickMark", "c:minorTickMark", "c:tickLblPos", "c:spPr", "c:txPr", "c:crossAx", "c:crosses", "c:crossesAt"];
-var CATEGORY_AXIS_SEQUENCE = [...AXIS_HEAD, "c:auto", "c:lblAlgn", "c:lblOffset", "c:tickLblSkip", "c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst"];
-var VALUE_AXIS_SEQUENCE = [...AXIS_HEAD, "c:crossBetween", "c:majorUnit", "c:minorUnit", "c:dispUnits", "c:extLst"];
-var SCALING_SEQUENCE = ["c:logBase", "c:orientation", "c:max", "c:min", "c:extLst"];
-var LEGEND_SEQUENCE = ["c:legendPos", "c:legendEntry", "c:layout", "c:overlay", "c:spPr", "c:txPr", "c:extLst"];
-var SHAPE_SEQUENCE = ["a:xfrm", "a:custGeom", "a:prstGeom", ...FILL_TAGS, "a:ln", "a:effectLst", "a:effectDag", "a:scene3d", "a:sp3d", "a:extLst"];
-var LINE_SEQUENCE = ["a:noFill", "a:solidFill", "a:gradFill", "a:pattFill", "a:prstDash", "a:custDash", "a:round", "a:bevel", "a:miter", "a:headEnd", "a:tailEnd", "a:extLst"];
+var POINT_SEQUENCE = [
+  "c:idx",
+  "c:invertIfNegative",
+  "c:marker",
+  "c:bubble3D",
+  "c:explosion",
+  "c:spPr",
+  "c:pictureOptions",
+  "c:extLst"
+];
+var LABELS_SEQUENCE = [
+  "c:dLbl",
+  "c:numFmt",
+  "c:spPr",
+  "c:txPr",
+  "c:dLblPos",
+  "c:showLegendKey",
+  "c:showVal",
+  "c:showCatName",
+  "c:showSerName",
+  "c:showPercent",
+  "c:showBubbleSize",
+  "c:separator",
+  "c:showLeaderLines",
+  "c:leaderLines",
+  "c:extLst"
+];
+var BAR_SEQUENCE = [
+  "c:barDir",
+  "c:grouping",
+  "c:varyColors",
+  "c:ser",
+  "c:dLbls",
+  "c:gapWidth",
+  "c:overlap",
+  "c:serLines",
+  "c:axId",
+  "c:extLst"
+];
+var AXIS_HEAD = [
+  "c:axId",
+  "c:scaling",
+  "c:delete",
+  "c:axPos",
+  "c:majorGridlines",
+  "c:minorGridlines",
+  "c:title",
+  "c:numFmt",
+  "c:majorTickMark",
+  "c:minorTickMark",
+  "c:tickLblPos",
+  "c:spPr",
+  "c:txPr",
+  "c:crossAx",
+  "c:crosses",
+  "c:crossesAt"
+];
+var CATEGORY_AXIS_SEQUENCE = [
+  ...AXIS_HEAD,
+  "c:auto",
+  "c:lblAlgn",
+  "c:lblOffset",
+  "c:tickLblSkip",
+  "c:tickMarkSkip",
+  "c:noMultiLvlLbl",
+  "c:extLst"
+];
+var VALUE_AXIS_SEQUENCE = [
+  ...AXIS_HEAD,
+  "c:crossBetween",
+  "c:majorUnit",
+  "c:minorUnit",
+  "c:dispUnits",
+  "c:extLst"
+];
+var SCALING_SEQUENCE = [
+  "c:logBase",
+  "c:orientation",
+  "c:max",
+  "c:min",
+  "c:extLst"
+];
+var LEGEND_SEQUENCE = [
+  "c:legendPos",
+  "c:legendEntry",
+  "c:layout",
+  "c:overlay",
+  "c:spPr",
+  "c:txPr",
+  "c:extLst"
+];
+var SHAPE_SEQUENCE = [
+  "a:xfrm",
+  "a:custGeom",
+  "a:prstGeom",
+  ...FILL_TAGS,
+  "a:ln",
+  "a:effectLst",
+  "a:effectDag",
+  "a:scene3d",
+  "a:sp3d",
+  "a:extLst"
+];
+var LINE_SEQUENCE = [
+  "a:noFill",
+  "a:solidFill",
+  "a:gradFill",
+  "a:pattFill",
+  "a:prstDash",
+  "a:custDash",
+  "a:round",
+  "a:bevel",
+  "a:miter",
+  "a:headEnd",
+  "a:tailEnd",
+  "a:extLst"
+];
 var LINE_FILLS = LINE_SEQUENCE.slice(0, 4);
-var RUN_SEQUENCE = [...FILL_TAGS, "a:effectLst", "a:effectDag", "a:highlight", "a:uLnTx", "a:uLn", "a:uFillTx", "a:uFill", "a:latin", "a:ea", "a:cs", "a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst"];
-var COLOR_TAGS = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
+var RUN_SEQUENCE = [
+  ...FILL_TAGS,
+  "a:effectLst",
+  "a:effectDag",
+  "a:highlight",
+  "a:uLnTx",
+  "a:uLn",
+  "a:uFillTx",
+  "a:uFill",
+  "a:latin",
+  "a:ea",
+  "a:cs",
+  "a:sym",
+  "a:hlinkClick",
+  "a:hlinkMouseOver",
+  "a:rtl",
+  "a:extLst"
+];
+var COLOR_TAGS = [
+  "a:scrgbClr",
+  "a:srgbClr",
+  "a:hslClr",
+  "a:sysClr",
+  "a:schemeClr",
+  "a:prstClr"
+];
 function after(sequence, tag) {
   return sequence.slice(sequence.indexOf(tag) + 1);
 }
@@ -23988,7 +24742,10 @@ function barsOf(kind, spec, ctx) {
   const stacked = spec.stacked ?? false;
   if (typeof stacked !== "boolean" && stacked !== "percent")
     warn(ctx, `chart stacked must be true or "percent", not ${repr(stacked)}; ignored`);
-  return { horizontal: truthy(spec.horizontal ?? null), stacked: stacked === "percent" ? "percent" : stacked === true ? "sum" : "no" };
+  return {
+    horizontal: truthy(spec.horizontal ?? null),
+    stacked: stacked === "percent" ? "percent" : stacked === true ? "sum" : "no"
+  };
 }
 function markerOf(spec, index, kind, ctx) {
   const given = spec.marker ?? false;
@@ -24004,7 +24761,12 @@ function markerOf(spec, index, kind, ctx) {
     warn(ctx, `marker symbol ${repr(symbol)} is not one of ${SYMBOLS.join(", ")}; a circle was drawn`);
   const own = paintOf(spec.fill) ?? parsePaint(`#accent${index % ACCENTS + 1}`);
   const [least, most] = MARKER_RANGE, points = typeof size === "number" ? Math.min(most, Math.max(least, Math.round(size))) : MARKER_SIZE;
-  return { symbol: known ?? "circle", size: points, fill: look.fill === "none" ? null : paintOf(look.fill) ?? own, stroke: look.stroke === "none" ? null : paintOf(look.stroke) ?? own };
+  return {
+    symbol: known ?? "circle",
+    size: points,
+    fill: look.fill === "none" ? null : paintOf(look.fill) ?? own,
+    stroke: look.stroke === "none" ? null : paintOf(look.stroke) ?? own
+  };
 }
 function gridOf(axes) {
   const y = isObject(axes) && isObject(axes.y) ? axes.y : {}, grid = y.grid ?? false;
@@ -24065,7 +24827,14 @@ function pointFor(series, index) {
 }
 function newDataLabels(series) {
   const labels = make(series.ownerDocument, "c:dLbls");
-  for (const tag of ["c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize"])
+  for (const tag of [
+    "c:showLegendKey",
+    "c:showVal",
+    "c:showCatName",
+    "c:showSerName",
+    "c:showPercent",
+    "c:showBubbleSize"
+  ])
     sub(labels, tag, { val: "0" });
   sub(labels, "c:showLeaderLines", { val: "1" });
   return insertBefore(series, labels, after(SERIES_SEQUENCE, "c:dLbls"));
@@ -24082,7 +24851,12 @@ function textProperties(parent2, successors) {
 }
 function defaultRunProperties(properties) {
   const paragraph = find(properties, "a:p");
-  const paragraphProperties = getOrAdd(paragraph, "a:pPr", ["a:r", "a:br", "a:fld", "a:endParaRPr"]);
+  const paragraphProperties = getOrAdd(paragraph, "a:pPr", [
+    "a:r",
+    "a:br",
+    "a:fld",
+    "a:endParaRPr"
+  ]);
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
 var blanksIn = ({ values }) => values.flatMap((value, index) => value === null ? [index] : []);
@@ -24158,16 +24932,24 @@ function styleAxes(chart, axes, bars) {
   removeChildren(valueAxis, ["c:majorGridlines"]);
   const grid = gridOf(axes);
   if (grid)
-    sub(sub(getOrAddIn(valueAxis, "c:majorGridlines", VALUE_AXIS_SEQUENCE), "c:spPr"), "a:ln", { w: emu(THIN) }).appendChild(fillElement(chart.ownerDocument, grid));
+    sub(sub(getOrAddIn(valueAxis, "c:majorGridlines", VALUE_AXIS_SEQUENCE), "c:spPr"), "a:ln", {
+      w: emu(THIN)
+    }).appendChild(fillElement(chart.ownerDocument, grid));
   if (bars?.horizontal)
-    for (const [axis, side] of [[categoryAxis, "l"], [valueAxis, "b"]])
+    for (const [axis, side] of [
+      [categoryAxis, "l"],
+      [valueAxis, "b"]
+    ])
       getOrAddIn(axis, "c:axPos", axisSequence(axis)).setAttribute("val", side);
   if (bars?.stacked === "percent") {
     const format = getOrAddIn(valueAxis, "c:numFmt", VALUE_AXIS_SEQUENCE);
     format.setAttribute("formatCode", PERCENT);
     format.setAttribute("sourceLinked", "0");
   }
-  for (const [key, axis] of [["x", categoryAxis], ["y", valueAxis]]) {
+  for (const [key, axis] of [
+    ["x", categoryAxis],
+    ["y", valueAxis]
+  ]) {
     const spec = given[key];
     if (!isObject(spec))
       continue;
@@ -24193,7 +24975,10 @@ function styleAxes(chart, axes, bars) {
     }
     if (key === "y") {
       const scaling = find(axis, "c:scaling");
-      for (const [name, tag] of [["min", "c:min"], ["max", "c:max"]]) {
+      for (const [name, tag] of [
+        ["min", "c:min"],
+        ["max", "c:max"]
+      ]) {
         const value = spec[name];
         if (typeof value !== "number" && typeof value !== "boolean")
           continue;
@@ -24504,7 +25289,12 @@ function bmp(bytes) {
   const flipped = header[7] === 255;
   const height = flipped ? 2 ** 32 - fields.u32(4) : fields.u32(4);
   const dpi = [fields.u32(20) / 39.3701, fields.u32(24) / 39.3701];
-  return { format: "BMP", width: fields.u32(0), height, dpi: dpi[0] === 0 && dpi[1] === 0 ? null : dpi };
+  return {
+    format: "BMP",
+    width: fields.u32(0),
+    height,
+    dpi: dpi[0] === 0 && dpi[1] === 0 ? null : dpi
+  };
 }
 function tiff(bytes) {
   const tags = tiffDirectory(bytes);
@@ -24528,10 +25318,20 @@ function webp(bytes) {
   const read = reader(bytes, true);
   const kind = ascii(bytes, 12, 16);
   if (kind === "VP8 ")
-    return { format: "WEBP", width: read.u16(26) & 16383, height: read.u16(28) & 16383, dpi: null };
+    return {
+      format: "WEBP",
+      width: read.u16(26) & 16383,
+      height: read.u16(28) & 16383,
+      dpi: null
+    };
   if (kind === "VP8L") {
     const bits = read.u32(21);
-    return { format: "WEBP", width: (bits & 16383) + 1, height: (bits >>> 14 & 16383) + 1, dpi: null };
+    return {
+      format: "WEBP",
+      width: (bits & 16383) + 1,
+      height: (bits >>> 14 & 16383) + 1,
+      dpi: null
+    };
   }
   if (kind === "VP8X") {
     const width = (read.u16(24) | read.u8(26) << 16) + 1;
@@ -24587,7 +25387,15 @@ function dotsPerInch(info) {
 class UnidentifiedImageError extends OSError {
   name = "UnidentifiedImageError";
 }
-var EXTENSIONS = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
+var EXTENSIONS = {
+  BMP: "bmp",
+  GIF: "gif",
+  JPEG: "jpg",
+  MPO: "jpg",
+  PNG: "png",
+  TIFF: "tiff",
+  WMF: "wmf"
+};
 var CONTENT_TYPES = {
   bmp: "image/bmp",
   emf: "image/x-emf",
@@ -24654,7 +25462,10 @@ function addMetafilePart(pkg, slide, kind, blob) {
 }
 function scaledSize(info, width, height) {
   const [horizontal, vertical] = dotsPerInch(info);
-  const native = [Math.trunc(EMU_PER_INCH * info.width / horizontal), Math.trunc(EMU_PER_INCH * info.height / vertical)];
+  const native = [
+    Math.trunc(EMU_PER_INCH * info.width / horizontal),
+    Math.trunc(EMU_PER_INCH * info.height / vertical)
+  ];
   if (width && height)
     return [width, height];
   if (width)
@@ -24737,9 +25548,20 @@ function systemFontDirs() {
   if (process.platform === "darwin") {
     const assets = "/System/Library/AssetsV2";
     const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join11(assets, entry.name));
-    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join11(homedir2(), "Library", "Fonts")];
+    return [
+      "/Library/Fonts",
+      "/System/Library/Fonts",
+      ...mobile,
+      "/Network/Library/Fonts",
+      join11(homedir2(), "Library", "Fonts")
+    ];
   }
-  return ["/usr/share/fonts", "/usr/local/share/fonts", join11(homedir2(), ".fonts"), join11(homedir2(), ".local", "share", "fonts")];
+  return [
+    "/usr/share/fonts",
+    "/usr/local/share/fonts",
+    join11(homedir2(), ".fonts"),
+    join11(homedir2(), ".local", "share", "fonts")
+  ];
 }
 function loadFonts() {
   if (fontFiles)
@@ -24794,10 +25616,22 @@ var SVG_PIXELS_PER_POINT = 8 / 3;
 var SVG_MIN_PIXELS = 256;
 var DISTORTION_LIMIT = 1.05;
 var PASS_THROUGH = new Set([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"]);
-var IGNORED_STAT_ERRORS = new Set(["ENOENT", "ENOTDIR", "EBADF", "ELOOP", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"]);
+var IGNORED_STAT_ERRORS = new Set([
+  "ENOENT",
+  "ENOTDIR",
+  "EBADF",
+  "ELOOP",
+  "ERR_INVALID_ARG_VALUE",
+  "ERR_INVALID_ARG_TYPE"
+]);
 var PERCENTAGE = [-21474.83648, 21474.83647];
 var MARK = /^[0-9a-f]{12,64}$/;
-var LOST2 = { missing: "was not found", outside: "is not a path inside the deck folder", unreadable: "could not be read", strange: "is not an EMF or WMF file" };
+var LOST2 = {
+  missing: "was not found",
+  outside: "is not a path inside the deck folder",
+  unreadable: "could not be read",
+  strange: "is not an EMF or WMF file"
+};
 var CROP_SIDES = ["l", "t", "r", "b"];
 function renderImage(shapes, block, ctx) {
   const bbox = resolveBbox(block);
@@ -24845,7 +25679,10 @@ function renderImage(shapes, block, ctx) {
 }
 function imagePart({ presentation: { pkg }, part }, blob, original, source, ctx) {
   if (original && "kind" in original)
-    return { info: imageInfo(blob), rId: addMetafilePart(pkg, part, original.kind, original.bytes) };
+    return {
+      info: imageInfo(blob),
+      rId: addMetafilePart(pkg, part, original.kind, original.bytes)
+    };
   if (original)
     warn(ctx, `the original of image ${repr(source)} ${LOST2[original.lost]}: ${repr(original.file)}; the image itself was written instead`);
   return addImagePart(pkg, part, blob);
@@ -25006,7 +25843,9 @@ function clipGeometry(spPr, clip, width, height) {
       return;
     const partial = roundedCorners(clip);
     if (partial === null)
-      setPresetGeometry(spPr, "roundRect", [["adj", cornerAdjustment(Number(radius), width, height)]]);
+      setPresetGeometry(spPr, "roundRect", [
+        ["adj", cornerAdjustment(Number(radius), width, height)]
+      ]);
     else
       spPr.replaceChild(customGeometry(spPr.ownerDocument, roundedRectSegments(width, height, Number(radius), partial), width, height), preset);
   }
@@ -25052,7 +25891,12 @@ function renderLine(shapes, block, ctx) {
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
   stripThemeStyle(connector);
   applyAppearance(find(connector, "p:spPr"), block, stroked(ctx), false);
-  const drawn = [least2(beginX, endX), least2(beginY, endY), Math.abs(endX - beginX), Math.abs(endY - beginY)];
+  const drawn = [
+    least2(beginX, endX),
+    least2(beginY, endY),
+    Math.abs(endX - beginX),
+    Math.abs(endY - beginY)
+  ];
   finish(connector, block, "line", drawn, ctx);
 }
 function renderLines(shapes, block, ctx) {
@@ -25061,7 +25905,10 @@ function renderLines(shapes, block, ctx) {
     warn(ctx, "lines needs at least two points; skipped");
     return;
   }
-  const segments = [["M", [points[0]]], ...points.slice(1).map((item) => ["L", [item]])];
+  const segments = [
+    ["M", [points[0]]],
+    ...points.slice(1).map((item) => ["L", [item]])
+  ];
   renderFreeform(shapes, block, "lines", segments, stroked(ctx), Object.hasOwn(block, "fill"));
 }
 function renderPath(shapes, block, ctx) {
@@ -25112,8 +25959,27 @@ function linePoints(value) {
 }
 
 // src/pptx/table-style.ts
-var REGIONS = ["all", "odd_rows", "even_rows", "odd_cols", "even_cols", "last_col", "first_col", "last_row", "first_row", "bottom_right", "bottom_left", "top_right", "top_left"];
-var INSIDE2 = { left: "bw_inside_v", right: "bw_inside_v", top: "bw_inside_h", bottom: "bw_inside_h" };
+var REGIONS = [
+  "all",
+  "odd_rows",
+  "even_rows",
+  "odd_cols",
+  "even_cols",
+  "last_col",
+  "first_col",
+  "last_row",
+  "first_row",
+  "bottom_right",
+  "bottom_left",
+  "top_right",
+  "top_left"
+];
+var INSIDE2 = {
+  left: "bw_inside_v",
+  right: "bw_inside_v",
+  top: "bw_inside_h",
+  bottom: "bw_inside_h"
+};
 var isLook = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function regionsAt(style, rows, columns, row, column) {
   if (!isLook(style))
@@ -25122,7 +25988,10 @@ function regionsAt(style, rows, columns, row, column) {
   const [lastRow, lastColumn] = [rows - 1, columns - 1];
   const across = { top: row, bottom: row, left: 0, right: lastColumn }, down = { top: 0, bottom: lastRow, left: column, right: column }, corner = { top: row, bottom: row, left: column, right: column };
   const band = (at, from, to) => at < from || at > to ? null : (at - from) % 2 ? "even" : "odd";
-  const [rowBand, columnBand] = [band(row, taken("first_row"), lastRow - taken("last_row")), band(column, taken("first_col"), lastColumn - taken("last_col"))];
+  const [rowBand, columnBand] = [
+    band(row, taken("first_row"), lastRow - taken("last_row")),
+    band(column, taken("first_col"), lastColumn - taken("last_col"))
+  ];
   const places = {
     all: [true, { top: 0, bottom: lastRow, left: 0, right: lastColumn }],
     odd_rows: [rowBand === "odd", across],
@@ -25163,7 +26032,12 @@ var NEIGHBOURS = [
   ["top", -1, 0, "bottom"],
   ["bottom", 1, 0, "top"]
 ];
-var ANCHOR2 = { top: "t", center: "ctr", middle: "ctr", bottom: "b" };
+var ANCHOR2 = {
+  top: "t",
+  center: "ctr",
+  middle: "ctr",
+  bottom: "b"
+};
 var DEFAULT_BORDER = { rgb: "000000", alpha: 1 };
 var MARGIN_NAMES = ["marL", "marR", "marT", "marB"];
 var MERGED = "range contains one or more merged cells";
@@ -25186,7 +26060,12 @@ function renderTable(shapes, block, ctx) {
     return;
   }
   const [left, top, width, height] = bbox;
-  const frame = addTable(shapes.tree, rowCount, columnCount, [emu(left), emu(top), emu(width), emu(height)]);
+  const frame = addTable(shapes.tree, rowCount, columnCount, [
+    emu(left),
+    emu(top),
+    emu(width),
+    emu(height)
+  ]);
   const table = find(find(find(frame, "a:graphic"), "a:graphicData"), "a:tbl");
   clear(find(table, "a:tblPr"));
   const extent = find(find(frame, "p:xfrm"), "a:ext");
@@ -25215,8 +26094,20 @@ function renderTable(shapes, block, ctx) {
       const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${columnIndex}`);
       const tc = grid[rowIndex][columnIndex];
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
-      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: columnIndex, right: columnIndex + columnSpan - 1 });
-      cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
+      const borders = bordersOf(cellCtx, regions, own, {
+        top: rowIndex,
+        bottom: rowIndex + rowSpan - 1,
+        left: columnIndex,
+        right: columnIndex + columnSpan - 1
+      });
+      cells.set(position(rowIndex, columnIndex), {
+        tc,
+        content: content(value),
+        ctx: cellCtx,
+        borders,
+        rowSpan,
+        columnSpan
+      });
     }
   });
   const owners = new Map;
@@ -25269,7 +26160,10 @@ function bordersOf(ctx, regions, own, span) {
     if (written !== undefined)
       return [side, [Number(written), shared]];
     const { width, stroke } = lineAt(regions, side, span) ?? { width: 0, stroke: undefined };
-    return [side, [width, (!recoloured && typeof stroke === "string" ? parsePaint(stroke) : null) ?? shared]];
+    return [
+      side,
+      [width, (!recoloured && typeof stroke === "string" ? parsePaint(stroke) : null) ?? shared]
+    ];
   });
   return Object.fromEntries(borders);
 }
@@ -25310,7 +26204,10 @@ function merge(grid, node, row, column, rowCount, columnCount, ctx) {
   const [originRow, originColumn] = place(grid, at(at(grid, row), column));
   const [otherRow, otherColumn] = place(grid, at(at(grid, lastRow), lastColumn));
   const [top, bottom] = [Math.min(originRow, otherRow), Math.max(originRow, otherRow) + 1];
-  const [first, after] = [Math.min(originColumn, otherColumn), Math.max(originColumn, otherColumn) + 1];
+  const [first, after] = [
+    Math.min(originColumn, otherColumn),
+    Math.max(originColumn, otherColumn) + 1
+  ];
   const range = grid.slice(top, bottom).map((cells) => cells.slice(first, after));
   if (range.flat().some(isMerged)) {
     warn(ctx, `cells could not be merged: ${MERGED}`);
@@ -25362,7 +26259,19 @@ function writeCell(cell, borders) {
 }
 
 // src/pptx/blocks/index.ts
-var AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
+var AUTO_SHAPES = [
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset"
+];
 var RENDERERS = {
   tbox: (shapes, block, ctx) => renderShape(shapes, block, "tbox", ctx),
   table: renderTable,
@@ -25373,7 +26282,10 @@ var RENDERERS = {
   path: renderPath,
   group: renderGroup,
   keep: renderKeep,
-  ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
+  ...Object.fromEntries(AUTO_SHAPES.map((kind) => [
+    kind,
+    (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)
+  ]))
 };
 function renderBlocks(shapes, blocks, ctx) {
   return blocks.map((block, index) => {
@@ -25487,7 +26399,10 @@ function readSections(presentation) {
   const list = extensions && findAll(extensions, "p:ext").map((extension) => find(extension, "p14:sectionLst")).find((found) => found);
   return (list ? findAll(list, "p14:section") : []).map((section) => {
     const slides = find(section, "p14:sldIdLst");
-    return { name: section.getAttribute("name") ?? "", slides: (slides ? findAll(slides, "p14:sldId") : []).map((entry) => ids.indexOf(entry.getAttribute("id"))).filter((k) => k >= 0) };
+    return {
+      name: section.getAttribute("name") ?? "",
+      slides: (slides ? findAll(slides, "p14:sldId") : []).map((entry) => ids.indexOf(entry.getAttribute("id"))).filter((k) => k >= 0)
+    };
   });
 }
 
@@ -25512,7 +26427,13 @@ function expandOne(block, warn, here) {
     return [];
   }
   const group = block.group;
-  return [{ ...block, [SOURCE_KEY]: here, ...Array.isArray(group) ? { group: expandBlocks(group, warn, `${here}/group`) } : {} }];
+  return [
+    {
+      ...block,
+      [SOURCE_KEY]: here,
+      ...Array.isArray(group) ? { group: expandBlocks(group, warn, `${here}/group`) } : {}
+    }
+  ];
 }
 function expandFor(macro, warn, here) {
   const spec = str(macro.$for);
@@ -25546,7 +26467,10 @@ function expandFor(macro, warn, here) {
   const arrays = new Map(Object.entries(macro).filter((entry) => Array.isArray(entry[1]) && entry[1].length > 0 && !NOT_DATA.has(entry[0])));
   const generated = slots(bbox, items.length, macro.gap, template, layout === "row").flatMap((slot, index) => {
     const filled = substitute(template, arrays, index);
-    const placed = { ...Object.fromEntries(Object.entries(filled).filter(([key]) => !BOX_KEYS2.has(key))), bbox: slot.map((value) => round(value, 4)) };
+    const placed = {
+      ...Object.fromEntries(Object.entries(filled).filter(([key]) => !BOX_KEYS2.has(key))),
+      bbox: slot.map((value) => round(value, 4))
+    };
     return expandOne(placed, warn, `${here}/block[${index}]`);
   });
   const shared = Object.fromEntries(SHARED2.filter((key) => Object.hasOwn(macro, key)).map((key) => [key, macro[key]]));
@@ -25594,7 +26518,10 @@ function substitute(value, arrays, index) {
   if (Array.isArray(value))
     return value.map((item) => substitute(item, arrays, index));
   if (isObject(value))
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key.startsWith("$") ? item : substitute(item, arrays, index)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      key.startsWith("$") ? item : substitute(item, arrays, index)
+    ]));
   return value;
 }
 
@@ -25603,19 +26530,32 @@ var MORPH_MS = 1000;
 function morphTransition(slide) {
   const alternate = make(slide.ownerDocument, "mc:AlternateContent");
   alternate.setAttributeNS(NS.xmlns, "xmlns:p159", NS.p159);
-  const morph = sub(sub(alternate, "mc:Choice", { Requires: "p159" }), "p:transition", { spd: "slow" });
+  const morph = sub(sub(alternate, "mc:Choice", { Requires: "p159" }), "p:transition", {
+    spd: "slow"
+  });
   morph.setAttributeNS(NS.p14, "p14:dur", String(MORPH_MS));
   sub(morph, "p159:morph", { option: "byObject" });
   sub(sub(sub(alternate, "mc:Fallback"), "p:transition", { spd: "slow" }), "p:fade");
   return alternate;
 }
-var morphClasses = () => ({ image: "picture", html: "picture", line: "line", table: "table", chart: "chart", group: "group" });
+var morphClasses = () => ({
+  image: "picture",
+  html: "picture",
+  line: "line",
+  table: "table",
+  chart: "chart",
+  group: "group"
+});
 var named2 = (shape) => elements(elements(shape)[0])[0];
 var DRAWN_AS = { pic: "image", cxnSp: "line", grpSp: "group" };
 var isChart = (frame) => [...walk(frame)].some((node) => node.getAttribute("uri")?.endsWith("/chart"));
 function keyOf2(shape) {
   const kind = shape.localName === "graphicFrame" ? isChart(shape) ? "chart" : "table" : DRAWN_AS[shape.localName], label = named2(shape).getAttribute("name");
-  return [morphClasses()[kind ?? ""] ?? "shape", label, ...kind === "chart" ? [find(shape, "p:xfrm").toString()] : []].join(" ");
+  return [
+    morphClasses()[kind ?? ""] ?? "shape",
+    label,
+    ...kind === "chart" ? [find(shape, "p:xfrm").toString()] : []
+  ].join(" ");
 }
 function nameMorphs(scenes) {
   let before = new Map, used = new Set;
@@ -25729,12 +26669,35 @@ var CARRIED_KIND = /^(image|audio|video|model)\//;
 var CARRIED_LINK = /\/(hyperlink|image|audio|video|media|oleObject)$/;
 var IMPLIED = new Set([REL.slideMaster, REL.theme, REL.themeOverride]);
 var PRESENTATION = {
-  children: ["p:sldMasterIdLst", "p:sldIdLst", "p:sldSz", "p:notesSz", "p:embeddedFontLst", "p:kinsoku", "p:defaultTextStyle"],
+  children: [
+    "p:sldMasterIdLst",
+    "p:sldIdLst",
+    "p:sldSz",
+    "p:notesSz",
+    "p:embeddedFontLst",
+    "p:kinsoku",
+    "p:defaultTextStyle"
+  ],
   extensions: ["{EFAFB233-063F-42B5-8137-9DF3F51BA10A}"]
 };
 var SETTINGS = new Map([
-  [CONTENT_TYPE.presProps, { children: [], extensions: ["{E76CE94A-603C-4142-B9EB-6D1370010A27}", "{D31A062A-798A-4329-ABDD-BBA856620510}"] }],
-  [CONTENT_TYPE.viewProps, { children: ["p:normalViewPr", "p:slideViewPr", "p:notesTextViewPr", "p:gridSpacing"], extensions: [] }]
+  [
+    CONTENT_TYPE.presProps,
+    {
+      children: [],
+      extensions: [
+        "{E76CE94A-603C-4142-B9EB-6D1370010A27}",
+        "{D31A062A-798A-4329-ABDD-BBA856620510}"
+      ]
+    }
+  ],
+  [
+    CONTENT_TYPE.viewProps,
+    {
+      children: ["p:normalViewPr", "p:slideViewPr", "p:notesTextViewPr", "p:gridSpacing"],
+      extensions: []
+    }
+  ]
 ]);
 var LINKS = ["a:hlinkClick", "a:hlinkHover", "a:hlinkMouseOver"];
 function keepShell(presentation) {
@@ -25771,7 +26734,10 @@ function shellParts({ pkg, part }) {
 }
 function dropUnusedStyles(presentation) {
   const { pkg, part, slides } = presentation;
-  const roots = [...slides.map((slide) => slide.root), ...shellParts(presentation).map((source) => pkg.xml(source).documentElement)];
+  const roots = [
+    ...slides.map((slide) => slide.root),
+    ...shellParts(presentation).map((source) => pkg.xml(source).documentElement)
+  ];
   const used = new Set(roots.flatMap((root) => [...iter(root, ["a:tableStyleId"])].map((node) => node.textContent?.trim())));
   const unused = (list) => findAll(list, "a:tblStyle").filter((style) => !used.has(style.getAttribute("styleId") ?? ""));
   for (const source of pkg.related(part, REL.tableStyles)) {
@@ -25842,7 +26808,9 @@ function cut(root, gone) {
       return [];
     retarget(root, new Map, new Set(own.map((properties) => Number(properties.getAttribute("id")))));
     const layout = find(root, "p:cSld")?.getAttribute("name");
-    return [`${layout ? `\u6A21\u677F\u7248\u5F0F\u300C${layout}\u300D` : "\u6A21\u677F\u6BCD\u7248"}\u4E0A\u7684\u300C${own[0].getAttribute("name")}\u300D\u91CC\u6709\u4E0D\u80FD\u5E26\u51FA\u53BB\u7684\u4E1C\u897F\uFF08\u5B8F\u3001\u52A0\u8F7D\u9879\u8FD9\u7C7B\uFF09\uFF0C\u6574\u5757\u6CA1\u653E\u8FDB PPTX`];
+    return [
+      `${layout ? `\u6A21\u677F\u7248\u5F0F\u300C${layout}\u300D` : "\u6A21\u677F\u6BCD\u7248"}\u4E0A\u7684\u300C${own[0].getAttribute("name")}\u300D\u91CC\u6709\u4E0D\u80FD\u5E26\u51FA\u53BB\u7684\u4E1C\u897F\uFF08\u5B8F\u3001\u52A0\u8F7D\u9879\u8FD9\u7C7B\uFF09\uFF0C\u6574\u5757\u6CA1\u653E\u8FDB PPTX`
+    ];
   });
 }
 function shapeOf(node) {
@@ -25869,7 +26837,10 @@ function openTemplate(path, convert) {
   return { presentation, mainType, macros, dropped: keepShell(presentation) };
 }
 function slimTemplate(path) {
-  const { presentation: { pkg, part }, mainType } = openTemplate(path);
+  const {
+    presentation: { pkg, part },
+    mainType
+  } = openTemplate(path);
   pkg.retype(part, mainType);
   return pkg.save((rels) => rels);
 }
@@ -25890,8 +26861,24 @@ function blankLayout(presentation) {
 }
 
 // src/pptx/masters.ts
-var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { from: null, color_map: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
+var SHAPES = new Set([
+  "sp",
+  "grpSp",
+  "graphicFrame",
+  "cxnSp",
+  "pic",
+  "contentPart",
+  "AlternateContent"
+]);
+var BARE = {
+  from: null,
+  color_map: null,
+  bg_color: null,
+  bg_image: null,
+  master: true,
+  as_is: false,
+  blocks: []
+};
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -25903,7 +26890,11 @@ function nonVisual(shape) {
   const info = elements(core(shape))[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
-  return { id: Number(properties?.getAttribute("id")), placeholder: !!(visual && find(visual, "p:ph")), hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "") };
+  return {
+    id: Number(properties?.getAttribute("id")),
+    placeholder: !!(visual && find(visual, "p:ph")),
+    hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "")
+  };
 }
 function shapeId2(shape) {
   return nonVisual(shape).id;
@@ -25932,7 +26923,11 @@ function firstMaster(presentation) {
 function drawLayers(presentation, document2, base) {
   const master = firstMaster(presentation);
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
-  const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)]);
+  const found = Object.entries(document2.layouts).map(([name, layer]) => [
+    name,
+    layer,
+    layer.from === null ? undefined : shellLayout(presentation, layer.from)
+  ]);
   const claimed = new Set;
   const layouts = new Map(found.map(([name, , shell]) => {
     const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
@@ -25948,7 +26943,10 @@ function drawLayers(presentation, document2, base) {
   const drawn = [...layouts.values()];
   const plain = document2.panels.some((panel) => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some((layout) => masterOf(presentation, layout.part) === master);
   const bare = plain ? bareLayout(presentation, master) : undefined;
-  keepOnly(presentation, [...drawn, ...bare && !drawn.some((layout) => layout.part === bare.part) ? [bare] : []]);
+  keepOnly(presentation, [
+    ...drawn,
+    ...bare && !drawn.some((layout) => layout.part === bare.part) ? [bare] : []
+  ]);
   return (panel, index) => {
     if (panel.layout === null)
       return bare;
@@ -26070,7 +27068,12 @@ function writeMap(presentation, layout, map) {
   mapColors(presentation, layout, "a:overrideClrMapping", Object.fromEntries(SCHEME_COLORS.map((name) => [name, slotOf(usual, map[name] ?? name)])));
 }
 function mapColors(presentation, layout, tag, slots = {}) {
-  const override = getOrAdd(presentation.pkg.xml(layout).documentElement, "p:clrMapOvr", ["p:transition", "p:timing", "p:hf", "p:extLst"]);
+  const override = getOrAdd(presentation.pkg.xml(layout).documentElement, "p:clrMapOvr", [
+    "p:transition",
+    "p:timing",
+    "p:hf",
+    "p:extLst"
+  ]);
   elements(override).forEach(remove);
   sub(override, tag, slots);
 }
@@ -26101,7 +27104,10 @@ function addLayout(presentation, master, from, name) {
   const pkg = presentation.pkg;
   const part = pkg.nextPartname((number) => `/ppt/slideLayouts/slideLayout${number}.xml`);
   pkg.add(part, pkg.contentType(from.part), serializeXml(pkg.xml(from.part)));
-  const ids = new Map(pkg.rels(from.part).map((rel) => [rel.id, rel.type === REL.slideMaster ? pkg.relate(part, REL.slideMaster, master) : pkg.relate(part, rel.type, rel.target, rel.external)]));
+  const ids = new Map(pkg.rels(from.part).map((rel) => [
+    rel.id,
+    rel.type === REL.slideMaster ? pkg.relate(part, REL.slideMaster, master) : pkg.relate(part, rel.type, rel.target, rel.external)
+  ]));
   const root = pkg.xml(part).documentElement;
   for (const node of walk(root)) {
     for (const attribute of Array.from(node.attributes)) {
@@ -26113,7 +27119,13 @@ function addLayout(presentation, master, from, name) {
   for (const attribute of ["type", "matchingName", "preserve", "userDrawn"])
     root.removeAttribute(attribute);
   const masterRoot = pkg.xml(master).documentElement;
-  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", ["p:transition", "p:timing", "p:hf", "p:txStyles", "p:extLst"]);
+  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", [
+    "p:transition",
+    "p:timing",
+    "p:hf",
+    "p:txStyles",
+    "p:extLst"
+  ]);
   const used = idEntries(presentation).map((entry) => Number(entry.getAttribute("id")));
   const entry = sub(list, "p:sldLayoutId", { id: Math.max(2147483647, ...used) + 1 });
   entry.setAttributeNS(NS.r, "r:id", pkg.relate(master, REL.slideLayout, part));
@@ -26219,7 +27231,11 @@ function checkBounds(placed, width, height, tolerance = 0.5) {
 
 // src/pptx/renderer.ts
 var THEME_LATIN_FONT = "Arial";
-var THEME_SCRIPT_FONTS = { Jpan: "\u6E38\u30B4\u30B7\u30C3\u30AF", Hans: "\u5FAE\u8F6F\u96C5\u9ED1", Hant: "\u5FAE\u8EDF\u6B63\u9ED1\u9AD4" };
+var THEME_SCRIPT_FONTS = {
+  Jpan: "\u6E38\u30B4\u30B7\u30C3\u30AF",
+  Hans: "\u5FAE\u8F6F\u96C5\u9ED1",
+  Hant: "\u5FAE\u8EDF\u6B63\u9ED1\u9AD4"
+};
 var TRANSITIONS = new Set([
   "blinds",
   "checker",
@@ -26265,7 +27281,10 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
     presentation = template.presentation;
     warnings.push(...template.dropped);
     const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
-    for (const [key, size] of [["width", width], ["height", height]]) {
+    for (const [key, size] of [
+      ["width", width],
+      ["height", height]
+    ]) {
       if (document2.given[key] && Math.abs(document2[key] - size) > 0.01) {
         warnings.push(`${key} ${formatG(document2[key])} differs from the template's ${formatG(size)}; the template's is used`);
       }
@@ -26277,7 +27296,16 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
   }
-  const env = { baseDir, assetDirs, deckRoot, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
+  const env = {
+    baseDir,
+    assetDirs,
+    deckRoot,
+    slideWidth: document2.width,
+    slideHeight: document2.height,
+    warnings,
+    placed: [],
+    scheme: scheme(presentation, document2.theme)
+  };
   const root = child(rootContext(env), dumpDocument(document2));
   const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
   if (layered && document2.theme)
@@ -26292,7 +27320,11 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master)
       slide.root.setAttribute("showMasterSp", "0");
-    const scene = renderPanel(presentation, slide, panel, { ...on(root, document2.layouts[panel.layout ?? ""]), slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, {
+      ...on(root, document2.layouts[panel.layout ?? ""]),
+      slideNumber: index + 1,
+      pageNumber
+    });
     if (!panel.hidden)
       scenes.push(scene);
     pageNumber += 1;
@@ -26427,7 +27459,19 @@ function purePath2(path) {
 // src/forge/motion.ts
 var TRANSITIONS2 = ["fade", "push", "morph"];
 var MOTION = ["step", "enter", "build"];
-var TEXT_SHAPES = new Set(["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var TEXT_SHAPES = new Set([
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset"
+]);
 var quote3 = (v) => v === undefined ? "\u6CA1\u5199" : JSON.stringify(v);
 var named3 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
 function transitionOf(deck, page) {
@@ -26475,7 +27519,10 @@ function blockProblems(block, where) {
 function nested(blocks, where, why) {
   return blocks.flatMap((b) => {
     const own = MOTION.some((key) => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}\uFF1A${why}`] : [];
-    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199") : []];
+    return [
+      ...own,
+      ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199") : []
+    ];
   });
 }
 function motionProblems(deck) {
@@ -26569,7 +27616,14 @@ function rgb([hue, saturation, value]) {
   const chroma = value * saturation;
   const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
   const second = chroma * (1 - Math.abs(sector % 2 - 1));
-  const table = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
+  const table = [
+    [chroma, second, 0],
+    [second, chroma, 0],
+    [0, chroma, second],
+    [0, second, chroma],
+    [second, 0, chroma],
+    [chroma, 0, second]
+  ];
   const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
   const offset = value - chroma;
   return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -26580,7 +27634,10 @@ function mix(a, b, t) {
   return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 function gradientStops(gradient, scheme, opacity = 1) {
-  const stops = gradient.stops.map((stop) => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
+  const stops = gradient.stops.map((stop) => ({
+    hsv: hsv(channels(rgbOf(stop, scheme))),
+    alpha: stop.alpha * opacity
+  }));
   const last = stops.length - 1;
   return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
     const at = index / GRADIENT_STEPS;
@@ -26808,7 +27865,18 @@ var FORMULAS = {
 function builtins(w, h) {
   const ss = Math.min(w, h);
   const values = new Map(Object.entries(CONSTANTS));
-  for (const [key, value] of Object.entries({ w, h, ss, ls: Math.max(w, h), l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2 }))
+  for (const [key, value] of Object.entries({
+    w,
+    h,
+    ss,
+    ls: Math.max(w, h),
+    l: 0,
+    t: 0,
+    r: w,
+    b: h,
+    hc: w / 2,
+    vc: h / 2
+  }))
     values.set(key, value);
   for (const n of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
     values.set(`wd${n}`, w / n);
@@ -26881,7 +27949,10 @@ function presetDrawing(name, w, h, adjust = {}) {
   const definition = DEFINITIONS[name];
   if (!definition)
     return null;
-  return drawing({ ...definition, av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+  return drawing({
+    ...definition,
+    av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide)
+  }, w, h);
 }
 function drawing(definition, w, h) {
   const read = evaluate2(definition, w, h);
@@ -26898,7 +27969,11 @@ function drawing(definition, w, h) {
 
 // src/forge/web/geometry.ts
 var NONE = [0, 0, 0, 0];
-var ARC_DEFAULTS = { arc: [270, 0], pie: [0, 270], barc: [180, 0] };
+var ARC_DEFAULTS = {
+  arc: [270, 0],
+  pie: [0, 270],
+  barc: [180, 0]
+};
 function segmentsPath(segments) {
   return segments.map(([command, points]) => command === "Z" ? "Z" : command + points.map(([x, y]) => `${num(x)},${num(y)}`).join(" ")).join(" ");
 }
@@ -26935,7 +28010,12 @@ function numberOf(block, key) {
   return typeof value === "number" ? value : null;
 }
 function rectangle(w, h) {
-  return polygon([[0, 0], [w, 0], [w, h], [0, h]]);
+  return polygon([
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h]
+  ]);
 }
 function roundRect(w, h, radius) {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));
@@ -26963,7 +28043,13 @@ function arcs(kind, block, w, h) {
   const [sx, sy] = onEllipse(w, h, from);
   const head = `M${num(sx)},${num(sy)} ${arcTo(w, h, from, sweep)}`;
   if (kind === "arc")
-    return { layers: [{ d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false }, { d: head, fill: null, stroke: true }], insets: NONE };
+    return {
+      layers: [
+        { d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false },
+        { d: head, fill: null, stroke: true }
+      ],
+      insets: NONE
+    };
   if (kind === "pie")
     return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
   const thickness = Math.max(0, Math.min(1, numberOf(block, "thickness") ?? 0.5)) * 0.5 * Math.min(w, h);
@@ -26982,10 +28068,23 @@ function arrow(block, w, h) {
   const head = Math.min(numberOf(block, "head_length") !== null ? numberOf(block, "head_length") * length : 0.5 * shorter, length);
   const [top, bottom] = [(across - shaft) / 2, (across + shaft) / 2];
   const neck = length - head;
-  const local = [[0, top], [neck, top], [neck, 0], [length, across / 2], [neck, across], [neck, bottom], [0, bottom]];
+  const local = [
+    [0, top],
+    [neck, top],
+    [neck, 0],
+    [length, across / 2],
+    [neck, across],
+    [neck, bottom],
+    [0, bottom]
+  ];
   const place = ([a, b]) => direction === "right" ? [a, b] : direction === "left" ? [w - a, b] : direction === "down" ? [b, a] : [b, h - a];
   const into = head - top * head / (across / 2);
-  const sides = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
+  const sides = {
+    right: [0, top, into, h - bottom],
+    left: [into, top, 0, h - bottom],
+    up: [top, into, w - bottom, 0],
+    down: [top, 0, w - bottom, into]
+  };
   const insets = sides[direction];
   return closed(polygon(local.map(place)), insets);
 }
@@ -26997,13 +28096,31 @@ function ellipseOutline(w, h) {
   return closed(ellipse(w, h), [dx, dy, dx, dy]);
 }
 function homePlate(w, h, tip) {
-  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h]]), [0, 0, tip / 2, 0]);
+  return closed(polygon([
+    [0, 0],
+    [w - tip, 0],
+    [w, h / 2],
+    [w - tip, h],
+    [0, h]
+  ]), [0, 0, tip / 2, 0]);
 }
 function chevron(w, h, tip) {
-  return closed(polygon([[0, 0], [w - tip, 0], [w, h / 2], [w - tip, h], [0, h], [tip, h / 2]]), [tip, 0, tip, 0]);
+  return closed(polygon([
+    [0, 0],
+    [w - tip, 0],
+    [w, h / 2],
+    [w - tip, h],
+    [0, h],
+    [tip, h / 2]
+  ]), [tip, 0, tip, 0]);
 }
 function trapezoid(w, h, inset) {
-  return closed(polygon([[0, h], [inset, 0], [w - inset, 0], [w, h]]), [inset * (2 / 3), inset * (2 / 3) * (h / w), inset * (2 / 3), 0]);
+  return closed(polygon([
+    [0, h],
+    [inset, 0],
+    [w - inset, 0],
+    [w, h]
+  ]), [inset * (2 / 3), inset * (2 / 3) * (h / w), inset * (2 / 3), 0]);
 }
 function presetName(block) {
   const text = str(block.preset ?? "");
@@ -27136,7 +28253,10 @@ var asWritten = (p) => p;
 function turned([left, top, width, height], b) {
   const angle = (isNum2(b.rot) ? b.rot : 0) * Math.PI / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const [cx, cy] = [left + width / 2, top + height / 2], [h, v] = [b.flip === "h" ? -1 : 1, b.flip === "v" ? -1 : 1];
-  return ([x, y]) => [cx + (x - cx) * h * cos - (y - cy) * v * sin, cy + (x - cx) * h * sin + (y - cy) * v * cos];
+  return ([x, y]) => [
+    cx + (x - cx) * h * cos - (y - cy) * v * sin,
+    cy + (x - cx) * h * sin + (y - cy) * v * cos
+  ];
 }
 function within2(b, place) {
   if (loose(b))
@@ -27149,7 +28269,12 @@ function drawnAt(b, place) {
   if (!frame)
     return null;
   const [l, t, w, h] = frame, turn = turned(frame, b);
-  return hull([[l, t], [l + w, t], [l, t + h], [l + w, t + h]].map(([x, y]) => [...place(turn([x, y])), 0, 0]));
+  return hull([
+    [l, t],
+    [l + w, t],
+    [l, t + h],
+    [l + w, t + h]
+  ].map(([x, y]) => [...place(turn([x, y])), 0, 0]));
 }
 var kidsOf = (b) => Array.isArray(b.group) ? b.group.filter(isRaw4) : [];
 function isOff(b, page, place) {
@@ -27165,7 +28290,9 @@ function onPage(b, page, off, place = asWritten) {
   if (isOff(b, page, place))
     return off(b);
   const kids = kidsOf(b);
-  return [kids.length ? { ...b, group: kids.flatMap((kid) => onPage(kid, page, off, within2(b, place))) } : b];
+  return [
+    kids.length ? { ...b, group: kids.flatMap((kid) => onPage(kid, page, off, within2(b, place))) } : b
+  ];
 }
 function mapBox(f, m) {
   const [x, y] = m.at([f[0], f[1]]);
@@ -27204,10 +28331,15 @@ function reshape(b, m) {
     const moved = stretched(ends.map(([x, y]) => [ox + x, oy + y]), m);
     const nb = box && mapBox(box, m);
     const [nx, ny] = nb ? [nb[0], nb[1]] : [0, 0];
-    return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...nb ? boxKeys(b, nb) : {} };
+    return {
+      line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"),
+      ...nb ? boxKeys(b, nb) : {}
+    };
   }
   if (loose(b))
-    return { group: b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
+    return {
+      group: b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c)
+    };
   const out = box ? boxKeys(b, mapBox(box, m)) : {};
   if (Array.isArray(b.group))
     out.group = b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
@@ -27220,7 +28352,10 @@ function reshape(b, m) {
   const points = "lines" in b ? polyline(b.lines) : ("path" in b) ? pathPoints(b.path) : null;
   if (points) {
     const origin = box ? null : mapBox(frameOf(b), m), [ox, oy] = origin ?? [0, 0];
-    const moved = stretched(points, origin ? m : scaled2(m)).map(([x, y]) => [round2(x - ox), round2(y - oy)]);
+    const moved = stretched(points, origin ? m : scaled2(m)).map(([x, y]) => [
+      round2(x - ox),
+      round2(y - oy)
+    ]);
     if ("lines" in b)
       out.lines = moved.map(pt).join(" ");
     else
@@ -27237,7 +28372,13 @@ function lineTo(b, [x1, y1, x2, y2]) {
 }
 function reframe(b, from, to) {
   const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
-  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy, x: { from: from[2], to: to[2] }, y: { from: from[3], to: to[3] } });
+  return reshape(b, {
+    at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy],
+    sx,
+    sy,
+    x: { from: from[2], to: to[2] },
+    y: { from: from[3], to: to[3] }
+  });
 }
 
 // src/forge/web/live.ts
@@ -27326,7 +28467,12 @@ function forgeLive() {
   new MutationObserver(() => D.hush("over", overview.classList.contains("open"))).observe(overview, { attributes: true, attributeFilter: ["class"] });
   const watch = new MutationObserver(D.settle);
   watch.observe(document.body, { attributes: true, attributeFilter: ["data-aud"] });
-  watch.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  watch.observe(stage, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
   D.whenLive(".fz-web", (host) => {
     const page = D.web && D.web[host.dataset.web];
     if (!page)
@@ -27352,7 +28498,13 @@ function forgeLive() {
     event.stopImmediatePropagation();
     if (!data || data.kind !== "deck-key" || /^v$/i.test(data.key) || ![...frames].some((frame) => frame.contentWindow === source))
       return;
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, code: data.code, shiftKey: data.shift, bubbles: true, cancelable: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {
+      key: data.key,
+      code: data.code,
+      shiftKey: data.shift,
+      bubbles: true,
+      cancelable: true
+    }));
   }, true);
 }
 function forgeOpenShadows() {
@@ -27404,7 +28556,10 @@ function filesUsed(shelf, node) {
   return [...new Map(all.map((path) => [folded(path), path]).reverse()).values()].reverse();
 }
 function blocksWith(deck, key) {
-  const within = (page, lang, list, where) => list.flatMap((block) => [...block[key] === undefined ? [] : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }], ...Array.isArray(block.group) ? within(page, lang, block.group, where) : []]);
+  const within = (page, lang, list, where) => list.flatMap((block) => [
+    ...block[key] === undefined ? [] : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }],
+    ...Array.isArray(block.group) ? within(page, lang, block.group, where) : []
+  ]);
   return [
     ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within("", lang, list, blockWhere(name, lang)))),
     ...deck.pages.flatMap((page) => [...page.sides].flatMap(([lang, side]) => within(page.name, lang, side.blocks, blockWhere(`pages/${page.file}`, lang))))
@@ -27421,7 +28576,11 @@ function posterFault(shelf, poster) {
 }
 function blockFaults(shelf, block) {
   const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML \u6587\u4EF6");
-  const said = [html, posterFault(shelf, block.poster), sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"];
+  const said = [
+    html,
+    posterFault(shelf, block.poster),
+    sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"
+  ];
   if (!html) {
     const { text, wrong } = pack(shelf, block.html);
     said.push(.../<[a-z!]/i.test(text) ? wrong : [`html \u5199\u7684 ${block.html} \u4E0D\u662F HTML \u6587\u4EF6`]);
@@ -27431,13 +28590,26 @@ function blockFaults(shelf, block) {
 function faultsIn(shelf, deck) {
   return [
     ...webBlocks(deck).flatMap(({ page, where, block }) => blockFaults(shelf, block).map((why) => ({ page, where, why }))),
-    ...deck.pages.flatMap((page) => effectFaults(shelf, page).map((why) => ({ page: page.name, where: `pages/${page.file} \u7684 web`, why })))
+    ...deck.pages.flatMap((page) => effectFaults(shelf, page).map((why) => ({
+      page: page.name,
+      where: `pages/${page.file} \u7684 web`,
+      why
+    })))
   ];
 }
 
 // src/forge/stills.ts
 import { createHash as createHash6 } from "crypto";
-import { existsSync as existsSync14, lstatSync as lstatSync2, mkdirSync as mkdirSync6, readdirSync as readdirSync10, readFileSync as readFileSync16, renameSync as renameSync6, rmSync as rmSync5, writeFileSync as writeFileSync10 } from "fs";
+import {
+  existsSync as existsSync14,
+  lstatSync as lstatSync2,
+  mkdirSync as mkdirSync6,
+  readdirSync as readdirSync10,
+  readFileSync as readFileSync16,
+  renameSync as renameSync6,
+  rmSync as rmSync5,
+  writeFileSync as writeFileSync10
+} from "fs";
 import { tmpdir as tmpdir4 } from "os";
 import { dirname as dirname4, join as join13 } from "path";
 var SHARPNESS = 2;
@@ -27540,7 +28712,13 @@ async function ready(deck) {
   const folder = folderOf(deck.root), shelf = onDisk(deck.root);
   const shots = webBlocks(deck).map(({ block }) => {
     const page = block.html, { text: html, sha } = pack(shelf, page), size = sizeOf(block);
-    return { page, html, out: join13(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
+    return {
+      page,
+      html,
+      out: join13(folder, nameOf(sha, size)),
+      size,
+      bare: block.poster === undefined
+    };
   });
   const kept = new Set(shots.map(({ out }) => out));
   for (const name of inside(folder))
@@ -27548,7 +28726,9 @@ async function ready(deck) {
       rmSync5(join13(folder, name), { force: true });
   if (!kept.size)
     rmSync5(folder, { recursive: true, force: true });
-  const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync14(out)).map((shot) => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map;
+  const missing = [
+    ...new Map(shots.filter(({ bare, out }) => bare && !existsSync14(out)).map((shot) => [shot.out, shot])).values()
+  ], before = lostBefore.get(folder) ?? new Map;
   const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map;
   if (existsSync14(folder) && !existsSync14(join13(folder, OWNER)))
     writeFileSync10(join13(folder, OWNER), deck.root);
@@ -27561,7 +28741,9 @@ async function ready(deck) {
   if (!lost.size)
     return [];
   const pages = new Set(missing.filter(({ out }) => lost.has(out)).map(({ page }) => page));
-  return [`${[...pages].join("\u3001")} \u6CA1\u6709\u9759\u6B62\u56FE\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX\u3001PDF \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster\u3002\u6CA1\u622A\u6210\u7684\u539F\u56E0\uFF1A${[...new Set(lost.values())].join("\uFF1B")}`];
+  return [
+    `${[...pages].join("\u3001")} \u6CA1\u6709\u9759\u6B62\u56FE\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX\u3001PDF \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster\u3002\u6CA1\u622A\u6210\u7684\u539F\u56E0\uFF1A${[...new Set(lost.values())].join("\uFF1B")}`
+  ];
 }
 function readyStills(deck) {
   const turn = (turns.get(deck.root) ?? Promise.resolve()).then(() => ready(deck));
@@ -27571,9 +28753,31 @@ function readyStills(deck) {
 }
 
 // src/forge/webblock.ts
-var GAP2 = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666", margin: [2, 2, 2, 2], alignment: "center", v_alignment: "center" };
+var GAP2 = {
+  fill: "#F2F2F2",
+  stroke: "#999999",
+  line_width: 0.75,
+  dash: "dashed",
+  st: "Arial, 10pt, #666666",
+  margin: [2, 2, 2, 2],
+  alignment: "center",
+  v_alignment: "center"
+};
 var BEFORE_ANY_TAG = /^\uFEFF?(?:\s|<!--[\s\S]*?-->|<\?[^>]*>)*(?:<!doctype[^>]*>)?/i;
-var CARRIED2 = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc", "_off"];
+var CARRIED2 = [
+  "id",
+  "bbox",
+  "left",
+  "top",
+  "width",
+  "height",
+  "rot",
+  "for",
+  "step",
+  "enter",
+  "desc",
+  "_off"
+];
 var isWeb = (block) => block.html !== undefined;
 var fileName = (path) => String(path).slice(String(path).lastIndexOf("/") + 1);
 var shownStill = (deck, block, editing) => {
@@ -27585,30 +28789,47 @@ function asPicture(deck, block, editing) {
     return { ...block, group: block.group.map((kid) => asPicture(deck, kid, editing)) };
   if (!isWeb(block))
     return block;
-  return { ...Object.fromEntries(CARRIED2.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])), ...shownStill(deck, block, editing), _web: block.html };
+  return {
+    ...Object.fromEntries(CARRIED2.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])),
+    ...shownStill(deck, block, editing),
+    _web: block.html
+  };
 }
 function checkWeb(deck) {
   const shelf = onDisk(deck.root), wrong = faultsIn(shelf, deck);
   if (wrong.length)
     throw new DeckError(wrong.map(({ where, why }) => `${where}\uFF1A${why}`).join(`
 `));
-  const pages = new Set([...webBlocks(deck).map(({ block }) => block.html), ...effectFiles(deck).map(([, path]) => path)]);
-  return [...new Set([...pages].flatMap((page) => {
-    const { remote, links } = pack(shelf, page);
-    return [
-      ...remote.map((url) => `${page} \u5F15\u4E86\u7F51\u4E0A\u7684 ${url}\uFF0C\u65AD\u7F51\u653E\u6620\u65F6\u51FA\u4E0D\u6765\u3002\u5B58\u8FDB assets/ \u518D\u5F15`),
-      ...links.map(([from, to]) => `${from} \u91CC\u6709\u94FE\u63A5\u6307\u5230\u672C\u673A\u7684\u6587\u4EF6 ${to}\uFF0C\u53D1\u51FA\u53BB\u4EE5\u540E\u70B9\u4E0D\u5F00\u3002\u90A3\u4E2A\u6587\u4EF6\u4E0D\u4F1A\u88C5\u8FDB\u7F51\u9875\u3002\u6539\u6210\u7F51\u5740\uFF0C\u6216\u8005\u53BB\u6389\u8FD9\u4E2A\u94FE\u63A5`)
-    ];
-  }))];
+  const pages = new Set([
+    ...webBlocks(deck).map(({ block }) => block.html),
+    ...effectFiles(deck).map(([, path]) => path)
+  ]);
+  return [
+    ...new Set([...pages].flatMap((page) => {
+      const { remote, links } = pack(shelf, page);
+      return [
+        ...remote.map((url) => `${page} \u5F15\u4E86\u7F51\u4E0A\u7684 ${url}\uFF0C\u65AD\u7F51\u653E\u6620\u65F6\u51FA\u4E0D\u6765\u3002\u5B58\u8FDB assets/ \u518D\u5F15`),
+        ...links.map(([from, to]) => `${from} \u91CC\u6709\u94FE\u63A5\u6307\u5230\u672C\u673A\u7684\u6587\u4EF6 ${to}\uFF0C\u53D1\u51FA\u53BB\u4EE5\u540E\u70B9\u4E0D\u5F00\u3002\u90A3\u4E2A\u6587\u4EF6\u4E0D\u4F1A\u88C5\u8FDB\u7F51\u9875\u3002\u6539\u6210\u7F51\u5740\uFF0C\u6216\u8005\u53BB\u6389\u8FD9\u4E2A\u94FE\u63A5`)
+      ];
+    }))
+  ];
 }
 async function readyWeb(deck) {
   return [...checkWeb(deck), ...await readyStills(deck)];
 }
-var shadowsOpen = (html) => new HTMLRewriter().on("template[shadowrootmode]", { element: (el) => void el.setAttribute("shadowrootmode", "open") }).transform(html).replace(BEFORE_ANY_TAG, (start) => start + OPEN_SHADOWS_SCRIPT);
+var shadowsOpen = (html) => new HTMLRewriter().on("template[shadowrootmode]", {
+  element: (el) => void el.setAttribute("shadowrootmode", "open")
+}).transform(html).replace(BEFORE_ANY_TAG, (start) => start + OPEN_SHADOWS_SCRIPT);
 var webSource = (root, html) => shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
 function webSources(deck, drawn) {
-  const files = [...webBlocks(deck).map(({ block }) => ["web", block.html]), ...effectFiles(deck)];
-  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text]));
+  const files = [
+    ...webBlocks(deck).map(({ block }) => ["web", block.html]),
+    ...effectFiles(deck)
+  ];
+  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [
+    path,
+    key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text
+  ]));
 }
 
 // src/forge/flatten.ts
@@ -27623,7 +28844,13 @@ function cutOf(deck, { vid, withNotes }) {
     throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u53EB ${vid} \u7684\u7248\u672C\u3002\u6709\u7684\u662F\uFF1A${[...deck.config.versions.keys()].join("\u3001")}`);
   if (!withNotes || version.notes !== false)
     return { ...version, id: vid, file: vid, parked: version.notes !== false };
-  return { ...version, notes: version.audience, id: vid, file: vid === "external" ? "with-notes" : `${vid}-with-notes`, parked: true };
+  return {
+    ...version,
+    notes: version.audience,
+    id: vid,
+    file: vid === "external" ? "with-notes" : `${vid}-with-notes`,
+    parked: true
+  };
 }
 function flatten(deck, lang, view, editing = false) {
   const cfg = deck.config;
@@ -27671,10 +28898,20 @@ function flatten(deck, lang, view, editing = false) {
     note(left, within, into);
     return expandTree(view ? bare(left) : left, deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
   };
-  const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.colorMap === null ? {} : { color_map: l.colorMap }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where, null, onLayer.set(name, new Set).get(name)).map(still2) });
+  const layer = (l, where, name) => ({
+    ...l.from === name ? {} : { from: l.from },
+    ...l.colorMap === null ? {} : { color_map: l.colorMap },
+    ...l.bg === null ? {} : { bg_color: l.bg },
+    ...l.bgImage === null ? {} : { bg_image: l.bgImage },
+    ...l.master ? {} : { master: false },
+    blocks: blocks(l.blocks.get(lang), where, null, onLayer.set(name, new Set).get(name)).map(still2)
+  });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`, null);
   if (deck.layouts.size)
-    doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} \u7684 layouts.${name}`, name)]));
+    doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [
+      name,
+      layer(l, `${DECK_FILE} \u7684 layouts.${name}`, name)
+    ]));
   const seen = (p) => !view || !p.hidden && shown(p.for, view.audience), pages = deck.pages.filter(seen), sections = view ? sectionsFor(deck.pages, seen, lang) : [];
   if (sections.length)
     doc.sections = sections;
@@ -27710,12 +28947,29 @@ function flatten(deck, lang, view, editing = false) {
   const undrawn = new Set;
   for (const [name, marks] of onLayer)
     marks.forEach((a) => (drawn(name) ? marked : undrawn).add(a));
-  return { doc, pages, held: { marked: [...marked], undrawn: [...undrawn], parked, hidden: view === null && deck.pages.some((p) => p.hidden) } };
+  return {
+    doc,
+    pages,
+    held: {
+      marked: [...marked],
+      undrawn: [...undrawn],
+      parked,
+      hidden: view === null && deck.pages.some((p) => p.hidden)
+    }
+  };
 }
 
 // src/forge/import.ts
 import { createHash as createHash8 } from "crypto";
-import { existsSync as existsSync17, mkdirSync as mkdirSync9, readFileSync as readFileSync21, realpathSync as realpathSync5, renameSync as renameSync7, statSync as statSync9, writeFileSync as writeFileSync14 } from "fs";
+import {
+  existsSync as existsSync17,
+  mkdirSync as mkdirSync9,
+  readFileSync as readFileSync21,
+  realpathSync as realpathSync5,
+  renameSync as renameSync7,
+  statSync as statSync9,
+  writeFileSync as writeFileSync14
+} from "fs";
 import { basename as basename8, dirname as dirname5, join as join16, relative as relative2, resolve as resolve5, sep } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
 
@@ -27725,12 +28979,36 @@ import { createHash as createHash7 } from "crypto";
 // src/pptx/bullet.ts
 var LEVELS = 9;
 var NUMBER2 = /^(arabic|alphaLc|alphaUc|romanLc|romanUc)(Period|ParenR|ParenBoth|Plain)$/;
-var BASES = { arabic: "1", alphaLc: "a", alphaUc: "A", romanLc: "i", romanUc: "I" };
-var SUFFIXES2 = { ParenR: "{})", ParenBoth: "({})", Plain: "{}" };
+var BASES = {
+  arabic: "1",
+  alphaLc: "a",
+  alphaUc: "A",
+  romanLc: "i",
+  romanUc: "I"
+};
+var SUFFIXES2 = {
+  ParenR: "{})",
+  ParenBoth: "({})",
+  Plain: "{}"
+};
 var SYMBOL_FONTS = /^(wingdings|symbol)$/i;
-var SYMBOLS2 = { "\xA7": "\u25AA", v: "\u2756", "\xD8": "\u27A2", "\xFC": "\u2713", l: "\u25CF", n: "\u25A0", u: "\u25C6", q: "\u2751", p: "\u25A1", "\xB7": "\u2022" };
+var SYMBOLS2 = {
+  "\xA7": "\u25AA",
+  v: "\u2756",
+  "\xD8": "\u27A2",
+  "\xFC": "\u2713",
+  l: "\u25CF",
+  n: "\u25A0",
+  u: "\u25C6",
+  q: "\u2751",
+  p: "\u25A1",
+  "\xB7": "\u2022"
+};
 function indentOf(attribute) {
-  return { left: Number(attribute("marL") || 0) / EMU_PER_PT, first: Number(attribute("indent") || 0) / EMU_PER_PT };
+  return {
+    left: Number(attribute("marL") || 0) / EMU_PER_PT,
+    first: Number(attribute("indent") || 0) / EMU_PER_PT
+  };
 }
 function bulletNode(chain) {
   const found = chain.flatMap((node) => node ? elements(node).filter((item) => /^bu(None|Char|AutoNum|Blip)$/.test(item.localName ?? "")) : [])[0];
@@ -27750,8 +29028,14 @@ function listOf2(bullet, chain, indent, depth, size, paint, warn) {
   const tone = color?.localName === "buClr" ? paint(color) : null;
   const share = Number(scale?.getAttribute("val")?.replace("%", "000") ?? 0);
   const points = scale?.localName === "buSzPts" ? share / 100 : scale?.localName === "buSzPct" && share !== 1e5 ? share / 1e5 * size : 0;
-  const look = [...points ? [`${Math.round(points * 100) / 100}pt`] : [], ...tone ? [tone] : []];
-  return { list: bullet.localName === "buAutoNum" ? numbered2(bullet, level, look, warn) : marked(bullet, chain, level, look, warn), ...at };
+  const look = [
+    ...points ? [`${Math.round(points * 100) / 100}pt`] : [],
+    ...tone ? [tone] : []
+  ];
+  return {
+    list: bullet.localName === "buAutoNum" ? numbered2(bullet, level, look, warn) : marked(bullet, chain, level, look, warn),
+    ...at
+  };
 }
 function numbered2(bullet, level, look, warn) {
   const type = bullet.getAttribute("type") ?? "arabicPeriod";
@@ -27784,7 +29068,13 @@ function marked(bullet, chain, level, look, warn) {
 
 // src/pptx/tidy.ts
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
-var DEFAULTS2 = { alignment: "left", space_before: 0, space_after: 0, v_alignment: "top", margin: [7.2, 7.2, 3.6, 3.6] };
+var DEFAULTS2 = {
+  alignment: "left",
+  space_before: 0,
+  space_after: 0,
+  v_alignment: "top",
+  margin: [7.2, 7.2, 3.6, 3.6]
+};
 var OF_RUNS = ["st", "char_spacing"];
 var LIFTED = [...OF_RUNS, "alignment", "line_spacing"];
 var SPACED = ["space_before", "space_after"];
@@ -27809,7 +29099,11 @@ function paragraph(given) {
   const [only] = parts;
   const plain = parts.length === 1 && Object.keys(only).length === 1 && only.text !== undefined && !String(only.text).includes(`
 `);
-  return { ...plain ? { text: only.text } : { runs: parts }, ...picked(runs[0], shared), ...rest };
+  return {
+    ...plain ? { text: only.text } : { runs: parts },
+    ...picked(runs[0], shared),
+    ...rest
+  };
 }
 function tidyText(given, edges) {
   const paragraphs = given.map(paragraph);
@@ -27817,20 +29111,32 @@ function tidyText(given, edges) {
   const lifted = [...LIFTED, ...edges ? SPACED : []].filter((key) => first[key] !== undefined && paragraphs.every((item) => item[key] === first[key]));
   const rest = paragraphs.map((item) => without(item, lifted));
   const plain = rest.every((item) => Object.keys(item).length === 1 && item.text !== undefined);
-  return { content: plain ? rest.map((item) => item.text).join(`
-`) : rest.length === 1 ? rest[0] : rest, props: picked(first, lifted) };
+  return {
+    content: plain ? rest.map((item) => item.text).join(`
+`) : rest.length === 1 ? rest[0] : rest,
+    props: picked(first, lifted)
+  };
 }
 function tidyProps(props) {
   return told(props);
 }
 
 // src/pptx/placeholder.ts
-var KINDS2 = { title: "title", ctrTitle: "title", dt: "dt", ftr: "ftr", sldNum: "sldNum" };
+var KINDS2 = {
+  title: "title",
+  ctrTitle: "title",
+  dt: "dt",
+  ftr: "ftr",
+  sldNum: "sldNum"
+};
 var STYLES = { title: "p:titleStyle", body: "p:bodyStyle" };
 var LAYERED = /^(spPr|ln|txBody|bodyPr|lstStyle|lvl\dpPr|defRPr)$/;
 var KEPT = new Set(["nvSpPr", "nvPicPr", "p", "extLst"]);
 var ONE_OF = {
-  ...Object.fromEntries(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map((name) => [name, "fill"])),
+  ...Object.fromEntries(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map((name) => [
+    name,
+    "fill"
+  ])),
   ...Object.fromEntries(["prstGeom", "custGeom"].map((name) => [name, "geometry"])),
   ...Object.fromEntries(["noAutofit", "normAutofit", "spAutoFit"].map((name) => [name, "fit"])),
   ...Object.fromEntries(["buNone", "buChar", "buAutoNum", "buBlip"].map((name) => [name, "bullet"])),
@@ -27892,10 +29198,40 @@ function textIn(shape) {
 }
 
 // src/pptx/unread.ts
-var FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
-var COLOR_CHANGES = ["alpha", "alphaMod", "alphaOff", "lumMod", "lumOff", "satMod", "satOff", "hueMod", "hueOff", "shade", "tint", "inv", "gray", "comp"];
+var FILL_NAMES = new Set([
+  "noFill",
+  "solidFill",
+  "gradFill",
+  "blipFill",
+  "pattFill",
+  "grpFill"
+]);
+var COLOR_CHANGES = [
+  "alpha",
+  "alphaMod",
+  "alphaOff",
+  "lumMod",
+  "lumOff",
+  "satMod",
+  "satOff",
+  "hueMod",
+  "hueOff",
+  "shade",
+  "tint",
+  "inv",
+  "gray",
+  "comp"
+];
 var COLORS = ["srgbClr", "schemeClr", "sysClr", "prstClr", "scrgbClr", "hslClr"];
-var EFFECTS2 = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
+var EFFECTS2 = {
+  glow: "\u53D1\u5149",
+  softEdge: "\u67D4\u5316\u8FB9\u7F18",
+  reflection: "\u5012\u5F71",
+  innerShdw: "\u5185\u9634\u5F71",
+  prstShdw: "\u9884\u8BBE\u9634\u5F71",
+  blur: "\u6A21\u7CCA",
+  fillOverlay: "\u586B\u5145\u53E0\u52A0"
+};
 var FLAT_CAMERAS = new Set(["orthographicFront", "perspectiveFront"]);
 var PLAIN_MATERIALS = new Set(["", "warmMatte"]);
 var DRAWN_DASHES = new Set(["", "solid", "dash", "sysDot"]);
@@ -27939,22 +29275,48 @@ var inked = (node) => ![undefined, "noFill"].includes(fillIn(node)?.localName ??
 var isVisible = (properties) => inked(properties) || inked(properties && find(properties, "a:ln"));
 var lined = (label) => (node) => inked(node) ? label : null;
 var EXTENSION = rule("@uri creationId decorative hiddenFill hiddenLine hiddenEffects hiddenScene3d hiddenSp3d shadowObscured useLocalDpi imgProps svgBlip hlinkClr compatExt", {
-  children: { lineSketchStyleProps: (node) => [...walk(node)].some((kid) => kid.localName === "lineSketchNone") ? null : "\u624B\u7ED8\u7684\u7EBF\u6761" }
+  children: {
+    lineSketchStyleProps: (node) => [...walk(node)].some((kid) => kid.localName === "lineSketchNone") ? null : "\u624B\u7ED8\u7684\u7EBF\u6761"
+  }
 });
 var EXTENSIONS2 = rule("", { parts: { ext: EXTENSION } });
 var COLOR = rule(`@val @lastClr @r @g @b @hue @sat @lum ${COLOR_CHANGES.join(" ")}`, {
-  children: Object.fromEntries(["hue", "sat", "lum", "red", "redMod", "redOff", "green", "greenMod", "greenOff", "blue", "blueMod", "blueOff", "gamma", "invGamma"].map((name) => [name, "\u989C\u8272\u7684\u7EC6\u8C03"]))
+  children: Object.fromEntries([
+    "hue",
+    "sat",
+    "lum",
+    "red",
+    "redMod",
+    "redOff",
+    "green",
+    "greenMod",
+    "greenOff",
+    "blue",
+    "blueMod",
+    "blueOff",
+    "gamma",
+    "invGamma"
+  ].map((name) => [name, "\u989C\u8272\u7684\u7EC6\u8C03"]))
 });
 var COLORED = Object.fromEntries(COLORS.map((name) => [name, COLOR]));
 var whole = (node) => ["l", "t", "r", "b"].every((side) => !Number(node.getAttribute(side)));
-var pointed = (node) => [["l", "r"], ["t", "b"]].every((sides) => sides.reduce((sum, side) => sum + Number(node.getAttribute(side)), 0) === 1e5);
+var pointed = (node) => [
+  ["l", "r"],
+  ["t", "b"]
+].every((sides) => sides.reduce((sum, side) => sum + Number(node.getAttribute(side)), 0) === 1e5);
 var GRADIENT = rule("@rotWithShape", {
   attributes: { flip: except("none", "\u6E10\u53D8\u7684\u6765\u56DE\u91CD\u590D") },
   children: { tileRect: (node) => whole(node) ? null : "\u6E10\u53D8\u7684\u5E73\u94FA" },
   parts: {
     gsLst: rule("", { parts: { gs: rule("@pos", { parts: COLORED }) } }),
-    lin: rule("@ang", { attributes: { scaled: (value, nodes) => ["1", "true"].includes(value) && Number(attribute(nodes, "ang")) % 5400000 ? "\u6E10\u53D8\u8DDF\u7740\u5F62\u72B6\u62C9\u659C\u7684\u89D2\u5EA6" : null } }),
-    path: rule("@path", { children: { fillToRect: (node) => pointed(node) ? null : "\u6E10\u53D8\u4E2D\u95F4\u90A3\u4E00\u5757\u7684\u5927\u5C0F" } })
+    lin: rule("@ang", {
+      attributes: {
+        scaled: (value, nodes) => ["1", "true"].includes(value) && Number(attribute(nodes, "ang")) % 5400000 ? "\u6E10\u53D8\u8DDF\u7740\u5F62\u72B6\u62C9\u659C\u7684\u89D2\u5EA6" : null
+      }
+    }),
+    path: rule("@path", {
+      children: { fillToRect: (node) => pointed(node) ? null : "\u6E10\u53D8\u4E2D\u95F4\u90A3\u4E00\u5757\u7684\u5927\u5C0F" }
+    })
   }
 });
 var recolored = (label) => (node) => node.attributes.length && Array.from(node.attributes).every(({ value }) => !Number(value)) ? null : label;
@@ -27974,24 +29336,45 @@ var BLIP = rule("@cstate alphaModFix", {
   },
   parts: { extLst: EXTENSIONS2 }
 });
-var PICTURE_FILL = rule("@dpi @rotWithShape srcRect stretch tile", { parts: { blip: BLIP } });
-var FILLS = { solidFill: rule("", { parts: COLORED }), gradFill: GRADIENT, blipFill: PICTURE_FILL };
+var PICTURE_FILL = rule("@dpi @rotWithShape srcRect stretch tile", {
+  parts: { blip: BLIP }
+});
+var FILLS = {
+  solidFill: rule("", { parts: COLORED }),
+  gradFill: GRADIENT,
+  blipFill: PICTURE_FILL
+};
 function unreadFill(fill) {
   const found = fill && FILLS[fill.localName];
   return found ? unread([fill], found) : [];
 }
 var LINE_FILLS2 = "noFill solidFill gradFill pattFill";
-var COMPOUND = { cmpd: except("sng", "\u53CC\u7EBF\u3001\u7C97\u7EC6\u7EBF\u8FD9\u7C7B\u8FB9\u7EBF"), algn: except("ctr", "\u753B\u5728\u6846\u91CC\u4FA7\u7684\u8FB9\u7EBF") };
+var COMPOUND = {
+  cmpd: except("sng", "\u53CC\u7EBF\u3001\u7C97\u7EC6\u7EBF\u8FD9\u7C7B\u8FB9\u7EBF"),
+  algn: except("ctr", "\u753B\u5728\u6846\u91CC\u4FA7\u7684\u8FB9\u7EBF")
+};
 var thick = (label) => (_, nodes) => Number(attribute(nodes, "w")) >= THICK_EMU ? label : null;
 var arrow2 = (node) => !["", "none"].includes(node.getAttribute("type") ?? "") && ["w", "len"].some((side) => !["", "med"].includes(node.getAttribute(side) ?? "")) ? "\u7BAD\u5934\u7684\u5927\u5C0F" : null;
 var STROKE = rule(`@w ${LINE_FILLS2} round`, {
   attributes: { ...COMPOUND, cap: except("flat rnd", "\u65B9\u5934\u7684\u7EBF\u7AEF") },
-  children: { prstDash: (node) => DRAWN_DASHES.has(node.getAttribute("val") ?? "") ? null : "\u865A\u7EBF\u7684\u957F\u77ED\u6837\u5F0F", custDash: "\u865A\u7EBF\u7684\u957F\u77ED\u6837\u5F0F", miter: thick("\u7C97\u8FB9\u7EBF\u7684\u5C16\u89D2"), bevel: thick("\u7C97\u8FB9\u7EBF\u7684\u5207\u89D2"), headEnd: arrow2, tailEnd: arrow2 },
+  children: {
+    prstDash: (node) => DRAWN_DASHES.has(node.getAttribute("val") ?? "") ? null : "\u865A\u7EBF\u7684\u957F\u77ED\u6837\u5F0F",
+    custDash: "\u865A\u7EBF\u7684\u957F\u77ED\u6837\u5F0F",
+    miter: thick("\u7C97\u8FB9\u7EBF\u7684\u5C16\u89D2"),
+    bevel: thick("\u7C97\u8FB9\u7EBF\u7684\u5207\u89D2"),
+    headEnd: arrow2,
+    tailEnd: arrow2
+  },
   parts: { extLst: EXTENSIONS2 }
 });
 var CELL_LINE = rule(`@w @cap ${LINE_FILLS2} prstDash custDash round miter bevel headEnd tailEnd extLst`, { attributes: COMPOUND });
 var SHADOW = rule("@blurRad @dist @dir @algn @rotWithShape", {
-  attributes: { sx: except("100000", "\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"), sy: except("100000", "\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"), kx: nonzero("\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"), ky: nonzero("\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C") },
+  attributes: {
+    sx: except("100000", "\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"),
+    sy: except("100000", "\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"),
+    kx: nonzero("\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C"),
+    ky: nonzero("\u9634\u5F71\u7684\u7F29\u653E\u548C\u503E\u659C")
+  },
   parts: COLORED
 });
 function unreadEffects(holder, shadowed) {
@@ -28007,16 +29390,32 @@ function isSolid(holder) {
   return tilted || deep;
 }
 var NON_VISUAL = rule("@id @name @descr @title @hidden hlinkClick extLst cNvSpPr cNvPicPr cNvCxnSpPr cNvGraphicFramePr cNvGrpSpPr nvPr", {
-  parts: { cNvPr: rule("@id @name @descr @title @hidden hlinkClick extLst", { children: { hlinkHover: "\u9F20\u6807\u653E\u4E0A\u53BB\u7684\u52A8\u4F5C" } }) }
+  parts: {
+    cNvPr: rule("@id @name @descr @title @hidden hlinkClick extLst", {
+      children: { hlinkHover: "\u9F20\u6807\u653E\u4E0A\u53BB\u7684\u52A8\u4F5C" }
+    })
+  }
 });
 var PROPERTIES = rule("@bwMode xfrm custGeom prstGeom solidFill noFill gradFill pattFill grpFill blipFill ln effectLst effectDag scene3d sp3d", { parts: { extLst: EXTENSIONS2 } });
 var DRAWN_SHAPES = "sp cxnSp pic grpSp graphicFrame contentPart AlternateContent";
 var SHAPE_RULES = {
-  sp: rule("@macro @textlink @fLocksText @fPublished @modelId style txBody txXfrm extLst", { attributes: { useBgFill: on2("\u7528\u9875\u9762\u5E95\u8272\u505A\u7684\u586B\u5145") }, parts: { nvSpPr: NON_VISUAL, spPr: PROPERTIES } }),
-  cxnSp: rule("@macro @fPublished style extLst", { parts: { nvCxnSpPr: NON_VISUAL, spPr: PROPERTIES } }),
-  pic: rule("@macro @fPublished style extLst", { children: { blipFill: (node) => find(node, "a:tile") ? [...unread([node], PICTURE_FILL), "\u5E73\u94FA"] : unread([node], PICTURE_FILL) }, parts: { nvPicPr: NON_VISUAL, spPr: PROPERTIES } }),
+  sp: rule("@macro @textlink @fLocksText @fPublished @modelId style txBody txXfrm extLst", {
+    attributes: { useBgFill: on2("\u7528\u9875\u9762\u5E95\u8272\u505A\u7684\u586B\u5145") },
+    parts: { nvSpPr: NON_VISUAL, spPr: PROPERTIES }
+  }),
+  cxnSp: rule("@macro @fPublished style extLst", {
+    parts: { nvCxnSpPr: NON_VISUAL, spPr: PROPERTIES }
+  }),
+  pic: rule("@macro @fPublished style extLst", {
+    children: {
+      blipFill: (node) => find(node, "a:tile") ? [...unread([node], PICTURE_FILL), "\u5E73\u94FA"] : unread([node], PICTURE_FILL)
+    },
+    parts: { nvPicPr: NON_VISUAL, spPr: PROPERTIES }
+  }),
   grpSp: rule(`extLst ${DRAWN_SHAPES}`, { parts: { nvGrpSpPr: NON_VISUAL, grpSpPr: PROPERTIES } }),
-  graphicFrame: rule("@macro @fPublished @bwMode xfrm graphic extLst", { parts: { nvGraphicFramePr: NON_VISUAL } })
+  graphicFrame: rule("@macro @fPublished @bwMode xfrm graphic extLst", {
+    parts: { nvGraphicFramePr: NON_VISUAL }
+  })
 };
 function unreadShape(shape) {
   const found = SHAPE_RULES[shape.localName];
@@ -28044,10 +29443,17 @@ var BODY = rule("@wrap @lIns @tIns @rIns @bIns @numCol @spcCol @anchorCtr @spcFi
   parts: { extLst: EXTENSIONS2 }
 });
 var TEXT = rule("pPr r br fld endParaRPr", {
-  children: { m: "\u516C\u5F0F", AlternateContent: (node) => [...walk(node)].some((kid) => kid.localName === "m") ? "\u516C\u5F0F" : unknown("AlternateContent") }
+  children: {
+    m: "\u516C\u5F0F",
+    AlternateContent: (node) => [...walk(node)].some((kid) => kid.localName === "m") ? "\u516C\u5F0F" : unknown("AlternateContent")
+  }
 });
 var PARAGRAPH = rule("@marL @indent @lvl @algn @defTabSz @eaLnBrk @latinLnBrk @hangingPunct lnSpc spcBef spcAft buClr buClrTx buSzPts buSzPct buSzTx buFont buFontTx buNone buChar buAutoNum buBlip tabLst defRPr extLst", {
-  attributes: { fontAlgn: except("auto base", "\u5927\u5C0F\u5B57\u5728\u4E00\u884C\u91CC\u7684\u4E0A\u4E0B\u5BF9\u9F50"), marR: nonzero("\u53F3\u8FB9\u7684\u7F29\u8FDB"), rtl: on2("\u4ECE\u53F3\u5F80\u5DE6\u7684\u6392\u6CD5") }
+  attributes: {
+    fontAlgn: except("auto base", "\u5927\u5C0F\u5B57\u5728\u4E00\u884C\u91CC\u7684\u4E0A\u4E0B\u5BF9\u9F50"),
+    marR: nonzero("\u53F3\u8FB9\u7684\u7F29\u8FDB"),
+    rtl: on2("\u4ECE\u53F3\u5F80\u5DE6\u7684\u6392\u6CD5")
+  }
 });
 var textEffects = (node) => elements(node).map((effect) => `\u5B57\u7684${effect.localName === "outerShdw" ? "\u9634\u5F71" : EFFECTS2[effect.localName] ?? "\u7279\u6548"}`);
 var RUN = rule("@kumimoji @lang @altLang @sz @b @i @kern @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk noFill grpFill uLnTx uFillTx latin ea cs sym hlinkClick rtl", {
@@ -28075,7 +29481,15 @@ var TABLE_FILLS = Object.fromEntries(["solidFill", "gradFill", "blipFill", "patt
 var shadowOf = (label) => (node) => elements(node).length ? label : null;
 var TABLE = rule("", {
   parts: {
-    tblPr: rule("@firstRow @firstCol @lastRow @lastCol @bandRow @bandCol tableStyleId noFill extLst", { attributes: { rtl: on2("\u4ECE\u53F3\u5F80\u5DE6\u7684\u5217") }, children: { ...TABLE_FILLS, tableStyle: "\u5199\u5728\u8868\u683C\u81EA\u5DF1\u8EAB\u4E0A\u7684\u6837\u5F0F", effectLst: shadowOf("\u8868\u683C\u7684\u9634\u5F71"), effectDag: shadowOf("\u8868\u683C\u7684\u9634\u5F71") } }),
+    tblPr: rule("@firstRow @firstCol @lastRow @lastCol @bandRow @bandCol tableStyleId noFill extLst", {
+      attributes: { rtl: on2("\u4ECE\u53F3\u5F80\u5DE6\u7684\u5217") },
+      children: {
+        ...TABLE_FILLS,
+        tableStyle: "\u5199\u5728\u8868\u683C\u81EA\u5DF1\u8EAB\u4E0A\u7684\u6837\u5F0F",
+        effectLst: shadowOf("\u8868\u683C\u7684\u9634\u5F71"),
+        effectDag: shadowOf("\u8868\u683C\u7684\u9634\u5F71")
+      }
+    }),
     tblGrid: rule("extLst", { parts: { gridCol: rule("@w extLst") } }),
     tr: rule("@h extLst", {
       parts: {
@@ -28083,7 +29497,11 @@ var TABLE = rule("", {
           parts: {
             tcPr: rule("@marL @marR @marT @marB @vert @anchor @horzOverflow lnL lnR lnT lnB noFill solidFill gradFill blipFill pattFill headers extLst", {
               attributes: { anchorCtr: on2("\u683C\u91CC\u7684\u5B57\u6574\u4F53\u5C45\u4E2D") },
-              children: { lnTlToBr: lined("\u683C\u91CC\u7684\u659C\u7EBF"), lnBlToTr: lined("\u683C\u91CC\u7684\u659C\u7EBF"), cell3D: "\u7ACB\u4F53\u7684\u683C" }
+              children: {
+                lnTlToBr: lined("\u683C\u91CC\u7684\u659C\u7EBF"),
+                lnBlToTr: lined("\u683C\u91CC\u7684\u659C\u7EBF"),
+                cell3D: "\u7ACB\u4F53\u7684\u683C"
+              }
             })
           }
         })
@@ -28097,19 +29515,35 @@ var TABLE_REGION = rule("", {
     tcTxStyle: rule(`@b @i fontRef font extLst ${COLORS.join(" ")}`),
     tcStyle: rule("fillRef", {
       children: { fill: (node) => elements(node).flatMap(unreadFill), cell3D: "\u7ACB\u4F53\u7684\u683C" },
-      parts: { tcBdr: rule(STYLE_LINES, { children: { tl2br: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null, tr2bl: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null } }) }
+      parts: {
+        tcBdr: rule(STYLE_LINES, {
+          children: {
+            tl2br: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null,
+            tr2bl: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null
+          }
+        })
+      }
     })
   }
 });
-var SHEET = rule("@name bg custDataLst extLst", { children: { controls: "ActiveX \u63A7\u4EF6" }, parts: { spTree: rule(`nvGrpSpPr grpSpPr extLst ${DRAWN_SHAPES}`) } });
+var SHEET = rule("@name bg custDataLst extLst", {
+  children: { controls: "ActiveX \u63A7\u4EF6" },
+  parts: { spTree: rule(`nvGrpSpPr grpSpPr extLst ${DRAWN_SHAPES}`) }
+});
 var PAGE = rule("@show @showMasterSp @showMasterPhAnim clrMapOvr transition timing hf extLst AlternateContent", { parts: { cSld: SHEET } });
 var value = (parent2, tag, fallback) => (parent2 && find(parent2, tag))?.getAttribute("val") ?? fallback;
 var flag2 = (node) => !!node && !["0", "false"].includes(node.getAttribute("val") ?? "1");
 var set2 = (label) => (node) => flag2(node) ? label : null;
 var valued = (plain, label, absent = "") => (node) => plain.split(" ").includes(node.getAttribute("val") ?? absent) ? null : label;
 var arranged = (label) => (node) => [...walk(node)].some((kid) => kid.localName === "manualLayout") ? label : null;
-var dressed = (label) => (node) => [...inked(node) || inked(find(node, "a:ln")) ? [`${label}\u7684\u5E95\u8272\u548C\u8FB9\u7EBF`] : [], ...glowing(node)];
-var glowing = (node) => [...unreadEffects(node, false).length ? ["\u56FE\u5F62\u7684\u9634\u5F71\u548C\u53D1\u5149"] : [], ...isSolid(node) ? ["\u56FE\u5F62\u7684\u7ACB\u4F53\u6548\u679C"] : []];
+var dressed = (label) => (node) => [
+  ...inked(node) || inked(find(node, "a:ln")) ? [`${label}\u7684\u5E95\u8272\u548C\u8FB9\u7EBF`] : [],
+  ...glowing(node)
+];
+var glowing = (node) => [
+  ...unreadEffects(node, false).length ? ["\u56FE\u5F62\u7684\u9634\u5F71\u548C\u53D1\u5149"] : [],
+  ...isSolid(node) ? ["\u56FE\u5F62\u7684\u7ACB\u4F53\u6548\u679C"] : []
+];
 var ownDash = (line) => !!line && (!!find(line, "a:custDash") || !["", "solid"].includes(find(line, "a:prstDash")?.getAttribute("val") ?? ""));
 function written(node) {
   const body = find(node, "a:bodyPr"), paragraph = find(node, "a:p"), properties = paragraph && find(paragraph, "a:pPr"), run = properties && find(properties, "a:defRPr");
@@ -28118,28 +29552,54 @@ function written(node) {
 }
 var series = (line) => (node) => {
   const stroke = find(node, "a:ln");
-  const own = line ? [...inked(stroke) && ![0, LINE_SERIES_EMU].includes(Number(stroke.getAttribute("w"))) ? ["\u7EBF\u7684\u7C97\u7EC6"] : [], ...ownDash(stroke) ? ["\u7EBF\u7684\u865A\u7EBF\u6837\u5F0F"] : []] : inked(stroke) ? ["\u67F1\u5B50\u548C\u8272\u5757\u7684\u8FB9\u7EBF"] : [];
+  const own = line ? [
+    ...inked(stroke) && ![0, LINE_SERIES_EMU].includes(Number(stroke.getAttribute("w"))) ? ["\u7EBF\u7684\u7C97\u7EC6"] : [],
+    ...ownDash(stroke) ? ["\u7EBF\u7684\u865A\u7EBF\u6837\u5F0F"] : []
+  ] : inked(stroke) ? ["\u67F1\u5B50\u548C\u8272\u5757\u7684\u8FB9\u7EBF"] : [];
   return [...own, ...glowing(node)];
 };
-var SHOWN = ["c:showVal", "c:showPercent", "c:showCatName", "c:showSerName", "c:showLegendKey"];
+var SHOWN = [
+  "c:showVal",
+  "c:showPercent",
+  "c:showCatName",
+  "c:showSerName",
+  "c:showLegendKey"
+];
 var showsAny = (labels) => !flag2(find(labels, "c:delete")) && SHOWN.some((tag) => flag2(find(labels, tag)));
 var LABELS = (line) => rule("numFmt showVal showCatName showSerName showPercent showBubbleSize separator showLeaderLines leaderLines delete dLbl", {
-  children: { spPr: dressed("\u6807\u7B7E"), txPr: written, dLblPos: valued(line ? "r" : "outEnd inEnd ctr bestFit", "\u6807\u7B7E\u7684\u4F4D\u7F6E"), showLegendKey: set2("\u6807\u7B7E\u91CC\u7684\u56FE\u4F8B\u8272\u5757"), extLst: (node) => [...walk(node)].some((kid) => kid.localName === "showDataLabelsRange" && flag2(kid)) ? "\u6807\u7B7E\u91CC\u53D6\u81EA\u5355\u5143\u683C\u7684\u5B57" : null }
+  children: {
+    spPr: dressed("\u6807\u7B7E"),
+    txPr: written,
+    dLblPos: valued(line ? "r" : "outEnd inEnd ctr bestFit", "\u6807\u7B7E\u7684\u4F4D\u7F6E"),
+    showLegendKey: set2("\u6807\u7B7E\u91CC\u7684\u56FE\u4F8B\u8272\u5757"),
+    extLst: (node) => [...walk(node)].some((kid) => kid.localName === "showDataLabelsRange" && flag2(kid)) ? "\u6807\u7B7E\u91CC\u53D6\u81EA\u5355\u5143\u683C\u7684\u5B57" : null
+  }
 });
 function onBlank(label, series) {
   const values = find(series, "c:val"), at = value(label, "c:idx", "");
   return flag2(find(label, "c:delete")) && !!values && ![...walk(values)].some((kid) => kid.localName === "pt" && kid.getAttribute("idx") === at);
 }
 var labels = (line) => (node) => {
-  const [shown, single] = [showsAny(node), findAll(node, "c:dLbl").filter((label) => !onBlank(label, node.parentNode))];
-  return [...single.length && (shown || single.some(showsAny)) ? ["\u5355\u72EC\u6539\u8FC7\u7684\u6807\u7B7E"] : [], ...shown ? unread([node], LABELS(line)) : []];
+  const [shown, single] = [
+    showsAny(node),
+    findAll(node, "c:dLbl").filter((label) => !onBlank(label, node.parentNode))
+  ];
+  return [
+    ...single.length && (shown || single.some(showsAny)) ? ["\u5355\u72EC\u6539\u8FC7\u7684\u6807\u7B7E"] : [],
+    ...shown ? unread([node], LABELS(line)) : []
+  ];
 };
 var MARKER = rule("size extLst", {
   children: {
     symbol: (node) => node.getAttribute("val") === "picture" ? "\u7528\u56FE\u7247\u505A\u7684\u6807\u8BB0\u70B9\uFF08\u753B\u6210\u4E86\u5706\u70B9\uFF09" : null,
     spPr: (node) => {
       const line = find(node, "a:ln"), fill = fillIn(node);
-      return [...unreadFill(fill), ...["blipFill", "pattFill"].includes(fill?.localName ?? "") ? ["\u6807\u8BB0\u70B9\u7684\u586B\u5145"] : [], ...inked(line) && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line)) ? ["\u6807\u8BB0\u70B9\u8FB9\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [], ...glowing(node)];
+      return [
+        ...unreadFill(fill),
+        ...["blipFill", "pattFill"].includes(fill?.localName ?? "") ? ["\u6807\u8BB0\u70B9\u7684\u586B\u5145"] : [],
+        ...inked(line) && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line)) ? ["\u6807\u8BB0\u70B9\u8FB9\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [],
+        ...glowing(node)
+      ];
     }
   }
 });
@@ -28148,7 +29608,13 @@ function isMarked(series, plot) {
   return own ? value(own, "c:symbol", "auto") !== "none" : flag2(find(plot, "c:marker"));
 }
 var alike = (node, other) => String(node) === String(other ?? "");
-var POINT = (line) => rule("idx bubble3D invertIfNegative pictureOptions extLst", { children: { marker: (node) => line && !alike(node, find(node.parentNode.parentNode, "c:marker")) ? "\u5355\u72EC\u6539\u8FC7\u7684\u6807\u8BB0\u70B9" : null, explosion: valued("0", "\u70B8\u5F00\u7684\u5757"), spPr: series(line) } });
+var POINT = (line) => rule("idx bubble3D invertIfNegative pictureOptions extLst", {
+  children: {
+    marker: (node) => line && !alike(node, find(node.parentNode.parentNode, "c:marker")) ? "\u5355\u72EC\u6539\u8FC7\u7684\u6807\u8BB0\u70B9" : null,
+    explosion: valued("0", "\u70B8\u5F00\u7684\u5757"),
+    spPr: series(line)
+  }
+});
 var SERIES = (line) => rule("idx order tx cat val shape extLst", {
   children: {
     marker: (node) => line && value(node, "c:symbol", "auto") !== "none" ? unread([node], MARKER) : null,
@@ -28167,17 +29633,35 @@ var varied = (plain) => (node) => {
   const all = findAll(node.parentNode, "c:ser"), bare = all.some((one) => !fillIn(find(one, "c:spPr")));
   return flag2(node) === plain || !plain && all.length > 1 || !bare ? null : plain ? "\u6BCF\u4E00\u5757\u90FD\u7528\u540C\u4E00\u79CD\u989C\u8272" : "\u6BCF\u6839\u67F1\u5B50\u4E00\u79CD\u989C\u8272";
 };
-var plot = (carried, line, children = {}, round = false) => rule(`axId extLst ${carried}`, { children: { varyColors: varied(round), grouping: (node) => node.getAttribute("val") === "percentStacked" ? "\u767E\u5206\u6BD4\u5806\u53E0" : null, dropLines: "\u5782\u76F4\u7EBF", hiLowLines: "\u9AD8\u4F4E\u8FDE\u7EBF", upDownBars: "\u6DA8\u8DCC\u67F1", serLines: "\u7CFB\u5217\u4E4B\u95F4\u7684\u8FDE\u7EBF", dLbls: labels(line), ...children }, parts: line ? {} : { ser: SERIES(false) } });
+var plot = (carried, line, children = {}, round = false) => rule(`axId extLst ${carried}`, {
+  children: {
+    varyColors: varied(round),
+    grouping: (node) => node.getAttribute("val") === "percentStacked" ? "\u767E\u5206\u6BD4\u5806\u53E0" : null,
+    dropLines: "\u5782\u76F4\u7EBF",
+    hiLowLines: "\u9AD8\u4F4E\u8FDE\u7EBF",
+    upDownBars: "\u6DA8\u8DCC\u67F1",
+    serLines: "\u7CFB\u5217\u4E4B\u95F4\u7684\u8FDE\u7EBF",
+    dLbls: labels(line),
+    ...children
+  },
+  parts: line ? {} : { ser: SERIES(false) }
+});
 var spaced = (bars) => {
   const usual = ["stacked", "percentStacked"].includes(value(bars, "c:grouping", "clustered")) ? 100 : 0;
   return findAll(bars, "c:ser").length > 1 && Number(value(bars, "c:overlap", "0")) !== usual ? "\u67F1\u5B50\u4E4B\u95F4\u7684\u91CD\u53E0\u6216\u95F4\u9694" : null;
 };
 var PLOTS = {
-  barChart: plot("barDir gapWidth", false, { grouping: (node) => find(node.parentNode, "c:overlap") ? null : spaced(node.parentNode), overlap: (node) => spaced(node.parentNode) }),
+  barChart: plot("barDir gapWidth", false, {
+    grouping: (node) => find(node.parentNode, "c:overlap") ? null : spaced(node.parentNode),
+    overlap: (node) => spaced(node.parentNode)
+  }),
   lineChart: plot("marker smooth", true, { ser: (node) => unread([node], SERIES(true)) }),
   areaChart: plot("", false),
   pieChart: plot("", false, { firstSliceAng: valued("0", "\u7B2C\u4E00\u5757\u4ECE\u54EA\u4E2A\u89D2\u5EA6\u5F00\u59CB", "0") }, true),
-  doughnutChart: plot("", false, { firstSliceAng: valued("0", "\u7B2C\u4E00\u5757\u4ECE\u54EA\u4E2A\u89D2\u5EA6\u5F00\u59CB", "0"), holeSize: valued("50", "\u5706\u73AF\u4E2D\u95F4\u7684\u6D1E\u7684\u5927\u5C0F") }, true)
+  doughnutChart: plot("", false, {
+    firstSliceAng: valued("0", "\u7B2C\u4E00\u5757\u4ECE\u54EA\u4E2A\u89D2\u5EA6\u5F00\u59CB", "0"),
+    holeSize: valued("50", "\u5706\u73AF\u4E2D\u95F4\u7684\u6D1E\u7684\u5927\u5C0F")
+  }, true)
 };
 var gridded = (node) => {
   const look = find(node, "c:spPr"), line = look && find(look, "a:ln");
@@ -28191,7 +29675,11 @@ var GRID2 = {
       return "\u7C7B\u522B\u8F74\u4E0A\u7684\u7F51\u683C\u7EBF";
     const look = find(node, "c:spPr"), line = look && find(look, "a:ln"), fill = fillIn(line);
     const odd = !!line && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line));
-    return [...odd ? ["\u7F51\u683C\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [], ...fill && fill.localName !== "solidFill" ? ["\u7F51\u683C\u7EBF\u7684\u6E10\u53D8\u8272"] : [], ...look ? glowing(look) : []];
+    return [
+      ...odd ? ["\u7F51\u683C\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [],
+      ...fill && fill.localName !== "solidFill" ? ["\u7F51\u683C\u7EBF\u7684\u6E10\u53D8\u8272"] : [],
+      ...look ? glowing(look) : []
+    ];
   },
   minorGridlines: (node) => gridded(node) ? "\u6B21\u8981\u7F51\u683C\u7EBF" : null
 };
@@ -28199,7 +29687,9 @@ var isShare = (area) => {
   const bars = find(area, "c:barChart");
   return !!bars && value(bars, "c:grouping", "") === "percentStacked";
 };
-var SCALING = rule("min max extLst", { children: { logBase: "\u5BF9\u6570\u523B\u5EA6", orientation: valued("minMax", "\u53CD\u7740\u7684\u8F74", "minMax") } });
+var SCALING = rule("min max extLst", {
+  children: { logBase: "\u5BF9\u6570\u523B\u5EA6", orientation: valued("minMax", "\u53CD\u7740\u7684\u8F74", "minMax") }
+});
 var axisHidden = (axis) => {
   const look = find(axis, "c:spPr"), line = look && find(look, "a:ln");
   return fillIn(line)?.localName === "noFill";
@@ -28225,13 +29715,19 @@ var AXIS = rule("axId delete crossAx auto lblOffset noMultiLvlLbl baseTimeUnit m
     crossBetween: (node) => node.getAttribute("val") === (find(node.parentNode.parentNode, "c:areaChart") ? "midCat" : "between") ? null : "\u6570\u636E\u79BB\u8F74\u7684\u7A7A\u5F53",
     spPr: (node) => {
       const line = find(node, "a:ln");
-      return [...inked(line) && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line)) ? ["\u8F74\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [], ...glowing(node)];
+      return [
+        ...inked(line) && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line)) ? ["\u8F74\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [],
+        ...glowing(node)
+      ];
     },
     txPr: written
   },
   parts: { scaling: SCALING }
 });
-var GONE_AXIS = rule([...AXIS.carried, ...Object.keys(AXIS.children).filter((name) => !(name in GRID2) && name !== "title")].join(" "), { children: { ...GRID2, title: "\u8F74\u6807\u9898" }, parts: { scaling: SCALING } });
+var GONE_AXIS = rule([
+  ...AXIS.carried,
+  ...Object.keys(AXIS.children).filter((name) => !(name in GRID2) && name !== "title")
+].join(" "), { children: { ...GRID2, title: "\u8F74\u6807\u9898" }, parts: { scaling: SCALING } });
 var axis = (node) => unread([node], flag2(find(node, "c:delete")) ? GONE_AXIS : AXIS);
 var BLANKS = { areaChart: "zero" };
 function gaps(node) {
@@ -28243,17 +29739,50 @@ function styled2(node) {
   const style = [...walk(node)].find((kid) => kid.localName === "style")?.getAttribute("val") ?? "2";
   return !PLAIN_STYLES.has(style) && [...walk(node.parentNode)].some((kid) => kid.localName === "ser" && !find(kid, "c:spPr")) ? "\u56FE\u8868\u6837\u5F0F\u81EA\u5E26\u7684\u914D\u8272" : null;
 }
-var TITLE = rule("tx txPr extLst", { children: { layout: arranged("\u6807\u9898\u7684\u4F4D\u7F6E"), overlay: set2("\u538B\u5728\u56FE\u4E0A\u7684\u6807\u9898"), spPr: dressed("\u6807\u9898") } });
-var LEGEND2 = rule("extLst", { children: { legendPos: valued("l r t b", "\u56FE\u4F8B\u653E\u5728\u53F3\u4E0A\u89D2", "r"), legendEntry: "\u56FE\u4F8B\u91CC\u5220\u6389\u7684\u9879", layout: arranged("\u56FE\u4F8B\u7684\u4F4D\u7F6E"), overlay: set2("\u538B\u5728\u56FE\u4E0A\u7684\u56FE\u4F8B"), spPr: dressed("\u56FE\u4F8B"), txPr: written } });
+var TITLE = rule("tx txPr extLst", {
+  children: {
+    layout: arranged("\u6807\u9898\u7684\u4F4D\u7F6E"),
+    overlay: set2("\u538B\u5728\u56FE\u4E0A\u7684\u6807\u9898"),
+    spPr: dressed("\u6807\u9898")
+  }
+});
+var LEGEND2 = rule("extLst", {
+  children: {
+    legendPos: valued("l r t b", "\u56FE\u4F8B\u653E\u5728\u53F3\u4E0A\u89D2", "r"),
+    legendEntry: "\u56FE\u4F8B\u91CC\u5220\u6389\u7684\u9879",
+    layout: arranged("\u56FE\u4F8B\u7684\u4F4D\u7F6E"),
+    overlay: set2("\u538B\u5728\u56FE\u4E0A\u7684\u56FE\u4F8B"),
+    spPr: dressed("\u56FE\u4F8B"),
+    txPr: written
+  }
+});
 var CHART = rule("date1904 lang pivotSource protection externalData printSettings txPr extLst", {
-  children: { roundedCorners: set2("\u5706\u89D2\u7684\u5916\u6846"), userShapes: "\u753B\u5728\u56FE\u8868\u4E0A\u7684\u5F62\u72B6", clrMapOvr: "\u56FE\u8868\u81EA\u5DF1\u6362\u8FC7\u7684\u4E3B\u9898\u8272", spPr: glowing, style: styled2, AlternateContent: styled2 },
+  children: {
+    roundedCorners: set2("\u5706\u89D2\u7684\u5916\u6846"),
+    userShapes: "\u753B\u5728\u56FE\u8868\u4E0A\u7684\u5F62\u72B6",
+    clrMapOvr: "\u56FE\u8868\u81EA\u5DF1\u6362\u8FC7\u7684\u4E3B\u9898\u8272",
+    spPr: glowing,
+    style: styled2,
+    AlternateContent: styled2
+  },
   parts: {
     chart: rule("autoTitleDeleted pivotFmts view3D floor sideWall backWall plotVisOnly showDLblsOverMax extLst", {
       children: { dispBlanksAs: gaps },
       parts: {
         title: TITLE,
         legend: LEGEND2,
-        plotArea: rule("extLst", { children: { layout: arranged("\u56FE\u5F62\u533A\u7684\u4F4D\u7F6E\u548C\u5927\u5C0F"), dTable: "\u6570\u636E\u8868", spPr: dressed("\u56FE\u5F62\u533A"), catAx: axis, valAx: axis, dateAx: axis, serAx: axis }, parts: PLOTS })
+        plotArea: rule("extLst", {
+          children: {
+            layout: arranged("\u56FE\u5F62\u533A\u7684\u4F4D\u7F6E\u548C\u5927\u5C0F"),
+            dTable: "\u6570\u636E\u8868",
+            spPr: dressed("\u56FE\u5F62\u533A"),
+            catAx: axis,
+            valAx: axis,
+            dateAx: axis,
+            serAx: axis
+          },
+          parts: PLOTS
+        })
       }
     })
   }
@@ -28281,9 +29810,29 @@ var WEB_IMAGES = {
 var IMAGE_DIR = "assets/master";
 var PRESET_SHADES = { dk: "dark", lt: "light", med: "medium" };
 var CLEAR = { name: null, rgb: [1, 1, 1], alpha: 0 };
-var ALIGN2 = { l: "left", ctr: "center", r: "right", just: "justify", dist: "distributed", justLow: "justify", thaiDist: "distributed" };
-var ANCHOR3 = { t: "top", ctr: "center", b: "bottom", just: "top", dist: "top" };
-var VERTICAL2 = { eaVert: "vert", vert: "cw", vert270: "ccw", wordArtVert: "stacked", mongolianVert: "vert" };
+var ALIGN2 = {
+  l: "left",
+  ctr: "center",
+  r: "right",
+  just: "justify",
+  dist: "distributed",
+  justLow: "justify",
+  thaiDist: "distributed"
+};
+var ANCHOR3 = {
+  t: "top",
+  ctr: "center",
+  b: "bottom",
+  just: "top",
+  dist: "top"
+};
+var VERTICAL2 = {
+  eaVert: "vert",
+  vert: "cw",
+  vert270: "ccw",
+  wordArtVert: "stacked",
+  mongolianVert: "vert"
+};
 var DASH = {
   dot: "dotted",
   sysDot: "dotted",
@@ -28296,7 +29845,13 @@ var DASH = {
   sysDashDot: "dashed",
   sysDashDotDot: "dashed"
 };
-var ENDS2 = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
+var ENDS2 = {
+  triangle: "triangle",
+  arrow: "arrow",
+  stealth: "stealth",
+  diamond: "diamond",
+  oval: "oval"
+};
 var LINES = new Set(["line", "straightConnector1"]);
 var PATH_KIND = { circle: "c", rect: "r", shape: "s" };
 var FRAMES2 = {
@@ -28305,7 +29860,12 @@ var FRAMES2 = {
   "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
 };
-var REPLACED = { am3d: "\u80FD\u8F6C\u52A8\u7684 3D \u6A21\u578B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09", p14: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09", aink: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09", a14: "\u516C\u5F0F\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09" };
+var REPLACED = {
+  am3d: "\u80FD\u8F6C\u52A8\u7684 3D \u6A21\u578B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
+  p14: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
+  aink: "\u58A8\u8FF9\u7684\u7B14\u753B\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09",
+  a14: "\u516C\u5F0F\uFF08\u642C\u7684\u662F\u5B83\u7684\u4E00\u5F20\u56FE\uFF09"
+};
 var clamp = (value) => Math.min(1, Math.max(0, value));
 var number3 = (element, name, fallback = 0) => {
   const value = element?.getAttribute(name);
@@ -28351,7 +29911,10 @@ function readerOf(presentation, master, theme, page) {
     clrMap: find(masterRoot, "p:clrMap"),
     unnamed: [],
     local: master !== firstMaster(presentation),
-    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    textStyles: [
+      styles && find(styles, "p:otherStyle"),
+      find(presentation.root, "p:defaultTextStyle")
+    ],
     images: new Map,
     kept: [],
     numbers: [],
@@ -28362,7 +29925,12 @@ function readerOf(presentation, master, theme, page) {
 }
 function seenOn(reader, root) {
   const swap = swapIn(root, reader.clrMap);
-  return swap ? { ...reader, clrMap: swap.slots, unnamed: swap.lost, theme: { ...reader.theme, colors: colorsIn(reader.slots, swap.slots) } } : reader;
+  return swap ? {
+    ...reader,
+    clrMap: swap.slots,
+    unnamed: swap.lost,
+    theme: { ...reader.theme, colors: colorsIn(reader.slots, swap.slots) }
+  } : reader;
 }
 function tree2(root, scope, reader) {
   const data = find(root, "p:cSld");
@@ -28432,7 +30000,9 @@ function readShape(element, scope, reader) {
 }
 function replaced(element) {
   const [choice, fallback] = ["Choice", "Fallback"].map((name) => elements(element).find((option) => option.localName === name));
-  return choice && fallback ? [REPLACED[choice.getAttribute("Requires") ?? ""] ?? "\u65B0\u7248 PowerPoint \u624D\u6709\u7684\u753B\u6CD5\uFF08\u642C\u7684\u662F\u5B83\u81EA\u5E26\u7684\u66FF\u4EE3\u753B\u9762\uFF09"] : [];
+  return choice && fallback ? [
+    REPLACED[choice.getAttribute("Requires") ?? ""] ?? "\u65B0\u7248 PowerPoint \u624D\u6709\u7684\u753B\u6CD5\uFF08\u642C\u7684\u662F\u5B83\u81EA\u5E26\u7684\u66FF\u4EE3\u753B\u9762\uFF09"
+  ] : [];
 }
 function lose(reader, where, items) {
   if (items.length)
@@ -28444,7 +30014,10 @@ function unseen2(root) {
   return hidden.size ? [`\u85CF\u8D77\u6765\u7684\u5F62\u72B6 ${hidden.size} \u4E2A${names && `\uFF08${names}\uFF09`}`] : [];
 }
 function notes({ warnings, lost }) {
-  return [...warnings, ...[...lost].map(([where, items]) => `${where}\u7684${[...items].join("\u3001")}\u6CA1\u642C`)];
+  return [
+    ...warnings,
+    ...[...lost].map(([where, items]) => `${where}\u7684${[...items].join("\u3001")}\u6CA1\u642C`)
+  ];
 }
 var READERS = {
   sp: shape,
@@ -28465,7 +30038,11 @@ function nonVisual2(element) {
   const info = elements(element)[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
-  return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
+  return {
+    name: properties?.getAttribute("name") ?? "",
+    hidden: yes(properties, "hidden"),
+    placeholder: !!(visual && find(visual, "p:ph"))
+  };
 }
 function label3(element, scope) {
   const { name } = nonVisual2(element);
@@ -28475,8 +30052,18 @@ function placed3(xfrm, frame) {
   if (!xfrm)
     return null;
   const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
-  const box = [number3(offset, "x") * frame.sx + frame.dx, number3(offset, "y") * frame.sy + frame.dy, number3(extent, "cx") * frame.sx, number3(extent, "cy") * frame.sy];
-  return { box, rot: number3(xfrm, "rot") / 60000, flipH: yes(xfrm, "flipH"), flipV: yes(xfrm, "flipV") };
+  const box = [
+    number3(offset, "x") * frame.sx + frame.dx,
+    number3(offset, "y") * frame.sy + frame.dy,
+    number3(extent, "cx") * frame.sx,
+    number3(extent, "cy") * frame.sy
+  ];
+  return {
+    box,
+    rot: number3(xfrm, "rot") / 60000,
+    flipH: yes(xfrm, "flipH"),
+    flipV: yes(xfrm, "flipV")
+  };
 }
 function turn({ rot, flipH, flipV }) {
   const angle = ((flipH && flipV ? rot + 180 : rot) % 360 + 360) % 360;
@@ -28500,10 +30087,17 @@ function shape(element, scope, reader) {
   }
   const style = find(element, "p:style");
   const geometry = geometryOf(properties), straight = geometry.kind === "preset" && LINES.has(geometry.name);
-  const look = { ...straight ? {} : fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader, where), ...effectOf(properties, style, reader, where, !straight) };
+  const look = {
+    ...straight ? {} : fillOf(properties, style, scope, reader, where),
+    ...lineOf(properties, style, reader, where),
+    ...effectOf(properties, style, reader, where, !straight)
+  };
   const text = textOf4(element, style, scope, reader, where, insetsOf(geometry, at));
   if (straight)
-    return [...lineBlock(at, look), ...text.content === "" ? [] : [{ tbox: text.content, bbox: [...at.box], ...turn(at), ...text.props }]];
+    return [
+      ...lineBlock(at, look),
+      ...text.content === "" ? [] : [{ tbox: text.content, bbox: [...at.box], ...turn(at), ...text.props }]
+    ];
   const behind = reader.page ? photoBehind(properties && find(properties, "a:blipFill"), geometry, at, scope, reader, where) : [];
   if (behind.length && text.content === "" && !Object.keys(look).length)
     return behind;
@@ -28520,7 +30114,13 @@ function outlined(element, geometry, at, look, text, reader, where) {
     return [{ preset: geometry.name, text: text.content, ...base }];
   }
   if (geometry.kind === "preset" && geometry.name === "roundRect")
-    return [{ rect: text.content, corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
+    return [
+      {
+        rect: text.content,
+        corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)),
+        ...base
+      }
+    ];
   const outline = outlineOf(geometry, w, h);
   if (!outline) {
     reader.warnings.push(`${where}\u662F PowerPoint \u7684\u300C${geometry.kind === "preset" ? geometry.name : ""}\u300D\u5F62\u72B6\uFF0C\u642C\u6210\u4E86\u77E9\u5F62`);
@@ -28540,7 +30140,10 @@ function insetsOf(geometry, at) {
   if (!outline || outline.wrap === false)
     return FLUSH;
   const [l, t, r, b] = outline.insets, mirrored = at.flipH !== at.flipV;
-  return [...mirrored && at.flipH ? [r, l] : [l, r], ...mirrored && at.flipV ? [b, t] : [t, b]];
+  return [
+    ...mirrored && at.flipH ? [r, l] : [l, r],
+    ...mirrored && at.flipV ? [b, t] : [t, b]
+  ];
 }
 function outlineOf(geometry, w, h) {
   return geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
@@ -28575,11 +30178,20 @@ function lineBlock(at, look) {
   const ends = [
     [at.flipH ? x + w : x, at.flipV ? y + h : y],
     [at.flipH ? x : x + w, at.flipV ? y : y + h]
-  ].map(([px, py]) => [cx + (px - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle), cy + (px - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)]);
+  ].map(([px, py]) => [
+    cx + (px - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle),
+    cy + (px - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)
+  ]);
   const [[x1, y1], [x2, y2]] = ends;
   const [left, top] = [Math.min(x1, x2), Math.min(y1, y2)];
   const { fill: _, shadow: __, ...rest } = look;
-  return [{ line: `${round3(x1 - left)},${round3(y1 - top)}->${round3(x2 - left)},${round3(y2 - top)}`, bbox: [left, top, Math.abs(x2 - x1), Math.abs(y2 - y1)], ...rest }];
+  return [
+    {
+      line: `${round3(x1 - left)},${round3(y1 - top)}->${round3(x2 - left)},${round3(y2 - top)}`,
+      bbox: [left, top, Math.abs(x2 - x1), Math.abs(y2 - y1)],
+      ...rest
+    }
+  ];
 }
 function geometryOf(properties) {
   const custom = properties && find(properties, "a:custGeom");
@@ -28587,7 +30199,10 @@ function geometryOf(properties) {
     return { kind: "custom", definition: customDefinition(custom) };
   const preset = properties && find(properties, "a:prstGeom");
   const list = preset && find(preset, "a:avLst");
-  const adjust = Object.fromEntries((list ? findAll(list, "a:gd") : []).map((guide) => [guide.getAttribute("name") ?? "", `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`]));
+  const adjust = Object.fromEntries((list ? findAll(list, "a:gd") : []).map((guide) => [
+    guide.getAttribute("name") ?? "",
+    `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`
+  ]));
   return { kind: "preset", name: preset?.getAttribute("prst") ?? "rect", adjust };
 }
 var PATH_STEPS = {
@@ -28621,7 +30236,12 @@ function customDefinition(custom) {
       out.stroke = false;
     return out;
   });
-  return { av: guides("a:avLst"), gd: guides("a:gdLst"), ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {}, paths };
+  return {
+    av: guides("a:avLst"),
+    gd: guides("a:gdLst"),
+    ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {},
+    paths
+  };
 }
 function picture2(element, scope, reader) {
   const { hidden, placeholder } = nonVisual2(element);
@@ -28647,9 +30267,19 @@ function photo(fill, blip, geometry, at, scope, reader) {
   const sides = (node) => ["l", "t", "r", "b"].map((side) => number3(node, side) / 1e5);
   const [l, t, r, b] = sides(find(fill, "a:srcRect"));
   const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
-  const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
+  const [x, y, w, h] = [
+    at.box[0] + left * at.box[2],
+    at.box[1] + top * at.box[3],
+    at.box[2] * (1 - left - right),
+    at.box[3] * (1 - top - bottom)
+  ];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
-  const block = { image: key, ...vectorOf(key, reader), bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
+  const block = {
+    image: key,
+    ...vectorOf(key, reader),
+    bbox: [x - l * fullW, y - t * fullH, fullW, fullH],
+    ...turn(at)
+  };
   const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean));
   if (clip)
     block.clip = clip;
@@ -28663,7 +30293,11 @@ function clipOf(geometry, box, cropped) {
   if (geometry.kind === "preset" && geometry.name === "ellipse")
     return { ellipse: "", bbox: [...box] };
   if (geometry.kind === "preset" && geometry.name === "roundRect")
-    return { rect: "", corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...box] };
+    return {
+      rect: "",
+      corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)),
+      bbox: [...box]
+    };
   const outline = !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find((layer) => layer.fill !== null) : undefined;
   if (outline)
     return { path: outline.d, bbox: [...box] };
@@ -28733,11 +30367,18 @@ function group2(element, scope, reader) {
   const sx = number3(extent, "cx") ? w / number3(extent, "cx") : scope.frame.sx;
   const sy = number3(extent, "cy") ? h / number3(extent, "cy") : scope.frame.sy;
   const local = !!reader.page || !!round3(at.rot) || at.flipH || at.flipV;
-  const frame = { sx, sy, dx: (local ? 0 : x) - number3(offset, "x") * sx, dy: (local ? 0 : y) - number3(offset, "y") * sy };
+  const frame = {
+    sx,
+    sy,
+    dx: (local ? 0 : x) - number3(offset, "x") * sx,
+    dy: (local ? 0 : y) - number3(offset, "y") * sy
+  };
   const members = children3(element, { ...scope, frame, groupFill: fill }, reader);
   if (!members.length)
     return [];
-  return [local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }];
+  return [
+    local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }
+  ];
 }
 function graphicFrame2(element) {
   const { hidden } = nonVisual2(element);
@@ -28756,7 +30397,10 @@ function background2(root, scope, reader) {
   const fill = properties ? elements(properties).find((child) => FILL_NAMES.has(child.localName ?? "")) : reference && styleEntry(reader, number3(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", number3(reference, "idx") >= 1001 ? number3(reference, "idx") - 1000 : number3(reference, "idx"));
   if (!fill)
     return reference ? { paint: "#FFFFFF" } : null;
-  lose(reader, `${scope.where}\u5E95\u8272`, [...unreadFill(fill), ...properties ? unreadEffects(properties, false) : []]);
+  lose(reader, `${scope.where}\u5E95\u8272`, [
+    ...unreadFill(fill),
+    ...properties ? unreadEffects(properties, false) : []
+  ]);
   const read = readFill(fill, reader, reference && toneIn(reference, reader, undefined));
   if (read.kind === "paint")
     return { paint: read.paint };
@@ -28845,7 +30489,10 @@ function strokeOf(own, reference, reader) {
     return {};
   const pick = (tag) => (own && find(own, tag)) ?? (base && find(base, tag));
   const attribute = (name) => own?.getAttribute(name) || base?.getAttribute(name) || "";
-  const out = { stroke: read.paint, line_width: round3(Number(attribute("w") || DEFAULT_LINE_EMU) / EMU_PER_PT) };
+  const out = {
+    stroke: read.paint,
+    line_width: round3(Number(attribute("w") || DEFAULT_LINE_EMU) / EMU_PER_PT)
+  };
   const dash = DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ?? (pick("a:custDash") ? "dashed" : undefined);
   if (dash)
     out.dash = dash;
@@ -28860,14 +30507,24 @@ function effectOf(properties, style, reader, where, shadowed) {
   const entry = reference && styleEntry(reader, "a:effectStyleLst", number3(reference, "idx"));
   const pick = (...tags) => properties && tags.some((tag) => find(properties, tag)) ? properties : entry;
   const holder = pick("a:effectLst", "a:effectDag"), own = holder === properties, list = holder && find(holder, "a:effectLst");
-  lose(reader, where, [...unreadEffects(holder, shadowed), ...isSolid(pick("a:scene3d", "a:sp3d")) ? ["\u7ACB\u4F53\u6548\u679C"] : []]);
+  lose(reader, where, [
+    ...unreadEffects(holder, shadowed),
+    ...isSolid(pick("a:scene3d", "a:sp3d")) ? ["\u7ACB\u4F53\u6548\u679C"] : []
+  ]);
   if (!list || !shadowed)
     return {};
   const shadow = find(list, "a:outerShdw");
   const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   if (!shadow || !tone)
     return {};
-  return { shadow: { blur: round3(number3(shadow, "blurRad") / EMU_PER_PT), dist: round3(number3(shadow, "dist") / EMU_PER_PT), angle: round3(number3(shadow, "dir") / 60000), color: colorText(tone) } };
+  return {
+    shadow: {
+      blur: round3(number3(shadow, "blurRad") / EMU_PER_PT),
+      dist: round3(number3(shadow, "dist") / EMU_PER_PT),
+      angle: round3(number3(shadow, "dir") / 60000),
+      color: colorText(tone)
+    }
+  };
 }
 function textOf4(element, style, scope, reader, where, insets) {
   const body = find(element, "p:txBody");
@@ -28880,7 +30537,14 @@ function textOf4(element, style, scope, reader, where, insets) {
 function paragraphsIn(body, fontRef, scope, reader, where) {
   const properties = find(body, "a:bodyPr");
   const autofit = properties && find(properties, "a:normAutofit");
-  const voice = { list: find(body, "a:lstStyle"), fontRef, scale: number3(autofit, "fontScale", 1e5) / 1e5, tighter: number3(autofit, "lnSpcReduction") / 1e5, scope, where };
+  const voice = {
+    list: find(body, "a:lstStyle"),
+    fontRef,
+    scale: number3(autofit, "fontScale", 1e5) / 1e5,
+    tighter: number3(autofit, "lnSpcReduction") / 1e5,
+    scope,
+    where
+  };
   return findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, voice, reader));
 }
 function isBlank(paragraphs) {
@@ -28893,10 +30557,19 @@ function bodyText(body, fontRef, scope, reader, where, insets) {
     return { content: "", props: {} };
   const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
   const centered = yes(properties, "anchorCtr") && paragraphs.some(({ alignment }) => alignment !== "center");
-  lose(reader, where, [...unread([properties], BODY), ...centered ? ["\u6574\u6BB5\u5B57\u5728\u6846\u91CC\u5DE6\u53F3\u5C45\u4E2D\u7684\u6392\u6CD5"] : [], ...!reader.page && number3(properties, "numCol", 1) > 1 ? ["\u5206\u680F"] : []]);
+  lose(reader, where, [
+    ...unread([properties], BODY),
+    ...centered ? ["\u6574\u6BB5\u5B57\u5728\u6846\u91CC\u5DE6\u53F3\u5C45\u4E2D\u7684\u6392\u6CD5"] : [],
+    ...!reader.page && number3(properties, "numCol", 1) > 1 ? ["\u5206\u680F"] : []
+  ]);
   const props = {
     v_alignment: ANCHOR3[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number3(properties, "lIns", 91440) + inset, number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value, side) => round3(value / EMU_PER_PT + insets[side]))
+    margin: [
+      number3(properties, "lIns", 91440) + inset,
+      number3(properties, "rIns", 91440),
+      number3(properties, "tIns", 45720),
+      number3(properties, "bIns", 45720)
+    ].map((value, side) => round3(value / EMU_PER_PT + insets[side]))
   };
   if (properties?.getAttribute("wrap") === "none")
     props.word_wrap = false;
@@ -28976,7 +30649,9 @@ function paragraphOf(paragraph, voice, reader) {
       return [{ text: `
 `, st: st.text }];
     if (part.localName === "fld")
-      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: text(), st: st.text, ...extra }];
+      return [
+        part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: text(), st: st.text, ...extra }
+      ];
     return [];
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
@@ -28993,7 +30668,10 @@ function paragraphOf(paragraph, voice, reader) {
     out.line_spacing = round3(number3(percent, "val", 1e5) / 1e5 - (reader.page ? voice.tighter : 0));
   else if (fixed)
     out.line_spacing = `${round3(number3(fixed, "val") / 100)}pt`;
-  for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]]) {
+  for (const [tag, key] of [
+    ["a:spcBef", "space_before"],
+    ["a:spcAft", "space_after"]
+  ]) {
     const space = chain(tag).find(Boolean);
     const points = space && find(space, "a:spcPts");
     const share = space && find(space, "a:spcPct");
@@ -29121,7 +30799,11 @@ function evenly(stops, reader) {
     const t = (at - a.at) / (b.at - a.at);
     const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
     const mix = (start, end) => start + (end - start) * t;
-    return { name: null, rgb: [mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2])], alpha: mix(a.tone.alpha, b.tone.alpha) };
+    return {
+      name: null,
+      rgb: [mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2])],
+      alpha: mix(a.tone.alpha, b.tone.alpha)
+    };
   });
 }
 function gcd(a, b) {
@@ -29151,8 +30833,20 @@ var BASES2 = {
     const value = Bun.color((element.getAttribute("val") ?? "").replace(/^(dk|lt|med)(?=[A-Z])/, (short) => PRESET_SHADES[short]).toLowerCase(), "HEX");
     return value ? plain2(value.slice(1)) : null;
   },
-  scrgbClr: (element) => ({ name: null, rgb: eachChannel([number3(element, "r"), number3(element, "g"), number3(element, "b")], (channel) => fromLinear(channel / 1e5)), alpha: 1 }),
-  hslClr: (element) => ({ name: null, rgb: fromHsl([number3(element, "hue") / 60000 / 360, number3(element, "sat") / 1e5, number3(element, "lum") / 1e5]), alpha: 1 }),
+  scrgbClr: (element) => ({
+    name: null,
+    rgb: eachChannel([number3(element, "r"), number3(element, "g"), number3(element, "b")], (channel) => fromLinear(channel / 1e5)),
+    alpha: 1
+  }),
+  hslClr: (element) => ({
+    name: null,
+    rgb: fromHsl([
+      number3(element, "hue") / 60000 / 360,
+      number3(element, "sat") / 1e5,
+      number3(element, "lum") / 1e5
+    ]),
+    alpha: 1
+  }),
   schemeClr: (element, reader, placeholder) => scheme2(element.getAttribute("val") ?? "", reader, placeholder)
 };
 function plain2(text) {
@@ -29185,9 +30879,21 @@ var TRANSFORMS = {
   satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
   hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
   hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + value * 1e5 / 60000 / 360, s, l]),
-  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => fromLinear(toLinear(channel) * value)) }),
-  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
-  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => 1 - channel) }),
+  shade: (tone, value) => ({
+    name: null,
+    alpha: tone.alpha,
+    rgb: eachChannel(tone.rgb, (channel) => fromLinear(toLinear(channel) * value))
+  }),
+  tint: (tone, value) => ({
+    name: null,
+    alpha: tone.alpha,
+    rgb: eachChannel(tone.rgb, (channel) => fromLinear(1 - (1 - toLinear(channel)) * value))
+  }),
+  inv: (tone) => ({
+    name: null,
+    alpha: tone.alpha,
+    rgb: eachChannel(tone.rgb, (channel) => 1 - channel)
+  }),
   gray: (tone) => {
     const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
     return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
@@ -29308,7 +31014,13 @@ function readPng(bytes) {
     if (kind === "IDAT")
       packed.push(data);
   }
-  const [width, height, depth, kind, interlaced] = [view.getUint32(16), view.getUint32(20), bytes[24], bytes[25], bytes[28]], step = CHANNELS[kind];
+  const [width, height, depth, kind, interlaced] = [
+    view.getUint32(16),
+    view.getUint32(20),
+    bytes[24],
+    bytes[25],
+    bytes[28]
+  ], step = CHANNELS[kind];
   if (depth !== 8 || interlaced || !step)
     throw new Error(`\u8BFB\u4E0D\u4E86\u8FD9\u79CD PNG\uFF1A\u4F4D\u6DF1 ${depth}\uFF0C\u989C\u8272\u7C7B\u578B ${kind}\uFF0C\u9694\u884C ${interlaced}`);
   const raw = unzlibSync(Buffer.concat(packed));
@@ -29339,7 +31051,12 @@ function writePng(picture) {
   head.set([8, kind], 8);
   for (let y = 0;y < height; y++)
     raw.set(pixels.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
-  return Uint8Array.from(Buffer.concat([Uint8Array.from(SIGNATURE), chunk("IHDR", head), chunk("IDAT", zlibSync(raw)), chunk("IEND", new Uint8Array)]));
+  return Uint8Array.from(Buffer.concat([
+    Uint8Array.from(SIGNATURE),
+    chunk("IHDR", head),
+    chunk("IDAT", zlibSync(raw)),
+    chunk("IEND", new Uint8Array)
+  ]));
 }
 
 // src/forge/compare.ts
@@ -29386,11 +31103,22 @@ function original(template, nth) {
   return presentation.save();
 }
 async function draw(office, work, files, [width, height], seconds, made = () => 0) {
-  const size = JSON.stringify({ PixelWidth: { type: "long", value: String(width) }, PixelHeight: { type: "long", value: String(height) } });
+  const size = JSON.stringify({
+    PixelWidth: { type: "long", value: String(width) },
+    PixelHeight: { type: "long", value: String(height) }
+  });
   const profile = pathToFileURL(join14(work, "profile")).href;
   let proc;
   try {
-    proc = spawn2(office, [`-env:UserInstallation=${profile}`, "--headless", "--convert-to", `png:impress_png_Export:${size}`, "--outdir", work, ...files], { cwd: work, detached: true, stdio: "ignore" });
+    proc = spawn2(office, [
+      `-env:UserInstallation=${profile}`,
+      "--headless",
+      "--convert-to",
+      `png:impress_png_Export:${size}`,
+      "--outdir",
+      work,
+      ...files
+    ], { cwd: work, detached: true, stdio: "ignore" });
   } catch (error) {
     return unstarted(error);
   }
@@ -29472,7 +31200,12 @@ function patchIn(steps, [width, height]) {
     for (let i = queue.pop();i !== undefined; i = queue.pop()) {
       const x = i % width, y = (i - x) / width;
       patch++;
-      [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(bottom, y + 1)];
+      [left, top, right, bottom] = [
+        Math.min(left, x),
+        Math.min(top, y),
+        Math.max(right, x + 1),
+        Math.max(bottom, y + 1)
+      ];
       for (let near = Math.max(y - 1, 0);near <= Math.min(y + 1, height - 1); near++)
         for (let beside = Math.max(x - 1, 0);beside <= Math.min(x + 1, width - 1); beside++) {
           const k = near * width + beside;
@@ -29509,7 +31242,12 @@ function panels(before, after, { area, steps }) {
     }
   }
   const [left, top, right, bottom] = area, out = FRAME_WIDTH * 2;
-  const [x0, y0, x1, y1] = [Math.max(left - out, 0), Math.max(top - out, 0), Math.min(right + out, width), Math.min(bottom + out, height)];
+  const [x0, y0, x1, y1] = [
+    Math.max(left - out, 0),
+    Math.max(top - out, 0),
+    Math.min(right + out, width),
+    Math.min(bottom + out, height)
+  ];
   for (let y = y0;y < y1; y++)
     for (let x = x0;x < x1; x++) {
       if (Math.min(x - x0, y - y0, x1 - 1 - x, y1 - 1 - y) < FRAME_WIDTH)
@@ -29541,12 +31279,19 @@ function emptied(root) {
 async function compareTemplate(template, root, office, only = null, seconds) {
   const folder = emptied(root), deck = loadDeck(root, true, new Map, []), lang = deck.langs[0];
   const places = new Map(listed3(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
-  const imported = (layer) => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))])) });
+  const imported = (layer) => ({
+    ...layer,
+    blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))]))
+  });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {
     const nth = layer.from === null ? undefined : places.get(refKey(layer.from));
     return nth === undefined || only && !only.has(name) ? [] : [{ name, nth, layer: imported(layer) }];
   });
-  const { doc } = flatten({ ...deck, master: imported(deck.master), layouts: new Map(layouts.map(({ name, layer }) => [name, layer])) }, lang, null);
+  const { doc } = flatten({
+    ...deck,
+    master: imported(deck.master),
+    layouts: new Map(layouts.map(({ name, layer }) => [name, layer]))
+  }, lang, null);
   const size = [WIDTH, Math.round(WIDTH * deck.height / deck.width)], scale = size[0] * size[1] / LINE_PIXELS;
   return inWorkDir("deck-compare-", async (work) => {
     const files = [], all = [];
@@ -29554,7 +31299,12 @@ async function compareTemplate(template, root, office, only = null, seconds) {
       await Bun.sleep(0);
       const [before, after] = [`${k}-original.pptx`, `${k}-imported.pptx`];
       writeFileSync12(join14(work, before), original(template, nth));
-      const page = { ...doc, template, layouts: { [name]: doc.layouts[name] }, panels: [{ blocks: [], layout: name }] };
+      const page = {
+        ...doc,
+        template,
+        layouts: { [name]: doc.layouts[name] },
+        panels: [{ blocks: [], layout: name }]
+      };
       renderDocument(validateDocument(markBaselines(page)), join14(work, after), root, [], root);
       applyBaselines(join14(work, after));
       files.push(before, after);
@@ -29596,8 +31346,43 @@ var EMF_MARK = 1179469088;
 var PLUS_MARK = 726027589;
 var END = 14;
 var COMMENT = 70;
-var PLUS = { header: 16385, object: 16392, clear: 16393, image: 16410, points: 16411, container: 16423, world: 16426, plain: 16427, times: 16428, scaled: 16430, turned: 16431, page: 16432, unclipped: 16433, clip: 16434, clipPath: 16435, clipRegion: 16436 };
-var DRAWS = [[2, 8], [15, 15], [41, 47], [53, 56], [62, 64], [71, 74], [76, 81], [83, 92], [96, 97], [105, 105], [108, 108], [110, 110], [114, 114], [116, 116], [118, 118], [16394, 16412], [16438, 16439]];
+var PLUS = {
+  header: 16385,
+  object: 16392,
+  clear: 16393,
+  image: 16410,
+  points: 16411,
+  container: 16423,
+  world: 16426,
+  plain: 16427,
+  times: 16428,
+  scaled: 16430,
+  turned: 16431,
+  page: 16432,
+  unclipped: 16433,
+  clip: 16434,
+  clipPath: 16435,
+  clipRegion: 16436
+};
+var DRAWS = [
+  [2, 8],
+  [15, 15],
+  [41, 47],
+  [53, 56],
+  [62, 64],
+  [71, 74],
+  [76, 81],
+  [83, 92],
+  [96, 97],
+  [105, 105],
+  [108, 108],
+  [110, 110],
+  [114, 114],
+  [116, 116],
+  [118, 118],
+  [16394, 16412],
+  [16438, 16439]
+];
 var IMAGE2 = 5;
 var BITMAP = 1;
 var RAW = 0;
@@ -29622,7 +31407,11 @@ function readMetafile(bytes) {
     const head = view.getUint32(4, true);
     if (head + 8 <= bytes.length && view.getUint32(head, true) === END)
       return "empty";
-    return bitmapIn(bytes) ?? { bytes, kind: "emf", ratio: proportion(frameOf2(bytes)) ?? proportion(boundsOf(bytes)) ?? 1 };
+    return bitmapIn(bytes) ?? {
+      bytes,
+      kind: "emf",
+      ratio: proportion(frameOf2(bytes)) ?? proportion(boundsOf(bytes)) ?? 1
+    };
   }
   const placed = bytes.length >= PLACED_HEADER && view.getUint32(0, true) === PLACEABLE, start = placed ? PLACED_HEADER : 0;
   if (bytes.length < start + WMF_HEADER || ![1, 2].includes(view.getUint16(start, true)) || view.getUint16(start + 2, true) !== WMF_HEADER / 2)
@@ -29630,7 +31419,11 @@ function readMetafile(bytes) {
   if (bytes.length >= start + WMF_HEADER + 6 && view.getUint16(start + WMF_HEADER + 4, true) === 0)
     return "empty";
   const [left, top, right, bottom] = placed ? shorts(bytes, 6, 4) : [0, 0, 0, 0];
-  return { bytes, kind: "wmf", ratio: proportion([Math.abs(right - left), Math.abs(bottom - top)]) ?? 1 };
+  return {
+    bytes,
+    kind: "wmf",
+    ratio: proportion([Math.abs(right - left), Math.abs(bottom - top)]) ?? 1
+  };
 }
 var proportion = ([width, height]) => width > 0 && height > 0 ? width / height : null;
 function boundsOf(bytes) {
@@ -29660,7 +31453,11 @@ function* plusSteps(bytes) {
     const size = view.getUint32(at + 4, true), length = view.getUint32(at + 8, true);
     if (size < 12 + length || at + size > bytes.length)
       return;
-    yield [view.getUint16(at, true), view.getUint16(at + 2, true), bytes.subarray(at + 12, at + 12 + length)];
+    yield [
+      view.getUint16(at, true),
+      view.getUint16(at + 2, true),
+      bytes.subarray(at + 12, at + 12 + length)
+    ];
     at += size;
   }
 }
@@ -29730,7 +31527,10 @@ function cornersOf(flags, data) {
 }
 function fills([, , width, height], bytes) {
   const frame = frameOf2(bytes), [across, down, wide, high] = ints(bytes, 72, 4);
-  const [x, y] = [width * wide * 100 / (frame[0] * across), height * high * 100 / (frame[1] * down)];
+  const [x, y] = [
+    width * wide * 100 / (frame[0] * across),
+    height * high * 100 / (frame[1] * down)
+  ];
   return [x, y].every((part) => part >= MISMATCH[0] && part <= MISMATCH[1]) && Math.abs(x - y) <= 0.05 + 2 / Math.min(width, height);
 }
 function pixelsOf(image) {
@@ -29818,7 +31618,13 @@ function fromPair({ width: across, rgb }, ratio) {
 
 // src/forge/pictures.ts
 var CONVERTED = ["tiff", "emf", "wmf"];
-var KINDS3 = { "image/tiff": "tiff", "image/x-emf": "emf", "image/emf": "emf", "image/x-wmf": "wmf", "image/wmf": "wmf" };
+var KINDS3 = {
+  "image/tiff": "tiff",
+  "image/x-emf": "emf",
+  "image/emf": "emf",
+  "image/x-wmf": "wmf",
+  "image/wmf": "wmf"
+};
 var LARGEST = 32 * 1024 * 1024;
 var QUIET_SECONDS = 90;
 var MOST_FAILURES = 9;
@@ -29875,7 +31681,10 @@ class Pictures {
     else {
       const wait = USUAL_START2 + waiting.size * USUAL_FILE;
       say(`\u6B63\u5728\u628A ${waiting.size} \u5F20 EMF\u3001WMF \u56FE\u7247\u753B\u6210 PNG\uFF0C\u5927\u7EA6\u8981 ${spoken(wait)}\u2026${wait > LONG_WAIT ? "\u4E0D\u60F3\u7B49\u5C31\u6309 Ctrl+C \u505C\u6389\uFF0C\u8FD9\u6B21\u5C31\u4E0D\u5BFC\u5165" : ""}`);
-      const made = await drawAll(office, waiting, say).catch((error) => ({ images, why: plainMessage(error) ?? String(error) }));
+      const made = await drawAll(office, waiting, say).catch((error) => ({
+        images,
+        why: plainMessage(error) ?? String(error)
+      }));
       images = made.images;
       if (made.why)
         this.why = `LibreOffice \u6CA1\u51FA\u56FE\uFF08${made.why}\uFF09\u3002\u518D\u5BFC\u5165\u4E00\u6B21\u8BD5\u8BD5`;
@@ -29989,10 +31798,18 @@ var STOPPABLE = "\u4E0D\u60F3\u7B49\u5C31\u6309 Ctrl+C \u505C\u6389\uFF0C\u7A3F\
 var round4 = (value) => Math.round(value * 100) / 100;
 var refOf = (name, nth) => nth === 1 ? name : { name, nth };
 var refKey = (from) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
-var SCRIPTS = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
+var SCRIPTS = [
+  [/^zh[-_](tw|hk|mo|hant)/i, "Hant"],
+  [/^zh/i, "Hans"],
+  [/^ja/i, "Jpan"],
+  [/^ko/i, "Hang"]
+];
 function textDefaults2(presentation) {
   const styles = find(presentation.pkg.xml(firstMaster(presentation)).documentElement, "p:txStyles");
-  const sources = [["\u6BCD\u7248\u7684\u666E\u901A\u6587\u5B57\u6837\u5F0F", styles && find(styles, "p:otherStyle")], ["\u6587\u7A3F\u7684\u9ED8\u8BA4\u6587\u5B57\u6837\u5F0F", find(presentation.root, "p:defaultTextStyle")]];
+  const sources = [
+    ["\u6BCD\u7248\u7684\u666E\u901A\u6587\u5B57\u6837\u5F0F", styles && find(styles, "p:otherStyle")],
+    ["\u6587\u7A3F\u7684\u9ED8\u8BA4\u6587\u5B57\u6837\u5F0F", find(presentation.root, "p:defaultTextStyle")]
+  ];
   return sources.flatMap(([label, list]) => {
     const level = list && find(list, "a:lvl1pPr");
     const run = level && find(level, "a:defRPr");
@@ -30006,7 +31823,9 @@ function textDefaults2(presentation) {
       fill && color !== "tx1" ? "\u989C\u8272\u4E0D\u662F #tx1" : "",
       !latin.startsWith("+mn") || !ea.startsWith("+mn") ? "\u5B57\u4F53\u4E0D\u662F\u6B63\u6587\u4E3B\u9898\u5B57\u4F53" : ""
     ].filter(Boolean);
-    return odd.length ? [`\u6A21\u677F${label}\u662F${odd.join("\u3001")}\uFF0C\u7F51\u9875\u6309 18pt\u3001#tx1\u3001\u6B63\u6587\u4E3B\u9898\u5B57\u4F53\u753B\u3002\u5757\u6CA1\u5199\u5B57\u53F7\u3001\u989C\u8272\u3001\u5B57\u4F53\u65F6\u4E24\u8FB9\u4F1A\u4E0D\u4E00\u6837\uFF1A\u5728 ${DECK_FILE} \u7684 st \u91CC\u5199\u660E`] : [];
+    return odd.length ? [
+      `\u6A21\u677F${label}\u662F${odd.join("\u3001")}\uFF0C\u7F51\u9875\u6309 18pt\u3001#tx1\u3001\u6B63\u6587\u4E3B\u9898\u5B57\u4F53\u753B\u3002\u5757\u6CA1\u5199\u5B57\u53F7\u3001\u989C\u8272\u3001\u5B57\u4F53\u65F6\u4E24\u8FB9\u4F1A\u4E0D\u4E00\u6837\uFF1A\u5728 ${DECK_FILE} \u7684 st \u91CC\u5199\u660E`
+    ] : [];
   });
 }
 function themeOf(presentation, langs, master) {
@@ -30082,11 +31901,30 @@ function listed3(presentation) {
   });
 }
 function piece(read, name, master, from = null) {
-  return { name, from, alias: null, colorMap: null, repainted: false, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+  return {
+    name,
+    from,
+    alias: null,
+    colorMap: null,
+    repainted: false,
+    bg: read.bg,
+    bgImage: read.bgImage,
+    master,
+    blocks: read.blocks,
+    kept: [...read.kept],
+    warnings: [...read.warnings],
+    images: new Map(read.images),
+    pageNumber: read.pageNumber
+  };
 }
 function fixedNames(presentation, master, usual, swapped) {
-  const names = new Map(topShapes(presentation.pkg.xml(master).documentElement).map((shape) => [shapeId2(shape), nonVisual2(core(shape)).name || "\u6CA1\u6709\u540D\u5B57\u7684\u5F62\u72B6"]));
-  return [...new Set(usual.blocks.flatMap((block, k) => isDeepStrictEqual4(block, swapped.blocks[k]) ? [] : [names.get(block.from)]))];
+  const names = new Map(topShapes(presentation.pkg.xml(master).documentElement).map((shape) => [
+    shapeId2(shape),
+    nonVisual2(core(shape)).name || "\u6CA1\u6709\u540D\u5B57\u7684\u5F62\u72B6"
+  ]));
+  return [
+    ...new Set(usual.blocks.flatMap((block, k) => isDeepStrictEqual4(block, swapped.blocks[k]) ? [] : [names.get(block.from)]))
+  ];
 }
 function layoutPiece(presentation, layout, from, theme, mapped = true) {
   const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D${typeof from === "string" ? "" : `\uFF08\u540C\u540D\u7684\u7B2C ${from.nth} \u4E2A\uFF09`}`;
@@ -30120,7 +31958,11 @@ function layoutPiece(presentation, layout, from, theme, mapped = true) {
   if (!showsMaster)
     return out;
   out.blocks = [...parent2.blocks.filter((b) => b.keep === undefined), ...out.blocks];
-  out.warnings = [...parent2.warnings, ...parent2.kept.map((k) => `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248\u4E0A\u7684\u300C${k.name}\u300D\u662F${k.why}\uFF0C\u6CA1\u642C`), ...out.warnings];
+  out.warnings = [
+    ...parent2.warnings,
+    ...parent2.kept.map((k) => `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248\u4E0A\u7684\u300C${k.name}\u300D\u662F${k.why}\uFF0C\u6CA1\u642C`),
+    ...out.warnings
+  ];
   for (const [key, image] of parent2.images)
     out.images.set(key, image);
   return out;
@@ -30132,8 +31974,17 @@ var withoutOriginals = (blocks) => blocks.map(({ vector: _, ...b }) => Array.isA
 function untouched(deck, template) {
   const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
-  const slots = new Map(listed3(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
-  const same = (layer, p) => isDeepStrictEqual4([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
+  const slots = new Map(listed3(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [
+    refKey(from),
+    [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)
+  ]));
+  const same = (layer, p) => isDeepStrictEqual4([
+    layer.colorMap,
+    layer.bg,
+    layer.bgImage,
+    layer.master,
+    ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))
+  ], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   const onDisk = (p) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
   return [...deck.layouts].flatMap(([name, layer]) => layer.from && slots.get(refKey(layer.from))?.some((p) => same(layer, p) && onDisk(p)) ? [name] : []);
 }
@@ -30147,7 +31998,10 @@ function holds(root, key, { bytes }) {
 function pagesBeside(root) {
   return variantFiles(root).flatMap((file) => {
     try {
-      return loadDeck(root, true, new Map, [basename8(file)]).pages.map((page) => ({ ...page, name: pageOf(file) }));
+      return loadDeck(root, true, new Map, [basename8(file)]).pages.map((page) => ({
+        ...page,
+        name: pageOf(file)
+      }));
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
@@ -30183,7 +32037,11 @@ function named5(pieces, taken) {
         id = `${prefix}${++n}`;
       while (taken.has(id));
       taken.add(id);
-      return { id, ...block, ...Array.isArray(block.group) ? { group: block.group.map(stamp) } : {} };
+      return {
+        id,
+        ...block,
+        ...Array.isArray(block.group) ? { group: block.group.map(stamp) } : {}
+      };
     };
     p.blocks = p.blocks.map(stamp);
   });
@@ -30279,11 +32137,17 @@ function turned2(name, before, now, deck) {
   const pages = deck.pages.filter((page) => page.layout === name).map(called);
   if (!isRaw6(before) || !pages.length || isDeepStrictEqual4(before.color_map ?? null, now.color_map ?? null))
     return [];
-  return [`\u7248\u5F0F\u300C${name}\u300D\u7684\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5\uFF08\u591A\u534A\u662F\u6DF1\u6D45\u5BF9\u8C03\uFF09\uFF0C\u7528\u5B83\u7684\u9875\u8DDF\u7740\u53D8\uFF1A${pages.join("\u3001")}\u3002\u5199\u4E3B\u9898\u8272\u540D\u5B57\u7684\u5757\u4F1A\u53D8\uFF0C\u5199\u6B7B\u989C\u8272\u7684\u5757\u4E0D\u53D8\uFF0C\u9010\u9875\u770B\u4E00\u904D`];
+  return [
+    `\u7248\u5F0F\u300C${name}\u300D\u7684\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5\uFF08\u591A\u534A\u662F\u6DF1\u6D45\u5BF9\u8C03\uFF09\uFF0C\u7528\u5B83\u7684\u9875\u8DDF\u7740\u53D8\uFF1A${pages.join("\u3001")}\u3002\u5199\u4E3B\u9898\u8272\u540D\u5B57\u7684\u5757\u4F1A\u53D8\uFF0C\u5199\u6B7B\u989C\u8272\u7684\u5757\u4E0D\u53D8\uFF0C\u9010\u9875\u770B\u4E00\u904D`
+  ];
 }
 function readLayers(presentation, langs) {
   const theme = themeOf(presentation, langs);
-  return { theme, master: piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true), layouts: listed3(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)) };
+  return {
+    theme,
+    master: piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true),
+    layouts: listed3(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme))
+  };
 }
 async function importTemplate(root, given, replace, pictures, print = (line) => console.log(line), ownCopy = false) {
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
@@ -30303,7 +32167,10 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
     read = readLayers(presentation, deck.langs);
   const { theme, master } = read;
   const pages = mapping(deck);
-  const used = new Set([...deck.pages.flatMap((p) => p.layout ? [p.layout] : []), ...pages.values()]);
+  const used = new Set([
+    ...deck.pages.flatMap((p) => p.layout ? [p.layout] : []),
+    ...pages.values()
+  ]);
   const layouts = rename(read.layouts, deck);
   const all = [master, ...layouts];
   named5(all, takenIds(deck));
@@ -30342,7 +32209,12 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
     say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
     return { notes: 0, compare: async () => {} };
   }
-  keepIn(root, [...all.flatMap((piece) => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map((file) => `pages/${file}`)]);
+  keepIn(root, [
+    ...all.flatMap((piece) => [...piece.images.keys()]),
+    "deck.json",
+    DECK_FILE,
+    ...[...pages.keys()].map((file) => `pages/${file}`)
+  ]);
   for (const piece of all)
     for (const [key, image] of piece.images) {
       if (holds(root, key, image))
@@ -30466,7 +32338,15 @@ function report(given, width, height, theme, all, changes, again, moved, missing
     const p = c.piece;
     const mine = c.mine.length ? `\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : "";
     if (p) {
-      const parts = [again && c.fresh ? "\u65B0\u52A0\u7684" : "", p.colorMap ? "\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5" : "", p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.bgImage ? `\u5E95\u56FE ${p.bgImage}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", p.kept.length && p.kept.length === p.blocks.length ? "" : moving2(p.blocks.length - p.kept.length), p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
+      const parts = [
+        again && c.fresh ? "\u65B0\u52A0\u7684" : "",
+        p.colorMap ? "\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5" : "",
+        p.bg ? `\u5E95\u8272 ${p.bg}` : "",
+        p.bgImage ? `\u5E95\u56FE ${p.bgImage}` : "",
+        p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "",
+        p.kept.length && p.kept.length === p.blocks.length ? "" : moving2(p.blocks.length - p.kept.length),
+        p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""
+      ].filter(Boolean);
       say(`${c.label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${mine ? `\uFF1B${mine}` : ""}`);
       if (p.alias !== null)
         say(`${typeof p.from === "string" ? `\u5DF2\u7ECF\u6709\u53EB\u300C${p.alias}\u300D\u7684\u7248\u5F0F\uFF0C\u6A21\u677F\u91CC\u7684\u8FD9\u4E2A` : `\u6A21\u677F\u91CC\u4E0D\u6B62\u4E00\u4E2A\u7248\u5F0F\u53EB\u300C${p.alias}\u300D\uFF0C\u7B2C ${p.from.nth} \u4E2A`}\u5BFC\u5165\u540E\u6539\u53EB\u300C${p.name}\u300D`);
@@ -30503,12 +32383,27 @@ import { join as join22 } from "path";
 
 // src/forge/archive.ts
 import { createHash as createHash9 } from "crypto";
-import { existsSync as existsSync18, mkdirSync as mkdirSync10, readdirSync as readdirSync13, readFileSync as readFileSync22, renameSync as renameSync8, rmSync as rmSync7, statSync as statSync10, writeFileSync as writeFileSync15 } from "fs";
+import {
+  existsSync as existsSync18,
+  mkdirSync as mkdirSync10,
+  readdirSync as readdirSync13,
+  readFileSync as readFileSync22,
+  renameSync as renameSync8,
+  rmSync as rmSync7,
+  statSync as statSync10,
+  writeFileSync as writeFileSync15
+} from "fs";
 import { basename as basename9, dirname as dirname6, join as join17 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
 var LINE = "refs/deck-archive/main";
 var SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
-var PART2 = { master: "\u6BCD\u7248", theme: "\u4E3B\u9898", styles: "\u4E3B\u9898", st: "\u4E3B\u9898", guides: "\u53C2\u8003\u7EBF" };
+var PART2 = {
+  master: "\u6BCD\u7248",
+  theme: "\u4E3B\u9898",
+  styles: "\u4E3B\u9898",
+  st: "\u4E3B\u9898",
+  guides: "\u53C2\u8003\u7EBF"
+};
 var git3 = (root, args, how = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
 var parts = (bytes) => bytes.split("\x00").filter(Boolean);
 var isText = (path) => path === DECK_FILE || path === CONFIG_FILE || isPage(path) || isAside(path);
@@ -30516,7 +32411,12 @@ var isForge = (path) => /^pages\/[^/]+\.forge$/.test(path);
 var isPage = (path) => isForge(path) && variantIn(path) === null;
 var isAside = (path) => isForge(path) && !isPage(path) || path.startsWith("pages/") && isRecord(path);
 function fed(root, args, stdin, index) {
-  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env, ...index ? { GIT_INDEX_FILE: index } : {} } });
+  const r = Bun.spawnSync(["git", "-C", root, ...args], {
+    stdin: Buffer.from(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...index ? { GIT_INDEX_FILE: index } : {} }
+  });
   if (r.exitCode !== 0)
     throw new ArchiveError(`git ${args.join(" ")} \u5931\u8D25\uFF1A${r.stderr.toString().trim()}`);
   return r.stdout;
@@ -30546,7 +32446,9 @@ function treeNow(root) {
   const index = join17(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
   rmSync7(index, { force: true });
   try {
-    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()).filter((path) => isText(path) || !linkedOut(root, path)));
+    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], {
+      index
+    }).toString()).filter((path) => isText(path) || !linkedOut(root, path)));
     fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}	${path}\x00`).join(""), index);
     return git3(root, ["write-tree"], { index });
   } finally {
@@ -30574,9 +32476,22 @@ function movesIn(raw) {
   return out;
 }
 function movesBetween(root, before, after, renames) {
-  return movesIn(gitBytes(root, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", renames, before, after]).toString());
+  return movesIn(gitBytes(root, [
+    "diff-tree",
+    "-r",
+    "-z",
+    "--raw",
+    "--no-abbrev",
+    renames,
+    before,
+    after
+  ]).toString());
 }
-var between = (root, before, after) => movesBetween(root, before, after, "--no-renames").map(({ path, old, new: id }) => ({ path, old, new: id }));
+var between = (root, before, after) => movesBetween(root, before, after, "--no-renames").map(({ path, old, new: id }) => ({
+  path,
+  old,
+  new: id
+}));
 function blobs(root, ids) {
   const want = [...new Set(ids)], out = new Map;
   if (!want.length)
@@ -30643,7 +32558,11 @@ function touched(root, steps) {
       else
         other.add(m.path.startsWith("assets/") ? "\u56FE" : m.path === "deck.json" ? "\u8BBE\u7F6E" : m.path);
     }
-    return { pages: [...pages], other: [...other], reordered: was !== "" && turned && shuffled(pagesIn(root, was), pagesIn(root, now)) };
+    return {
+      pages: [...pages],
+      other: [...other],
+      reordered: was !== "" && turned && shuffled(pagesIn(root, was), pagesIn(root, now))
+    };
   });
 }
 var stamped = (seconds) => new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
@@ -30658,15 +32577,36 @@ function filesTurned(root, now, moves) {
 function differs(root, id) {
   const now = treeNow(root), moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
   const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0], files = filesTurned(root, now, moves);
-  return { id, ts: keptOn(root, id), then: pagesIn(root, id), files, pages: [...new Set([...pages, ...Object.keys(files)])], ...rest };
+  return {
+    id,
+    ts: keptOn(root, id),
+    then: pagesIn(root, id),
+    files,
+    pages: [...new Set([...pages, ...Object.keys(files)])],
+    ...rest
+  };
 }
 function timeline2(root) {
   if (!newest2(root))
     return [];
-  const log = gitBytes(root, ["log", "--root", "-z", "--raw", "--no-abbrev", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", LINE]).toString();
+  const log = gitBytes(root, [
+    "log",
+    "--root",
+    "-z",
+    "--raw",
+    "--no-abbrev",
+    "--find-renames=100%",
+    "--format=%x01%H%x09%ct%x09%P%x09%s",
+    LINE
+  ]).toString();
   const entries = log.split("\x01").slice(1).map((entry) => {
     const cut = entry.indexOf("\x00"), [id, ts, parent2, kept_at] = (cut < 0 ? entry : entry.slice(0, cut)).trim().split("\t");
-    return { head: { id, ts: stamped(ts), kept_at, first: !parent2 }, was: parent2, now: id, moves: cut < 0 ? [] : movesIn(entry.slice(cut + 1)) };
+    return {
+      head: { id, ts: stamped(ts), kept_at, first: !parent2 },
+      was: parent2,
+      now: id,
+      moves: cut < 0 ? [] : movesIn(entry.slice(cut + 1))
+    };
   });
   const told = touched(root, entries);
   return entries.map(({ head }, k) => ({ ...head, ...told[k] }));
@@ -30675,9 +32615,14 @@ function namesEver2(root) {
   if (whyUnavailable(root) || !newest2(root))
     return [];
   const paths = parts(gitBytes(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"]).toString());
-  return [...new Set(paths.map((path) => path.trim()).filter(isPage).map(pageName))];
+  return [
+    ...new Set(paths.map((path) => path.trim()).filter(isPage).map(pageName))
+  ];
 }
-var filesIn = (root, tree) => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree]).toString()).map((line) => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]]));
+var filesIn = (root, tree) => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree]).toString()).map((line) => [
+  line.slice(line.indexOf("\t") + 1),
+  line.split(/[ \t]/)[2]
+]));
 function textsIn(root, tree) {
   const files = [...filesIn(root, tree)].filter(([path]) => isText(path)), bytes = blobs(root, files.map(([, id]) => id));
   return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id).toString()]));
@@ -30746,12 +32691,29 @@ function swapFiles(root, files) {
 }
 
 // src/forge/asks.ts
-import { existsSync as existsSync22, linkSync, mkdirSync as mkdirSync12, readdirSync as readdirSync15, readFileSync as readFileSync28, renameSync as renameSync11, rmSync as rmSync10, writeFileSync as writeFileSync17 } from "fs";
+import {
+  existsSync as existsSync22,
+  linkSync,
+  mkdirSync as mkdirSync12,
+  readdirSync as readdirSync15,
+  readFileSync as readFileSync28,
+  renameSync as renameSync11,
+  rmSync as rmSync10,
+  writeFileSync as writeFileSync17
+} from "fs";
 import { join as join21 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
 
 // src/forge/edit.ts
-import { existsSync as existsSync21, mkdirSync as mkdirSync11, readFileSync as readFileSync27, renameSync as renameSync10, rmSync as rmSync9, statSync as statSync11, writeFileSync as writeFileSync16 } from "fs";
+import {
+  existsSync as existsSync21,
+  mkdirSync as mkdirSync11,
+  readFileSync as readFileSync27,
+  renameSync as renameSync10,
+  rmSync as rmSync9,
+  statSync as statSync11,
+  writeFileSync as writeFileSync16
+} from "fs";
 import { isAbsolute as isAbsolute4, join as join20 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 
@@ -30776,7 +32738,13 @@ function read(code) {
   if (!found)
     return null;
   const [pattern] = found, from = found.index, to = from + pattern.length;
-  return { prefix: shown.slice(0, from), pattern, suffix: shown.slice(to), percent: bare.includes("%", to), end: spots[to - 1] + 1 };
+  return {
+    prefix: shown.slice(0, from),
+    pattern,
+    suffix: shown.slice(to),
+    percent: bare.includes("%", to),
+    end: spots[to - 1] + 1
+  };
 }
 var plain3 = (value) => String(Number(value.toPrecision(10)));
 var group3 = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -30802,7 +32770,10 @@ function withUnit(code, unit) {
 
 // src/forge/shape.ts
 var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
+var wrong = (v, want) => ({
+  at: "",
+  says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}`
+});
 function shape2(fault) {
   return { fault, fits: (v) => fault(v) === null };
 }
@@ -30862,7 +32833,10 @@ var isIndex = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
 var place2 = leaf("\u4ECE 1 \u6570\u7684\u6574\u6570\uFF0C\u8868\u5934\u548C\u7C7B\u522B\u540D\u90A3\u4E00\u5217\u662F\u7B2C 0", (v) => isIndex(v) && v > 0);
 var EDITS = {
   type: object2({ value: oneOf(Object.keys(TYPES)) }),
-  cell: object2({ cell: leaf(" [\u884C, \u5217]\uFF0C\u4ECE 0 \u6570\uFF0C\u7B2C 0 \u884C\u662F\u8868\u5934", (v) => Array.isArray(v) && v.length === 2 && v.every(isIndex)), value: json2 }),
+  cell: object2({
+    cell: leaf(" [\u884C, \u5217]\uFF0C\u4ECE 0 \u6570\uFF0C\u7B2C 0 \u884C\u662F\u8868\u5934", (v) => Array.isArray(v) && v.length === 2 && v.every(isIndex)),
+    value: json2
+  }),
   unit: object2({ value: text3 }),
   labels: object2({ value: oneOf([true, false]) }),
   axis: object2({ edge: oneOf(["min", "max"]), value: json2 }),
@@ -30879,7 +32853,13 @@ function malformed(edit) {
   const fault = EDITS[key].fault(edit);
   return fault && `\u6539\u56FE\u8868${fault.at}${fault.says}`;
 }
-var KINDS4 = { bar: "\u67F1\u72B6\u56FE", line: "\u6298\u7EBF\u56FE", area: "\u9762\u79EF\u56FE", pie: "\u997C\u56FE", doughnut: "\u73AF\u5F62\u56FE" };
+var KINDS4 = {
+  bar: "\u67F1\u72B6\u56FE",
+  line: "\u6298\u7EBF\u56FE",
+  area: "\u9762\u79EF\u56FE",
+  pie: "\u997C\u56FE",
+  doughnut: "\u73AF\u5F62\u56FE"
+};
 var EDGES = ["min", "max"];
 var EDGE_NAMES = { min: "\u523B\u5EA6\u7684\u6700\u5C0F\u503C", max: "\u523B\u5EA6\u7684\u6700\u5927\u503C" };
 var isRaw7 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -30893,13 +32873,18 @@ var exact = (value) => Number(value.toPrecision(12));
 function endsOf(chart, kind, rows, groups) {
   if (ROUND2.has(kind))
     return [];
-  const series = groups.map(({ column }) => ({ values: rows.map((cells) => number(cells[column] ?? null)) })), shares = sharesIn(chart, kind);
+  const series = groups.map(({ column }) => ({
+    values: rows.map((cells) => number(cells[column] ?? null))
+  })), shares = sharesIn(chart, kind);
   if (!shares && !(kind === "bar" && chart.stacked === true))
     return rows.flatMap((_, row) => series.flatMap(({ values }) => values[row] === null ? [] : [{ row, value: values[row] }]));
   const stacks = stacksOf(series, rows.length, shares);
   return rows.flatMap((_, row) => {
     const tops = stacks.flatMap((bars) => bars[row] ? [exact(bars[row].to)] : []);
-    return [...new Set(tops.length ? [Math.min(...tops), Math.max(...tops)] : [])].map((value) => ({ row, value }));
+    return [...new Set(tops.length ? [Math.min(...tops), Math.max(...tops)] : [])].map((value) => ({
+      row,
+      value
+    }));
   });
 }
 function readChart(chart) {
@@ -30911,7 +32896,16 @@ function readChart(chart) {
   try {
     const [head, rows, formats] = table(chart.data), groups = resolveSeries(chart.series, head);
     const drawn = kind === "pie" ? groups.slice(0, 1) : groups, { min = null, max = null } = scaleIn(chart);
-    return { kind, header: head.map(label), rows, groups, drawn, formatOf: (column) => str(formats.get(column) ?? ""), limits: { min: number(min), max: number(max) }, ends: endsOf(chart, kind, rows, drawn) };
+    return {
+      kind,
+      header: head.map(label),
+      rows,
+      groups,
+      drawn,
+      formatOf: (column) => str(formats.get(column) ?? ""),
+      limits: { min: number(min), max: number(max) },
+      ends: endsOf(chart, kind, rows, drawn)
+    };
   } catch (e) {
     if (e instanceof ValueError || e instanceof PythonTypeError)
       return null;
@@ -31011,7 +33005,10 @@ function whyNotChart(chart, edit) {
     return SAYS.number(`\u300C${str(edit.value)}\u300D`, view);
   return whyWrong(chartAfter(chart, edit, "zh"), new Set(faultTags(chart)));
 }
-var padded = (cells, size, blank) => [...cells, ...Array(Math.max(0, size - cells.length)).fill(blank)];
+var padded = (cells, size, blank) => [
+  ...cells,
+  ...Array(Math.max(0, size - cells.length)).fill(blank)
+];
 var nameOf2 = (item) => label(isRaw7(item) ? item.value ?? "" : item);
 var listed5 = ({ series }) => Array.isArray(series) && series.length ? series : null;
 var onItems = (chart, change) => {
@@ -31020,7 +33017,13 @@ var onItems = (chart, change) => {
 };
 var onRows = (chart, change) => {
   const data = chart.data;
-  return { ...chart, data: { ...data, table: data.table.map((row, k) => Array.isArray(row) ? change(row, k) : { ...row, tr: change(cellsIn(row), k) }) } };
+  return {
+    ...chart,
+    data: {
+      ...data,
+      table: data.table.map((row, k) => Array.isArray(row) ? change(row, k) : { ...row, tr: change(cellsIn(row), k) })
+    }
+  };
 };
 var onColumns = (chart, key, change) => {
   const data = chart.data;
@@ -31049,8 +33052,14 @@ function withoutRow(chart, row) {
 }
 function withRow(chart, zh) {
   const { header, rows } = readChart(chart), data = chart.data, all = data.table, last = all.at(-1);
-  const cells = [freeName(rows.map((row) => label(row[0] ?? "")), (n) => zh ? `\u7C7B\u522B ${n}` : `Category ${n}`), ...Array(header.length - 1).fill(null)];
-  return { ...chart, data: { ...data, table: [...all, Array.isArray(last) ? cells : { tr: cells }] } };
+  const cells = [
+    freeName(rows.map((row) => label(row[0] ?? "")), (n) => zh ? `\u7C7B\u522B ${n}` : `Category ${n}`),
+    ...Array(header.length - 1).fill(null)
+  ];
+  return {
+    ...chart,
+    data: { ...data, table: [...all, Array.isArray(last) ? cells : { tr: cells }] }
+  };
 }
 function withoutColumn(chart, column) {
   const next = byName(chart), was = readChart(next).header[column], drop = (cells) => cells.filter((_, k) => k !== column);
@@ -31082,7 +33091,13 @@ function measured(chart, unit) {
   const now = groups.map((group) => [group.column, turned(group, formatOf(group.column)).replace(/^General$/, "")]).filter(([column, code]) => code !== formatOf(column));
   const base = counting ? asCounts(chart, new Set(groups.filter((group) => isRatio(view, group)).map(({ column }) => column))) : chart, data = base.data;
   const formats = Array.isArray(data.col_formats) ? data.col_formats : [];
-  const put = now.length ? { ...base, data: { ...data, col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code) } } : base;
+  const put = now.length ? {
+    ...base,
+    data: {
+      ...data,
+      col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code)
+    }
+  } : base;
   return onItems(put, (items) => items.map((item, k) => isRaw7(item) && isRaw7(item.labels) && typeof item.labels.format === "string" ? { ...item, labels: { ...item.labels, format: turned(groups[k], item.labels.format) } } : item));
 }
 function marked3(chart, on) {
@@ -31093,7 +33108,10 @@ function marked3(chart, on) {
     if (!isRaw7(labels))
       return on ? { ...rest, labels: true } : rest;
     const { show: _, ...look } = labels;
-    return { ...rest, labels: !on ? { ...labels, show: false } : Object.keys(look).length ? look : true };
+    return {
+      ...rest,
+      labels: !on ? { ...labels, show: false } : Object.keys(look).length ? look : true
+    };
   };
   const items = listed5(chart) ?? readChart(chart).groups.map(({ name }) => name), next = items.map(turned);
   return same3(items, next) ? chart : { ...chart, series: next };
@@ -31184,7 +33202,14 @@ function twinOf(edit, mine, other) {
 
 // src/forge/kit.ts
 var [WIDTH2, HEIGHT] = [960, 540];
-var TEXTS = { title: "24pt, bold, #tx1", subtitle: "14pt, #tx2", body: "12pt, #tx1", label: "11pt, bold, #accent1", figure: "30pt, bold, #accent1", small: "9pt, #tx2" };
+var TEXTS = {
+  title: "24pt, bold, #tx1",
+  subtitle: "14pt, #tx2",
+  body: "12pt, #tx1",
+  label: "11pt, bold, #accent1",
+  figure: "30pt, bold, #accent1",
+  small: "9pt, #tx2"
+};
 var PHOTO = {
   src: "assets/photo-here.svg",
   svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080"><rect width="960" height="1080" fill="currentColor" fill-opacity="0.25"/><path d="M0 1080L330 640L540 880L700 700L960 1000V1080Z" fill="currentColor" fill-opacity="0.35"/><circle cx="690" cy="430" r="80" fill="currentColor" fill-opacity="0.35"/></svg>
@@ -31192,10 +33217,25 @@ var PHOTO = {
 };
 var flush = { margin: [0, 0, 0, 0] };
 var prose = { ...flush, line_spacing: 1.3 };
-var words = (id, tbox, bbox, st, more = flush) => ({ id, tbox, bbox, st, ...more });
+var words = (id, tbox, bbox, st, more = flush) => ({
+  id,
+  tbox,
+  bbox,
+  st,
+  ...more
+});
 var plate = (id, bbox, fill) => ({ id, rect: "", bbox, fill });
-var rule3 = (id, x, y, width) => ({ id, line: `0,0->${width},0`, bbox: [x, y, width, 0], stroke: "#40tx2", line_width: 0.75 });
-var heading = (title, sub) => [words("title", title, [56, 52, 848, 36], "@title"), words("sub", sub, [56, 92, 848, 24], "@subtitle")];
+var rule3 = (id, x, y, width) => ({
+  id,
+  line: `0,0->${width},0`,
+  bbox: [x, y, width, 0],
+  stroke: "#40tx2",
+  line_width: 0.75
+});
+var heading = (title, sub) => [
+  words("title", title, [56, 52, 848, 36], "@title"),
+  words("sub", sub, [56, 92, 848, 24], "@subtitle")
+];
 var spaced2 = (list) => list.map((text) => ({ text, space_after: 12 }));
 var SAMPLES = [
   {
@@ -31217,7 +33257,13 @@ var SAMPLES = [
     title: { zh: "\u76EE\u5F55", en: "Agenda" },
     blocks: ({ say, blank }) => [
       words("title", say("\u76EE\u5F55", "Agenda"), [56, 52, 240, 36], "@title"),
-      ...[say("\u73B0\u5728\u7684\u60C5\u51B5", "Where we are now"), say("\u6211\u4EEC\u7684\u5224\u65AD", "What we think"), say("\u5177\u4F53\u600E\u4E48\u505A", "What we will do"), say("\u65F6\u95F4\u548C\u5206\u5DE5", "Timing and roles"), say("\u62A5\u4EF7", "Price")].flatMap((head, k) => {
+      ...[
+        say("\u73B0\u5728\u7684\u60C5\u51B5", "Where we are now"),
+        say("\u6211\u4EEC\u7684\u5224\u65AD", "What we think"),
+        say("\u5177\u4F53\u600E\u4E48\u505A", "What we will do"),
+        say("\u65F6\u95F4\u548C\u5206\u5DE5", "Timing and roles"),
+        say("\u62A5\u4EF7", "Price")
+      ].flatMap((head, k) => {
         const n = k + 1, y = 56 + k * 84;
         return [
           words(`n${n}`, `${n}`, [344, y, 48, 40], "@figure"),
@@ -31243,7 +33289,11 @@ var SAMPLES = [
     title: { zh: "\u7ED3\u8BBA\u52A0\u4F9D\u636E", en: "Point and reasons" },
     blocks: ({ blank }) => [
       ...heading(blank("\u4E00\u53E5\u8BDD\u5199\u51FA\u8FD9\u4E00\u9875\u7684\u7ED3\u8BBA", "State the point of this page in one sentence"), blank("\u4E0B\u9762\u4E09\u6761\u662F\u4F9D\u636E", "Three reasons below")),
-      ...[blank("\u7B2C\u4E00\u6761\u4F9D\u636E", "First reason"), blank("\u7B2C\u4E8C\u6761\u4F9D\u636E", "Second reason"), blank("\u7B2C\u4E09\u6761\u4F9D\u636E", "Third reason")].flatMap((head, k) => {
+      ...[
+        blank("\u7B2C\u4E00\u6761\u4F9D\u636E", "First reason"),
+        blank("\u7B2C\u4E8C\u6761\u4F9D\u636E", "Second reason"),
+        blank("\u7B2C\u4E09\u6761\u4F9D\u636E", "Third reason")
+      ].flatMap((head, k) => {
         const n = k + 1, y = 148 + k * 112;
         return [
           rule3(`r${n}`, 56, y, 848),
@@ -31260,10 +33310,18 @@ var SAMPLES = [
       ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u4E24\u8FB9\u5DEE\u5728\u54EA", "Say in one sentence how the two sides differ"), blank("\u5DE6\u8FB9\u662F\u73B0\u5728\uFF0C\u53F3\u8FB9\u662F\u4EE5\u540E", "Now on the left, later on the right")),
       plate("left-bg", [56, 140, 412, 324], "#bg2"),
       words("left-head", say("\u73B0\u5728", "Now"), [80, 160, 364, 26], "@body, 16pt, bold, #tx2"),
-      words("left-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u95EE\u9898", "First problem"), blank("\u7B2C\u4E8C\u4E2A\u95EE\u9898", "Second problem"), blank("\u7B2C\u4E09\u4E2A\u95EE\u9898", "Third problem")]), [80, 204, 364, 236], "@body, 14pt", prose),
+      words("left-body", spaced2([
+        blank("\u7B2C\u4E00\u4E2A\u95EE\u9898", "First problem"),
+        blank("\u7B2C\u4E8C\u4E2A\u95EE\u9898", "Second problem"),
+        blank("\u7B2C\u4E09\u4E2A\u95EE\u9898", "Third problem")
+      ]), [80, 204, 364, 236], "@body, 14pt", prose),
       plate("right-bg", [492, 140, 412, 324], "#accent1"),
       words("right-head", say("\u4EE5\u540E", "Later"), [516, 160, 364, 26], "@body, 16pt, bold, #bg1"),
-      words("right-body", spaced2([blank("\u7B2C\u4E00\u4E2A\u53D8\u5316", "First change"), blank("\u7B2C\u4E8C\u4E2A\u53D8\u5316", "Second change"), blank("\u7B2C\u4E09\u4E2A\u53D8\u5316", "Third change")]), [516, 204, 364, 236], "@body, 14pt, #bg1", prose)
+      words("right-body", spaced2([
+        blank("\u7B2C\u4E00\u4E2A\u53D8\u5316", "First change"),
+        blank("\u7B2C\u4E8C\u4E2A\u53D8\u5316", "Second change"),
+        blank("\u7B2C\u4E09\u4E2A\u53D8\u5316", "Third change")
+      ]), [516, 204, 364, 236], "@body, 14pt, #bg1", prose)
     ]
   },
   {
@@ -31271,7 +33329,11 @@ var SAMPLES = [
     title: { zh: "\u4E09\u680F", en: "Three columns" },
     blocks: ({ blank }) => [
       ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u8FD9\u4E09\u4EF6\u4E8B\u5408\u8D77\u6765\u7684\u610F\u601D", "Say in one sentence what the three add up to"), blank("\u4E09\u4EF6\u5E76\u5217\u7684\u4E8B\uFF0C\u4E00\u680F\u4E00\u4EF6", "Three things side by side, one per column")),
-      ...[blank("\u7B2C\u4E00\u4EF6\u4E8B", "First thing"), blank("\u7B2C\u4E8C\u4EF6\u4E8B", "Second thing"), blank("\u7B2C\u4E09\u4EF6\u4E8B", "Third thing")].flatMap((head, k) => {
+      ...[
+        blank("\u7B2C\u4E00\u4EF6\u4E8B", "First thing"),
+        blank("\u7B2C\u4E8C\u4EF6\u4E8B", "Second thing"),
+        blank("\u7B2C\u4E09\u4EF6\u4E8B", "Third thing")
+      ].flatMap((head, k) => {
         const n = k + 1, x = 56 + k * 288;
         return [
           plate(`c${n}-bg`, [x, 140, 272, 324], "#bg2"),
@@ -31286,7 +33348,12 @@ var SAMPLES = [
     name: "chart",
     title: { zh: "\u56FE\u8868\u52A0\u7ED3\u8BBA", en: "Chart and point" },
     blocks: ({ say, blank }) => {
-      const [before, after] = [say("\u53BB\u5E74", "Last year"), say("\u4ECA\u5E74", "This year")], sums = blank([[8, 9], [9, 11], [10, 14], [11, 16]]);
+      const [before, after] = [say("\u53BB\u5E74", "Last year"), say("\u4ECA\u5E74", "This year")], sums = blank([
+        [8, 9],
+        [9, 11],
+        [10, 14],
+        [11, 16]
+      ]);
       return [
         ...heading(blank("\u4E00\u53E5\u8BDD\u8BF4\u51FA\u56FE\u91CC\u6700\u8BE5\u770B\u7684\u90A3\u4E2A\u53D8\u5316", "Say in one sentence which change to look at"), blank("\u5355\u4F4D\u5199\u5728\u8FD9\u91CC", "Unit goes here")),
         {
@@ -31295,9 +33362,22 @@ var SAMPLES = [
           st: "10pt, #tx2",
           chart: {
             type: "bar",
-            series: [{ value: before, fill: "#66tx2" }, { value: after, fill: "#accent1" }],
+            series: [
+              { value: before, fill: "#66tx2" },
+              { value: after, fill: "#accent1" }
+            ],
             legend: { show: true, position: "bottom" },
-            data: { table: [[say("\u5B63\u5EA6", "Quarter"), before, after], ...[say("\u4E00\u5B63\u5EA6", "Q1"), say("\u4E8C\u5B63\u5EA6", "Q2"), say("\u4E09\u5B63\u5EA6", "Q3"), say("\u56DB\u5B63\u5EA6", "Q4")].map((quarter, k) => [quarter, ...sums[k]])] }
+            data: {
+              table: [
+                [say("\u5B63\u5EA6", "Quarter"), before, after],
+                ...[
+                  say("\u4E00\u5B63\u5EA6", "Q1"),
+                  say("\u4E8C\u5B63\u5EA6", "Q2"),
+                  say("\u4E09\u5B63\u5EA6", "Q3"),
+                  say("\u56DB\u5B63\u5EA6", "Q4")
+                ].map((quarter, k) => [quarter, ...sums[k]])
+              ]
+            }
           }
         },
         words("fig", "+32%", [648, 152, 256, 44], "@figure"),
@@ -31319,7 +33399,10 @@ var SAMPLES = [
   }
 ];
 var right = (text) => ({ text, alignment: "right" });
-var priced = (cells, more = {}) => ({ tr: cells.map((text, k) => k ? right(text) : text), ...more });
+var priced = (cells, more = {}) => ({
+  tr: cells.map((text, k) => k ? right(text) : text),
+  ...more
+});
 var COMPONENTS = [
   {
     name: "text-box",
@@ -31353,8 +33436,19 @@ var COMPONENTS = [
     block: ({ say, blank }) => ({
       id: "timeline",
       group: [
-        { id: "timeline-line", line: "0,0->848,0", bbox: [56, 236, 848, 0], stroke: "#tx2", line_width: 1.5 },
-        ...[[say("1 \u6708", "January"), say("\u786E\u8BA4\u65B9\u6848", "Agree the plan")], [say("2 \u6708", "February"), say("\u5C0F\u8303\u56F4\u8BD5", "Run a small trial")], [say("3 \u6708", "March"), say("\u6309\u7ED3\u679C\u6539", "Adjust to results")], [say("4 \u6708", "April"), say("\u5168\u9762\u94FA\u5F00", "Roll out fully")]].flatMap(([when, what], k) => {
+        {
+          id: "timeline-line",
+          line: "0,0->848,0",
+          bbox: [56, 236, 848, 0],
+          stroke: "#tx2",
+          line_width: 1.5
+        },
+        ...[
+          [say("1 \u6708", "January"), say("\u786E\u8BA4\u65B9\u6848", "Agree the plan")],
+          [say("2 \u6708", "February"), say("\u5C0F\u8303\u56F4\u8BD5", "Run a small trial")],
+          [say("3 \u6708", "March"), say("\u6309\u7ED3\u679C\u6539", "Adjust to results")],
+          [say("4 \u6708", "April"), say("\u5168\u9762\u94FA\u5F00", "Roll out fully")]
+        ].flatMap(([when, what], k) => {
           const n = k + 1, x = 56 + k * 216;
           return [
             { id: `timeline-dot${n}`, circle: "", bbox: [x, 229, 14, 14], fill: "#accent1" },
@@ -31371,10 +33465,24 @@ var COMPONENTS = [
     title: { zh: "\u6D41\u7A0B", en: "Process" },
     block: ({ say, blank }) => ({
       id: "process",
-      group: [say("\u4E86\u89E3", "Learn"), say("\u8BBE\u8BA1", "Design"), say("\u8BD5\u884C", "Pilot"), say("\u63A8\u5E7F", "Roll out")].flatMap((name, k) => {
+      group: [
+        say("\u4E86\u89E3", "Learn"),
+        say("\u8BBE\u8BA1", "Design"),
+        say("\u8BD5\u884C", "Pilot"),
+        say("\u63A8\u5E7F", "Roll out")
+      ].flatMap((name, k) => {
         const n = k + 1, x = 56 + k * 214;
         return [
-          { id: `process-step${n}`, [k ? "chevron" : "home_plate"]: name, bbox: [x, 180, 206, 64], tip_depth: 0.1, fill: k ? "#bg2" : "#accent1", st: `@body, 16pt, bold, ${k ? "#tx1" : "#bg1"}`, alignment: "center", v_alignment: "center" },
+          {
+            id: `process-step${n}`,
+            [k ? "chevron" : "home_plate"]: name,
+            bbox: [x, 180, 206, 64],
+            tip_depth: 0.1,
+            fill: k ? "#bg2" : "#accent1",
+            st: `@body, 16pt, bold, ${k ? "#tx1" : "#bg1"}`,
+            alignment: "center",
+            v_alignment: "center"
+          },
           words(`process-more${n}`, blank("\u5199\u8FD9\u4E00\u6B65\u505A\u4EC0\u4E48\u3001\u8C01\u8D1F\u8D23", "What happens here and who leads it"), [x + 8, 260, 182, 44], "@body", prose)
         ];
       })
@@ -31393,7 +33501,12 @@ var COMPONENTS = [
       bw_bottom: 0.75,
       stroke: "#40tx2",
       table: [
-        priced([say("\u9879\u76EE", "Item"), say("\u6570\u91CF", "Quantity"), say("\u5355\u4EF7\uFF08\u5143\uFF09", "Unit price (CNY)"), say("\u5C0F\u8BA1\uFF08\u5143\uFF09", "Subtotal (CNY)")], { fill: "#accent1", st: "bold, #bg1" }),
+        priced([
+          say("\u9879\u76EE", "Item"),
+          say("\u6570\u91CF", "Quantity"),
+          say("\u5355\u4EF7\uFF08\u5143\uFF09", "Unit price (CNY)"),
+          say("\u5C0F\u8BA1\uFF08\u5143\uFF09", "Subtotal (CNY)")
+        ], { fill: "#accent1", st: "bold, #bg1" }),
         priced([blank("\u7B2C\u4E00\u9879\u670D\u52A1", "First service"), "1", "80,000", "80,000"]),
         priced([blank("\u7B2C\u4E8C\u9879\u670D\u52A1", "Second service"), "3", "20,000", "60,000"]),
         priced([blank("\u7B2C\u4E09\u9879\u670D\u52A1", "Third service"), "12", "5,000", "60,000"]),
@@ -31414,25 +33527,71 @@ var COMPONENTS = [
     })
   }
 ];
-var inked2 = (accent) => ({ title: "tx1", subtitle: "tx2", body: "tx1", label: accent, figure: accent, small: "tx2" });
+var inked2 = (accent) => ({
+  title: "tx1",
+  subtitle: "tx2",
+  body: "tx1",
+  label: accent,
+  figure: accent,
+  small: "tx2"
+});
 var LOOKS = [
   {
     name: "green",
     title: { zh: "\u58A8\u7EFF", en: "Green" },
     styles: inked2("accent1"),
-    colors: { tx1: "#1F2328", bg1: "#FFFFFF", tx2: "#5B6470", bg2: "#F2F4F1", accent1: "#2F6B4F", accent2: "#C9A227", accent3: "#4E7CA8", accent4: "#B5523B", accent5: "#7A8F3A", accent6: "#6B5B95", hlink: "#2F6B4F", folHlink: "#6B5B95" }
+    colors: {
+      tx1: "#1F2328",
+      bg1: "#FFFFFF",
+      tx2: "#5B6470",
+      bg2: "#F2F4F1",
+      accent1: "#2F6B4F",
+      accent2: "#C9A227",
+      accent3: "#4E7CA8",
+      accent4: "#B5523B",
+      accent5: "#7A8F3A",
+      accent6: "#6B5B95",
+      hlink: "#2F6B4F",
+      folHlink: "#6B5B95"
+    }
   },
   {
     name: "navy",
     title: { zh: "\u6DF1\u84DD", en: "Navy" },
     styles: inked2("accent1"),
-    colors: { tx1: "#1B2430", bg1: "#FFFFFF", tx2: "#566272", bg2: "#EEF2F7", accent1: "#1F4E79", accent2: "#E08A3C", accent3: "#3E8E9C", accent4: "#B4443C", accent5: "#6E8B3D", accent6: "#7A5C99", hlink: "#1F4E79", folHlink: "#7A5C99" }
+    colors: {
+      tx1: "#1B2430",
+      bg1: "#FFFFFF",
+      tx2: "#566272",
+      bg2: "#EEF2F7",
+      accent1: "#1F4E79",
+      accent2: "#E08A3C",
+      accent3: "#3E8E9C",
+      accent4: "#B4443C",
+      accent5: "#6E8B3D",
+      accent6: "#7A5C99",
+      hlink: "#1F4E79",
+      folHlink: "#7A5C99"
+    }
   },
   {
     name: "mono",
     title: { zh: "\u9ED1\u767D", en: "Black and white" },
     styles: inked2("accent2"),
-    colors: { tx1: "#1A1A1A", bg1: "#FFFFFF", tx2: "#5E5E5E", bg2: "#F3F3F3", accent1: "#262626", accent2: "#C8372D", accent3: "#7F7F7F", accent4: "#A65E2E", accent5: "#5C7A4A", accent6: "#4A6078", hlink: "#C8372D", folHlink: "#4A6078" }
+    colors: {
+      tx1: "#1A1A1A",
+      bg1: "#FFFFFF",
+      tx2: "#5E5E5E",
+      bg2: "#F3F3F3",
+      accent1: "#262626",
+      accent2: "#C8372D",
+      accent3: "#7F7F7F",
+      accent4: "#A65E2E",
+      accent5: "#5C7A4A",
+      accent6: "#4A6078",
+      hlink: "#C8372D",
+      folHlink: "#4A6078"
+    }
   }
 ];
 
@@ -31459,7 +33618,11 @@ function dressed2(st, styles, by) {
   if (name === undefined)
     return [...size, ...more].join(", ");
   if (typeof styles[name] !== "string")
-    return [...size, ...base.filter((t) => !isSize(t) && !more.includes(t) && !(isColor(t) && more.some(isColor))), ...more].join(", ");
+    return [
+      ...size,
+      ...base.filter((t) => !isSize(t) && !more.includes(t) && !(isColor(t) && more.some(isColor))),
+      ...more
+    ].join(", ");
   const follows = given === undefined && (by === 1 || tokensOf(styles[name]).findLast(isSize) === size[0]);
   return [`@${name}`, ...follows ? [] : size, ...more].join(", ");
 }
@@ -31468,7 +33631,10 @@ function resized(node, styles, by) {
     return node.map((x) => resized(x, styles, by));
   if (!isRaw3(node))
     return node;
-  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "st" ? dressed2(v, styles, by) : SCALED.has(key) ? round5(v * by) : resized(v, styles, by)]));
+  return Object.fromEntries(Object.entries(node).map(([key, v]) => [
+    key,
+    key === "st" ? dressed2(v, styles, by) : SCALED.has(key) ? round5(v * by) : resized(v, styles, by)
+  ]));
 }
 function unstretched(block, sx, sy) {
   if (Array.isArray(block.group))
@@ -31481,20 +33647,33 @@ function unstretched(block, sx, sy) {
   if (!("image" in block))
     return block;
   const ratio = w / sx / (h / sy), wide = Math.max(w, h * ratio), tall = wide / ratio;
-  return { ...block, bbox: [round5(x + (w - wide) / 2), round5(y + (h - tall) / 2), round5(wide), round5(tall)], clip: { rect: "", bbox: [x, y, w, h] } };
+  return {
+    ...block,
+    bbox: [round5(x + (w - wide) / 2), round5(y + (h - tall) / 2), round5(wide), round5(tall)],
+    clip: { rect: "", bbox: [x, y, w, h] }
+  };
 }
 function fitted(deck, blocks) {
   const [width, height] = [deck.width, deck.height], [sx, sy] = [width / WIDTH2, height / HEIGHT], by = Math.min(sx, sy);
   const sized = resized(blocks, stylesIn2(deck), by);
   if (width === WIDTH2 && height === HEIGHT)
     return sized;
-  const placed = sized.map((b) => ({ ...b, ...reframe(b, [0, 0, WIDTH2, HEIGHT], [0, 0, width, height]) }));
+  const placed = sized.map((b) => ({
+    ...b,
+    ...reframe(b, [0, 0, WIDTH2, HEIGHT], [0, 0, width, height])
+  }));
   return sx === sy ? placed : placed.map((b) => unstretched(b, sx, sy));
 }
 function pageFrom(deck, { ground, blocks }, layout, photo = PHOTO.src) {
   const own = layout === null ? ground : undefined;
-  const side = (lang) => ({ blocks: fitted(deck, blocks({ ...wordingIn(lang), ground: own !== undefined, photo })) });
-  return { ...layout === null ? {} : { layout }, ...own, ...Object.fromEntries(langsIn3(deck).map((lang) => [lang, side(lang)])) };
+  const side = (lang) => ({
+    blocks: fitted(deck, blocks({ ...wordingIn(lang), ground: own !== undefined, photo }))
+  });
+  return {
+    ...layout === null ? {} : { layout },
+    ...own,
+    ...Object.fromEntries(langsIn3(deck).map((lang) => [lang, side(lang)]))
+  };
 }
 function piecesFrom(deck, { block }) {
   return Object.fromEntries(langsIn3(deck).map((lang) => [lang, fitted(deck, [block(wordingIn(lang))])]));
@@ -31527,7 +33706,20 @@ function dressedIn(deck, { colors, styles }) {
 import { join as join18 } from "path";
 
 // src/forge/style.ts
-var SHAPED = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
+var SHAPED = [
+  "tbox",
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset"
+];
 var WORDED = [...SHAPED, "table"];
 var LINED = [...SHAPED, "line", "lines", "path"];
 var SIZE4 = /^\d+(?:\.\d+)?pt$/i;
@@ -31576,11 +33768,17 @@ function own(key, absent) {
   return { read, write: (block, value) => read(block) === value ? {} : { [key]: value } };
 }
 function worded(key) {
-  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside3(block, (node) => without2(node, key)) }) };
+  return {
+    read: (block) => block[key] ?? null,
+    write: (block, value) => ({ [key]: value, ...inside3(block, (node) => without2(node, key)) })
+  };
 }
 var fontSize = {
   read: (block, styles) => sizeIn(block.st, styles),
-  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) }, ...inside3(block, (node) => following(node, value, styles)) })
+  write: (block, value, styles) => ({
+    ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) },
+    ...inside3(block, (node) => following(node, value, styles))
+  })
 };
 var stroke = own("stroke", "none");
 var radius = own("corner_radius", 0);
@@ -31598,20 +33796,79 @@ var corner = {
 };
 var STYLES2 = {
   font_size: { what: "\u6539\u5B57\u53F7", on: WORDED, value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"), ...fontSize },
-  alignment: { what: "\u6539\u5BF9\u9F50", on: WORDED, value: oneOf(["left", "center", "right", "justify", "distributed"]), ...worded("alignment") },
+  alignment: {
+    what: "\u6539\u5BF9\u9F50",
+    on: WORDED,
+    value: oneOf(["left", "center", "right", "justify", "distributed"]),
+    ...worded("alignment")
+  },
   line_spacing: { what: "\u6539\u884C\u8DDD", on: WORDED, value: SPACING, ...worded("line_spacing") },
   corner_radius: { what: "\u6539\u5706\u89D2", on: ["rect", "image"], value: RADIUS, ...corner },
-  opacity: { what: "\u6539\u900F\u660E\u5EA6", on: [...LINED, "image"], value: between2(0, 1), ...own("opacity", 1) },
-  stroke: { what: "\u6539\u8FB9\u7EBF\u989C\u8272", on: LINED, value: PAINT, read: stroke.read, write: (block, value, styles) => stroke.write(block, value ?? "none", styles) },
-  line_width: { what: "\u6539\u8FB9\u7EBF\u7C97\u7EC6", on: LINED, value: between2(0.1, 1584, "\uFF0C\u5355\u4F4D pt"), ...own("line_width", null) },
-  dash: { what: "\u6539\u865A\u5B9E", on: LINED, value: oneOf(["solid", "dashed", "dotted"]), ...own("dash", "solid") }
+  opacity: {
+    what: "\u6539\u900F\u660E\u5EA6",
+    on: [...LINED, "image"],
+    value: between2(0, 1),
+    ...own("opacity", 1)
+  },
+  stroke: {
+    what: "\u6539\u8FB9\u7EBF\u989C\u8272",
+    on: LINED,
+    value: PAINT,
+    read: stroke.read,
+    write: (block, value, styles) => stroke.write(block, value ?? "none", styles)
+  },
+  line_width: {
+    what: "\u6539\u8FB9\u7EBF\u7C97\u7EC6",
+    on: LINED,
+    value: between2(0.1, 1584, "\uFF0C\u5355\u4F4D pt"),
+    ...own("line_width", null)
+  },
+  dash: {
+    what: "\u6539\u865A\u5B9E",
+    on: LINED,
+    value: oneOf(["solid", "dashed", "dotted"]),
+    ...own("dash", "solid")
+  }
 };
 
 // src/forge/newblock.ts
-var KINDS5 = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset", "line", "table", "image", "html"];
+var KINDS5 = [
+  "tbox",
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset",
+  "line",
+  "table",
+  "image",
+  "html"
+];
 var COUNT = leaf("1 \u5230 20 \u7684\u6574\u6570", (v) => Number.isInteger(v) && v >= 1 && v <= 20);
-var OWNERS = { corner_radius: "rect", name: "preset", src: "image", html: "html", rows: "table", cols: "table" };
-var NEW = rule2(object2({ kind: oneOf(KINDS5), bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)), corner_radius: maybe(RADIUS), name: maybe(text3), src: maybe(text3), html: maybe(text3), rows: maybe(COUNT), cols: maybe(COUNT) }), (v) => {
+var OWNERS = {
+  corner_radius: "rect",
+  name: "preset",
+  src: "image",
+  html: "html",
+  rows: "table",
+  cols: "table"
+};
+var NEW = rule2(object2({
+  kind: oneOf(KINDS5),
+  bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)),
+  corner_radius: maybe(RADIUS),
+  name: maybe(text3),
+  src: maybe(text3),
+  html: maybe(text3),
+  rows: maybe(COUNT),
+  cols: maybe(COUNT)
+}), (v) => {
   for (const [key, kind] of Object.entries(OWNERS))
     if (v[key] !== undefined && v.kind !== kind)
       return { at: `\u7684 ${key} `, says: `\u591A\u4E86\uFF0Ckind \u662F ${kind} \u65F6\u624D\u5199` };
@@ -31626,7 +33883,16 @@ var ROW = 36;
 var NUDGE = 12;
 var FILLED = { fill: "#accent1", st: "#bg1", alignment: "center", v_alignment: "center" };
 var DRAWN = { stroke: "#accent1", line_width: 2 };
-var LINE_PRESETS = ["arc", "lineInv", "leftBrace", "rightBrace", "leftBracket", "rightBracket", "bracePair", "bracketPair"];
+var LINE_PRESETS = [
+  "arc",
+  "lineInv",
+  "leftBrace",
+  "rightBrace",
+  "leftBracket",
+  "rightBracket",
+  "bracePair",
+  "bracketPair"
+];
 var SQUARE = [150, 150];
 var WIDE = [300, 100];
 var SIZES = {
@@ -31666,7 +33932,12 @@ function sizeOf2(root, { kind, rows = 3, src }) {
   return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join18(root, src)) : SIZES[kind];
 }
 function placed4(deck, [width, height], others) {
-  const at = (n) => [round6((deck.width - width) / 2) + n, round6((deck.height - height) / 2) + n, width, height];
+  const at = (n) => [
+    round6((deck.width - width) / 2) + n,
+    round6((deck.height - height) / 2) + n,
+    width,
+    height
+  ];
   const covered = ([x, y]) => others.some((b) => Array.isArray(b.bbox) && b.bbox[0] === x && b.bbox[1] === y);
   let n = 0;
   while (covered(at(n)))
@@ -31687,7 +33958,11 @@ function body(v, bbox) {
     case "html":
       return { html: v.html, bbox };
     case "preset":
-      return { preset: v.name, bbox, ...LINE_PRESETS.includes(v.name) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 } };
+      return {
+        preset: v.name,
+        bbox,
+        ...LINE_PRESETS.includes(v.name) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 }
+      };
     case "table": {
       const { rows = 3, cols = 3 } = v, blank = () => Array.from({ length: cols }, () => "");
       return {
@@ -31701,7 +33976,12 @@ function body(v, bbox) {
       };
     }
     default:
-      return { [v.kind]: "", bbox, ...v.corner_radius === undefined ? {} : { corner_radius: v.corner_radius }, ...FILLED };
+      return {
+        [v.kind]: "",
+        bbox,
+        ...v.corner_radius === undefined ? {} : { corner_radius: v.corner_radius },
+        ...FILLED
+      };
   }
 }
 function newBlock(root, id, v, deck, others) {
@@ -31712,7 +33992,10 @@ function idsWithin(node) {
     return node.flatMap(idsWithin);
   if (!isRaw3(node))
     return [];
-  return [...typeof node.id === "string" ? [node.id] : [], ...Object.values(node).flatMap(idsWithin)];
+  return [
+    ...typeof node.id === "string" ? [node.id] : [],
+    ...Object.values(node).flatMap(idsWithin)
+  ];
 }
 
 // src/forge/paste.ts
@@ -31735,12 +34018,48 @@ var SHIFTED = 2 / 3;
 var INVALID_XML2 = /[\x00-\x08\x0c\x0e-\x1f]/g;
 var AMBIGUOUS = /((?:(?<!\u200d)[\u00A7\u00A8\u00B0\u00B1\u00B4\u00B6\u00B7\u00D7\u00F7\u2010-\u2027\u2030-\u2033\u2035\u203B\u2103\u2116\u2160-\u216B\u2190-\u2199\u2200-\u22FF\u2460-\u24FF\u2500-\u257F\u25A0-\u25FF\u2600-\u26FF])+)/g;
 var ALWAYS_EA = /([\u00D7\u00F7]+)/g;
-var ALIGN3 = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
-var SELF = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
-var ANCHOR4 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
-var WRITING = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-lr" };
+var ALIGN3 = {
+  left: "left",
+  center: "center",
+  right: "right",
+  justify: "justify",
+  distributed: "justify"
+};
+var SELF = {
+  left: "flex-start",
+  center: "center",
+  right: "flex-end",
+  justify: "flex-start",
+  distributed: "flex-start"
+};
+var ANCHOR4 = {
+  top: "flex-start",
+  center: "center",
+  middle: "center",
+  bottom: "flex-end"
+};
+var WRITING = {
+  vert: "vertical-rl",
+  cw: "vertical-rl",
+  ccw: "sideways-lr",
+  stacked: "vertical-lr"
+};
 var TURNED = { cw: "sideways", stacked: "upright" };
-var ROMAN = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+var ROMAN = [
+  [1000, "m"],
+  [900, "cm"],
+  [500, "d"],
+  [400, "cd"],
+  [100, "c"],
+  [90, "xc"],
+  [50, "l"],
+  [40, "xl"],
+  [10, "x"],
+  [9, "ix"],
+  [5, "v"],
+  [4, "iv"],
+  [1, "i"]
+];
 function family(name) {
   return `"${name.replaceAll('"', "")}"`;
 }
@@ -31750,8 +34069,16 @@ function faceList(style, look) {
   return [latin, ea].filter((name) => name).map(family).join(", ");
 }
 function fontCss(style, look, underline = false) {
-  const css = [`font-family:${faceList(style, look)}`, `font-size:${px(style.sizePt ?? DEFAULT_SIZE2)}`, `font-weight:${style.bold ? 700 : 400}`, `font-style:${style.italic ? "italic" : "normal"}`];
-  const decoration = [style.underline || underline ? "underline" : "", style.strike ? "line-through" : ""].filter(Boolean).join(" ");
+  const css = [
+    `font-family:${faceList(style, look)}`,
+    `font-size:${px(style.sizePt ?? DEFAULT_SIZE2)}`,
+    `font-weight:${style.bold ? 700 : 400}`,
+    `font-style:${style.italic ? "italic" : "normal"}`
+  ];
+  const decoration = [
+    style.underline || underline ? "underline" : "",
+    style.strike ? "line-through" : ""
+  ].filter(Boolean).join(" ");
   if (decoration)
     css.push(`text-decoration:${decoration}`);
   const color = style.color ?? { scheme: "tx1", alpha: 1 };
@@ -31808,7 +34135,13 @@ function numberText(type, value) {
 }
 function bulletHtml(bullet, counter, style, look) {
   const marker = bullet.ordered ? numberText(bullet.numberType, counter) : bullet.marker;
-  const markerStyle = mergeStyle(style, { ...bullet.font ? { font: bullet.font } : {}, ...bullet.color ? { color: bullet.color } : {}, ...bullet.sizePt ? { sizePt: bullet.sizePt } : {}, underline: false, strike: false });
+  const markerStyle = mergeStyle(style, {
+    ...bullet.font ? { font: bullet.font } : {},
+    ...bullet.color ? { color: bullet.color } : {},
+    ...bullet.sizePt ? { sizePt: bullet.sizePt } : {},
+    underline: false,
+    strike: false
+  });
   return `<span class="bu" style="display:inline-block;inline-size:${px(bullet.indent)};text-indent:0;${escapeHtml(fontCss(markerStyle, look))}">${escapeHtml(marker)}</span>`;
 }
 function sourceParagraphs(content) {
@@ -31831,7 +34164,10 @@ function runIndexes(paragraph) {
   return sourceRuns(paragraph).flatMap((item, j) => {
     const text = isObject(item) ? item.text ?? "" : item;
     const field = isObject(item) && truthy(item.field ?? null);
-    return String(text).split(/[\v\n]/).flatMap((piece, index) => [...index ? [j] : [], ...piece.replace(INVALID_XML2, "") || field ? [j] : []]);
+    return String(text).split(/[\v\n]/).flatMap((piece, index) => [
+      ...index ? [j] : [],
+      ...piece.replace(INVALID_XML2, "") || field ? [j] : []
+    ]);
   });
 }
 function baseline(run) {
@@ -31988,9 +34324,107 @@ var TOP_ROOM = 0.42;
 var CATEGORY_DROP = 0.56;
 var CATEGORY_ROOM = 1.76;
 var ACCENTS2 = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
-var WIDTHS = Object.fromEntries([..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"].map((char, index) => [
+var WIDTHS = Object.fromEntries([
+  ..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+].map((char, index) => [
   char,
-  [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584][index] / 1000
+  [
+    278,
+    278,
+    355,
+    556,
+    556,
+    889,
+    667,
+    191,
+    333,
+    333,
+    389,
+    584,
+    278,
+    333,
+    278,
+    278,
+    556,
+    556,
+    556,
+    556,
+    556,
+    556,
+    556,
+    556,
+    556,
+    556,
+    278,
+    278,
+    584,
+    584,
+    584,
+    556,
+    1015,
+    667,
+    667,
+    722,
+    722,
+    667,
+    611,
+    778,
+    722,
+    278,
+    500,
+    667,
+    556,
+    833,
+    722,
+    778,
+    667,
+    778,
+    722,
+    667,
+    611,
+    722,
+    667,
+    944,
+    667,
+    667,
+    611,
+    278,
+    278,
+    278,
+    469,
+    556,
+    333,
+    556,
+    556,
+    500,
+    556,
+    556,
+    278,
+    556,
+    556,
+    222,
+    222,
+    500,
+    222,
+    833,
+    556,
+    556,
+    556,
+    556,
+    333,
+    500,
+    278,
+    556,
+    500,
+    722,
+    500,
+    500,
+    500,
+    334,
+    260,
+    334,
+    584
+  ][index] / 1000
 ]));
 function textWidth(text, style) {
   const size = style.sizePt ?? DEFAULT_SIZE2;
@@ -32028,12 +34462,22 @@ function scale(values, given, steps) {
 var ticksOf = (min, max, step) => Array.from({ length: Math.floor((max - min) / step + 0.000000001) + 1 }, (_, index) => min + index * step);
 function rangeOf(series, { bars, stacks }, given) {
   if (!stacks)
-    return [series.flatMap((item) => item.values.filter((value) => value !== null)), given];
+    return [
+      series.flatMap((item) => item.values.filter((value) => value !== null)),
+      given
+    ];
   const values = stacks.flat().flatMap((bar) => bar ? [bar.to] : []);
   if (bars?.stacked !== "percent")
     return [values, given];
   const [lowest, highest] = [Math.min(0, ...values), Math.max(0, ...values)];
-  return [values, { ...lowest === 0 || lowest < NEARLY_WHOLE ? { min: Math.round(lowest) } : {}, max: highest > 0 ? 1 : 0, ...given }];
+  return [
+    values,
+    {
+      ...lowest === 0 || lowest < NEARLY_WHOLE ? { min: Math.round(lowest) } : {},
+      max: highest > 0 ? 1 : 0,
+      ...given
+    }
+  ];
 }
 function markerSvg(x, y, marker, draw) {
   if (!marker)
@@ -32178,7 +34622,10 @@ function drawAxes(kind, series, categories, laid, style, area, outer, draw, grid
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
   const [values, limits] = rangeOf(kind === "area" ? grounded(series) : series, laid, ySpec);
   const format = laid.bars?.stacked === "percent" ? PERCENT2 : series[0]?.format ?? "General";
-  const gridPaint = gridOf(axes), gridLine = (x1, y1, x2, y2) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf2(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
+  const gridPaint = gridOf(axes), gridLine = (x1, y1, x2, y2) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf2(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), {
+    ...draw,
+    out: grid
+  });
   if (laid.bars?.horizontal)
     return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
   const [min, max, step] = scale(values.length ? values : [0], limits, maxSteps(bottom - top, ySize));
@@ -32206,7 +34653,13 @@ function drawAxes(kind, series, categories, laid, style, area, outer, draw, grid
         lineSvg(plot.left - TICK, y(value), plot.left, y(value), yColor, draw);
     }
     for (const value of ticks)
-      textSvg({ x: plot.left - VALUE_GAP, y: y(value), text: formatNumber(value, format), style: yStyle, anchor: "end" }, draw);
+      textSvg({
+        x: plot.left - VALUE_GAP,
+        y: y(value),
+        text: formatNumber(value, format),
+        style: yStyle,
+        anchor: "end"
+      }, draw);
   }
   const xColor = axisColor(xSpec);
   if (xShown) {
@@ -32218,7 +34671,13 @@ function drawAxes(kind, series, categories, laid, style, area, outer, draw, grid
         lineSvg(at, baseline, at, baseline + TICK, xColor, draw);
       }
     }
-    categories.forEach((name, index) => textSvg({ x: x(index), y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize, text: name, style: xStyle, anchor: "middle" }, draw));
+    categories.forEach((name, index) => textSvg({
+      x: x(index),
+      y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize,
+      text: name,
+      style: xStyle,
+      anchor: "middle"
+    }, draw));
   }
   return { plot, at: y, x, slot };
 }
@@ -32226,12 +34685,20 @@ function drawLying(categories, values, limits, format, xSpec, ySpec, xStyle, ySt
   const [xShown, yShown] = [shown2(xSpec), shown2(ySpec)];
   const ySize = yStyle.sizePt ?? DEFAULT_SIZE2;
   const widest = Math.max(0, ...categories.map((name) => textWidth(name, xStyle)));
-  const [left, bottom] = [xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left, yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom];
+  const [left, bottom] = [
+    xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left,
+    yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom
+  ];
   const tickWidth = (ticks) => Math.max(...ticks.map((value) => textWidth(formatNumber(value, format), yStyle)));
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.floor((area.right - left) / (tickWidth(values) + TICK_ROOM * ySize))));
   const [min, max, step] = scale(values, limits, steps);
   const ticks = ticksOf(min, max, step);
-  const plot = { left, top: area.top, right: yShown ? Math.min(area.right, outer.right - textWidth(formatNumber(ticks.at(-1), format), yStyle) / 2) : area.right, bottom };
+  const plot = {
+    left,
+    top: area.top,
+    right: yShown ? Math.min(area.right, outer.right - textWidth(formatNumber(ticks.at(-1), format), yStyle) / 2) : area.right,
+    bottom
+  };
   const at = (value) => plot.left + (value - min) / (max - min) * (plot.right - plot.left);
   const slot = (plot.bottom - plot.top) / Math.max(categories.length, 1);
   const x = (index) => plot.bottom - slot * (index + 0.5);
@@ -32246,7 +34713,13 @@ function drawLying(categories, values, limits, format, xSpec, ySpec, xStyle, ySt
         lineSvg(at(value), plot.bottom, at(value), plot.bottom + TICK, color, draw);
     }
     for (const value of ticks)
-      textSvg({ x: at(value), y: plot.bottom + (CATEGORY_ROOM - CATEGORY_DROP) * ySize, text: formatNumber(value, format), style: yStyle, anchor: "middle" }, draw);
+      textSvg({
+        x: at(value),
+        y: plot.bottom + (CATEGORY_ROOM - CATEGORY_DROP) * ySize,
+        text: formatNumber(value, format),
+        style: yStyle,
+        anchor: "middle"
+      }, draw);
   }
   if (xShown) {
     const color = axisColor(xSpec);
@@ -32326,7 +34799,10 @@ function unbroken(values) {
 }
 var crossing = (points, edge) => points.flatMap(([x, y], index) => {
   const [px, py] = points[index - 1] ?? [x, y];
-  return (py - edge) * (y - edge) < 0 ? [[px + (edge - py) / (y - py) * (x - px), edge], [x, y]] : [[x, y]];
+  return (py - edge) * (y - edge) < 0 ? [
+    [px + (edge - py) / (y - py) * (x - px), edge],
+    [x, y]
+  ] : [[x, y]];
 });
 function drawPaths(kind, series, markers, style, { plot, at, x }, draw) {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
@@ -32362,7 +34838,13 @@ function drawPaths(kind, series, markers, style, { plot, at, x }, draw) {
       if (kind === "line")
         textSvg({ x: x(index) + LINE_LABEL_GAP, y: y(value), text, style: labelStyle, anchor: "start" }, draw);
       else
-        textSvg({ x: x(index), y: y(value) - lineHeight2(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
+        textSvg({
+          x: x(index),
+          y: y(value) - lineHeight2(labelStyle) / 2 - LABEL_OFFSET,
+          text,
+          style: labelStyle,
+          anchor: "middle"
+        }, draw);
     });
   });
 }
@@ -32403,7 +34885,13 @@ function drawRound(kind, series, style, plot, draw) {
         const middle = angle + sweep / 2;
         const distance = kind === "pie" ? outer * (str(options.position ?? "") === "outside" ? 1.15 : 0.65) : (outer + inner) / 2;
         const text = formatNumber(item.values[index], truthy(options.format) ? str(options.format) : item.format);
-        textSvg({ x: cx + distance * Math.sin(middle), y: cy - distance * Math.cos(middle), text, style: labelStyle, anchor: "middle" }, draw);
+        textSvg({
+          x: cx + distance * Math.sin(middle),
+          y: cy - distance * Math.cos(middle),
+          text,
+          style: labelStyle,
+          anchor: "middle"
+        }, draw);
       }
       angle += sweep;
     });
@@ -32441,7 +34929,12 @@ function renderChart2(block, ctx, web) {
   const style = ctx.style;
   const round = kind === "pie" || kind === "doughnut";
   const bars = barsOf(kind, spec, ctx);
-  const laid = { spec, bars, stacks: bars && bars.stacked !== "no" ? stacksOf(series, rows.length, bars.stacked === "percent") : null, markers: series.map((item, index) => markerOf(item.spec, index, kind, ctx)) };
+  const laid = {
+    spec,
+    bars,
+    stacks: bars && bars.stacked !== "no" ? stacksOf(series, rows.length, bars.stacked === "percent") : null,
+    markers: series.map((item, index) => markerOf(item.spec, index, kind, ctx))
+  };
   const legend = isObject(spec.legend) ? spec.legend : {};
   const outer = { left: PAD, top: PAD, right: width - PAD, bottom: height - PAD };
   let area = { left: INSET, top: INSET, right: width - INSET, bottom: height - INSET };
@@ -32464,12 +34957,20 @@ function renderChart2(block, ctx, web) {
   else
     drawCartesian(kind, series, categories, laid, style, area, labels, draw);
   const defs = draw.defs.length ? `<defs>${draw.defs.join("")}</defs>` : "";
-  return { rect: bbox, inner: `<svg class="g" style="width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(width)} ${num(height)}">${defs}${draw.out.join("")}</svg>` };
+  return {
+    rect: bbox,
+    inner: `<svg class="g" style="width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(width)} ${num(height)}">${defs}${draw.out.join("")}</svg>`
+  };
 }
 
 // src/forge/web/table.ts
 var SIDES4 = ["left", "right", "top", "bottom"];
-var ANCHOR5 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
+var ANCHOR5 = {
+  top: "top",
+  center: "middle",
+  middle: "middle",
+  bottom: "bottom"
+};
 function isNumber3(value) {
   return typeof value === "number" || typeof value === "boolean";
 }
@@ -32527,14 +35028,22 @@ function renderTable2(block, ctx, web) {
         for (let c = 0;c < columnSpan; c += 1)
           if (r || c)
             covered.add(`${rowIndex + r},${column + c}`);
-      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: column, right: column + columnSpan - 1 });
+      const borders = bordersOf(cellCtx, regions, own, {
+        top: rowIndex,
+        bottom: rowIndex + rowSpan - 1,
+        left: column,
+        right: column + columnSpan - 1
+      });
       cells.push(cellHtml(cellCtx, value, borders, rowSpan, columnSpan, web, `${rowIndex},${column}`));
     }
     return `<tr style="height:${px(heights[rowIndex])}">${cells.join("")}</tr>`;
   });
   const columns = widths.map((width) => `<col style="width:${px(width)}">`).join("");
   const total = widths.reduce((sum, width) => sum + width, 0);
-  return { rect: bbox, inner: `<table class="t" style="width:${px(total)}"><colgroup>${columns}</colgroup>${body.join("")}</table>` };
+  return {
+    rect: bbox,
+    inner: `<table class="t" style="width:${px(total)}"><colgroup>${columns}</colgroup>${body.join("")}</table>`
+  };
 }
 var strokeCss = (stroke) => colorCss(isGradient(stroke) ? stroke.stops[0] : stroke);
 function cellHtml(ctx, value, borders, rowSpan, columnSpan, web, at) {
@@ -32555,14 +35064,37 @@ function cellHtml(ctx, value, borders, rowSpan, columnSpan, web, at) {
 }
 
 // src/forge/web/blocks.ts
-var MIME3 = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
+var MIME3 = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff"
+};
 var DASHES2 = { dashed: [4, 3], dotted: [1, 1] };
 var ENDS3 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 var DEFAULT_LINE_WIDTH = 0.75;
 var MARKER2 = 3;
 var MARKER_FLOOR = 2;
 var TUCK = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
-var SHAPES2 = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var SHAPES2 = new Set([
+  "tbox",
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset"
+]);
 function nextId(web, kind) {
   web.ids.next += 1;
   return `${web.prefix}${kind}${web.ids.next}`;
@@ -32630,11 +35162,17 @@ function stillMissing(block) {
 function webHost(block, still) {
   if (still === null || typeof block._web !== "string")
     return still;
-  return { ...still, inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>` };
+  return {
+    ...still,
+    inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>`
+  };
 }
 function wrap(block, kind, part) {
   const id = block.id;
-  const attributes = [`class="b"`, `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`];
+  const attributes = [
+    `class="b"`,
+    `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`
+  ];
   if (typeof id === "string" && id)
     attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._off === true)
@@ -32704,11 +35242,17 @@ function gradientDef(gradient, width, height, ctx, web, opacity) {
     const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
     const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
     const [cx, cy] = [width / 2, height / 2];
-    return [`url(#${id})`, `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`];
+    return [
+      `url(#${id})`,
+      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`
+    ];
   }
   const [cx, cy] = [gradient.center[0] / 100 * width, gradient.center[1] / 100 * height];
   const radius = Math.max(Math.hypot(cx, cy), Math.hypot(width - cx, cy), Math.hypot(cx, height - cy), Math.hypot(width - cx, height - cy));
-  return [`url(#${id})`, `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(cx)}" cy="${num(cy)}" r="${num(radius)}">${stops}</radialGradient>`];
+  return [
+    `url(#${id})`,
+    `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(cx)}" cy="${num(cy)}" r="${num(radius)}">${stops}</radialGradient>`
+  ];
 }
 function paintAttribute(given, width, height, ctx, web, opacity, defs) {
   if (given === null)
@@ -32815,11 +35359,18 @@ function image(block, ctx, web) {
   return { rect: frame, inner: `<div style="${style}">${img}</div>` };
 }
 function roundedClip(clip, width, height, radius) {
-  const outline = shapeOutline("rect", { rect: "", corner_radius: radius, ...Array.isArray(clip.rcorners) ? { rcorners: clip.rcorners } : {} }, width, height);
+  const outline = shapeOutline("rect", {
+    rect: "",
+    corner_radius: radius,
+    ...Array.isArray(clip.rcorners) ? { rcorners: clip.rcorners } : {}
+  }, width, height);
   return parseSvgPath(outline.layers[0].d);
 }
 function scaledPath(segments) {
-  const scaled = segments.map(([command, points]) => [command, points.map(([x, y]) => [x * 2, y * 2])]);
+  const scaled = segments.map(([command, points]) => [
+    command,
+    points.map(([x, y]) => [x * 2, y * 2])
+  ]);
   return segmentsPath(scaled);
 }
 function markerSize(width) {
@@ -32851,7 +35402,12 @@ function line(block, ctx, web) {
   const [start, end] = [text.slice(0, at), text.slice(at + 2)].map(point3);
   const bbox = resolveBbox(block);
   const [originX, originY] = bbox ? [bbox[0], bbox[1]] : [0, 0];
-  const [x1, y1, x2, y2] = [originX + start[0], originY + start[1], originX + end[0], originY + end[1]];
+  const [x1, y1, x2, y2] = [
+    originX + start[0],
+    originY + start[1],
+    originX + end[0],
+    originY + end[1]
+  ];
   const ends = Array.isArray(block.line_ends) ? block.line_ends : [];
   const rect = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   const lineCtx = stroked2(ctx);
@@ -32876,7 +35432,10 @@ function line(block, ctx, web) {
   const cap = ends.includes("round") ? ` stroke-linecap="round"` : "";
   const [l, t] = [rect[0] - pad, rect[1] - pad];
   const [ux, uy] = length ? [(x2 - x1) / length, (y2 - y1) / length] : [0, 0];
-  const [a, b] = [[x1 + ux * backs[0], y1 + uy * backs[0]], [x2 - ux * backs[1], y2 - uy * backs[1]]];
+  const [a, b] = [
+    [x1 + ux * backs[0], y1 + uy * backs[0]],
+    [x2 - ux * backs[1], y2 - uy * backs[1]]
+  ];
   const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
   const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
@@ -32893,7 +35452,10 @@ function lines2(block, ctx, web) {
     warn(ctx, "lines needs at least two points; skipped");
     return null;
   }
-  const segments = [["M", [points[0]]], ...points.slice(1).map((item) => ["L", [item]])];
+  const segments = [
+    ["M", [points[0]]],
+    ...points.slice(1).map((item) => ["L", [item]])
+  ];
   return freeform(block, "lines", segments, stroked2(ctx), web, Object.hasOwn(block, "fill"));
 }
 function freeform(block, kind, segments, ctx, web, filled) {
@@ -32902,7 +35464,12 @@ function freeform(block, kind, segments, ctx, web, filled) {
     return null;
   }
   const points = segments.flatMap(([, group]) => group);
-  const bbox = resolveBbox(block) ?? [0, 0, Math.max(0, ...points.map(([x]) => x)), Math.max(0, ...points.map(([, y]) => y))];
+  const bbox = resolveBbox(block) ?? [
+    0,
+    0,
+    Math.max(0, ...points.map(([x]) => x)),
+    Math.max(0, ...points.map(([, y]) => y))
+  ];
   const [, , width, height] = bbox;
   const opacity = opacityOf(block);
   const defs = [];
@@ -32911,7 +35478,10 @@ function freeform(block, kind, segments, ctx, web, filled) {
   const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
   const content = Object.hasOwn(block, "text") ? block.text : "";
   const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
-  return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
+  return {
+    rect: bbox,
+    inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text
+  };
 }
 function group4(block, ctx, web) {
   const members = block.group;
@@ -32924,7 +35494,11 @@ function group4(block, ctx, web) {
   const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];
   const mirror = [web.mirror[0] * (h ? -1 : 1), web.mirror[1] * (v ? -1 : 1)];
   const inner = renderBlocks2(members, childCtx, { ...web, mirror });
-  return { rect: bbox, inner, ...h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {} };
+  return {
+    rect: bbox,
+    inner,
+    ...h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {}
+  };
 }
 
 // src/forge/web/linebreak.ts
@@ -33194,16 +35768,39 @@ function section2(document2, index, usual, options, warnings) {
     throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document2.panels.length}`);
   const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
   const look = { ...usual, scheme: seenThrough(usual.scheme, layout?.color_map) };
-  const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
+  const env = {
+    baseDir: options.baseDir,
+    assetDirs: options.assetDirs ?? [],
+    deckRoot: options.baseDir,
+    slideWidth: document2.width,
+    slideHeight: document2.height,
+    warnings,
+    placed: [],
+    scheme: look.scheme
+  };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
   const lang = options.lang ?? document2.lang ?? "", name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
-  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${inName(lang)}-${inName(name)}-`, mirror: [1, 1], spare: options.spare ?? {} };
+  const web = {
+    look,
+    assetUrl: options.assetUrl ?? dataUri,
+    ids: { next: 0 },
+    prefix: `${options.prefix ?? "f"}${inName(lang)}-${inName(name)}-`,
+    mirror: [1, 1],
+    spare: options.spare ?? {}
+  };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(blocks.map((block) => ({ ...block, _master: true, ...options.marks ? marks : {} })), macroWarning, path), child(ctx, {}, path), web);
-  const under = panel.master ? [document2.master && (layout?.master ?? true) ? layer(document2.master.blocks, {}, "master") : "", layout ? layer(layout.blocks, { _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
+  const under = panel.master ? [
+    document2.master && (layout?.master ?? true) ? layer(document2.master.blocks, {}, "master") : "",
+    layout ? layer(layout.blocks, { _layout: panel.layout }, `layouts/${panel.layout}`) : ""
+  ] : [];
   const ground = [panel, layout, document2.master].find((l) => l && (l.bg_color !== null || l.bg_image !== null)) ?? undefined;
-  const body = [ground?.bg_image ? picture3(ground.bg_image, document2, ctx, web) : "", ...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
+  const body = [
+    ground?.bg_image ? picture3(ground.bg_image, document2, ctx, web) : "",
+    ...under,
+    renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)
+  ].join("");
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
   const attributes = [`class="slide"`, `data-page="${escapeHtml(name)}"`];
@@ -33217,7 +35814,10 @@ function section2(document2, index, usual, options, warnings) {
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && TRANSITIONS2.includes(effect))
     attributes.push(`data-transition="${effect}"`);
-  const style = [...variables(look, Object.keys(layout?.color_map ?? {})), background3(ground?.bg_color ?? null, ctx)].filter(Boolean).join(";");
+  const style = [
+    ...variables(look, Object.keys(layout?.color_map ?? {})),
+    background3(ground?.bg_color ?? null, ctx)
+  ].filter(Boolean).join(";");
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 function renderDeckHtml(document2, options) {
@@ -33247,7 +35847,12 @@ var rawsIn = (texts) => new Map([...texts].flatMap(([file, text]) => {
   return raw ? [[file, raw]] : [];
 }));
 function stateOf(root, texts) {
-  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
+  return {
+    root,
+    raws: rawsIn(Object.entries(texts)),
+    pages: Object.keys(texts).filter(isPage),
+    shelf: onDisk(root)
+  };
 }
 function stateNow(root) {
   const files = [DECK_FILE, CONFIG_FILE, ...pageFiles2(root).map((f) => `pages/${f}`)].filter((f) => existsSync19(resolve6(root, f)));
@@ -33256,7 +35861,10 @@ function stateNow(root) {
 function swapped(state, files) {
   const made = swappedIn(state.root, files), gone = files.filter((f) => f.new === null);
   const texts = [...made].flatMap(([path, { bytes }]) => isText(path) ? [[path, Buffer.from(bytes).toString()]] : []);
-  const swaps = new Map([...gone.map((f) => [folded(f.path), null]), ...[...made].map(([path, file]) => [folded(path), file])]);
+  const swaps = new Map([
+    ...gone.map((f) => [folded(f.path), null]),
+    ...[...made].map(([path, file]) => [folded(path), file])
+  ]);
   const raws = new Map(state.raws);
   for (const { path } of files)
     raws.delete(path);
@@ -33266,14 +35874,22 @@ function swapped(state, files) {
   for (const [path] of texts)
     if (isPage(path))
       pages.add(path);
-  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), shelf: swappedOn(state.shelf, swaps) };
+  return {
+    ...state,
+    raws: new Map([...raws, ...rawsIn(texts)]),
+    pages: [...pages].sort(byCodePoint),
+    shelf: swappedOn(state.shelf, swaps)
+  };
 }
 function load3(state) {
   const lost = [DECK_FILE, CONFIG_FILE].find((f) => !state.shelf.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find((f) => !state.raws.has(f));
   if (lost ?? bad)
     return { deck: null, why: lost ? `${lost} \u6CA1\u4E86` : `${bad} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON` };
   try {
-    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename10(f))), why: "" };
+    return {
+      deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename10(f))),
+      why: ""
+    };
   } catch (e) {
     if (!(e instanceof DeckError))
       throw e;
@@ -33285,7 +35901,10 @@ var chartProblems = (deck, langs = deck.langs) => chartBlocks(deck).flatMap(({ l
 function chartsHeld(node) {
   if (Array.isArray(node))
     return node.flatMap(chartsHeld);
-  return isRaw3(node) ? [...faultTags(chartIn(node)).map((tag) => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
+  return isRaw3(node) ? [
+    ...faultTags(chartIn(node)).map((tag) => JSON.stringify([String(node.id), tag])),
+    ...Object.values(node).flatMap(chartsHeld)
+  ] : [];
 }
 var shownIn = (deck) => deck.pages.map((p) => [p.hidden, p.for]);
 function emptyIn(config, deck) {
@@ -33321,7 +35940,10 @@ function flawsTurned(before, after) {
 function cantDraw(deck) {
   try {
     for (const lang of deck.langs)
-      renderDeckHtml(validateDocument(flatten(deck, lang, null).doc), { baseDir: deck.root, assetUrl: (path) => path });
+      renderDeckHtml(validateDocument(flatten(deck, lang, null).doc), {
+        baseDir: deck.root,
+        assetUrl: (path) => path
+      });
     return null;
   } catch (e) {
     if (!(e instanceof DeckError || e instanceof ForgeError))
@@ -33360,7 +35982,14 @@ function listsOf(fits) {
 }
 var PIECES = leaf(' {"zh": [{\u2026}, \u2026], "en": [{\u2026}, \u2026]}\uFF0C\u67D0\u79CD\u8BED\u8A00\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null', listsOf(isRaw3));
 var FRAMES3 = leaf(' {"zh": [[\u5DE6, \u4E0A, \u5BBD, \u9AD8], \u2026]}\uFF0C\u548C blocks \u5BF9\u5F97\u4E0A\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570', listsOf(isFrame));
-var ORIGIN = object2({ at: number4, file: text3, n: maybe(number4), layout: maybe(text3), id: text3, was: maybe(raw) });
+var ORIGIN = object2({
+  at: number4,
+  file: text3,
+  n: maybe(number4),
+  layout: maybe(text3),
+  id: text3,
+  was: maybe(raw)
+});
 var ORIGINS = leaf(' [{"at": \u590D\u5236\u7684\u65F6\u523B, "file": \u2026, "id": \u2026}, \u2026]\uFF0C\u548C blocks \u7684\u6BCF\u4E00\u5757\u5BF9\u5F97\u4E0A\uFF0C\u4E0D\u662F\u4ECE\u8FD9\u4EFD\u7A3F\u5B50\u91CC\u590D\u5236\u7684\u5199 null', (v) => Array.isArray(v) && v.every((x) => x === null || ORIGIN.fits(x)));
 var PASTED = rule2(object2({ blocks: PIECES, frames: maybe(FRAMES3), of: maybe(ORIGINS) }), ({ blocks, of }) => {
   const lists = Object.values(blocks), count = lists[0]?.length ?? 0;
@@ -33376,7 +36005,10 @@ var idIn = (block) => typeof block.id === "string" && block.id ? block.id : unde
 var slot2 = (block, at) => JSON.stringify(at.length > 1 && idIn(block) !== undefined ? [at[0], block.id] : at);
 function slotsIn(block, at) {
   const members = Array.isArray(block.group) ? block.group : [];
-  return [[slot2(block, at), idIn(block)], ...members.flatMap((b, n) => isRaw3(b) ? slotsIn(b, [...at, n]) : [])];
+  return [
+    [slot2(block, at), idIn(block)],
+    ...members.flatMap((b, n) => isRaw3(b) ? slotsIn(b, [...at, n]) : [])
+  ];
 }
 function slotsOf({ blocks }) {
   const lists = Object.values(blocks), slots = new Map(lists[0].map((_, k) => [JSON.stringify([k]), undefined]));
@@ -33394,7 +36026,11 @@ function idsFor(value, here, fresh) {
 }
 function renamed2(block, at, names) {
   const { id: _, ...rest } = block;
-  return { id: names.get(slot2(block, at)), ...rest, ...Array.isArray(rest.group) ? { group: rest.group.map((b, n) => isRaw3(b) ? renamed2(b, [...at, n], names) : b) } : {} };
+  return {
+    id: names.get(slot2(block, at)),
+    ...rest,
+    ...Array.isArray(rest.group) ? { group: rest.group.map((b, n) => isRaw3(b) ? renamed2(b, [...at, n], names) : b) } : {}
+  };
 }
 function seated(block, to) {
   const from = frameOf(block);
@@ -33403,19 +36039,32 @@ function seated(block, to) {
 function piecesFor({ blocks, frames = {} }, ids, langs, here, onPage) {
   const sources = Object.keys(blocks), names = new Map([...slotsOf({ blocks }).keys()].map((at, n) => [at, ids[n]]));
   const count = blocks[sources[0]].length;
-  return Object.fromEntries(langs.map((lang) => [lang, Array.from({ length: count }, (_, k) => {
-    const from = blocks[lang]?.[k] ? lang : (lang in blocks) && lang !== here ? undefined : sources.find((l) => blocks[l][k]);
-    if (from === undefined)
-      return [];
-    const block = renamed2(seated(blocks[from][k], frames[from]?.[k]), [k], names);
-    return [structuredClone(onPage ? block : still2(block))];
-  }).flat()]));
+  return Object.fromEntries(langs.map((lang) => [
+    lang,
+    Array.from({ length: count }, (_, k) => {
+      const from = blocks[lang]?.[k] ? lang : (lang in blocks) && lang !== here ? undefined : sources.find((l) => blocks[l][k]);
+      if (from === undefined)
+        return [];
+      const block = renamed2(seated(blocks[from][k], frames[from]?.[k]), [k], names);
+      return [structuredClone(onPage ? block : still2(block))];
+    }).flat()
+  ]));
 }
 function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
   const shelf = onDisk(root), file = `pages/${TRIAL}.forge`, sides = Object.fromEntries(Object.entries(pieces).map(([lang, blocks]) => [lang, { blocks }]));
   const lost = filesUsed(shelf, sides).find((path) => isAbsolute3(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
   try {
-    const trial = loadDeck(root, false, new Map([[DECK_FILE, structuredClone(deck)], [file, structuredClone({ master: false, ...Object.fromEntries(langs.map((lang) => [lang, { blocks: [] }])), ...sides })]]), [`${TRIAL}.forge`]);
+    const trial = loadDeck(root, false, new Map([
+      [DECK_FILE, structuredClone(deck)],
+      [
+        file,
+        structuredClone({
+          master: false,
+          ...Object.fromEntries(langs.map((lang) => [lang, { blocks: [] }])),
+          ...sides
+        })
+      ]
+    ]), [`${TRIAL}.forge`]);
     const fault = faultsIn(shelf, trial).find((f) => f.page === TRIAL)?.why;
     if (fault ?? lost)
       return `\u6CA1\u7C98\u8D34\uFF1A${fault ?? `\u7A3F\u5B50\u76EE\u5F55\u91CC\u627E\u4E0D\u5230 ${lost}`}`;
@@ -33441,7 +36090,16 @@ import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
 // src/forge/patch.ts
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
 var PAGE2 = "";
-var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json2), new: maybe(json2) }), (s) => {
+var STEP = rule2(object2({
+  lang: text3,
+  key: maybe(text3),
+  at: maybe(number4),
+  prev: maybe(textOrNull),
+  next: maybe(textOrNull),
+  in: maybe(text3),
+  old: maybe(json2),
+  new: maybe(json2)
+}), (s) => {
   if (s.key !== undefined)
     return null;
   if (s.old === undefined && s.new === undefined)
@@ -33449,17 +36107,31 @@ var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), p
   const part = ["old", "new"].find((k) => s[k] !== undefined && !raw.fits(s[k]));
   return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
 });
-var CUT = object2({ at: number4, old: text3, new: text3, laid: maybe(object2({ old: list4(text3), new: list4(text3) })) });
+var CUT = object2({
+  at: number4,
+  old: text3,
+  new: text3,
+  laid: maybe(object2({ old: list4(text3), new: list4(text3) }))
+});
 var CUTS = list4(object2({ page: maybe(text3), cut: CUT }));
 var TOUCH2 = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
 var TURNED2 = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
   const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
-  return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
+  return object2({
+    bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source])))
+  }).fault(turned);
 });
 var BODIES = rule2(raw, (bodies) => object2(Object.fromEntries(Object.keys(bodies).map((n) => [n, source]))).fault(bodies));
 var VARIED = object2({ page: text3, from: number4, to: number4, old: BODIES, new: BODIES });
 var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
-var PATCH = object2({ touches: list4(TOUCH2), cuts: CUTS, pages: maybe(TURNED2), variants: maybe(list4(VARIED)), files: maybe(FILES), flaws: maybe(list4(text3)) });
+var PATCH = object2({
+  touches: list4(TOUCH2),
+  cuts: CUTS,
+  pages: maybe(TURNED2),
+  variants: maybe(list4(VARIED)),
+  files: maybe(FILES),
+  flaws: maybe(list4(text3))
+});
 var isRaw8 = (v) => raw.fits(v);
 function cutOf2(before, after) {
   const top = Math.min(before.length, after.length);
@@ -33469,9 +36141,19 @@ function cutOf2(before, after) {
   while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
     tail++;
   const laid = { old: laidIn(before, after), new: laidIn(after, before) };
-  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail), ...laid.old.length || laid.new.length ? { laid } : {} };
+  return {
+    at,
+    old: before.slice(at, before.length - tail),
+    new: after.slice(at, after.length - tail),
+    ...laid.old.length || laid.new.length ? { laid } : {}
+  };
 }
-var turned4 = ({ at, old, new: now, laid }) => ({ at, old: now, new: old, ...laid ? { laid: { old: laid.new, new: laid.old } } : {} });
+var turned4 = ({ at, old, new: now, laid }) => ({
+  at,
+  old: now,
+  new: old,
+  ...laid ? { laid: { old: laid.new, new: laid.old } } : {}
+});
 function spliced(text, cut) {
   return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
 }
@@ -33479,7 +36161,11 @@ function neighbours(blocks, k) {
   const idAt = (at) => at < 0 || at >= blocks.length ? null : typeof blocks[at].id === "string" ? blocks[at].id : undefined;
   return { prev: idAt(k - 1), next: idAt(k + 1) };
 }
-var flip = ({ old, new: now, ...rest }) => ({ ...rest, ...now === undefined ? {} : { old: now }, ...old === undefined ? {} : { new: old } });
+var flip = ({ old, new: now, ...rest }) => ({
+  ...rest,
+  ...now === undefined ? {} : { old: now },
+  ...old === undefined ? {} : { new: old }
+});
 var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
 function staysOn(pages, page) {
   const on = (files) => files.some((file) => pageName(file) === page);
@@ -33490,13 +36176,27 @@ function inverse({ touches, cuts, pages, variants, files, flaws }) {
     touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
     cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned4(cut) })),
     ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
-    ...variants ? { variants: variants.map(({ page, from, to, old, new: now }) => ({ page, from: to, to: from, old: now, new: old })) } : {},
+    ...variants ? {
+      variants: variants.map(({ page, from, to, old, new: now }) => ({
+        page,
+        from: to,
+        to: from,
+        old: now,
+        new: old
+      }))
+    } : {},
     ...files ? { files: flipped2(files) } : {},
     ...flaws ? { flaws } : {}
   };
 }
 function sidesOf(doc, page, langs) {
-  const layers = page !== undefined ? [[{ page }, (lang) => isRaw8(doc[lang]) ? doc[lang].blocks : undefined]] : [["master", doc.master], ...Object.entries(isRaw8(doc.layouts) ? doc.layouts : {})].map(([name, layer], k) => [k ? { layout: name } : {}, (lang) => isRaw8(layer) ? layer[lang] : undefined]);
+  const layers = page !== undefined ? [[{ page }, (lang) => isRaw8(doc[lang]) ? doc[lang].blocks : undefined]] : [
+    ["master", doc.master],
+    ...Object.entries(isRaw8(doc.layouts) ? doc.layouts : {})
+  ].map(([name, layer], k) => [
+    k ? { layout: name } : {},
+    (lang) => isRaw8(layer) ? layer[lang] : undefined
+  ]);
   return layers.flatMap(([spot, blocksIn]) => langs.flatMap((lang) => {
     const blocks = blocksIn(lang);
     return Array.isArray(blocks) ? [{ spot, lang, blocks }] : [];
@@ -33517,7 +36217,12 @@ function steady(was, now) {
     out.add(shared[k]);
   return out;
 }
-var keyed = (lang, key, old, now) => ({ lang, key, ...old === undefined ? {} : { old }, ...now === undefined ? {} : { new: now } });
+var keyed = (lang, key, old, now) => ({
+  lang,
+  key,
+  ...old === undefined ? {} : { old },
+  ...now === undefined ? {} : { new: now }
+});
 function compare2(spot, lang, was, now, parent2, found) {
   const old = new Map(was.map((b) => [b.id, b])), here = new Map(now.map((b) => [b.id, b]));
   const kept = steady([...old.keys()], [...here.keys()]), inside = parent2 === undefined ? {} : { in: parent2 };
@@ -33536,12 +36241,20 @@ function compare2(spot, lang, was, now, parent2, found) {
   was.forEach((b, k) => {
     const id = b.id;
     if (!kept.has(id))
-      found.outs.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b } });
+      found.outs.push({
+        ...spot,
+        block: id,
+        step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b }
+      });
   });
   now.forEach((b, k) => {
     const id = b.id;
     if (!kept.has(id))
-      found.ins.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(now, k), ...inside, new: b } });
+      found.ins.push({
+        ...spot,
+        block: id,
+        step: { lang, at: k, ...neighbours(now, k), ...inside, new: b }
+      });
   });
 }
 function trimmed(a, b) {
@@ -33558,7 +36271,11 @@ function trimmed(a, b) {
   return [was, now];
 }
 function keySteps(spot, was, now) {
-  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({ ...spot, block: PAGE2, step: keyed("", key, was[key], now[key]) }));
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({
+    ...spot,
+    block: PAGE2,
+    step: keyed("", key, was[key], now[key])
+  }));
 }
 var sideKey = ({ spot, lang }) => JSON.stringify([spot.layout ?? null, lang]);
 function wholeKeys(page, before, after) {
@@ -33577,13 +36294,29 @@ function touchesOf(page, before, after, langs) {
     old.blocks.length = 0;
     side.blocks.length = 0;
   }
-  return [...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)), ...found.keys, ...found.outs, ...found.ins];
+  return [
+    ...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)),
+    ...found.keys,
+    ...found.outs,
+    ...found.ins
+  ];
 }
 
 // src/forge/pages.ts
 var DIR2 = "pages/";
 var EXT = ".forge";
-var PAGES = object2({ before: list4(text3), after: list4(text3), body: maybe(source), of: maybe(text3), sample: maybe(text3), photo: maybe(text3), moved: maybe(list4(text3)), section: maybe(text3), marks: maybe(list4(TOUCH2)), variants: maybe(object2({ use: number4, bodies: raw })) });
+var PAGES = object2({
+  before: list4(text3),
+  after: list4(text3),
+  body: maybe(source),
+  of: maybe(text3),
+  sample: maybe(text3),
+  photo: maybe(text3),
+  moved: maybe(list4(text3)),
+  section: maybe(text3),
+  marks: maybe(list4(TOUCH2)),
+  variants: maybe(object2({ use: number4, bodies: raw }))
+});
 var short = (file) => file.slice(DIR2.length);
 var sameList2 = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
 function pagesNow(root) {
@@ -33598,10 +36331,16 @@ function readPages(root) {
 function placed5(here, then, file, body) {
   const list = here.map((f) => ({ file: f })), names = here.map(pageName);
   const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
-  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
+  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, {
+    file,
+    text: body,
+    like: file
+  });
 }
 function numberedPages(files) {
-  return [...renumber(files.map(pageName), new Map(files.map((f) => [pageName(f), short(f)])), EXT).values()].map((f) => DIR2 + f);
+  return [
+    ...renumber(files.map(pageName), new Map(files.map((f) => [pageName(f), short(f)])), EXT).values()
+  ].map((f) => DIR2 + f);
 }
 function movedPages(before, after) {
   const alone = (files, file) => files.filter((f) => pageName(f) === pageName(file)).length === 1;
@@ -33614,7 +36353,15 @@ function pagesSeen(root, seen) {
   return now;
 }
 function namesUsed(root, history) {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver2(root), ...variantFiles(root).map(pageOf), ...history.filter((c) => c.file.startsWith(DIR2)).map((c) => pageOf(c.file))])];
+  return [
+    ...new Set([
+      ...pagesNow(root).map(pageName),
+      ...commentNames(root),
+      ...namesEver2(root),
+      ...variantFiles(root).map(pageOf),
+      ...history.filter((c) => c.file.startsWith(DIR2)).map((c) => pageOf(c.file))
+    ])
+  ];
 }
 function apart(node, taken) {
   if (Array.isArray(node))
@@ -33622,12 +36369,18 @@ function apart(node, taken) {
   if (!isRaw3(node))
     return node;
   const free = (id, n) => taken.has(`${id}-${n}`) ? free(id, n + 1) : `${id}-${n}`;
-  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "id" && taken.has(v) ? free(v, 2) : apart(v, taken)]));
+  return Object.fromEntries(Object.entries(node).map(([key, v]) => [
+    key,
+    key === "id" && taken.has(v) ? free(v, 2) : apart(v, taken)
+  ]));
 }
 function newPage(deck, layout, name, photo) {
   const sample = SAMPLES.find((s) => s.name === name);
   if (!sample)
-    return { ...layout === null ? {} : { layout }, ...Object.fromEntries(deck.langs.map((l) => [l, { blocks: [] }])) };
+    return {
+      ...layout === null ? {} : { layout },
+      ...Object.fromEntries(deck.langs.map((l) => [l, { blocks: [] }]))
+    };
   const under = layout !== null && isRaw3(deck.layouts) ? deck.layouts[layout] : null;
   return apart(pageFrom(deck, sample, layout, photo), new Set(idsWithin([deck.master ?? null, under ?? null])));
 }
@@ -33656,7 +36409,10 @@ function stepAside(root, list) {
   const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
   for (const [from, to] of aside)
     renameSync9(join19(root, from), join19(root, to));
-  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync9(join19(root, to), join19(root, from))) };
+  return {
+    at: (file) => aside.get(file) ?? file,
+    back: () => aside.forEach((to, from) => renameSync9(join19(root, to), join19(root, from)))
+  };
 }
 function writePages(root, list, files) {
   keepIn(root, ["pages"]);
@@ -33672,7 +36428,10 @@ function writePages(root, list, files) {
     throw e;
   }
   const now = list.map((p) => DIR2 + target.get(pageName(p.file)));
-  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]])) };
+  return {
+    pages: now,
+    moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]]))
+  };
 }
 function sameJson(a, b) {
   try {
@@ -33702,7 +36461,11 @@ function rewindPages(root, here, { file, pages }, op, forward, verb) {
     if (at >= 0)
       throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${name}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
     const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find((n) => names.includes(n));
-    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body, like: file });
+    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, {
+      file,
+      text: pages.body,
+      like: file
+    });
     return { list, files, back: true };
   }
   if (at < 0)
@@ -33727,7 +36490,11 @@ function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
   const list = sameList2(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file) => ({ file })) : reordered(left, stay(now), stay(want), later);
   for (const file of back) {
     const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find((n) => list.some((p) => pageName(p.file) === n));
-    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)], like: file });
+    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, {
+      file,
+      text: bodies[pageName(file)],
+      like: file
+    });
   }
   return { list, files: sameList2(here, now) ? [...want] : undefined };
 }
@@ -33847,42 +36614,173 @@ var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7
 
 // src/forge/transition.ts
 var FOLLOW = "\u8DDF\u6574\u4EFD\u7A3F";
-var TRANSITION_NAMES = { none: "\u65E0", fade: "\u6DE1\u5165", push: "\u63A8\u5165", morph: "\u5E73\u6ED1" };
+var TRANSITION_NAMES = {
+  none: "\u65E0",
+  fade: "\u6DE1\u5165",
+  push: "\u63A8\u5165",
+  morph: "\u5E73\u6ED1"
+};
 var isTransition = (v) => typeof v === "string" && Object.hasOwn(TRANSITION_NAMES, v);
 function transitionName(own) {
   return own === undefined || own === null ? FOLLOW : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
 }
 
 // src/forge/edit.ts
-var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look", "variant-add", "variant-use", "variant-del"];
+var OPS = [
+  "text",
+  "bbox",
+  "line",
+  "fill",
+  "set",
+  "image",
+  "add",
+  "paste",
+  "delete",
+  "para-add",
+  "para-del",
+  "para-move",
+  "row-add",
+  "row-del",
+  "row-move",
+  "chart",
+  "layout",
+  "transition",
+  "rename",
+  "layout-add",
+  "layout-copy",
+  "layout-del",
+  "page-add",
+  "page-copy",
+  "page-del",
+  "page-order",
+  "page-hide",
+  "page-show",
+  "page-section",
+  "for",
+  "page-for",
+  "notes",
+  "look",
+  "variant-add",
+  "variant-use",
+  "variant-del"
+];
 var RECORDED = [...OPS, "ai-undo", "restore"];
 var HISTORY = join20("review", "changes.json");
 var NOTES2 = join20("review", "changes.md");
 var AT_THE_TIME = "at the time";
 var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
-var JOINABLE = ["bbox", "fill", "set", "line", "for", "page-for", "look"];
+var JOINABLE = [
+  "bbox",
+  "fill",
+  "set",
+  "line",
+  "for",
+  "page-for",
+  "look"
+];
 var SHEETS = ["layout-add", "layout-copy", "layout-del"];
 var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
 var HIDES = ["page-hide", "page-show"];
 var VARIED2 = ["variant-add", "variant-use", "variant-del"];
 var SHARING = [...HIDES, "page-section", "page-for", "transition"];
 var ON_PAGE = [...SHARING, ...LISTS2, ...VARIED2, "ai-undo", "restore"];
-var PAGED = ["layout", "transition", "rename", ...SHEETS, ...LISTS2, ...HIDES, ...VARIED2, "page-section", "page-for", "look"];
+var PAGED = [
+  "layout",
+  "transition",
+  "rename",
+  ...SHEETS,
+  ...LISTS2,
+  ...HIDES,
+  ...VARIED2,
+  "page-section",
+  "page-for",
+  "look"
+];
 var MARKS = ["for", "page-for"];
 var COUNTED = [...HIDES, "page-for"];
-var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", paste: "\u7C98\u8D34", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", chart: "\u6539\u56FE\u8868", layout: "\u6362\u7248\u5F0F", transition: "\u6539\u5207\u6362", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", "page-section": "\u6539\u8282", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", look: "\u6362\u98CE\u683C", "variant-add": "\u52A0\u65B9\u6848", "variant-use": "\u6362\u65B9\u6848", "variant-del": "\u5220\u65B9\u6848", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
-var ROW_VERB = { "row-add": "\u52A0", "row-del": "\u5220", "row-move": "\u632A" };
+var WHAT2 = {
+  text: "\u6539\u5B57",
+  bbox: "\u632A\u4F4D\u7F6E",
+  line: "\u6539\u7EBF",
+  fill: "\u6539\u586B\u5145",
+  set: "\u6539\u6837\u5F0F",
+  image: "\u6362\u56FE",
+  add: "\u52A0\u4E00\u6837",
+  paste: "\u7C98\u8D34",
+  delete: "\u5220\u4E00\u6837",
+  "para-add": "\u52A0\u4E00\u6BB5",
+  "para-del": "\u5220\u4E00\u6BB5",
+  "para-move": "\u632A\u4E00\u6BB5",
+  "row-add": "\u52A0\u4E00\u884C",
+  "row-del": "\u5220\u4E00\u884C",
+  "row-move": "\u632A\u4E00\u884C",
+  chart: "\u6539\u56FE\u8868",
+  layout: "\u6362\u7248\u5F0F",
+  transition: "\u6539\u5207\u6362",
+  rename: "\u7248\u5F0F\u6539\u540D",
+  "layout-add": "\u65B0\u5EFA\u7248\u5F0F",
+  "layout-copy": "\u590D\u5236\u7248\u5F0F",
+  "layout-del": "\u5220\u9664\u7248\u5F0F",
+  "page-add": "\u65B0\u5EFA\u9875",
+  "page-copy": "\u590D\u5236\u9875",
+  "page-del": "\u5220\u9875",
+  "page-order": "\u8C03\u987A\u5E8F",
+  "page-hide": "\u9690\u85CF",
+  "page-show": "\u53D6\u6D88\u9690\u85CF",
+  "page-section": "\u6539\u8282",
+  for: "\u6807\u7ED9\u8C01\u770B",
+  "page-for": "\u6807\u7ED9\u8C01\u770B",
+  notes: "\u6539\u8BB2\u7A3F",
+  look: "\u6362\u98CE\u683C",
+  "variant-add": "\u52A0\u65B9\u6848",
+  "variant-use": "\u6362\u65B9\u6848",
+  "variant-del": "\u5220\u65B9\u6848",
+  "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8",
+  restore: "\u9000\u56DE"
+};
+var ROW_VERB = {
+  "row-add": "\u52A0",
+  "row-del": "\u5220",
+  "row-move": "\u632A"
+};
 var CLASH = Symbol("clash");
-var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
+var SHAPES3 = [
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie"
+];
 var KEPT2 = 16;
-var NOTE_LIST = list4(object2({ text: rule2(text3, (t) => t.trim() ? null : { at: "", says: "\u662F\u7A7A\u7684\uFF0C\u8981\u5220\u8FD9\u4E00\u6761\u5C31\u4E0D\u5199\u5B83" }), for: maybe(list4(text3)) }));
+var NOTE_LIST = list4(object2({
+  text: rule2(text3, (t) => t.trim() ? null : { at: "", says: "\u662F\u7A7A\u7684\uFF0C\u8981\u5220\u8FD9\u4E00\u6761\u5C31\u4E0D\u5199\u5B83" }),
+  for: maybe(list4(text3))
+}));
 var READERS2 = leaf('\u7ED9\u8C01\u770B\u7684\u5217\u8868\uFF0C\u5982 ["internal"]\uFF1B\u90FD\u80FD\u770B\u5199 null', (v) => v === null || Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string"));
-var SHEET2 = object2({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text3), first: maybe(oneOf([true])), cut: CUT });
+var SHEET2 = object2({
+  body: raw,
+  prev: textOrNull,
+  next: textOrNull,
+  of: maybe(text3),
+  first: maybe(oneOf([true])),
+  cut: CUT
+});
 var VARIANT = object2({ n: number4, from: maybe(number4), body: maybe(source) });
 var COPIED = object2({ value: PASTED, ids: list4(text3) });
 var RENAMED = object2({ was: text3, from: maybe(json2) });
 var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
-var RESTORED = object2({ id: text3, ts: text3, page: maybe(text3), left: maybe(list4(text3)), patch: PATCH });
+var RESTORED = object2({
+  id: text3,
+  ts: text3,
+  page: maybe(text3),
+  left: maybe(list4(text3)),
+  patch: PATCH
+});
 var CHANGE = rule2(object2({
   file: leaf(` ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`, (v) => typeof v === "string" && isSource(v)),
   layout: maybe(text3),
@@ -33905,7 +36803,15 @@ var CHANGE = rule2(object2({
   restore: maybe(RESTORED),
   flaws: maybe(list4(text3))
 }), (c) => {
-  const ops = { rename: ["rename"], sheet: SHEETS, pages: LISTS2, variants: VARIED2, copied: ["paste"], ask: ["ai-undo"], restore: ["restore"] };
+  const ops = {
+    rename: ["rename"],
+    sheet: SHEETS,
+    pages: LISTS2,
+    variants: VARIED2,
+    copied: ["paste"],
+    ask: ["ai-undo"],
+    restore: ["restore"]
+  };
   const extra = ["rename", "sheet", "pages", "variants", "copied", "ask", "restore"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
   if (extra)
     return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
@@ -34015,7 +36921,15 @@ function checkFile(root, file) {
 function load4(root, at, shown) {
   checkFile(root, at.file);
   const text = readFileSync27(join20(root, at.file), "utf8");
-  return { file: at.file, key: pageKey(at.file, usesNow(root)), part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
+  return {
+    file: at.file,
+    key: pageKey(at.file, usesNow(root)),
+    part: partOf(at),
+    rev: shown.keep(at.file, text),
+    text,
+    raw: parseRaw(text, at.file),
+    langs: langsOf(root)
+  };
 }
 function recut(doc, cut, forward, alike = same5) {
   const turn = forward ? cut : turned4(cut), text = spliced(doc.text, turn);
@@ -34193,7 +37107,11 @@ function trailsIn(changes) {
       }
   return (after) => (place) => {
     const later = lists.get(place)?.filter((x) => x.id > after) ?? [];
-    return later.length ? { first: later[0].list, last: later.at(-1).list, shifts: later.slice(1).map((x) => x.shift) } : undefined;
+    return later.length ? {
+      first: later[0].list,
+      last: later.at(-1).list,
+      shifts: later.slice(1).map((x) => x.shift)
+    } : undefined;
   };
 }
 var NO_TRAILS = () => {
@@ -34264,7 +37182,10 @@ function synced(doc, edit, block, key, value) {
 function pictureSteps(doc, edit, block, src) {
   return synced(doc, edit, block, "image", src).flatMap((step) => {
     const turned = blockIn(doc, step.lang, edit.id);
-    return [step, ..."vector" in turned && !same5(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : []];
+    return [
+      step,
+      ..."vector" in turned && !same5(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : []
+    ];
   });
 }
 function styleSteps(doc, edit, block, deck) {
@@ -34340,7 +37261,10 @@ function paraSteps(edit, block, adding) {
     return [keyStep(edit.lang, block, key, moved(list, at, slot3(edit, list.length, false, "to")))];
   const next = [...list];
   if (adding) {
-    const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
+    const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({
+      ...rest,
+      text: ""
+    }));
     if (!isText2(value) || Array.isArray(value))
       throw new BadRequest('value \u8981\u5199\u4E00\u6BB5\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
     next.splice(at, 0, typeof value === "string" ? { text: value } : value);
@@ -34392,7 +37316,10 @@ function rowMove(edit, lang, block, at, to) {
   if (tearsSpan(at, to, spansFor(edit, rows)))
     throw new Conflict("\u8FD9\u6837\u632A\u4F1A\u628A\u4E0A\u4E0B\u5408\u5E76\u7684\u683C\u62C6\u5F00\uFF0C\u6CA1\u632A\u3002\u5148\u8BA9 AI \u628A\u90A3\u4E00\u683C\u62C6\u6210\u4E0D\u5408\u5E76\u7684\uFF0C\u518D\u632A");
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
-  return [keyStep(lang, block, "table", moved(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []];
+  return [
+    keyStep(lang, block, "table", moved(rows, at, to)),
+    ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []
+  ];
 }
 function rowSteps(doc, edit, adding) {
   const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
@@ -34444,7 +37371,9 @@ function cellSteps(edit, block) {
   if (!isCell(edit.value))
     throw new BadRequest('value \u8981\u5199\u4E00\u683C\uFF1A\u4E00\u4E32\u5B57\uFF0C\u6216 {"text": \u2026}\u3001{"runs": [\u2026]}');
   const next = cells.map((x, k) => k === c ? edit.value : x);
-  return [keyStep(edit.lang, block, "table", rows.map((x, k) => k !== r ? x : Array.isArray(x) ? next : { ...x, tr: next }))];
+  return [
+    keyStep(edit.lang, block, "table", rows.map((x, k) => k !== r ? x : Array.isArray(x) ? next : { ...x, tr: next }))
+  ];
 }
 function storeData(root, data, name, old) {
   const comma = data.indexOf(",");
@@ -34478,7 +37407,10 @@ function posterSteps(root, doc, edit, block) {
   return [[edit.lang, block], ...twins].flatMap(([lang, b]) => same5(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]);
 }
 function listsFor(doc, here) {
-  const lists = [here, ...doc.langs.filter((lang) => lang !== here)].map((lang) => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
+  const lists = [here, ...doc.langs.filter((lang) => lang !== here)].map((lang) => ({
+    lang,
+    list: blocksOf(doc.raw, doc.part, lang)
+  }));
   const missing = lists.find(({ lang, list }) => !list && (lang === here || doc.part.kind !== "page" || isRaw10(doc.raw[lang])));
   if (missing)
     throw new Conflict(`${placeOf2(doc.part)} \u91CC\u6CA1\u6709 ${missing.lang} \u7684\u5757\u5217\u8868\uFF0C\u52A0\u4E0D\u4E86\u3002\u5148\u8BA9 AI \u8865\u4E0A`);
@@ -34492,7 +37424,12 @@ function addSteps2(root, deck, doc, edit) {
   const block = newBlock(root, edit.id, v, deck, lists[0].list);
   if (block.html !== undefined)
     refuse(blockFaults(onDisk(root), block));
-  return lists.map(({ lang, list }) => ({ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }));
+  return lists.map(({ lang, list }) => ({
+    lang,
+    at: list.length,
+    ...neighbours([...list, block], list.length),
+    new: structuredClone(block)
+  }));
 }
 function pasteSteps(root, deck, doc, edit) {
   const lists = listsFor(doc, edit.lang), page = doc.part.kind === "page" ? doc.raw : null;
@@ -34502,7 +37439,12 @@ function pasteSteps(root, deck, doc, edit) {
     throw new Conflict(why);
   return lists.flatMap(({ lang, list }) => {
     const all = [...list, ...pieces[lang]];
-    return pieces[lang].map((block, k) => ({ lang, at: list.length + k, ...neighbours(all, list.length + k), new: block }));
+    return pieces[lang].map((block, k) => ({
+      lang,
+      at: list.length + k,
+      ...neighbours(all, list.length + k),
+      new: block
+    }));
   });
 }
 function copiedFrom({ op, value, ids }) {
@@ -34513,7 +37455,11 @@ function copiedFrom({ op, value, ids }) {
     if (!from)
       return null;
     const { n, was, file, ...rest } = from;
-    return { ...rest, file: n === undefined ? file : variantFile(pageName(file), n), ...was && blocks.some(([lang, list]) => !same5(was[lang] ?? null, list[k])) ? { was } : {} };
+    return {
+      ...rest,
+      file: n === undefined ? file : variantFile(pageName(file), n),
+      ...was && blocks.some(([lang, list]) => !same5(was[lang] ?? null, list[k])) ? { was } : {}
+    };
   });
   return { value: { ...given, of: origins }, ids };
 }
@@ -34541,7 +37487,10 @@ var atEnd = (lang, block) => ({ lang, next: null, new: block });
 function recopied(c, then) {
   if (!c.copied)
     return { own: c.steps, shown: c.steps };
-  const { value: { blocks, frames = {}, of }, ids } = c.copied, langs = Object.keys(blocks);
+  const {
+    value: { blocks, frames = {}, of },
+    ids
+  } = c.copied, langs = Object.keys(blocks);
   const ownIn = (from) => {
     const doc = then(Math.min(from.at, bornAt(c)))?.get(from.file === DECK_FILE ? "" : keyInHistory(from.file));
     return new Map(langs.flatMap((lang) => {
@@ -34552,7 +37501,10 @@ function recopied(c, then) {
   const pieces = of.map((from, k) => {
     const own = from ? ownIn(from) : new Map, shown = new Map(langs.map((lang) => [lang, { block: blocks[lang][k], frame: frames[lang]?.[k] ?? null }]));
     const beside = [...shown.values()].find(({ block }) => block);
-    return own.size ? new Map(langs.map((lang) => [lang, ownPiece(own.get(lang), shown.get(lang), from.was ? from.was[lang] : shown.get(lang).block, beside)])) : shown;
+    return own.size ? new Map(langs.map((lang) => [
+      lang,
+      ownPiece(own.get(lang), shown.get(lang), from.was ? from.was[lang] : shown.get(lang).block, beside)
+    ])) : shown;
   });
   const side = (key) => Object.fromEntries(langs.map((lang) => [lang, pieces.map((piece) => piece.get(lang)[key])]));
   const value = { blocks: side("block"), frames: side("frame") };
@@ -34562,7 +37514,10 @@ function recopied(c, then) {
   const given = new Map([...slotsOf({ blocks }).keys()].map((slot, k) => [slot, ids[k]])), names = [...slotsOf(value)].map(([slot, id], k) => given.get(slot) ?? `${ids[0]}_${id ?? k}`);
   const brought = langs.filter((lang) => !blocks[lang].some(Boolean) && value.blocks[lang].some(Boolean));
   const made = piecesFor(value, names, [...new Set([...c.steps.map((s) => s.lang), ...brought])], c.lang, c.file !== DECK_FILE);
-  return { own: Object.entries(made).flatMap(([lang, list]) => list.map((block) => atEnd(lang, block))), shown };
+  return {
+    own: Object.entries(made).flatMap(([lang, list]) => list.map((block) => atEnd(lang, block))),
+    shown
+  };
 }
 function stepsOf(root, doc, edit, block, deck) {
   switch (edit.op) {
@@ -34609,7 +37564,15 @@ function stepsOf(root, doc, edit, block, deck) {
         const spot = find2(blocksOf(doc.raw, doc.part, lang), edit.id);
         if (!spot)
           return [];
-        return [{ lang, at: spot.k, ...neighbours(spot.list, spot.k), ...spot.in === undefined ? {} : { in: spot.in }, old: spot.list[spot.k] }];
+        return [
+          {
+            lang,
+            at: spot.k,
+            ...neighbours(spot.list, spot.k),
+            ...spot.in === undefined ? {} : { in: spot.in },
+            old: spot.list[spot.k]
+          }
+        ];
       });
     case "para-add":
     case "para-del":
@@ -34677,7 +37640,10 @@ function transitionSteps(doc, edit) {
 var lookNamed = (name) => LOOKS.find((look) => look.name === name);
 function lookSteps(doc, edit) {
   const { theme, styles } = dressedIn(doc.raw, lookNamed(edit.value)), was = isRaw10(doc.raw.theme) ? doc.raw.theme : {};
-  const worn = { theme: { ...was, colors: { ...isRaw10(was.colors) ? was.colors : {}, ...theme.colors } }, styles: { ...isRaw10(doc.raw.styles) ? doc.raw.styles : {}, ...styles } };
+  const worn = {
+    theme: { ...was, colors: { ...isRaw10(was.colors) ? was.colors : {}, ...theme.colors } },
+    styles: { ...isRaw10(doc.raw.styles) ? doc.raw.styles : {}, ...styles }
+  };
   return Object.entries(worn).flatMap(([key, value]) => same5(doc.raw[key] ?? {}, value) ? [] : [keyStep("", doc.raw, key, value)]);
 }
 function hideSteps(doc, e) {
@@ -34710,7 +37676,15 @@ function markSteps(root, doc, e) {
     throw new Conflict("\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837");
   if (who?.some((a) => !audiences(versions).includes(a)))
     throw new Conflict("\u4E0D\u8BA4\u8BC6\u8FD9\u4E00\u7C7B\u4EBA\uFF0C\u6309 deck.json \u91CC\u7684\u7248\u672C\u5199");
-  const why = whyNotFor({ page: doc.raw, langs: doc.langs, id: e.op === "for" ? e.id : null, who, versions, place: `${pageOf(doc.file)} \u8FD9\u4E00\u9875`, langName });
+  const why = whyNotFor({
+    page: doc.raw,
+    langs: doc.langs,
+    id: e.op === "for" ? e.id : null,
+    who,
+    versions,
+    place: `${pageOf(doc.file)} \u8FD9\u4E00\u9875`,
+    langName
+  });
   if (why)
     throw new Conflict(why);
   if (e.op === "page-for")
@@ -34770,7 +37744,11 @@ function turned5(list, e, deck, used) {
     layoutThere(deck, e.value);
   else
     at(e.of);
-  return files.toSpliced(at(e.after ?? e.of) + 1, 0, { file: e.file, text: "", like: e.of ?? null });
+  return files.toSpliced(at(e.after ?? e.of) + 1, 0, {
+    file: e.file,
+    text: "",
+    like: e.of ?? null
+  });
 }
 function refile(history, moves) {
   for (const c of [...history.applied, ...history.undone])
@@ -34833,10 +37811,38 @@ function listEdit(root, e, was, history, shown) {
   const last = history.applied.at(-1), names = e.moved?.map(pageName);
   const into = last && !marks.length && !last.pages?.marks && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same5(last.pages.moved, names) ? last : null;
   const section = e.op === "page-order" ? movedWhole(before.map((f) => ({ file: f, section: sectionName(raws.get(f).section) })), e.moved) : null;
-  const pages = { before: into?.pages.before ?? before, after: wrote.pages, ...body === undefined ? {} : { body }, ...e.of === undefined ? {} : { of: pageName(e.of) }, ...sample === undefined ? {} : { sample }, ...photo?.made ? { photo: photo.src } : {}, ...names ? { moved: names } : {}, ...section === null ? {} : { section }, ...marks.length ? { marks } : {}, ...variants ? { variants } : {} };
-  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file, lang: "", block: PAGE2, steps: [], ...cuts.length ? { cuts } : {}, pages };
+  const pages = {
+    before: into?.pages.before ?? before,
+    after: wrote.pages,
+    ...body === undefined ? {} : { body },
+    ...e.of === undefined ? {} : { of: pageName(e.of) },
+    ...sample === undefined ? {} : { sample },
+    ...photo?.made ? { photo: photo.src } : {},
+    ...names ? { moved: names } : {},
+    ...section === null ? {} : { section },
+    ...marks.length ? { marks } : {},
+    ...variants ? { variants } : {}
+  };
+  const change = {
+    id: into?.id ?? changeId(),
+    ts: stamp3(),
+    by: e.by,
+    op: e.op,
+    file,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    ...cuts.length ? { cuts } : {},
+    pages
+  };
   remember2(root, was, history, change, into, !into || !same5(pages.before, pages.after));
-  return { ...done(file, made ? shown.keep(file, body) : "", change, history), files: [...made ? [file] : [], ...[...turns.keys()].map(now), ...beside], revs: Object.fromEntries(seen.map(([at, rev]) => [now(at), rev])), ...photo === undefined ? {} : { made: [photo.src] }, ...wrote };
+  return {
+    ...done(file, made ? shown.keep(file, body) : "", change, history),
+    files: [...made ? [file] : [], ...[...turns.keys()].map(now), ...beside],
+    revs: Object.fromEntries(seen.map(([at, rev]) => [now(at), rev])),
+    ...photo === undefined ? {} : { made: [photo.src] },
+    ...wrote
+  };
 }
 function newName(v) {
   if (typeof v !== "string")
@@ -34850,7 +37856,10 @@ function fromFor(deck, was) {
   return isRaw10(layer) && layer.from === undefined && deck.raw.imported !== undefined ? was : undefined;
 }
 function pagesOf(root, shown) {
-  return [...pagesNow(root).map((file) => load4(root, { file }, shown)), ...variantFiles(root).flatMap((file) => readable(root, file, shown))];
+  return [
+    ...pagesNow(root).map((file) => load4(root, { file }, shown)),
+    ...variantFiles(root).flatMap((file) => readable(root, file, shown))
+  ];
 }
 function layoutMap(deck) {
   return isRaw10(deck.raw.layouts) ? deck.raw.layouts : {};
@@ -34879,7 +37888,10 @@ function idsIn(layer) {
 }
 function idsFree(deck, name, body, verb) {
   const mine = idsIn(body);
-  for (const [where, layer] of [["\u6BCD\u7248", deck.raw.master], ...Object.entries(layoutMap(deck)).map(([other, l]) => [`\u7248\u5F0F\u300C${other}\u300D`, l])]) {
+  for (const [where, layer] of [
+    ["\u6BCD\u7248", deck.raw.master],
+    ...Object.entries(layoutMap(deck)).map(([other, l]) => [`\u7248\u5F0F\u300C${other}\u300D`, l])
+  ]) {
     const taken = new Set(idsIn(layer)), twin = mine.find((id) => taken.has(id));
     if (twin !== undefined)
       throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u91CC\u7684\u5757 ${twin} \u548C${where}\u91CC\u7684\u91CD\u540D\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u90A3\u4E00\u5757\u7684 id \u6539\u6389`);
@@ -34889,7 +37901,10 @@ function copiedSheet(book, { of, body }, alone) {
   const source = of === undefined ? undefined : layoutMap(alone.get(""))[of];
   if (!isRaw10(source))
     return body;
-  const ids = idsIn(body), taken = new Set([...ids, ...[...book.values()].flatMap((doc) => doc.key ? doc.langs.map((l) => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))]).flatMap(idsIn)]);
+  const ids = idsIn(body), taken = new Set([
+    ...ids,
+    ...[...book.values()].flatMap((doc) => doc.key ? doc.langs.map((l) => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))]).flatMap(idsIn)
+  ]);
   const { from: _, ...copy } = renewed(source, taken, new Map(ids.map((id) => [id.replace(/_\d+$/, ""), id])));
   return body.from === undefined ? copy : { from: body.from, ...copy };
 }
@@ -34904,7 +37919,11 @@ function renewed(body, taken, made = new Map) {
     made.set(id, `${id}_${n}`);
     return made.get(id);
   };
-  const block = (b) => isRaw10(b) ? { ...b, ...typeof b.id === "string" ? { id: rename(b.id) } : {}, ...Array.isArray(b.group) ? { group: b.group.map(block) } : {} } : b;
+  const block = (b) => isRaw10(b) ? {
+    ...b,
+    ...typeof b.id === "string" ? { id: rename(b.id) } : {},
+    ...Array.isArray(b.group) ? { group: b.group.map(block) } : {}
+  } : b;
   return Object.fromEntries(Object.entries(structuredClone(body)).map(([k, v]) => [k, Array.isArray(v) ? v.map(block) : v]));
 }
 function putSheet(deck, name, sheet) {
@@ -34937,12 +37956,32 @@ function sheetFor(deck, pages, e) {
   const source = e.op === "layout-copy" ? layoutHere(deck, e.layout, null) : null;
   nameFree(deck, name, null);
   const at = e.layout !== undefined && names.includes(e.layout) ? names.indexOf(e.layout) : names.length - 1;
-  const place = { prev: near(at), next: near(at + 1), ...deck.raw.layouts === undefined ? { first: true } : {} };
+  const place = {
+    prev: near(at),
+    next: near(at + 1),
+    ...deck.raw.layouts === undefined ? { first: true } : {}
+  };
   if (!source)
-    return { name, sheet: { body: { ...deck.raw.imported === undefined ? {} : { from: null }, ...Object.fromEntries(deck.langs.map((l) => [l, []])) }, ...place } };
-  const taken = new Set([deck.raw.master, ...Object.values(layoutMap(deck)), ...pages.flatMap((p) => p.langs.map((l) => ({ [l]: blocksOf(p.raw, p.part, l) })))].flatMap(idsIn));
+    return {
+      name,
+      sheet: {
+        body: {
+          ...deck.raw.imported === undefined ? {} : { from: null },
+          ...Object.fromEntries(deck.langs.map((l) => [l, []]))
+        },
+        ...place
+      }
+    };
+  const taken = new Set([
+    deck.raw.master,
+    ...Object.values(layoutMap(deck)),
+    ...pages.flatMap((p) => p.langs.map((l) => ({ [l]: blocksOf(p.raw, p.part, l) })))
+  ].flatMap(idsIn));
   const from = fromFor(deck, e.layout), body = renewed(source, taken);
-  return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout } };
+  return {
+    name,
+    sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout }
+  };
 }
 function sheetEdit(root, e, was, doc, seen, history, shown) {
   if (e.op === "layout-del" && seen !== doc && !same5(layoutMap(seen)[e.layout], layoutHere(doc, e.layout, null)))
@@ -34952,9 +37991,23 @@ function sheetEdit(root, e, was, doc, seen, history, shown) {
   if (seen !== doc)
     shiftSheet(seen, name, sheet, present);
   const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: DECK_FILE, layout: name, lang: "", block: PAGE2, steps: [], sheet: { ...sheet, cut: cutOf2(doc.text, text) } };
+  const change = {
+    id: changeId(),
+    ts: stamp3(),
+    by: e.by,
+    op: e.op,
+    file: DECK_FILE,
+    layout: name,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    sheet: { ...sheet, cut: cutOf2(doc.text, text) }
+  };
   remember2(root, was, history, change, null);
-  return { ...done(e.file, seen === doc ? rev : shown.keep(DECK_FILE, patchForge(seen.text, seen.raw)), change, history), files: [DECK_FILE] };
+  return {
+    ...done(e.file, seen === doc ? rev : shown.keep(DECK_FILE, patchForge(seen.text, seen.raw)), change, history),
+    files: [DECK_FILE]
+  };
 }
 function rewindSheet(deck, pages, c, forward, verb) {
   const { layout: name, sheet } = c, present = c.op !== "layout-del" === forward;
@@ -35006,7 +38059,10 @@ function relabelled(c, to, near = to) {
   };
   if (out.variants?.body !== undefined)
     out.variants.body = redressed(out.variants.body);
-  for (const bodies of [out.pages?.variants?.bodies ?? {}, ...(patchIn2(out)?.variants ?? []).flatMap((v) => [v.old, v.new])])
+  for (const bodies of [
+    out.pages?.variants?.bodies ?? {},
+    ...(patchIn2(out)?.variants ?? []).flatMap((v) => [v.old, v.new])
+  ])
     for (const [n, text] of Object.entries(bodies))
       bodies[n] = redressed(text);
   if (c.op === "layout")
@@ -35095,8 +38151,23 @@ function renameEdit(root, e, flaws, doc, seen, history, shown) {
   const texts = changed.map((d) => patchForge(d.text, d.raw)), cuts = changed.map((d, k) => cutIn(d.key, d.text, texts[k]));
   const stored = new Map(changed.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
   const rev = seenDeck ? shown.keep(DECK_FILE, patchForge(seenDeck.text, seenDeck.raw)) : stored.get(DECK_FILE);
-  const revs = Object.fromEntries([[DECK_FILE, rev], ...changed.slice(1).filter((p) => e.revs?.[p.file] === p.rev).map((p) => [p.file, stored.get(p.file)])]);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: "rename", file: DECK_FILE, layout: now, lang: "", block: PAGE2, steps: [], cuts, rename: { was, ...from === undefined ? {} : { from } } };
+  const revs = Object.fromEntries([
+    [DECK_FILE, rev],
+    ...changed.slice(1).filter((p) => e.revs?.[p.file] === p.rev).map((p) => [p.file, stored.get(p.file)])
+  ]);
+  const change = {
+    id: changeId(),
+    ts: stamp3(),
+    by: e.by,
+    op: "rename",
+    file: DECK_FILE,
+    layout: now,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    cuts,
+    rename: { was, ...from === undefined ? {} : { from } }
+  };
   remember2(root, flaws, history, change, null);
   return { ...done(e.file, rev, change, history), files: [...stored.keys()], revs };
 }
@@ -35137,7 +38208,10 @@ function parseEdit(body) {
     throw new BadRequest("\u8981\u5199 layout\uFF1A\u590D\u5236\u6216\u5220\u9664\u54EA\u4E2A\u7248\u5F0F");
   if (listed || VARIED2.includes(body.op) || COUNTED.includes(body.op) || body.op === "notes")
     checkPageOp(body, listed);
-  for (const [ops, want] of [[MARKS, READERS2], [["notes"], NOTE_LIST]]) {
+  for (const [ops, want] of [
+    [MARKS, READERS2],
+    [["notes"], NOTE_LIST]
+  ]) {
     const fault = ops.some((op) => op === body.op) ? want.fault(body.value) : null;
     if (fault)
       throw new BadRequest(`value ${fault.at}${fault.says}`);
@@ -35152,7 +38226,10 @@ function parseEdit(body) {
     throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
   if (body.join !== undefined && typeof body.join !== "string")
     throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
-  for (const [k, ops] of [["batch", ["text", "notes"]], ["what", ["text", "notes", "paste"]]])
+  for (const [k, ops] of [
+    ["batch", ["text", "notes"]],
+    ["what", ["text", "notes", "paste"]]
+  ])
     if (body[k] !== undefined && !(ops.some((op) => op === body.op) && typeof body[k] === "string" && body[k]))
       throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F ${ops.join("\u3001")} \u65F6\u5199`);
   const cell = body.cell;
@@ -35188,7 +38265,11 @@ function parseEdit(body) {
     if (ids !== undefined && !(Array.isArray(ids) && ids.length === count && new Set(ids).size === count && ids.every((id) => typeof id === "string" && id)))
       throw new BadRequest(`ids \u8981\u5199 ${count} \u4E2A\u4E0D\u91CD\u7684 id\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77`);
   }
-  return { ...body, ...paged ? { lang: "", id: PAGE2 } : body.op === "notes" ? { id: PAGE2 } : {}, by: body.by ?? "" };
+  return {
+    ...body,
+    ...paged ? { lang: "", id: PAGE2 } : body.op === "notes" ? { id: PAGE2 } : {},
+    by: body.by ?? ""
+  };
 }
 function pagePart(op, lang) {
   if (HIDES.includes(op))
@@ -35242,8 +38323,17 @@ function historyIn(text) {
   const data = parseRaw(text, HISTORY), { applied, undone } = data;
   if (!Array.isArray(applied) || !Array.isArray(undone))
     throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210 {"applied": [\u2026], "undone": [\u2026]}`);
-  const history = { ...data, layoutNames: AT_THE_TIME, applied: changesIn(applied, "applied", "\u64A4\u9500"), undone: changesIn(undone, "undone", "\u91CD\u505A") };
-  return data.layoutNames === AT_THE_TIME ? history : { ...history, applied: namedAtTheTime(history.applied, false), undone: namedAtTheTime(history.undone, true) };
+  const history = {
+    ...data,
+    layoutNames: AT_THE_TIME,
+    applied: changesIn(applied, "applied", "\u64A4\u9500"),
+    undone: changesIn(undone, "undone", "\u91CD\u505A")
+  };
+  return data.layoutNames === AT_THE_TIME ? history : {
+    ...history,
+    applied: namedAtTheTime(history.applied, false),
+    undone: namedAtTheTime(history.undone, true)
+  };
 }
 function changesIn(entries, where, verb) {
   return entries.map((entry, k) => {
@@ -35292,7 +38382,14 @@ function returned(path, was, now) {
 function allOrNothing(root, shown, files, job) {
   keepIn(root, [HISTORY, NOTES2]);
   const review = join20(root, "review"), probe = join20(existsSync21(review) ? review : root, ".changes.json.tmp");
-  const paths = () => new Set([...forgeFiles(root), ...variantFiles(root), ...recordFiles(root), HISTORY, NOTES2, ...files.map((f) => f.path)]);
+  const paths = () => new Set([
+    ...forgeFiles(root),
+    ...variantFiles(root),
+    ...recordFiles(root),
+    HISTORY,
+    NOTES2,
+    ...files.map((f) => f.path)
+  ]);
   const bytesOf = (path) => statSync11(join20(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync27(join20(root, path)) : null;
   const before = new Map([...paths()].map((path) => [path, bytesOf(path)])), back = shown.held();
   try {
@@ -35316,14 +38413,28 @@ function bornAt({ id, ts }) {
 }
 var stamp3 = () => new Date().toISOString().slice(0, 19) + "Z";
 function done(file, rev, change, history) {
-  return { file, rev, change, undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
+  return {
+    file,
+    rev,
+    change,
+    undo: history.applied.at(-1) ?? null,
+    redo: history.undone.at(-1) ?? null
+  };
 }
 function editState(root, shown) {
   const history = readHistory(root), aside = variantFiles(root).filter((file) => rawIn2(root, file) !== null);
   const texts = [...forgeFiles(root), ...aside].map((f) => [f, readFileSync27(join20(root, f), "utf8")]);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
-  return { revs, raws, pages: pagesNow(root), variants: groupsNow(root, pagesNow(root)), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
+  return {
+    revs,
+    raws,
+    pages: pagesNow(root),
+    variants: groupsNow(root, pagesNow(root)),
+    taken: namesUsed(root, [...history.applied, ...history.undone]),
+    undo: history.applied.at(-1) ?? null,
+    redo: history.undone.at(-1) ?? null
+  };
 }
 function seenRaws(shown, { file, rev, revs = {} }) {
   const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)]);
@@ -35338,7 +38449,10 @@ function withId(root, e, doc, deck, pages, staged) {
   if (e.op !== "add" && e.op !== "paste")
     return e;
   const layout = isRaw10(deck.layouts) && typeof doc.raw.layout === "string" ? deck.layouts[doc.raw.layout] : undefined;
-  const here = new Set([doc.raw, ...doc.part.kind === "page" ? [deck.master ?? null, layout ?? null] : pages()].flatMap(idsWithin));
+  const here = new Set([
+    doc.raw,
+    ...doc.part.kind === "page" ? [deck.master ?? null, layout ?? null] : pages()
+  ].flatMap(idsWithin));
   const given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id], taken = given?.find((id) => here.has(id));
   if (taken !== undefined)
     throw new Conflict(`\u5DF2\u7ECF\u6709\u4E00\u5757\u7684 id \u662F ${taken}\uFF0C\u52A0\u4E0D\u4E86\u3002\u6362\u4E00\u4E2A id\uFF0C\u6216\u8005\u4E0D\u5199\uFF0C\u7531\u670D\u52A1\u8D77`, doc.rev);
@@ -35455,7 +38569,10 @@ function written2(root, given, shown) {
   const doc = load4(root, given, shown), deck = deckRaw(root);
   if (!PAGED.includes(given.op) && !doc.langs.includes(given.lang))
     throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
-  const e = withId(root, given, doc, deck, () => [...pagesNow(root).map((f) => pageRaw(root, f)), ...variantFiles(root).map((f) => rawIn2(root, f)).filter(isRaw10)], () => []);
+  const e = withId(root, given, doc, deck, () => [
+    ...pagesNow(root).map((f) => pageRaw(root, f)),
+    ...variantFiles(root).map((f) => rawIn2(root, f)).filter(isRaw10)
+  ], () => []);
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename")
     return renameEdit(root, e, was, doc, seen, history, shown);
@@ -35484,7 +38601,21 @@ function written2(root, given, shown) {
     apply(seen, e.id, steps, true, moved);
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = e.what ?? whatOf2(root, doc, e, all), copied = copiedFrom(e);
-  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, ...whereOf(doc.part), file, lang: e.lang, block: e.id, steps: all, ...cuts.length ? { cuts } : {}, ...e.batch === undefined ? {} : { batch: e.batch }, ...what ? { what } : {}, ...copied ? { copied } : {} };
+  const change = {
+    id: into?.id ?? changeId(),
+    ts: stamp3(),
+    by: e.by,
+    op: e.op,
+    ...whereOf(doc.part),
+    file,
+    lang: e.lang,
+    block: e.id,
+    steps: all,
+    ...cuts.length ? { cuts } : {},
+    ...e.batch === undefined ? {} : { batch: e.batch },
+    ...what ? { what } : {},
+    ...copied ? { copied } : {}
+  };
   remember2(root, was, history, change, into, all.length > 0);
   const said = done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
   return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
@@ -35499,15 +38630,32 @@ function variantEdit(root, e, was, history, shown) {
   if (!readPages(root).includes(e.file))
     throw new Conflict(`${e.file} \u4E0D\u5728\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539`);
   const page = pageName(e.file), group = groupOf(root, e.file), from = e.op === "variant-add" ? e.n ?? group.use : group.use;
-  const used = [...group.all.map((v) => v.n), ...history.applied.filter((c) => c.variants && pageName(c.file) === page).map((c) => c.variants.n)];
+  const used = [
+    ...group.all.map((v) => v.n),
+    ...history.applied.filter((c) => c.variants && pageName(c.file) === page).map((c) => c.variants.n)
+  ];
   const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n, source = seatIn(group, page, e.op === "variant-add" ? from : n);
   if (e.op !== "variant-add" && n === group.use) {
     if (e.op === "variant-use")
       return done(e.file, "", null, history);
     throw new Conflict(`\u65B9\u6848 ${n} \u6B63\u5728\u7528\uFF0C\u4E0D\u80FD\u5220\u3002\u5148\u7528\u522B\u7684\u65B9\u6848\uFF0C\u518D\u5220\u5B83`);
   }
-  const variants = e.op === "variant-use" ? { n, from } : { n, ...e.op === "variant-add" ? { from } : {}, body: load4(root, { file: source }, shown).text };
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: "", block: PAGE2, steps: [], variants };
+  const variants = e.op === "variant-use" ? { n, from } : {
+    n,
+    ...e.op === "variant-add" ? { from } : {},
+    body: load4(root, { file: source }, shown).text
+  };
+  const change = {
+    id: changeId(),
+    ts: stamp3(),
+    by: e.by,
+    op: e.op,
+    file: e.file,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    variants
+  };
   const { rev, ...wrote } = turnVariant(root, shown, change, true, "", []);
   remember2(root, was, history, change, null);
   return { ...done(e.file, rev, change, history), ...wrote };
@@ -35596,7 +38744,15 @@ function desk(root, home, shown) {
       const raw = e.op === "page-copy" ? unmarked(structuredClone(docOf(e.of).raw)) : newPage(deck.raw, e.value, e.kit);
       if (SAMPLES.find((s) => s.name === e.kit)?.photo)
         spare[PHOTO.src] = PHOTO.svg;
-      docs.set(e.file, { ...deck, file: e.file, key: pageName(e.file), part: partOf(e), rev: "-", text: "", raw });
+      docs.set(e.file, {
+        ...deck,
+        file: e.file,
+        key: pageName(e.file),
+        part: partOf(e),
+        rev: "-",
+        text: "",
+        raw
+      });
     }
     if (e.op === "page-del" || e.op === "page-order")
       for (const [file, section] of turnsOf(list, e, next, (f) => docOf(f).raw))
@@ -35670,7 +38826,15 @@ function preview(root, body, shown) {
   const raw = failed ? docs.get(file)?.raw ?? {} : structuredClone(docOf(file).raw);
   if (!failed)
     typeIn(texts);
-  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed, spare };
+  return {
+    file,
+    raw,
+    given: new Map([...docs].map(([name, doc]) => [name, doc.raw])),
+    pages: pages(),
+    added,
+    failed,
+    spare
+  };
 }
 function storeAsset(root, body) {
   if (!isRaw10(body) || typeof body.data !== "string")
@@ -35724,7 +38888,14 @@ function vary(book, { page, from, to, old, new: made }, stays) {
     book.delete(leaving.key);
   for (const [n, text] of Object.entries(made)) {
     const key = keyOf(page, Number(n)), file = book.get(key)?.file ?? variantFile(page, Number(n));
-    book.set(key, { ...book.get(""), file, key, part: partOf({ file }), text, raw: parseRaw(text, file) });
+    book.set(key, {
+      ...book.get(""),
+      file,
+      key,
+      part: partOf({ file }),
+      text,
+      raw: parseRaw(text, file)
+    });
   }
   const seat = pageIn(book, page);
   if (seat && from !== to && variantOf(seat) !== to && book.has(keyOf(page, to)))
@@ -35738,7 +38909,10 @@ function docFor(book, { page = "", block, step }) {
   return block === PAGE2 && !step.lang && isShared(step.key) ? pageIn(book, placeOfKey(page).page) ?? doc : doc;
 }
 function sourceTexts(root) {
-  return new Map([...forgeFiles(root), ...variantFiles(root)].map((file) => [file, readFileSync27(join20(root, file), "utf8")]));
+  return new Map([...forgeFiles(root), ...variantFiles(root)].map((file) => [
+    file,
+    readFileSync27(join20(root, file), "utf8")
+  ]));
 }
 function touch(book, touches, why, trails, redoing = false) {
   return touches.map((t) => {
@@ -35758,14 +38932,29 @@ function clashOf(book, verb) {
     return `${t.block === PAGE2 ? `${at.file} \u7684${t.step.key === "section" ? "\u8282" : ` ${t.step.key}`}` : label4(partOf(at), t.step.lang, t.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
   };
 }
-function land(root, shown, history, { home, docs = [], beside = { made: new Set, gone: [], uses: [] }, exact = (d) => patchForge(d.text, d.raw), list, names, files = [] }, known, verb, held = []) {
+function land(root, shown, history, {
+  home,
+  docs = [],
+  beside = { made: new Set, gone: [], uses: [] },
+  exact = (d) => patchForge(d.text, d.raw),
+  list,
+  names,
+  files = []
+}, known, verb, held = []) {
   const again = (path) => new Conflict(`${path} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
   const late = movedOn(root, files);
   if (late)
     throw again(late);
   const now = stateNow(root), made = (list ?? []).filter((p) => p.text !== undefined), next = swapped(now, files);
-  docs = [...docs, ...aligned(root, docs, shown).filter((d) => !files.some((f) => f.path === d.file) && !beside.gone.includes(d.file))];
-  const raws = new Map([...next.raws, ...docs.map((d) => [d.file, d.raw]), ...made.map((p) => [p.file, parseRaw(p.text, p.file)])]);
+  docs = [
+    ...docs,
+    ...aligned(root, docs, shown).filter((d) => !files.some((f) => f.path === d.file) && !beside.gone.includes(d.file))
+  ];
+  const raws = new Map([
+    ...next.raws,
+    ...docs.map((d) => [d.file, d.raw]),
+    ...made.map((p) => [p.file, parseRaw(p.text, p.file)])
+  ]);
   mustStand(now, { ...next, raws, pages: list?.map((p) => p.file) ?? next.pages }, known ?? [], verb, held);
   const later = swapFiles(root, files);
   if (later)
@@ -35777,7 +38966,19 @@ function land(root, shown, history, { home, docs = [], beside = { made: new Set,
   const records = beside.uses.map(([page, n]) => writeUse(root, page, n));
   const wrote = list ? putPages(root, shown, history, list, names) : files.some((f) => isPage(f.path)) ? repaged(root, shown, history, now.pages) : undefined;
   const at = (file) => wrote?.moves[file] ?? file, moved = Object.fromEntries(Object.entries(revs).map(([file, rev]) => [at(file), rev]));
-  return { rev: moved[at(home)] ?? "", files: [...Object.keys(moved), ...made.map((p) => at(p.file)), ...beside.gone, ...records, ...files.map((f) => f.path)], revs: moved, cuts: docs.flatMap((d, k) => beside.made.has(d.key) ? [] : [cutIn(d.key, d.text, texts[k])]), ...wrote };
+  return {
+    rev: moved[at(home)] ?? "",
+    files: [
+      ...Object.keys(moved),
+      ...made.map((p) => at(p.file)),
+      ...beside.gone,
+      ...records,
+      ...files.map((f) => f.path)
+    ],
+    revs: moved,
+    cuts: docs.flatMap((d, k) => beside.made.has(d.key) ? [] : [cutIn(d.key, d.text, texts[k])]),
+    ...wrote
+  };
 }
 function settle(c, forward, before, { cuts, pages: after }) {
   const patch = patchIn2(c), lists = c.pages ?? patch?.pages, own = forward ? cuts : cuts.map(({ cut, ...at }) => ({ ...at, cut: turned4(cut) }));
@@ -35801,14 +39002,25 @@ function turnBack(root, home, patch, verb, trails, redoing = false) {
     return { home, files };
   const book = bookNow(root), why = clashOf(book, verb), turn = patch.pages && turnedList(readPages(root), patch.pages, (name) => pageIn(book, name).raw, verb);
   const touches = touch(book, patch.touches, why, trails, redoing);
-  const keys = new Set([...patch.touches.map((t) => docFor(book, t).key), ...patch.cuts.map(({ page = "" }) => {
-    const name = placeOfKey(page).page;
-    if (!book.has(page) && !pageIn(book, name))
-      throw new Conflict(`${absent(name)}\uFF0C${verb}\u4E0D\u4E86`);
-    return page;
-  })]);
+  const keys = new Set([
+    ...patch.touches.map((t) => docFor(book, t).key),
+    ...patch.cuts.map(({ page = "" }) => {
+      const name = placeOfKey(page).page;
+      if (!book.has(page) && !pageIn(book, name))
+        throw new Conflict(`${absent(name)}\uFF0C${verb}\u4E0D\u4E86`);
+      return page;
+    })
+  ]);
   const { moved, ...beside } = turnBeside(root, book, patch, verb), docs = [...new Set([...keys, ...moved])].flatMap((key) => book.get(key) ?? []);
-  return { home, docs, beside, exact: putBack2(patch.cuts, true), files, touches, ...turn ? { list: turn.list, names: turn.files } : {} };
+  return {
+    home,
+    docs,
+    beside,
+    exact: putBack2(patch.cuts, true),
+    files,
+    touches,
+    ...turn ? { list: turn.list, names: turn.files } : {}
+  };
 }
 function turnBeside(root, book, { pages, variants = [] }, verb) {
   const was = new Map([...book].map(([key, doc]) => [key, doc.file]));
@@ -35872,12 +39084,30 @@ function askTurn(root, { id, ts, by, said, page, patch }, who) {
     throw new Conflict("\u8FD9\u4E00\u53E5\u5E26\u6765\u7684\u6539\u52A8\u5DF2\u7ECF\u64A4\u9500\u8FC7\u4E86");
   const here = pagesNow(root), file = here.find((f) => pageName(f) === page) ?? DECK_FILE;
   const later = history.applied.filter((c) => Date.parse(c.ts) >= Math.floor(Date.parse(ts) / 1000) * 1000);
-  const { change, lost } = today({ id: changeId(), ts: stamp3(), by: who, op: "ai-undo", file, lang: "", block: PAGE2, steps: [], what: `\u64A4\u9500 ${by} \u7684\u6539\u52A8`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
+  const { change, lost } = today({
+    id: changeId(),
+    ts: stamp3(),
+    by: who,
+    op: "ai-undo",
+    file,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    what: `\u64A4\u9500 ${by} \u7684\u6539\u52A8`,
+    ask: { id, said, patch: inverse(patch) }
+  }, later.filter(turnsLayout));
   notStolen(root, lost, "\u64A4\u9500");
   if (patch.pages)
     editedSince(root, history, by, patch.pages, patch.variants ?? []);
   const back = change.ask.patch;
-  return { history, here, file, change, back, turn: turnBack(root, file, back, "\u64A4\u9500", trailsIn(allToday(later).map((x) => x.change))("")) };
+  return {
+    history,
+    here,
+    file,
+    change,
+    back,
+    turn: turnBack(root, file, back, "\u64A4\u9500", trailsIn(allToday(later).map((x) => x.change))(""))
+  };
 }
 function askStands(root, asked) {
   try {
@@ -35901,7 +39131,18 @@ function askTurnedBack(root, shown, asked, who) {
 function recordRestore(root, shown, by, file, restore, moves) {
   const history = readHistory(root);
   refile(history, moves);
-  const change = { id: changeId(), ts: stamp3(), by, op: "restore", file, lang: "", block: PAGE2, steps: [], what: restore.page === undefined ? "\u6574\u4EFD\u9000\u56DE" : "\u9000\u56DE\u4E00\u9875", restore };
+  const change = {
+    id: changeId(),
+    ts: stamp3(),
+    by,
+    op: "restore",
+    file,
+    lang: "",
+    block: PAGE2,
+    steps: [],
+    what: restore.page === undefined ? "\u6574\u4EFD\u9000\u56DE" : "\u9000\u56DE\u4E00\u9875",
+    restore
+  };
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
@@ -35929,28 +39170,50 @@ function photoLeft(root, history, c, photo) {
 }
 function sameBodies(root, c, verb) {
   const name = pageName(c.file), now = bodiesOf(root, name), then = c.pages.variants ?? null;
-  const read = (held) => held && { use: held.use, bodies: Object.fromEntries(Object.entries(held.bodies).map(([n, text]) => [n, parsed(text) ?? text])) };
+  const read = (held) => held && {
+    use: held.use,
+    bodies: Object.fromEntries(Object.entries(held.bodies).map(([n, text]) => [n, parsed(text) ?? text]))
+  };
   if (!isDeepStrictEqual8(read(now), read(then)))
     throw new Conflict(`${name} \u8FD9\u4E00\u9875\u7684\u65B9\u6848\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u4EEC\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
 }
-var filesOf = (c) => [...patchIn2(c)?.files ?? [], ...c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]];
+var filesOf = (c) => [
+  ...patchIn2(c)?.files ?? [],
+  ...c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]
+];
 function turnedOver(root, shown, history, c, forward, trails) {
   const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn2(c), exact = putBack2(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, held = heldBy(c, forward);
   const to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb, held);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
-    return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
+    return to({
+      home: DECK_FILE,
+      docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb),
+      exact
+    });
   }
   if (c.pages) {
-    const { list, files: names, back } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb), name = pageName(c.file), leaves = !back && c.op !== "page-order";
+    const {
+      list,
+      files: names,
+      back
+    } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb), name = pageName(c.file), leaves = !back && c.op !== "page-order";
     if (leaves)
       sameBodies(root, c, verb);
     if (back)
       layoutThere(deckRaw(root), layoutIn(c.pages.body));
     const marks = { touches: c.pages.marks ?? [], cuts: c.cuts ?? [] };
-    const done = to({ ...turnBack(root, c.file, forward ? marks : inverse(marks), verb, undefined, forward), list, names });
+    const done = to({
+      ...turnBack(root, c.file, forward ? marks : inverse(marks), verb, undefined, forward),
+      list,
+      names
+    });
     const beside = leaves ? dropBodies(root, name) : back && c.pages.variants ? putBodies(root, name, c.pages.variants) : [];
-    return { ...done, files: [...done.files, ...beside], ...back ? { rev: shown.keep(c.file, c.pages.body) } : {} };
+    return {
+      ...done,
+      files: [...done.files, ...beside],
+      ...back ? { rev: shown.keep(c.file, c.pages.body) } : {}
+    };
   }
   if (patch) {
     const turn = turnBack(root, c.file, forward ? patch : inverse(patch), verb, trails, forward);
@@ -36035,12 +39298,20 @@ function undoBatch2(root, shown, batch) {
   for (const file of new Set(group.map((x) => x.c.file))) {
     const seat = seats.of({ file, op: "text" });
     if (!existsSync21(join20(root, seat))) {
-      gone.push({ page: pageOf(seat), ...variantIn(seat) ? { variant: variantIn(seat).n } : {}, n: group.filter((x) => x.c.file === file).length });
+      gone.push({
+        page: pageOf(seat),
+        ...variantIn(seat) ? { variant: variantIn(seat).n } : {},
+        n: group.filter((x) => x.c.file === file).length
+      });
       continue;
     }
     const doc = load4(root, { file: seat }, shown);
     for (const { c } of group.filter((x) => x.c.file === file && stolen(deck, x.lost) === undefined)) {
-      const tried = { ...doc, part: partOf({ ...c, file: doc.file }), raw: structuredClone(doc.raw) };
+      const tried = {
+        ...doc,
+        part: partOf({ ...c, file: doc.file }),
+        raw: structuredClone(doc.raw)
+      };
       try {
         rewind(root, tried, { ...c, file: doc.file }, false, "\u64A4\u9500", trails(c.id));
       } catch (e) {
@@ -36185,7 +39456,15 @@ function lostIds(root, all, langs) {
       const path = join20(root, file);
       try {
         const text = existsSync21(path) ? readFileSync27(path, "utf8") : null;
-        docs.set(file, text === null ? null : { file, key: pageKey(file, uses), part: partOf({ file }), rev: "", text, raw: parseRaw(text, file), langs });
+        docs.set(file, text === null ? null : {
+          file,
+          key: pageKey(file, uses),
+          part: partOf({ file }),
+          rev: "",
+          text,
+          raw: parseRaw(text, file),
+          langs
+        });
       } catch (e) {
         if (!(e instanceof BrokenFile))
           throw e;
@@ -36262,7 +39541,12 @@ function changesMd(root, history) {
   const lines = (items) => {
     const out = [];
     const key = (c) => JSON.stringify(whole2(c) ? [] : [c.file, c.layout ?? null]);
-    const known = [JSON.stringify([]), JSON.stringify([DECK_FILE, null]), ...layouts.map((name) => JSON.stringify([DECK_FILE, name])), ...files.filter((f) => f !== DECK_FILE).map((f) => JSON.stringify([f, null]))];
+    const known = [
+      JSON.stringify([]),
+      JSON.stringify([DECK_FILE, null]),
+      ...layouts.map((name) => JSON.stringify([DECK_FILE, name])),
+      ...files.filter((f) => f !== DECK_FILE).map((f) => JSON.stringify([f, null]))
+    ];
     const order = [...known, ...new Set(items.map((x) => key(x.c)).filter((k) => !known.includes(k)))];
     const head = (c) => {
       const part = partOf(c);
@@ -36289,7 +39573,12 @@ function changesMd(root, history) {
     return out;
   };
   const title = deckTitle(root);
-  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8${title ? `\uFF1A${title}` : ""}`, "", "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB forge \u6587\u4EF6\u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002\u300C\u5757\u300D\u540E\u9762\u662F\u5757\u7684 id\u3002", ""];
+  const out = [
+    `# \u9875\u9762\u4E0A\u7684\u6539\u52A8${title ? `\uFF1A${title}` : ""}`,
+    "",
+    "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB forge \u6587\u4EF6\u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002\u300C\u5757\u300D\u540E\u9762\u662F\u5757\u7684 id\u3002",
+    ""
+  ];
   if (sync.length)
     out.push("## \u5F85\u540C\u6B65", "", '\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["c1a2b3"]\uFF09\u3002', "", ...lines(sync));
   if (rest.length)
@@ -36305,7 +39594,11 @@ function listing2(root) {
   if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES2))
     write(join20(root, NOTES2), changesMd(root, history));
   const all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) }));
-  return { changes: applied.map((c) => listed6(c, langs, applied)), done: finished(root), gone: [...lostIds(root, all, langs)] };
+  return {
+    changes: applied.map((c) => listed6(c, langs, applied)),
+    done: finished(root),
+    gone: [...lostIds(root, all, langs)]
+  };
 }
 function swapRuns(runs, find, to) {
   const texts = runs.map((r) => typeof r === "string" ? r : isRaw10(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
@@ -36355,30 +39648,51 @@ function textKeyOf(block) {
 function noteSwaps({ raw, part }, lang, find, to) {
   const was = notesIn2(raw, lang), now = was.map((note) => swapText(note, find, to)), left = now.filter((note) => plain4(note).trim());
   const spots = was.flatMap((old, note) => same5(old, now[note]) ? [] : [{ cell: null, note, old, now: now[note] }]);
-  return spots.length ? [{ op: "notes", part, lang, id: PAGE2, spots, steps: [turnStep(lang, raw[lang], "notes", left.length ? left : undefined)] }] : [];
+  return spots.length ? [
+    {
+      op: "notes",
+      part,
+      lang,
+      id: PAGE2,
+      spots,
+      steps: [turnStep(lang, raw[lang], "notes", left.length ? left : undefined)]
+    }
+  ] : [];
 }
 function swapsIn(doc, langs, find, to) {
   const parts = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name) => ({ kind: "layout", name }))] : [doc.part];
-  return parts.flatMap((part) => langs.flatMap((lang) => [...walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
-    const spots = [], steps = [];
-    const swap = (cell, old) => {
-      const now = swapText(old, find, to);
-      if (!same5(now, old))
-        spots.push({ cell, note: null, old, now });
-      return now;
-    };
-    const key = textKeyOf(block);
-    if (key !== null)
-      steps.push(keyStep(lang, block, key, swap(null, block[key])));
-    if (Array.isArray(block.table)) {
-      const table = block.table.map((row, r) => {
-        const cells = (list) => list.map((cell, c) => swap([r, c], cell));
-        return Array.isArray(row) ? cells(row) : isRaw10(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
-      });
-      steps.push(keyStep(lang, block, "table", table));
-    }
-    return spots.length ? [{ op: "text", part, lang, id: block.id, spots, steps: steps.filter((s) => !same5(s.old, s.new)) }] : [];
-  }), ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []]));
+  return parts.flatMap((part) => langs.flatMap((lang) => [
+    ...walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
+      const spots = [], steps = [];
+      const swap = (cell, old) => {
+        const now = swapText(old, find, to);
+        if (!same5(now, old))
+          spots.push({ cell, note: null, old, now });
+        return now;
+      };
+      const key = textKeyOf(block);
+      if (key !== null)
+        steps.push(keyStep(lang, block, key, swap(null, block[key])));
+      if (Array.isArray(block.table)) {
+        const table = block.table.map((row, r) => {
+          const cells = (list) => list.map((cell, c) => swap([r, c], cell));
+          return Array.isArray(row) ? cells(row) : isRaw10(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
+        });
+        steps.push(keyStep(lang, block, "table", table));
+      }
+      return spots.length ? [
+        {
+          op: "text",
+          part,
+          lang,
+          id: block.id,
+          spots,
+          steps: steps.filter((s) => !same5(s.old, s.new))
+        }
+      ] : [];
+    }),
+    ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []
+  ]));
 }
 function asked3(root, body) {
   const { find, to = "" } = body;
@@ -36389,9 +39703,25 @@ function asked3(root, body) {
   if (to && !to.trim())
     throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
   const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
-  return { find, to, langs: all.filter((l) => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}` };
+  return {
+    find,
+    to,
+    langs: all.filter((l) => wanted.includes(l)),
+    batch: "b" + Date.now().toString(36),
+    what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}`
+  };
 }
-var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id, cell, note, old: plain4(old), new: plain4(now), value: now }));
+var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({
+  ...whereOf(part),
+  page: partName(part),
+  lang,
+  id,
+  cell,
+  note,
+  old: plain4(old),
+  new: plain4(now),
+  value: now
+}));
 function findAll2(root, body, shown) {
   if (!isRaw10(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
@@ -36403,7 +39733,11 @@ function findAll2(root, body, shown) {
     throw new Conflict(failed.error);
   typeIn(texts);
   const here = new Set(pages().map(pageName)), aside = body.variants === true ? variantFiles(root).filter((file) => here.has(variantIn(file).page) && rawIn2(root, file) !== null) : [];
-  return { hits: [DECK_FILE, ...pages(), ...aside].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+  return {
+    hits: [DECK_FILE, ...pages(), ...aside].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)),
+    batch,
+    what
+  };
 }
 function replaceAll2(root, body, shown) {
   if (!isRaw10(body))
@@ -36418,10 +39752,25 @@ function swapAll(root, { find, to, langs, batch, what, by }, history, shown) {
   const hits = [], made = [], files = [], seats = seatsNow(root);
   for (const file of forgeFiles(root)) {
     const doc = load4(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
-    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `\u7B2C ${cell[0] + 1} \u884C\u7B2C ${cell[1] + 1} \u683C` : "" })));
+    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({
+      ...hit,
+      cell: cell ? `\u7B2C ${cell[0] + 1} \u884C\u7B2C ${cell[1] + 1} \u683C` : ""
+    })));
     if (!history || !swaps.length)
       continue;
-    const changes = swaps.map(({ op, part, lang, id, steps }) => ({ id: changeId(), ts: stamp3(), by, op, ...whereOf(part), file: seats.held(file, op), lang, block: id, steps, batch, what }));
+    const changes = swaps.map(({ op, part, lang, id, steps }) => ({
+      id: changeId(),
+      ts: stamp3(),
+      by,
+      op,
+      ...whereOf(part),
+      file: seats.held(file, op),
+      lang,
+      block: id,
+      steps,
+      batch,
+      what
+    }));
     let text = doc.text;
     for (const c of changes) {
       const was = text;
@@ -36451,11 +39800,29 @@ var BUSY_MS = 30 * 60000;
 var BEAT_MS = 1500;
 var SAID = object2({ by: text3, ts: text3, text: text3 });
 var PLACE = object2({ e: text3, text: maybe(text3) });
-var THREAD = object2({ id: text3, kind: text3, lang: text3, quote: maybe(text3), at: maybe(PLACE), area: maybe(raw), variant: maybe(number4), msgs: list4(SAID) });
+var THREAD = object2({
+  id: text3,
+  kind: text3,
+  lang: text3,
+  quote: maybe(text3),
+  at: maybe(PLACE),
+  area: maybe(raw),
+  variant: maybe(number4),
+  msgs: list4(SAID)
+});
 var TO = object2({ id: text3, by: text3 });
 var ASK = object2({ id: text3, ts: text3, page: textOrNull, thread: THREAD, to: maybe(TO) });
 var TAKE = object2({ ask: text3, by: textOrNull, ts: text3, before: maybe(raw) });
-var DONE = object2({ ask: text3, by: text3, ts: text3, text: text3, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list4(text3)), left: list4(text3) });
+var DONE = object2({
+  ask: text3,
+  by: text3,
+  ts: text3,
+  text: text3,
+  failed: maybe(oneOf([true])),
+  patch: maybe(PATCH),
+  own: maybe(list4(text3)),
+  left: list4(text3)
+});
 var KEPT3 = object2({ ts: text3, after: textOrNull, keep: number4, drop: number4, add: list4(text3) });
 var LATEST = object2({ snapshot: text3, changes: list4(text3) });
 var CHECKED = object2({ ask: text3, found: list4(text3), error: maybe(text3) });
@@ -36577,7 +39944,13 @@ function hand(root, body) {
   const dropped = last && !last.take && putNew(root, "taken", last.ask.id, { ask: last.ask.id, by: null, ts: now() });
   if (again && !last.take && !dropped)
     return viewOf2(root, turnOf(root, last.ask));
-  const ask = { id: newId("a"), ts: now(), page: found.page, thread, ...waiter ? { to: { id: waiter.id, by: waiter.by } } : {} };
+  const ask = {
+    id: newId("a"),
+    ts: now(),
+    page: found.page,
+    thread,
+    ...waiter ? { to: { id: waiter.id, by: waiter.by } } : {}
+  };
   put2(root, "asks", ask.id, ask);
   return viewOf2(root, { ask, take: null, done: null });
 }
@@ -36615,7 +39988,10 @@ function dropKept(root, ask) {
   keepIn(root, [dir]);
   rmSync10(join21(root, dir), { recursive: true, force: true });
 }
-var keyed2 = (history) => historyIn(history).applied.map((c) => [sha1(JSON.stringify({ ...c, file: keyInHistory(c.file) })), c]);
+var keyed2 = (history) => historyIn(history).applied.map((c) => [
+  sha1(JSON.stringify({ ...c, file: keyInHistory(c.file) })),
+  c
+]);
 function noteIn(root, folder, id, shape) {
   try {
     return get3(root, folder, id, shape);
@@ -36649,7 +40025,11 @@ function noteKept(root, snapshot, history, ts) {
       for (const [key, change] of changes)
         if (!stored.has(key))
           putNew(root, `${folder}/changes`, key, change);
-      if (putNew(root, folder, snapshot, { ts, after: last.snapshot, ...turnedList2(last.changes, now) }))
+      if (putNew(root, folder, snapshot, {
+        ts,
+        after: last.snapshot,
+        ...turnedList2(last.changes, now)
+      }))
         put2(root, folder, "latest", { snapshot, changes: now });
       if (doneOf(root, ask.id))
         dropKept(root, ask.id);
@@ -36740,45 +40120,109 @@ var wholeWords = (v) => raw.fits(v) ? wordsOf(v) : "";
 var samePlace = (a, b) => a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang;
 function didTo(t, all) {
   const { key, old, new: now, lang } = t.step;
-  const one = (kind, what, more = {}) => ({ page: t.page ?? null, layout: t.layout ?? null, lang, block: t.block, cell: null, kind, what, keys: key === undefined ? [] : [key], old: "", new: "", ...more });
+  const one = (kind, what, more = {}) => ({
+    page: t.page ?? null,
+    layout: t.layout ?? null,
+    lang,
+    block: t.block,
+    cell: null,
+    kind,
+    what,
+    keys: key === undefined ? [] : [key],
+    old: "",
+    new: "",
+    ...more
+  });
   if (t.block === PAGE2) {
     if (key === "layout")
       return [one("layout", "\u6362\u7248\u5F0F", { old: plain4(old), new: plain4(now) })];
     if (t.page === undefined || !raw.fits(old) || !raw.fits(now))
-      return [one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", { old: plain4(old), new: plain4(now) })];
-    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", { lang: key, keys: [k], old: plain4(old[k]), new: plain4(now[k]) }));
+      return [
+        one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", {
+          old: plain4(old),
+          new: plain4(now)
+        })
+      ];
+    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", {
+      lang: key,
+      keys: [k],
+      old: plain4(old[k]),
+      new: plain4(now[k])
+    }));
   }
   if (key === undefined) {
     if (!all.some((x) => x !== t && x.step.key === undefined && samePlace(x, t)))
-      return [now === undefined ? one("delete", "\u5220\u6389", { old: wholeWords(old) }) : one("add", "\u52A0\u4E0A", { new: wholeWords(now) })];
+      return [
+        now === undefined ? one("delete", "\u5220\u6389", { old: wholeWords(old) }) : one("add", "\u52A0\u4E0A", { new: wholeWords(now) })
+      ];
     return now === undefined ? [] : [one("order", "\u8C03\u524D\u540E")];
   }
   if (key === "table") {
     const [a, b] = [cellsOf(old), cellsOf(now)];
     if (a.length !== b.length || a.some((row, r) => row.length !== b[r].length))
-      return [one("text", "\u6539\u8868\u683C", { old: wholeWords({ table: old ?? [] }), new: wholeWords({ table: now ?? [] }) })];
+      return [
+        one("text", "\u6539\u8868\u683C", {
+          old: wholeWords({ table: old ?? [] }),
+          new: wholeWords({ table: now ?? [] })
+        })
+      ];
     return a.flatMap((row, r) => row.flatMap((cell, c) => isDeepStrictEqual9(cell, b[r][c]) ? [] : [one("text", "\u6539\u5B57", { cell: [r, c], old: plain4(cell), new: plain4(b[r][c]) })]));
   }
   if (key === "bbox")
-    return [isDeepStrictEqual9(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")];
+    return [
+      isDeepStrictEqual9(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")
+    ];
   if (["tbox", "text", ...SHAPES3].includes(key) && plain4(old) !== plain4(now))
     return [one("text", "\u6539\u5B57", { old: plain4(old), new: plain4(now) })];
   return [one("style", "\u6539\u6837\u5F0F")];
 }
 function pagesDid({ before, after }) {
   const [was, now] = [before.map(pageName), after.map(pageName)];
-  const one = (page, kind, what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind, what, keys: [], old: "", new: "" });
+  const one = (page, kind, what) => ({
+    page,
+    layout: null,
+    lang: "",
+    block: PAGE2,
+    cell: null,
+    kind,
+    what,
+    keys: [],
+    old: "",
+    new: ""
+  });
   const made = now.filter((n) => !was.includes(n)), gone = was.filter((n) => !now.includes(n));
   const turned = !isDeepStrictEqual9(was.filter((n) => !gone.includes(n)), now.filter((n) => !made.includes(n)));
-  return [...made.map((n) => one(n, "page-add", "\u52A0\u4E86\u4E00\u9875")), ...gone.map((n) => one(n, "page-del", "\u5220\u4E86\u4E00\u9875")), ...turned ? [one(null, "page-order", "\u8C03\u4E86\u9875\u7684\u987A\u5E8F")] : []];
+  return [
+    ...made.map((n) => one(n, "page-add", "\u52A0\u4E86\u4E00\u9875")),
+    ...gone.map((n) => one(n, "page-del", "\u5220\u4E86\u4E00\u9875")),
+    ...turned ? [one(null, "page-order", "\u8C03\u4E86\u9875\u7684\u987A\u5E8F")] : []
+  ];
 }
 function variantsDid({ page, from, to, old, new: made }, pages) {
-  const one = (what) => ({ page, layout: null, lang: "", block: PAGE2, cell: null, kind: "variant", what, keys: [], old: "", new: "" });
-  return [...Object.keys(made).map((n) => one(`\u52A0\u4E86\u65B9\u6848 ${n}`)), ...staysOn(pages, page) && from !== to ? [one(`\u6362\u6210\u7528\u65B9\u6848 ${to}`)] : [], ...Object.keys(old).map((n) => one(`\u5220\u4E86\u65B9\u6848 ${n}`))];
+  const one = (what) => ({
+    page,
+    layout: null,
+    lang: "",
+    block: PAGE2,
+    cell: null,
+    kind: "variant",
+    what,
+    keys: [],
+    old: "",
+    new: ""
+  });
+  return [
+    ...Object.keys(made).map((n) => one(`\u52A0\u4E86\u65B9\u6848 ${n}`)),
+    ...staysOn(pages, page) && from !== to ? [one(`\u6362\u6210\u7528\u65B9\u6848 ${to}`)] : [],
+    ...Object.keys(old).map((n) => one(`\u5220\u4E86\u65B9\u6848 ${n}`))
+  ];
 }
 function didIn(patch) {
   const out = [];
-  for (const did of [...patch.touches.flatMap((t) => didTo(t, patch.touches)), ...patch.pages ? pagesDid(patch.pages) : []]) {
+  for (const did of [
+    ...patch.touches.flatMap((t) => didTo(t, patch.touches)),
+    ...patch.pages ? pagesDid(patch.pages) : []
+  ]) {
     const styled = did.kind === "style" && out.find((d) => d.kind === "style" && d.page === did.page && d.layout === did.layout && d.block === did.block && d.lang === did.lang);
     if (styled)
       styled.keys.push(...did.keys);
@@ -36828,7 +40272,10 @@ function viewOf2(root, turn, undone = undoneNow(root)) {
 }
 function overview(root) {
   const undone = undoneNow(root);
-  return { waiting: live(root).map(({ beat: _, ...w }) => w), asks: turns2(root).map((t) => viewOf2(root, t, undone)) };
+  return {
+    waiting: live(root).map(({ beat: _, ...w }) => w),
+    asks: turns2(root).map((t) => viewOf2(root, t, undone))
+  };
 }
 function askedOf(root, id) {
   const turn = turns2(root).find((t) => t.ask.id === id), patch = turn?.done?.patch;
@@ -36836,7 +40283,14 @@ function askedOf(root, id) {
     throw new Conflict("\u6CA1\u6709\u8BB0\u4E0B\u8FD9\u4E00\u53E5\u6539\u4E86\u4EC0\u4E48\uFF0C\u64A4\u4E0D\u4E86\u3002\u8981\u6539\u56DE\u53BB\u5C31\u518D\u5199\u4E00\u53E5\u7ED9 AI");
   return askedIn(turn, patch);
 }
-var askedIn = ({ ask, done }, patch) => ({ id: ask.id, ts: done.ts, by: done.by, said: ask.thread.msgs.at(-1).text, page: ask.page, patch });
+var askedIn = ({ ask, done }, patch) => ({
+  id: ask.id,
+  ts: done.ts,
+  by: done.by,
+  said: ask.thread.msgs.at(-1).text,
+  page: ask.page,
+  patch
+});
 function unchecked(root) {
   const seen = new Set(idsIn2(root, "checked")), ids = idsIn2(root, "done").filter((id) => !seen.has(id));
   return { ids, changed: ids.some((id) => pagesIn2(root, id).length > 0) };
@@ -36851,7 +40305,14 @@ function noteLayout(root, ids, found, error) {
 function rev2(root) {
   const asks = idsIn2(root, "asks");
   const files = [REPLIES, join21("review", "done.json"), ...asks.length ? [HISTORY] : []];
-  const seen = [[...stamps(files.map((f) => join21(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
+  const seen = [
+    [...stamps(files.map((f) => join21(root, f)))],
+    asks,
+    idsIn2(root, "taken"),
+    idsIn2(root, "done"),
+    idsIn2(root, "checked"),
+    live(root).map((w) => w.id)
+  ];
   return seen.some((part) => part.length) ? sha1(JSON.stringify(seen)) : "";
 }
 
@@ -36885,13 +40346,18 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
       sources.set(value, sources.size);
     return sources.get(value);
   }
-  const swapped = [...new Set([from, to].flatMap((page) => [...page.style].filter((name) => name.startsWith("--"))))];
+  const swapped = [
+    ...new Set([from, to].flatMap((page) => [...page.style].filter((name) => name.startsWith("--"))))
+  ];
   const [leaving, arriving] = [from, to].map((page) => new Map(swapped.map((name) => [name, getComputedStyle(page).getPropertyValue(name)])));
   const coloursAt = (el) => from.contains(el) ? leaving : arriving;
   const seen = (el, text) => swapped.length ? text.replace(/var\((--\w+)\)/g, (written, name) => coloursAt(el).get(name) ?? written) : text;
   function look(el) {
     const said = (node) => [...node.attributes].map(({ name, value }) => name === "id" ? "" : `${name}=${name === "src" ? source(value) : seen(el, value).replace(/url\(#[^)]+\)/g, "url(#)")}`);
-    return [el.textContent, ...[...el.querySelectorAll("*")].map((node) => [node.tagName, ...said(node)].join(" "))].join(`
+    return [
+      el.textContent,
+      ...[...el.querySelectorAll("*")].map((node) => [node.tagName, ...said(node)].join(" "))
+    ].join(`
 `);
   }
   const css = (el) => seen(el, el.getAttribute("style") ?? "");
@@ -36902,7 +40368,13 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
       const { kind = "", id } = el.dataset, own = !el.matches("[data-master],[data-bg]");
       if (own && kind === "group" && !el.style.width)
         return sides(el, present);
-      return [{ el, key: own && id && kind !== "chart" ? `${CLASS[kind] ?? "shape"} ${id}` : null, look: `${kind} ${css(el)} ${source(el.getAttribute("src"))} ${look(el)}` }];
+      return [
+        {
+          el,
+          key: own && id && kind !== "chart" ? `${CLASS[kind] ?? "shape"} ${id}` : null,
+          look: `${kind} ${css(el)} ${source(el.getAttribute("src"))} ${look(el)}`
+        }
+      ];
     });
   }
   function copy(el) {
@@ -36910,7 +40382,14 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
     for (const [name, colour] of coloursAt(el))
       made.style.setProperty(name, colour);
     for (const node of [made, ...made.querySelectorAll("*")]) {
-      for (const name of ["data-id", "data-step", "data-for", "data-field", "data-master", "data-bg"])
+      for (const name of [
+        "data-id",
+        "data-step",
+        "data-for",
+        "data-field",
+        "data-master",
+        "data-bg"
+      ])
         node.removeAttribute(name);
       if (node.id)
         node.id += "z";
@@ -36931,7 +40410,10 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
   }
   const number = (value) => parseFloat(value ?? "") || 0;
   const corner = (el) => [number(el.style.left), number(el.style.top)];
-  const size = (el) => ({ w: number(el.style.width), h: number(el.style.height) });
+  const size = (el) => ({
+    w: number(el.style.width),
+    h: number(el.style.height)
+  });
   const ratio = (a, b) => a && b ? a / b : 1;
   const stretch = (a, b) => `scale(${ratio(b.w, a.w)},${ratio(b.h, a.h)})`;
   function mix(a, b, olds, news, fits, place) {
@@ -36955,11 +40437,19 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
   const path = (node) => node.tagName === "line" ? `M${node.getAttribute("x1")},${node.getAttribute("y1")} L${node.getAttribute("x2")},${node.getAttribute("y2")}` : node.getAttribute("d") ?? "";
   function kindOf(node) {
     const style = getComputedStyle(node), paint = (value) => value === "none" ? "none" : value.startsWith("url") ? "url" : "colour";
-    return [path(node).replace(/e-?\d/g, "").replace(/[^a-z]/gi, ""), paint(style.fill), paint(style.stroke), ...ENDS.map((name) => node.hasAttribute(name))].join(" ");
+    return [
+      path(node).replace(/e-?\d/g, "").replace(/[^a-z]/gi, ""),
+      paint(style.fill),
+      paint(style.stroke),
+      ...ENDS.map((name) => node.hasAttribute(name))
+    ].join(" ");
   }
   const paints = (el) => Object.fromEntries(PAINTS.map((name) => [name, getComputedStyle(el)[name]]));
   const headOf = (svg, line, end) => svg.querySelector(`marker[id="${/#([^)]+)/.exec(line.getAttribute(end) ?? "")?.[1]}"]`);
-  const inked = (el, ink) => Object.fromEntries(Object.entries(paints(el)).map(([name, value]) => [name, (name === "fill" || name === "stroke") && value !== "none" ? ink : value]));
+  const inked = (el, ink) => Object.fromEntries(Object.entries(paints(el)).map(([name, value]) => [
+    name,
+    (name === "fill" || name === "stroke") && value !== "none" ? ink : value
+  ]));
   function reshapeHead(was, now, inks) {
     const [old, shape] = [was, now].map((head) => head?.firstElementChild);
     if (!was || !now || !old || !shape)
@@ -37003,14 +40493,22 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
       }
       play(drawn, first, last);
       for (const end of ENDS)
-        reshapeHead(headOf(a, olds[k], end), headOf(b, node, end), [before.stroke, after.stroke]);
+        reshapeHead(headOf(a, olds[k], end), headOf(b, node, end), [
+          before.stroke,
+          after.stroke
+        ]);
     });
     return true;
   }
   function anchor(text) {
     const [l, t] = corner(text), { w, h } = size(text), { paddingLeft, paddingRight, paddingTop, paddingBottom, justifyContent } = text.style;
     const line = text.querySelector(".p"), align = line?.style.textAlign;
-    const [x1, x2, y1, y2] = [l + number(paddingLeft), l + w - number(paddingRight), t + number(paddingTop), t + h - number(paddingBottom)];
+    const [x1, x2, y1, y2] = [
+      l + number(paddingLeft),
+      l + w - number(paddingRight),
+      t + number(paddingTop),
+      t + h - number(paddingBottom)
+    ];
     return {
       x: align === "right" ? x2 : align === "center" ? (x1 + x2) / 2 : x1,
       y: justifyContent === "flex-end" ? y2 : justifyContent === "center" ? (y1 + y2) / 2 : y1,
@@ -37025,7 +40523,12 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
     const [m, n] = [a, b].map((el) => el.querySelector(":scope>div>img")), p = size(a), q = size(b);
     if (!m || !n || m.getAttribute("src") !== n.getAttribute("src") || css(m.parentElement) !== css(n.parentElement) || m.style.transform !== n.style.transform)
       return false;
-    const share = ({ style }, { w, h }) => [number(style.left) / w, number(style.top) / h, number(style.width) / w, number(style.height) / h];
+    const share = ({ style }, { w, h }) => [
+      number(style.left) / w,
+      number(style.top) / h,
+      number(style.width) / w,
+      number(style.height) / h
+    ];
     const old = share(m, p);
     return share(n, q).every((value, k) => Math.abs(value - old[k]) < 0.01);
   }
@@ -37035,13 +40538,24 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
     const last = angle(b.style.transform), first = angle(a.style.transform) + 360 * Math.round((last - angle(a.style.transform)) / 360);
     const turned = (el, degrees) => `rotate(${degrees}deg) ${el.style.transform.replace(/rotate\([^)]*\)/, "")}`;
     const spin = a.style.transform || b.style.transform;
-    play(b, { translate: `${ax - bx}px ${ay - by}px`, ...spin && { transform: turned(a, first), transformOrigin: `${p.w / 2}px ${p.h / 2}px` } }, { translate: "0px 0px", ...spin && { transform: turned(b, last), transformOrigin: `${q.w / 2}px ${q.h / 2}px` } });
+    play(b, {
+      translate: `${ax - bx}px ${ay - by}px`,
+      ...spin && { transform: turned(a, first), transformOrigin: `${p.w / 2}px ${p.h / 2}px` }
+    }, {
+      translate: "0px 0px",
+      ...spin && { transform: turned(b, last), transformOrigin: `${q.w / 2}px ${q.h / 2}px` }
+    });
   }
   function tween(a, b) {
     move(a, b);
     const part = (el, selector) => el.querySelector(`:scope>${selector}`);
     const differ = (x, y) => (x || y) && !(x && y && css(x) === css(y) && look(x) === look(y));
-    const [sa, sb, ta, tb] = [part(a, "svg.g"), part(b, "svg.g"), part(a, ".tb"), part(b, ".tb")];
+    const [sa, sb, ta, tb] = [
+      part(a, "svg.g"),
+      part(b, "svg.g"),
+      part(a, ".tb"),
+      part(b, ".tb")
+    ];
     const listed = (el) => el ? [el] : [], p = size(a), q = size(b), stretched = [stretch(p, q), stretch(q, p)];
     const picture = (sa || ta || sb || tb) === null;
     if (picture) {
@@ -37159,7 +40673,11 @@ function forgeShell() {
   const host = globalThis;
   const D = host.DECK;
   const stage = document.getElementById("stage");
-  D.at = (node) => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: (D.stillOf?.(node) ?? node).textContent ?? "" });
+  D.at = (node) => ({
+    e: node.getAttribute("data-id"),
+    tag: node.tagName.toLowerCase(),
+    text: (D.stillOf?.(node) ?? node).textContent ?? ""
+  });
   function number() {
     stage.querySelectorAll('.slide[data-layer] [data-field="page"]').forEach((n) => n.textContent = "\u2039#\u203A");
     const inVersion = D.inVersion;
@@ -37347,7 +40865,9 @@ function forgeMotion(morph, morphMs, morphClass) {
     if (!drop || !lit)
       return [];
     const m = posed(g), by = m.transformPoint({ x: Number(drop[1]) * k, y: Number(drop[2]) * k }), far = 3 * Number(drop[3]) * k * grown(m);
-    return [new DOMRect(lit.left + by.x - far, lit.top + by.y - far, lit.width + 2 * far, lit.height + 2 * far)];
+    return [
+      new DOMRect(lit.left + by.x - far, lit.top + by.y - far, lit.width + 2 * far, lit.height + 2 * far)
+    ];
   }
   function within(el, k) {
     const back = posed(el).inverse(), len = (v) => `${Math.round(v * 100) / 100}px`;
@@ -37374,11 +40894,22 @@ function forgeMotion(morph, morphMs, morphClass) {
     const own = el.getBoundingClientRect(), cut = [...el.querySelectorAll(".b, .p, table.t, svg.g > :not(defs)")], thrown = [...el.querySelectorAll("svg.g")].flatMap((g) => cast(g, k));
     const ink = hull([...drawn([el, ...cut]), ...thrown]) ?? own;
     if (kind === "zoom")
-      play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
+      play(el, [
+        { scale: 0, opacity: 0 },
+        { scale: 1, opacity: 1 }
+      ]);
     if (kind === "fly") {
-      const offset = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
+      const offset = {
+        bottom: [0, s.bottom - ink.top],
+        top: [0, s.top - ink.bottom],
+        left: [s.left - ink.right, 0],
+        right: [s.right - ink.left, 0]
+      };
       const [x, y] = offset[from] ?? offset.bottom;
-      play(el, [{ translate: within(el.parentElement, k)(x, y).join(" ") }, { translate: "0px 0px" }]);
+      play(el, [
+        { translate: within(el.parentElement, k)(x, y).join(" ") },
+        { translate: "0px 0px" }
+      ]);
     }
     if (kind === "wipe") {
       const midX = own.left + own.width / 2, midY = own.top + own.height / 2;
@@ -37577,12 +41108,20 @@ function front(name) {
 async function pack2() {
   if (BUNDLED)
     return { js: front("forge-edit.js"), css: front("forge-edit.css") };
-  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join23(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const { outputs } = await Bun.build({
+    entrypoints: ["main.js", "main.css"].map((name) => join23(import.meta.dir, "front", name)),
+    target: "browser",
+    format: "esm",
+    minify: { whitespace: true }
+  });
   const output = (ext) => outputs.find((o) => o.path.endsWith(ext)).text().then((text) => text.trimEnd());
-  return { js: `(function () {
+  return {
+    js: `(function () {
 'use strict';
 ${await output(".js")}
-})();`, css: await output(".css") };
+})();`,
+    css: await output(".css")
+  };
 }
 var packed;
 var ownFront = () => packed ??= pack2();
@@ -37619,9 +41158,21 @@ function listing3(deck) {
     if (!flats[0].pages.length)
       throw new DeckError(`\u7248\u672C ${vid} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B`);
     const panels = flats.map((f) => f.doc.panels);
-    const body = JSON.stringify([flats[0].pages.map((p) => p.name), panels.map((list) => list.map(({ memo: _, ...p }) => p)), flats.map((f) => [f.doc.master, f.doc.layouts])]);
+    const body = JSON.stringify([
+      flats[0].pages.map((p) => p.name),
+      panels.map((list) => list.map(({ memo: _, ...p }) => p)),
+      flats.map((f) => [f.doc.master, f.doc.layouts])
+    ]);
     const whole = JSON.stringify([body, panels.map((list) => list.map((p) => p.memo ?? null))]);
-    out.push({ id: vid, name: v.name, audience: v.audience, notes: v.notes, count: flats[0].pages.length, body: first(seenBody, body, vid), same: first(seenAll, whole, vid) });
+    out.push({
+      id: vid,
+      name: v.name,
+      audience: v.audience,
+      notes: v.notes,
+      count: flats[0].pages.length,
+      body: first(seenBody, body, vid),
+      same: first(seenAll, whole, vid)
+    });
   }
   return out;
 }
@@ -37645,28 +41196,61 @@ function layerSections(deck, lang, editing = false) {
   const layouts = Object.entries(doc.layouts ?? {});
   const parts = [
     [{ kind: "master" }, { blocks: doc.master.blocks, master: false }],
-    ...layouts.map(([name, { blocks }]) => [{ kind: "layout", name }, { layout: name, blocks }])
+    ...layouts.map(([name, { blocks }]) => [
+      { kind: "layout", name },
+      { layout: name, blocks }
+    ])
   ];
   const bare = Object.fromEntries(layouts.map(([name, layout]) => [name, { ...layout, blocks: [] }]));
-  const web = renderDeckHtml(validateDocument({ ...doc, layouts: bare, panels: parts.map(([, panel]) => panel) }), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
+  const web = renderDeckHtml(validateDocument({
+    ...doc,
+    layouts: bare,
+    panels: parts.map(([, panel]) => panel)
+  }), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
   return web.sections.map((html, k) => withLayer(html, parts[k][0]));
 }
 var plainNotes = (notes) => Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 function drawer(deck, spare = {}) {
   const sides = deck.langs.map((lang) => {
     const { doc, pages } = flatten(deck, lang, null, true);
-    return { lang, pages, doc: validateDocument(doc), given: { baseDir: deck.root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true, spare } };
+    return {
+      lang,
+      pages,
+      doc: validateDocument(doc),
+      given: {
+        baseDir: deck.root,
+        pages: pages.map((p) => p.name),
+        lang,
+        assetUrl: assetUrl(deck.root),
+        marks: true,
+        spare
+      }
+    };
   });
   return (file) => {
     if (file === DECK_FILE) {
-      const webs = sides.map(({ lang, pages, doc, given }) => ({ lang, pages, web: renderDeckHtml(doc, given) }));
-      const secs = webs.flatMap(({ lang, pages, web }) => [...web.sections.map((html, k) => withFile(html, pages[k])), ...layerSections(deck, lang, true)]);
-      return { secs: secs.map((html) => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look: coloursIn(webs[0].web.css) };
+      const webs = sides.map(({ lang, pages, doc, given }) => ({
+        lang,
+        pages,
+        web: renderDeckHtml(doc, given)
+      }));
+      const secs = webs.flatMap(({ lang, pages, web }) => [
+        ...web.sections.map((html, k) => withFile(html, pages[k])),
+        ...layerSections(deck, lang, true)
+      ]);
+      return {
+        secs: secs.map((html) => inlineAssets(deck.root, html)),
+        notes: plainNotes(notesOf(deck, deck.pages, null)),
+        look: coloursIn(webs[0].web.css)
+      };
     }
     const k = deck.pages.findIndex((p) => `pages/${p.file}` === file), page = deck.pages[k];
     if (!page)
       throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86`);
-    return { secs: sides.map(({ doc, given }) => inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))), notes: plainNotes(notesOf(deck, [page], null)) };
+    return {
+      secs: sides.map(({ doc, given }) => inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))),
+      notes: plainNotes(notesOf(deck, [page], null))
+    };
   };
 }
 var pageHtml = (deck, file, spare = {}) => drawer(deck, spare)(file);
@@ -37719,7 +41303,13 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     const parsed = validateDocument(flat.doc);
     size = [parsed.width * SCALE, parsed.height * SCALE];
-    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root), marks: !final });
+    const web = renderDeckHtml(parsed, {
+      baseDir: root,
+      pages: pages.map((p) => p.name),
+      lang,
+      assetUrl: assetUrl(root),
+      marks: !final
+    });
     css = web.css;
     byLang.set(lang, web.sections.map((html, k) => final ? showing ? withEffects(html, pages[k]) : html : withFile(html, pages[k])));
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
@@ -37759,8 +41349,11 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
 ` : ""],
     ["{{TITLE}}", escape2(cfg.title.get(deck.langs[0]))],
     ["{{STYLE}}", front("deck.css")],
-    ["{{REVIEW_STYLE}}", own ? [...DEV_STYLE.map(front), own.css].join(`
-`) + audienceCss(cfg.versions) : ""],
+    [
+      "{{REVIEW_STYLE}}",
+      own ? [...DEV_STYLE.map(front), own.css].join(`
+`) + audienceCss(cfg.versions) : ""
+    ],
     ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
     ["{{THEME}}", `${css}
 ${shellCss(size)}`],
@@ -37769,8 +41362,17 @@ ${shellCss(size)}`],
 ${front("deck.js")}`],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join(`
 `) : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, Object.keys(web).length ? WEB : "", effects ? EFFECTS_SCRIPT : ""].filter(Boolean).join(`
-`)],
+    [
+      "{{NOTES_SCRIPT}}",
+      [
+        withNotes ? front("notes.js") : "",
+        LINEBREAK,
+        SHELL_SCRIPT,
+        Object.keys(web).length ? WEB : "",
+        effects ? EFFECTS_SCRIPT : ""
+      ].filter(Boolean).join(`
+`)
+    ],
     ["{{PAGES}}", pagesHtml]
   ];
   let out = front("shell.html");
@@ -37782,8 +41384,33 @@ ${front("deck.js")}`],
   const names = new Set(pages.map((p) => p.name));
   const leftOut = deck.pages.filter((p) => !p.hidden && !names.has(p.name)).map((p) => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
-  const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame, held }];
+  const frame = sha1(JSON.stringify([
+    {
+      ...shared,
+      versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes }))
+    },
+    cfg.favicon,
+    own,
+    effects
+  ]));
+  return [
+    out,
+    {
+      view,
+      pages,
+      notes,
+      withNotes,
+      byLang,
+      versions,
+      warnings,
+      fonts,
+      leftOut,
+      size,
+      web,
+      frame,
+      held
+    }
+  ];
 }
 function audiencesIn2(deck) {
   const out = new Set;
@@ -37919,7 +41546,10 @@ var FALLBACKS = ["serif", "sans-serif"];
 function gather(lang) {
   const bare = (name) => name.trim().replace(/^["']|["']$/g, "");
   const own = new Set(Array.from(document.fonts, (face) => bare(face.family))), asked = new Map;
-  const scripts = [/[A-Za-z0-9]/g, /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\u{20000}-\u{3ffff}]/gu];
+  const scripts = [
+    /[A-Za-z0-9]/g,
+    /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\u{20000}-\u{3ffff}]/gu
+  ];
   document.querySelectorAll(`#stage .slide[lang="${lang}"]`).forEach((slide) => {
     const words = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
     while (words.nextNode()) {
@@ -37934,7 +41564,10 @@ function gather(lang) {
       });
     }
   });
-  return Array.from(asked, ([family, letters]) => ({ family, text: Array.from(letters).slice(0, 20).join("") }));
+  return Array.from(asked, ([family, letters]) => ({
+    family,
+    text: Array.from(letters).slice(0, 20).join("")
+  }));
 }
 function lay(samples) {
   document.documentElement.innerHTML = "<body></body>";
@@ -37966,9 +41599,13 @@ async function fontLines(chrome, session, asked, written) {
   return asks.flatMap(({ lang, family }, k) => {
     const at = 4 * k, own = [...fonts[at], ...fonts[at + 2]];
     if (own.some((font) => font.familyName === LAST_RESORT))
-      return [`${lang} \u7684\u5B57\u4F53\u300C${family}\u300D\u8FD9\u53F0\u7535\u8111\u4E0A\u767B\u8BB0\u4E86\uFF0C\u53EF\u662F\u6D4F\u89C8\u5668\u8BFB\u4E0D\u5230\u5B83\u7684\u6587\u4EF6\uFF0C\u5B57\u4F1A\u53D8\u6210\u65B9\u5757\u3002\u91CD\u65B0\u88C5\u4E00\u6B21\u8FD9\u6B3E\u5B57\u4F53\uFF0C\u6216\u8005\u5728\u7A3F\u5B50\u91CC\u6362\u4E00\u6B3E`];
+      return [
+        `${lang} \u7684\u5B57\u4F53\u300C${family}\u300D\u8FD9\u53F0\u7535\u8111\u4E0A\u767B\u8BB0\u4E86\uFF0C\u53EF\u662F\u6D4F\u89C8\u5668\u8BFB\u4E0D\u5230\u5B83\u7684\u6587\u4EF6\uFF0C\u5B57\u4F1A\u53D8\u6210\u65B9\u5757\u3002\u91CD\u65B0\u88C5\u4E00\u6B21\u8FD9\u6B3E\u5B57\u4F53\uFF0C\u6216\u8005\u5728\u7A3F\u5B50\u91CC\u6362\u4E00\u6B3E`
+      ];
     const used = names[at] !== names[at + 1] || names[at + 2] !== names[at + 3] || own.some((font) => font.familyName.toLowerCase() === family.toLowerCase());
-    return used || !written(family) ? [] : [`${lang} \u7684\u5B57\u4F53\u300C${family}\u300D\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u88C5\uFF0C\u7F51\u9875\u6362\u6210\u4E86\u522B\u7684\u5B57\u4F53\uFF0C\u5B57\u7684\u5BBD\u7A84\u4F1A\u4E0D\u4E00\u6837\u3002\u88C5\u4E0A\u5B83\u518D\u67E5\uFF0C\u6216\u8005\u5728\u7A3F\u5B50\u91CC\u6362\u4E00\u6B3E`];
+    return used || !written(family) ? [] : [
+      `${lang} \u7684\u5B57\u4F53\u300C${family}\u300D\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u88C5\uFF0C\u7F51\u9875\u6362\u6210\u4E86\u522B\u7684\u5B57\u4F53\uFF0C\u5B57\u7684\u5BBD\u7A84\u4F1A\u4E0D\u4E00\u6837\u3002\u88C5\u4E0A\u5B83\u518D\u67E5\uFF0C\u6216\u8005\u5728\u7A3F\u5B50\u91CC\u6362\u4E00\u6B3E`
+    ];
   });
 }
 
@@ -37989,7 +41626,12 @@ function measure(lang, scale) {
       if (!block || !box.textContent.trim())
         return;
       const style = getComputedStyle(box), r = box.getBoundingClientRect();
-      const inner = { top: r.top + parseFloat(style.paddingTop), bottom: r.bottom - parseFloat(style.paddingBottom), left: r.left + parseFloat(style.paddingLeft), right: r.right - parseFloat(style.paddingRight) };
+      const inner = {
+        top: r.top + parseFloat(style.paddingTop),
+        bottom: r.bottom - parseFloat(style.paddingBottom),
+        left: r.left + parseFloat(style.paddingLeft),
+        right: r.right - parseFloat(style.paddingRight)
+      };
       let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity;
       box.querySelectorAll(".p").forEach((p) => {
         const pr = p.getBoundingClientRect();
@@ -38016,7 +41658,14 @@ function measure(lang, scale) {
       const taller = (Math.max(0, bottom - inner.bottom) + Math.max(0, inner.top - top)) / scale;
       const wider = left === Infinity ? 0 : (Math.max(0, right - inner.right) + Math.max(0, inner.left - left)) / scale;
       if (taller > SLACK || wider > SLACK)
-        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider, table: false });
+        out.push({
+          n: k + 1,
+          page: slide.getAttribute("data-page") ?? String(k + 1),
+          id: block.getAttribute("data-id"),
+          taller,
+          wider,
+          table: false
+        });
     });
     slide.querySelectorAll("table.t").forEach((table) => {
       const block = table.closest("[data-id]");
@@ -38024,7 +41673,14 @@ function measure(lang, scale) {
         return;
       const taller = (table.offsetHeight - block.offsetHeight) / scale;
       if (taller > SLACK)
-        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider: 0, table: true });
+        out.push({
+          n: k + 1,
+          page: slide.getAttribute("data-page") ?? String(k + 1),
+          id: block.getAttribute("data-id"),
+          taller,
+          wider: 0,
+          table: true
+        });
     });
     slide.classList.remove("on");
   });
@@ -38035,19 +41691,33 @@ function overflowText(o) {
   const pt = (v) => `${Math.round(v * 2) / 2} pt`;
   if (o.table)
     return `\u5757 ${o.id} \u7684\u8868\u683C\u88AB\u5B57\u6491\u9AD8\uFF0C\u6BD4\u6846\u9AD8 ${pt(o.taller)}`;
-  const parts = [o.taller > 1 ? `\u6BD4\u6846\u9AD8 ${pt(o.taller)}` : "", o.wider > 1 ? `\u6BD4\u6846\u5BBD ${pt(o.wider)}` : ""].filter(Boolean);
+  const parts = [
+    o.taller > 1 ? `\u6BD4\u6846\u9AD8 ${pt(o.taller)}` : "",
+    o.wider > 1 ? `\u6BD4\u6846\u5BBD ${pt(o.wider)}` : ""
+  ].filter(Boolean);
   return `\u5757 ${o.id} \u7684\u5B57\u8D85\u51FA\u81EA\u5DF1\u7684\u6846\uFF1A${parts.join("\uFF0C")}`;
 }
 
 // src/forge/check.ts
-var LOST3 = { missing: "\u627E\u4E0D\u5230", outside: "\u4E0D\u662F\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84", unreadable: "\u8BFB\u4E0D\u51FA\u6765", strange: "\u4E0D\u662F EMF\u3001WMF \u56FE\u7247" };
+var LOST3 = {
+  missing: "\u627E\u4E0D\u5230",
+  outside: "\u4E0D\u662F\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84",
+  unreadable: "\u8BFB\u4E0D\u51FA\u6765",
+  strange: "\u4E0D\u662F EMF\u3001WMF \u56FE\u7247"
+};
 function strayLinks(root) {
   const { stray } = assetsIn(root);
-  return stray.length ? [`${stray.join("\u3001")} \u662F\u94FE\u63A5\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\uFF0C\u6216\u8005\u6307\u7684\u6587\u4EF6\u5DF2\u7ECF\u4E0D\u5728\u3002\u628A\u7A3F\u5B50\u62F7\u7ED9\u522B\u4EBA\u65F6\u5E26\u4E0D\u4E0A\u5B83\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB assets/\uFF0C\u4E0D\u8981\u4E86\u5C31\u5220\u6389`] : [];
+  return stray.length ? [
+    `${stray.join("\u3001")} \u662F\u94FE\u63A5\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\uFF0C\u6216\u8005\u6307\u7684\u6587\u4EF6\u5DF2\u7ECF\u4E0D\u5728\u3002\u628A\u7A3F\u5B50\u62F7\u7ED9\u522B\u4EBA\u65F6\u5E26\u4E0D\u4E0A\u5B83\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB assets/\uFF0C\u4E0D\u8981\u4E86\u5C31\u5220\u6389`
+  ] : [];
 }
 function originalLost(root, block, picture) {
-  const original = isRaw3(block.vector) && statSync12(picture, { throwIfNoEntry: false })?.isFile() ? originalOf(block, readFileSync31(picture), { env: { baseDir: root, assetDirs: [], deckRoot: root } }) : null;
-  return original && "lost" in original ? [`\u7684\u539F\u56FE${original.file ? ` ${original.file} ${LOST3[original.lost]}` : "\u6CA1\u5199\u6587\u4EF6\u540D"}\uFF0C\u8F6C PPTX \u65F6\u653E\u7684\u662F PNG`] : [];
+  const original = isRaw3(block.vector) && statSync12(picture, { throwIfNoEntry: false })?.isFile() ? originalOf(block, readFileSync31(picture), {
+    env: { baseDir: root, assetDirs: [], deckRoot: root }
+  }) : null;
+  return original && "lost" in original ? [
+    `\u7684\u539F\u56FE${original.file ? ` ${original.file} ${LOST3[original.lost]}` : "\u6CA1\u5199\u6587\u4EF6\u540D"}\uFF0C\u8F6C PPTX \u65F6\u653E\u7684\u662F PNG`
+  ] : [];
 }
 function leftIn(root, block, blank) {
   const { group, table, chart } = block, picture = typeof block.image === "string" ? resolve7(root, block.image) : "";
@@ -38088,7 +41758,12 @@ async function check(root, lang, say = (line) => console.log(line)) {
   const changed = drift(deck), kept = keptLine(deck), asked = new Map;
   if (kept)
     say(kept);
-  const lines = [...changed ? [changed] : [], ...motionProblems(deck), ...chartProblems(deck, lang ? [lang] : deck.langs), ...strayLinks(root)];
+  const lines = [
+    ...changed ? [changed] : [],
+    ...motionProblems(deck),
+    ...chartProblems(deck, lang ? [lang] : deck.langs),
+    ...strayLinks(root)
+  ];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
@@ -38278,7 +41953,10 @@ async function answerExport() {
     const error = failure(e);
     if (error === null)
       console.error(e);
-    return { state: "failed", error: error ?? `\u7A0B\u5E8F\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}` };
+    return {
+      state: "failed",
+      error: error ?? `\u7A0B\u5E8F\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}`
+    };
   });
   parentPort2.postMessage(ended);
 }
@@ -38286,7 +41964,10 @@ function aside(task) {
   const worker = new Worker3(ENTRY, { workerData: task });
   return new Promise((resolve) => {
     worker.on("message", resolve);
-    worker.on("error", (e) => resolve({ state: "failed", error: `\u7A0B\u5E8F\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}` }));
+    worker.on("error", (e) => resolve({
+      state: "failed",
+      error: `\u7A0B\u5E8F\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}`
+    }));
     worker.on("exit", () => resolve({ state: "failed", error: "\u8F6C\u5230\u4E00\u534A\u505C\u4E86\uFF0C\u518D\u8F6C\u4E00\u6B21" }));
   }).finally(() => void worker.terminate());
 }
@@ -38316,14 +41997,29 @@ class Exporter {
     const { file } = end.made, name = basename14(file);
     if (!existsSync25(file))
       throw new DeckError(`${name} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u4E86\uFF0C\u518D\u5BFC\u51FA\u4E00\u6B21`);
-    if (await Bun.spawn(["open", "-R", file], { env: process.env, stdout: "ignore", stderr: "ignore" }).exited !== 0)
+    if (await Bun.spawn(["open", "-R", file], {
+      env: process.env,
+      stdout: "ignore",
+      stderr: "ignore"
+    }).exited !== 0)
       throw new DeckError(`\u8BBF\u8FBE\u6CA1\u6253\u5F00\u3002\u6587\u4EF6\u5728 ${file}`);
     return { name };
   }
 }
 
 // src/forge/newdeck.ts
-import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync28, mkdirSync as mkdirSync15, readdirSync as readdirSync17, readFileSync as readFileSync35, rmdirSync, rmSync as rmSync12, statSync as statSync14, writeFileSync as writeFileSync24 } from "fs";
+import {
+  copyFileSync as copyFileSync2,
+  cpSync as cpSync3,
+  existsSync as existsSync28,
+  mkdirSync as mkdirSync15,
+  readdirSync as readdirSync17,
+  readFileSync as readFileSync35,
+  rmdirSync,
+  rmSync as rmSync12,
+  statSync as statSync14,
+  writeFileSync as writeFileSync24
+} from "fs";
 import { basename as basename16, dirname as dirname9, join as join31, resolve as resolve9 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
@@ -38331,7 +42027,14 @@ import { parseArgs as parseArgs2 } from "util";
 import { existsSync as existsSync26, readFileSync as readFileSync32, writeFileSync as writeFileSync21 } from "fs";
 import { join as join28 } from "path";
 var FORGE_IGNORES = ["/*.html"];
-var PACKING = ["-c", "pack.threads=1", "-c", "pack.windowMemory=160m", "-c", "pack.deltaCacheSize=64m"];
+var PACKING = [
+  "-c",
+  "pack.threads=1",
+  "-c",
+  "pack.windowMemory=160m",
+  "-c",
+  "pack.deltaCacheSize=64m"
+];
 var WORTH_PACKING_KIB = 10 * 1024;
 var WORTH_SAYING_KIB = 1024;
 var newIgnoreFile = (ignores) => [".DS_Store", ...ignores, ""].join(`
@@ -38354,7 +42057,16 @@ function ignorePages(deck, ignores) {
 }
 function untrackPages(deck, ignores, cfg) {
   const spared = ignores.filter((line) => line.startsWith("!")).flatMap((line) => ["-x", line]);
-  const listed = gitBytes(deck, ["ls-files", "-z", "-c", "-i", "--exclude-standard", ...spared, "--", ":(glob)*.html"]).toString();
+  const listed = gitBytes(deck, [
+    "ls-files",
+    "-z",
+    "-c",
+    "-i",
+    "--exclude-standard",
+    ...spared,
+    "--",
+    ":(glob)*.html"
+  ]).toString();
   const pages = [...new Set(listed.split("\x00").filter((file) => isBuiltPage(deck, cfg, file)))];
   if (!pages.length)
     return;
@@ -38389,7 +42101,17 @@ function leavePagesOut(deck, ignores, cfg) {
 }
 
 // src/deck/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync27, mkdirSync as mkdirSync13, readdirSync as readdirSync16, readFileSync as readFileSync33, realpathSync as realpathSync6, rmSync as rmSync11, statSync as statSync13, writeFileSync as writeFileSync22 } from "fs";
+import {
+  cpSync as cpSync2,
+  existsSync as existsSync27,
+  mkdirSync as mkdirSync13,
+  readdirSync as readdirSync16,
+  readFileSync as readFileSync33,
+  realpathSync as realpathSync6,
+  rmSync as rmSync11,
+  statSync as statSync13,
+  writeFileSync as writeFileSync22
+} from "fs";
 import { homedir as homedir5 } from "os";
 import { basename as basename15, dirname as dirname7, join as join29, resolve as resolve8 } from "path";
 var SKIP = new Set([".DS_Store"]);
@@ -38423,7 +42145,10 @@ function askWhoCommits(deck) {
   }
 }
 function copySkeleton(skill, deck) {
-  cpSync2(join29(skill, "skeleton"), join29(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename15(src)) });
+  cpSync2(join29(skill, "skeleton"), join29(deck, "skeleton"), {
+    recursive: true,
+    filter: (src) => !SKIP.has(basename15(src))
+  });
   writeFileSync22(join29(deck, "skeleton", "VERSION"), versionOf(skill) + `
 `);
 }
@@ -38439,7 +42164,13 @@ import { mkdirSync as mkdirSync14, readFileSync as readFileSync34, writeFileSync
 import { dirname as dirname8, join as join30 } from "path";
 
 // src/pptx/slide-chart.ts
-var KINDS7 = { barChart: "bar", lineChart: "line", areaChart: "area", pieChart: "pie", doughnutChart: "doughnut" };
+var KINDS7 = {
+  barChart: "bar",
+  lineChart: "line",
+  areaChart: "area",
+  pieChart: "pie",
+  doughnutChart: "doughnut"
+};
 var FOREIGN = {
   scatterChart: "\u6563\u70B9\u56FE",
   bubbleChart: "\u6C14\u6CE1\u56FE",
@@ -38455,10 +42186,30 @@ var FOREIGN = {
 };
 var ROUND3 = new Set(["pie", "doughnut"]);
 var LEGEND3 = { l: "left", t: "top", b: "bottom" };
-var STACKED = { stacked: true, percentStacked: "percent" };
-var PILED = { line: "\u5806\u53E0\u7684\u6298\u7EBF\u56FE", area: "\u5806\u53E0\u7684\u9762\u79EF\u56FE" };
-var AUTO_SYMBOLS = ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
-var LABELS2 = { outEnd: "outside", inEnd: "inside", ctr: "center" };
+var STACKED = {
+  stacked: true,
+  percentStacked: "percent"
+};
+var PILED = {
+  line: "\u5806\u53E0\u7684\u6298\u7EBF\u56FE",
+  area: "\u5806\u53E0\u7684\u9762\u79EF\u56FE"
+};
+var AUTO_SYMBOLS = [
+  "diamond",
+  "square",
+  "triangle",
+  "x",
+  "star",
+  "circle",
+  "plus",
+  "dot",
+  "dash"
+];
+var LABELS2 = {
+  outEnd: "outside",
+  inEnd: "inside",
+  ctr: "center"
+};
 var CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
 var DEFAULT_GAP3 = 150;
 var DEFAULT_SZ = 1000;
@@ -38488,7 +42239,12 @@ function readChart2(frame, scope, reader) {
   const { data, names } = dataOf(series, flag3(space, "c:date1904"), (what) => warnOnce(reader, `${where}${what}`));
   const specs = series.map((one, k) => seriesOf(one, k, names[k], plot, kind, look, (what) => warnOnce(reader, `${where}${what}`)));
   const stacked = kind === "bar" ? STACKED[value2(plot, "c:grouping", "")] : undefined;
-  const spec = { type: kind, ...kind === "bar" && value2(plot, "c:barDir", "col") === "bar" ? { horizontal: true } : {}, ...stacked ? { stacked } : {}, data };
+  const spec = {
+    type: kind,
+    ...kind === "bar" && value2(plot, "c:barDir", "col") === "bar" ? { horizontal: true } : {},
+    ...stacked ? { stacked } : {},
+    data
+  };
   if (specs.some((one) => Object.keys(one).length > 1))
     spec.series = specs.map((one) => Object.keys(one).length > 1 ? one : one.value);
   const gap = Number(value2(plot, "c:gapWidth", String(DEFAULT_GAP3)));
@@ -38497,7 +42253,10 @@ function readChart2(frame, scope, reader) {
   const legend = legendOf(find(chart, "c:legend"), ROUND3.has(kind) || series.length > 1, look);
   if (legend)
     spec.legend = legend;
-  const axes = Object.entries({ x: axisOf(find(area, "c:catAx") ?? find(area, "c:dateAx"), look), y: axisOf(find(area, "c:valAx"), look) }).filter(([, axis]) => Object.keys(axis).length);
+  const axes = Object.entries({
+    x: axisOf(find(area, "c:catAx") ?? find(area, "c:dateAx"), look),
+    y: axisOf(find(area, "c:valAx"), look)
+  }).filter(([, axis]) => Object.keys(axis).length);
   if (!ROUND3.has(kind) && axes.length)
     spec.axes = Object.fromEntries(axes);
   lose(reader, `${where}\u8FD9\u5F20\u56FE\u8868\u91CC`, unread([space], CHART));
@@ -38507,7 +42266,15 @@ function readChart2(frame, scope, reader) {
   return [
     ...ground(space, at.box, reader, where),
     { chart: spec, bbox: [x, y + room, w, h - room], st: styleOf(undefined, look) },
-    ...title ? [{ tbox: title.content, bbox: [x, y, w, room], alignment: "center", v_alignment: "center", ...title.props }] : []
+    ...title ? [
+      {
+        tbox: title.content,
+        bbox: [x, y, w, room],
+        alignment: "center",
+        v_alignment: "center",
+        ...title.props
+      }
+    ] : []
   ];
 }
 function plotOf(area) {
@@ -38531,11 +42298,19 @@ function cached(holder) {
   const cache = holder && [...walk(holder)].find((node) => CACHES.has(node.localName ?? ""));
   const level = cache && (find(cache, "c:lvl") ?? cache);
   const values = new Map((level ? findAll(level, "c:pt") : []).map((point) => [number3(point, "idx"), find(point, "c:v")?.textContent ?? ""]));
-  return { count: Number(value2(cache, "c:ptCount", String(Math.max(0, ...[...values.keys()].map((index) => index + 1))))), format: cache && find(cache, "c:formatCode")?.textContent || "General", values };
+  return {
+    count: Number(value2(cache, "c:ptCount", String(Math.max(0, ...[...values.keys()].map((index) => index + 1))))),
+    format: cache && find(cache, "c:formatCode")?.textContent || "General",
+    values
+  };
 }
 function dataOf(series, since1904, warn) {
   const columns = series.map((one) => cached(find(one, "c:val")));
-  const categories = series.map((one) => find(one, "c:cat")).map(cached).find(({ count }) => count) ?? { count: 0, format: "General", values: new Map };
+  const categories = series.map((one) => find(one, "c:cat")).map(cached).find(({ count }) => count) ?? {
+    count: 0,
+    format: "General",
+    values: new Map
+  };
   if (series.some((one) => {
     const cat = find(one, "c:cat");
     return !!cat && [...walk(cat)].filter((node) => node.localName === "lvl").length > 1;
@@ -38550,11 +42325,20 @@ function dataOf(series, since1904, warn) {
       warn(`\u6709\u4E24\u7EC4\u6570\u636E\u90FD\u53EB\u300C${given}\u300D\uFF0C\u540E\u4E00\u7EC4\u6539\u53EB\u300C${name}\u300D`);
     names.push(name);
   });
-  const rows = Array.from({ length: Math.max(categories.count, ...columns.map(({ count }) => count)) }, (_, index) => [categoryText(categories, index, since1904), ...columns.map(({ values }) => numeric(values.get(index)))]);
+  const rows = Array.from({ length: Math.max(categories.count, ...columns.map(({ count }) => count)) }, (_, index) => [
+    categoryText(categories, index, since1904),
+    ...columns.map(({ values }) => numeric(values.get(index)))
+  ]);
   if (!rows.length)
     throw new Unreadable("\u6CA1\u6709\u6570\u636E\u7684\u56FE\u8868");
   const formats = columns.map(({ format }) => format === "General" ? "" : format);
-  return { data: { table: [["", ...names], ...rows], ...formats.some(Boolean) ? { col_formats: ["", ...formats] } : {} }, names };
+  return {
+    data: {
+      table: [["", ...names], ...rows],
+      ...formats.some(Boolean) ? { col_formats: ["", ...formats] } : {}
+    },
+    names
+  };
 }
 function numeric(text) {
   const read = text?.trim() ? Number(text) : NaN;
@@ -38570,7 +42354,11 @@ function categoryText({ count, format, values }, index, since1904) {
     return text;
   const date = new Date(Date.UTC(1899, 11, 30) + (serial + (since1904 ? EPOCH_1904 : 0)) * DAY_MS);
   const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
-  return [.../y/i.test(code) ? [year] : [], .../m/i.test(code) ? [month] : [], .../d/i.test(code) ? [day] : []].map((part) => String(part).padStart(2, "0")).join("-");
+  return [
+    .../y/i.test(code) ? [year] : [],
+    .../m/i.test(code) ? [month] : [],
+    .../d/i.test(code) ? [day] : []
+  ].map((part) => String(part).padStart(2, "0")).join("-");
 }
 function seriesOf(series, at, name, plot, kind, look, warn) {
   const out = { value: name };
@@ -38617,7 +42405,12 @@ function markerOf2(marker, at, line, reader) {
     return fill?.kind === "none" ? "none" : fill?.kind === "paint" ? fill.paint : automatic;
   };
   const [fill, stroke] = [paint(properties), paint(border)];
-  const look = { ...symbol === "circle" ? {} : { symbol }, ...size === MARKER_SIZE ? {} : { size }, ...fill === drawn ? {} : { fill }, ...stroke === drawn ? {} : { stroke } };
+  const look = {
+    ...symbol === "circle" ? {} : { symbol },
+    ...size === MARKER_SIZE ? {} : { size },
+    ...fill === drawn ? {} : { fill },
+    ...stroke === drawn ? {} : { stroke }
+  };
   return Object.keys(look).length ? look : true;
 }
 function gridOf2(axis, reader) {
@@ -38652,7 +42445,11 @@ function legendOf(legend, usual, look) {
   if (!legend)
     return usual ? { show: false } : null;
   const position = LEGEND3[value2(legend, "c:legendPos", "r")];
-  const spec = { ...usual ? {} : { show: true }, ...position ? { position } : {}, ...wordsOf2(legend, look) };
+  const spec = {
+    ...usual ? {} : { show: true },
+    ...position ? { position } : {},
+    ...wordsOf2(legend, look)
+  };
   return Object.keys(spec).length ? spec : null;
 }
 function axisOf(axis, look) {
@@ -38667,7 +42464,13 @@ function axisOf(axis, look) {
     return edge === null ? [] : [[name, edge]];
   }) : [];
   const words = wordsOf2(axis, look), grid = axis.localName === "valAx" ? gridOf2(axis, look.reader) : null;
-  return { ...grid ? { grid } : {}, ...hidden ? { show: false } : {}, ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}, ...words.st ? { labels: words } : {}, ...Object.fromEntries(limits) };
+  return {
+    ...grid ? { grid } : {},
+    ...hidden ? { show: false } : {},
+    ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {},
+    ...words.st ? { labels: words } : {},
+    ...Object.fromEntries(limits)
+  };
 }
 function fontOf(holder) {
   const words = find(holder, "c:txPr"), paragraph = words && find(words, "a:p"), properties = paragraph && find(paragraph, "a:pPr");
@@ -38691,7 +42494,11 @@ function titleOf(chart, names, scope, look, where) {
   if (!rich) {
     const text = (holder && cached(holder).values.get(0)) ?? (names.length === 1 ? names[0] : "");
     const own = title && fontOf(title);
-    return text ? { content: text, props: { st: styleOf(own ?? make(chart.ownerDocument, "a:defRPr", { sz }), look) }, size: number3(own, "sz", sz) / 100 } : null;
+    return text ? {
+      content: text,
+      props: { st: styleOf(own ?? make(chart.ownerDocument, "a:defRPr", { sz }), look) },
+      size: number3(own, "sz", sz) / 100
+    } : null;
   }
   const list = make(chart.ownerDocument, "a:lstStyle");
   const defaults = base.cloneNode(true);
@@ -38701,14 +42508,25 @@ function titleOf(chart, names, scope, look, where) {
   if (isBlank(paragraphs))
     return null;
   const { content, props } = tidyText(paragraphs, false);
-  return { content, props, size: Math.max(...paragraphs.flatMap(({ st, runs }) => [st, ...runs.map((run) => run.st)]).map((st) => parseFloat(String(st)))) * paragraphs.length };
+  return {
+    content,
+    props,
+    size: Math.max(...paragraphs.flatMap(({ st, runs }) => [st, ...runs.map((run) => run.st)]).map((st) => parseFloat(String(st)))) * paragraphs.length
+  };
 }
 function ground(space, box, reader, where) {
   const properties = find(space, "c:spPr");
   const node = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
   const fill = node && readFill(node, reader, undefined), line = properties && find(properties, "a:ln");
-  lose(reader, where, [...unreadFill(node), ...unreadStroke(line, undefined, reader), ...fill?.kind === "image" || fill?.kind === "unsupported" ? ["\u7528\u56FE\u7247\u6216\u56FE\u6848\u94FA\u7684\u5E95"] : []]);
-  const look = { ...fill?.kind === "paint" ? { fill: fill.paint } : {}, ...strokeOf(line, undefined, reader) };
+  lose(reader, where, [
+    ...unreadFill(node),
+    ...unreadStroke(line, undefined, reader),
+    ...fill?.kind === "image" || fill?.kind === "unsupported" ? ["\u7528\u56FE\u7247\u6216\u56FE\u6848\u94FA\u7684\u5E95"] : []
+  ]);
+  const look = {
+    ...fill?.kind === "paint" ? { fill: fill.paint } : {},
+    ...strokeOf(line, undefined, reader)
+  };
   return Object.keys(look).length ? [{ rect: "", bbox: [...box], ...look }] : [];
 }
 
@@ -38758,20 +42576,35 @@ function paired(before, now, origins) {
     if (!partner)
       return block;
     met.add(originOf(partner)).add(originOf(block));
-    return { ...block, id: partner.id, ...block.group ? { group: paired(partner.group, block.group, origins).blocks } : {} };
+    return {
+      ...block,
+      id: partner.id,
+      ...block.group ? {
+        group: paired(partner.group, block.group, origins).blocks
+      } : {}
+    };
   });
   const alone = (side) => [...new Set(side.map(originOf))].filter((origin) => !met.has(origin));
   return { blocks, left: alone(before), fresh: alone(now) };
 }
 function moved2(root, drawn, say) {
   const plans = plansOf(entrances(root, drawn, say), drawn, say);
-  const used = [...new Set([...plans.values()].flatMap(({ first, count }) => Array.from({ length: count }, (_, k) => first + k)))].sort((a, b) => a - b);
+  const used = [
+    ...new Set([...plans.values()].flatMap(({ first, count }) => Array.from({ length: count }, (_, k) => first + k)))
+  ].sort((a, b) => a - b);
   return drawn.flatMap(({ id, blocks }) => {
     const plan = plans.get(id);
     if (!plan)
       return blocks;
-    const motion = { step: used.indexOf(plan.first) + 1, ...plan.enter === null ? {} : { enter: plan.enter } };
-    return blocks.map((block) => ({ ...block, ...motion, ...plan.paragraphs && writes(block) ? { build: "paragraph" } : {} }));
+    const motion = {
+      step: used.indexOf(plan.first) + 1,
+      ...plan.enter === null ? {} : { enter: plan.enter }
+    };
+    return blocks.map((block) => ({
+      ...block,
+      ...motion,
+      ...plan.paragraphs && writes(block) ? { build: "paragraph" } : {}
+    }));
   });
 }
 function entrances(root, drawn, say) {
@@ -38846,8 +42679,20 @@ function plansOf(all, drawn, say) {
 
 // src/pptx/slide-table.ts
 import { isDeepStrictEqual as isDeepStrictEqual10 } from "util";
-var SIDES5 = [["left", "a:lnL"], ["right", "a:lnR"], ["top", "a:lnT"], ["bottom", "a:lnB"]];
-var EDGES2 = [["bw_left", "a:left"], ["bw_right", "a:right"], ["bw_top", "a:top"], ["bw_bottom", "a:bottom"], ["bw_inside_h", "a:insideH"], ["bw_inside_v", "a:insideV"]];
+var SIDES5 = [
+  ["left", "a:lnL"],
+  ["right", "a:lnR"],
+  ["top", "a:lnT"],
+  ["bottom", "a:lnB"]
+];
+var EDGES2 = [
+  ["bw_left", "a:left"],
+  ["bw_right", "a:right"],
+  ["bw_top", "a:top"],
+  ["bw_bottom", "a:bottom"],
+  ["bw_inside_h", "a:insideH"],
+  ["bw_inside_v", "a:insideV"]
+];
 var FLAGGED = {
   all: ["a:wholeTbl", []],
   odd_rows: ["a:band1H", ["bandRow"]],
@@ -38874,7 +42719,20 @@ var MEDIUM_STYLE_2 = {
 };
 var ANCHOR6 = { ctr: "center", b: "bottom" };
 var LEVELS2 = 9;
-var SHARED3 = ["fill", "st", "alignment", "line_spacing", "char_spacing", "v_alignment", "margin", "stroke", "bw_left", "bw_right", "bw_top", "bw_bottom"];
+var SHARED3 = [
+  "fill",
+  "st",
+  "alignment",
+  "line_spacing",
+  "char_spacing",
+  "v_alignment",
+  "margin",
+  "stroke",
+  "bw_left",
+  "bw_right",
+  "bw_top",
+  "bw_bottom"
+];
 var on3 = (element, name) => ["1", "true", "on"].includes(element?.getAttribute(name) ?? "");
 var round7 = (value) => Math.round(value * 100) / 100;
 function readTable(frame, table, scope, reader) {
@@ -38893,7 +42751,11 @@ function readTable(frame, table, scope, reader) {
       return { merged: true };
     const [across, down] = [number3(cell, "gridSpan", 1), number3(cell, "rowSpan", 1)];
     const span = { top: r, bottom: r + down - 1, left: c, right: c + across - 1 };
-    return { ...cellOf(cell, span, regionsAt(style, rows.length, columns.length, r, c), scope, reader, where), ...across > 1 ? { colspan: across } : {}, ...down > 1 ? { rowspan: down } : {} };
+    return {
+      ...cellOf(cell, span, regionsAt(style, rows.length, columns.length, r, c), scope, reader, where),
+      ...across > 1 ? { colspan: across } : {},
+      ...down > 1 ? { rowspan: down } : {}
+    };
   }));
   const lines = cells.map((row) => {
     const { shared, rest } = lift(row);
@@ -38902,20 +42764,36 @@ function readTable(frame, table, scope, reader) {
   const { shared, rest } = lift(lines);
   const widths = columns.map((column) => round7(number3(column, "w") * scope.frame.sx)), heights = rows.map((row) => round7(number3(row, "h") * scope.frame.sy));
   const total = (sizes) => sizes.reduce((sum, size) => sum + size, 0);
-  return [{ table: rest.map((row) => Object.keys(row).length === 1 ? row.tr : row), bbox: [at.box[0], at.box[1], total(widths), total(heights)], col_widths: widths, row_heights: heights, ...style ? { table_style: style } : {}, ...shared }];
+  return [
+    {
+      table: rest.map((row) => Object.keys(row).length === 1 ? row.tr : row),
+      bbox: [at.box[0], at.box[1], total(widths), total(heights)],
+      col_widths: widths,
+      row_heights: heights,
+      ...style ? { table_style: style } : {},
+      ...shared
+    }
+  ];
 }
 function lift(nodes) {
   const real = nodes.filter((node) => !node.merged);
   const keys = SHARED3.filter((key) => real.length && real.every((node) => node[key] !== undefined && isDeepStrictEqual10(node[key], real[0][key])));
   const shared = Object.fromEntries(keys.map((key) => [key, real[0][key]]));
-  return { shared, rest: nodes.map((node) => Object.fromEntries(Object.entries(node).filter(([key]) => !(key in shared)))) };
+  return {
+    shared,
+    rest: nodes.map((node) => Object.fromEntries(Object.entries(node).filter(([key]) => !(key in shared))))
+  };
 }
 function plainCell(cell) {
   return Object.keys(cell).length === 1 && typeof cell.text === "string" ? cell.text : cell;
 }
 function cellOf(cell, span, regions, scope, reader, where) {
   const properties = find(cell, "a:tcPr");
-  return { ...textOf5(cell, properties, regions, scope, reader, where), ...fillOf3(properties, regions, reader, where), ...bordersOf2(properties, span, regions, reader, where) };
+  return {
+    ...textOf5(cell, properties, regions, scope, reader, where),
+    ...fillOf3(properties, regions, reader, where),
+    ...bordersOf2(properties, span, regions, reader, where)
+  };
 }
 function textOf5(cell, properties, regions, scope, reader, where) {
   const worn = regions.reduce((style, { look }) => mergeStyle(style, parseSt(look.st)), {});
@@ -38925,17 +42803,27 @@ function textOf5(cell, properties, regions, scope, reader, where) {
   if (properties?.getAttribute("vert") && properties.getAttribute("vert") !== "horz")
     warnOnce(reader, `${where}\u6709\u7AD6\u6392\u7684\u683C\uFF0C\u642C\u6210\u4E86\u6A2A\u6392`);
   const sides = ["marL", "marR", "marT", "marB"].map((name, k) => round7(number3(properties, name, k < 2 ? 91440 : 45720) / EMU_PER_PT));
-  const box = tidyProps({ v_alignment: ANCHOR6[properties?.getAttribute("anchor") ?? ""] ?? "top", margin: [sides[0] + inset, ...sides.slice(1)] });
+  const box = tidyProps({
+    v_alignment: ANCHOR6[properties?.getAttribute("anchor") ?? ""] ?? "top",
+    margin: [sides[0] + inset, ...sides.slice(1)]
+  });
   if (isBlank(paragraphs))
     return { text: "", ...paragraphs[0] ? { st: paragraphs[0].st } : {}, ...box };
   const { content, props } = tidyText(paragraphs, false);
   const only = content;
-  return { ...typeof content === "string" ? { text: content } : Object.keys(only).length === 1 && only.runs ? { runs: only.runs } : { text: Array.isArray(content) ? content : [content] }, ...props, ...box };
+  return {
+    ...typeof content === "string" ? { text: content } : Object.keys(only).length === 1 && only.runs ? { runs: only.runs } : { text: Array.isArray(content) ? content : [content] },
+    ...props,
+    ...box
+  };
 }
 function levels(cell, { bold, italic, color, font, eaFont }) {
   const doc = cell.ownerDocument, list = make(doc, "a:lstStyle");
   for (let index = 1;index <= LEVELS2; index += 1) {
-    const defaults = sub(sub(list, `a:lvl${index}pPr`), "a:defRPr", { b: bold ? 1 : 0, i: italic ? 1 : 0 });
+    const defaults = sub(sub(list, `a:lvl${index}pPr`), "a:defRPr", {
+      b: bold ? 1 : 0,
+      i: italic ? 1 : 0
+    });
     if (color && !isGradient(color))
       defaults.appendChild(fillElement(doc, color));
     if (font)
@@ -38949,9 +42837,16 @@ function undressed(paragraph, worn) {
   const plain = (st) => {
     const own = parseSt(st);
     const kept = String(st).split(", ").filter((token) => !Object.entries(parseSt(token)).every(([key, value]) => isDeepStrictEqual10(worn[key], value)));
-    return [...kept, ...["bold", "italic"].filter((flag) => worn[flag] && !own[flag]).map((flag) => `-${flag}`)].join(", ");
+    return [
+      ...kept,
+      ...["bold", "italic"].filter((flag) => worn[flag] && !own[flag]).map((flag) => `-${flag}`)
+    ].join(", ");
   };
-  return { ...paragraph, st: plain(paragraph.st), runs: paragraph.runs.map((run) => ({ ...run, st: plain(run.st) })) };
+  return {
+    ...paragraph,
+    st: plain(paragraph.st),
+    runs: paragraph.runs.map((run) => ({ ...run, st: plain(run.st) }))
+  };
 }
 function fillOf3(properties, regions, reader, where) {
   const own = properties && elements(properties).find((node) => FILL_NAMES.has(node.localName ?? ""));
@@ -39073,7 +42968,10 @@ function wordsIn(text, reader) {
     defaults.appendChild(face.cloneNode(true));
   const tone = toneIn(text, reader, undefined);
   const tokens = runSt(undefined, [undefined, undefined, defaults], { slot: find(text, "a:fontRef")?.getAttribute("idx") ?? "none", tone }, 1, reader).text.split(", ").slice(1);
-  const off = [["b", "bold"], ["i", "italic"]].filter(([name]) => text.getAttribute(name) === "off").map(([, flag]) => `-${flag}`);
+  const off = [
+    ["b", "bold"],
+    ["i", "italic"]
+  ].filter(([name]) => text.getAttribute(name) === "off").map(([, flag]) => `-${flag}`);
   return [...tokens.filter((token) => tone || !token.startsWith("#")), ...off].join(", ");
 }
 function fillIn2(look, reader) {
@@ -39088,8 +42986,21 @@ function fillIn2(look, reader) {
 // src/pptx/slide.ts
 var PAGE_IMAGES = "assets/pages";
 var NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";
-var MEDIA = { videoFile: "\u89C6\u9891", audioFile: "\u58F0\u97F3", wavAudioFile: "\u58F0\u97F3", quickTimeFile: "\u89C6\u9891" };
-var MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
+var MEDIA = {
+  videoFile: "\u89C6\u9891",
+  audioFile: "\u58F0\u97F3",
+  wavAudioFile: "\u58F0\u97F3",
+  quickTimeFile: "\u89C6\u9891"
+};
+var MISSING = {
+  st: "12pt, #666666",
+  alignment: "center",
+  v_alignment: "center",
+  stroke: "#999999",
+  line_width: 0.75,
+  dash: "dashed",
+  for: ["internal"]
+};
 function slideParts(presentation) {
   const rels = presentation.pkg.rels(presentation.part);
   return findAll(presentation.slideIdList(), "p:sldId").map((entry) => rels.find(({ id }) => id === entry.getAttributeNS(NS.r, "id"))?.target);
@@ -39115,7 +43026,11 @@ function readSlide(presentation, part, where, themeFor, names) {
       titles.push(textIn(shape));
     return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] }, names);
   };
-  const usual = seenOn(readerOf(presentation, master, themeFor(master), { read, imageDir: PAGE_IMAGES, minor: themeFor().fonts.minor }), pkg.xml(layout).documentElement);
+  const usual = seenOn(readerOf(presentation, master, themeFor(master), {
+    read,
+    imageDir: PAGE_IMAGES,
+    minor: themeFor().fonts.minor
+  }), pkg.xml(layout).documentElement);
   const swapped = seenOn(usual, root), own = swapped !== usual, reader = own ? { ...swapped, local: true } : usual;
   const scope = { part, where, frame: ROOT2, groupFill: undefined };
   const ground = [part, ...own ? [layout, master] : []].reduce((found, from) => found ?? background2(pkg.xml(from).documentElement, { ...scope, part: from }, reader), null);
@@ -39124,7 +43039,12 @@ function readSlide(presentation, part, where, themeFor, names) {
   const say = (message) => warnOnce(reader, `${where}\uFF1A${message}`);
   if (pkg.rels(part).some(({ type }) => type.endsWith("/themeOverride")))
     say("\u8FD9\u4E00\u9875\u81EA\u5DF1\u6362\u8FC7\u4E00\u5957\u4E3B\u9898\u8272\uFF0C\u6CA1\u642C\uFF0C\u989C\u8272\u7167\u6574\u4EFD\u7A3F\u5B50\u7684");
-  const drawn = elements(find(find(root, "p:cSld"), "p:spTree")).filter((element) => SHAPES.has(element.localName ?? "")).map((element) => ({ id: shapeId2(element), name: nonVisual2(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
+  const drawn = elements(find(find(root, "p:cSld"), "p:spTree")).filter((element) => SHAPES.has(element.localName ?? "")).map((element) => ({
+    id: shapeId2(element),
+    name: nonVisual2(core(element)).name,
+    shape: core(element),
+    blocks: read(element, scope, reader)
+  }));
   lose(reader, where, [...unread([root], PAGE), ...unseen2(root)]);
   const blocks = moved2(root, drawn, say), transition = transitionIn(root, say);
   return {
@@ -39155,7 +43075,14 @@ function linked(before, slide, where, origins) {
   const said = (side) => side.map(({ name }) => `\u300C${name || "\u6CA1\u6709\u540D\u5B57\u7684\u4E00\u5757"}\u300D`).join("\u3001");
   if (!left.length || !fresh.length)
     return { ...slide, blocks };
-  return { ...slide, blocks, warnings: [...slide.warnings, `${where}\u662F\u5E73\u6ED1\u5207\u6362\uFF0C\u8FD9\u51E0\u5757\u548C\u4E0A\u4E00\u9875\u5BF9\u4E0D\u4E0A\u53F7\uFF0C\u4F1A\u6DE1\u51FA\u6DE1\u5165\uFF1A\u4E0A\u4E00\u9875\u7684${said(left)}\uFF0C\u8FD9\u4E00\u9875\u7684${said(fresh)}\u3002\u60F3\u8BA9\u54EA\u4E24\u5757\u8FDE\u7740\u52A8\uFF0C\u628A\u5B83\u4EEC\u7684 id \u5199\u6210\u4E00\u6837`] };
+  return {
+    ...slide,
+    blocks,
+    warnings: [
+      ...slide.warnings,
+      `${where}\u662F\u5E73\u6ED1\u5207\u6362\uFF0C\u8FD9\u51E0\u5757\u548C\u4E0A\u4E00\u9875\u5BF9\u4E0D\u4E0A\u53F7\uFF0C\u4F1A\u6DE1\u51FA\u6DE1\u5165\uFF1A\u4E0A\u4E00\u9875\u7684${said(left)}\uFF0C\u8FD9\u4E00\u9875\u7684${said(fresh)}\u3002\u60F3\u8BA9\u54EA\u4E24\u5757\u8FDE\u7740\u52A8\uFF0C\u628A\u5B83\u4EEC\u7684 id \u5199\u6210\u4E00\u6837`
+    ]
+  };
 }
 function named6({ used, origins }, base, origin) {
   let id = base;
@@ -39175,7 +43102,11 @@ function kindOf2(shape) {
 }
 function backdrop(image, presentation, reader, where, names) {
   reader.warnings.push(`${where}\u7684\u5E95\u56FE\u642C\u6210\u4E86\u4E00\u5F20\u94FA\u6EE1\u6574\u9875\u7684\u56FE\u7247\uFF0C\u4F1A\u76D6\u4F4F\u6BCD\u7248\u548C\u7248\u5F0F\u4E0A\u7684\u4E1C\u897F`);
-  return { id: named6(names, "bg", { name: "\u5E95\u56FE", kind: "backdrop" }), image, bbox: [0, 0, ...presentation.slideSize().map((size) => size * ROOT2.sx)] };
+  return {
+    id: named6(names, "bg", { name: "\u5E95\u56FE", kind: "backdrop" }),
+    image,
+    bbox: [0, 0, ...presentation.slideSize().map((size) => size * ROOT2.sx)]
+  };
 }
 function pageShape(element, scope, reader, names) {
   const shape = core(element);
@@ -39192,7 +43123,13 @@ function pageShape(element, scope, reader, names) {
     if (!(error instanceof Unreadable))
       throw error;
     reader.kept.push({ id, name: name || error.message, why: error.message });
-    return [{ rect: `${error.message}${name ? `\u300C${name}\u300D` : ""}\u6CA1\u642C\u8FC7\u6765`, bbox: boxOf2(shape, scope), ...MISSING }].map(stamped);
+    return [
+      {
+        rect: `${error.message}${name ? `\u300C${name}\u300D` : ""}\u6CA1\u642C\u8FC7\u6765`,
+        bbox: boxOf2(shape, scope),
+        ...MISSING
+      }
+    ].map(stamped);
   }
 }
 function drawnFrom(element, scope, reader) {
@@ -39238,10 +43175,22 @@ var OLD_OFFICE = [208, 207, 17, 224];
 var AGAIN = "\u91CD\u65B0\u62FF\u4E00\u4EFD\u5B8C\u6574\u7684\u518D\u5BFC\u5165";
 var REPAIR = "\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E00\u4EFD\u65B0\u7684 .pptx \u518D\u5BFC\u5165\uFF1BPowerPoint \u4E5F\u6253\u4E0D\u5F00\uFF0C\u5C31\u6362\u4E00\u4EFD\u6CA1\u574F\u7684";
 var KINDS9 = [
-  ["presentationml.slideshow.main", "\u653E\u6620\u6587\u4EF6\uFF08.ppsx\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"],
-  ["powerpoint.slideshow.macroEnabled.main", "\u653E\u6620\u6587\u4EF6\uFF08.ppsm\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"],
-  ["presentationml.template.main", " PowerPoint \u6A21\u677F\uFF08.potx\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"],
-  ["powerpoint.template.macroEnabled.main", " PowerPoint \u6A21\u677F\uFF08.potm\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"],
+  [
+    "presentationml.slideshow.main",
+    "\u653E\u6620\u6587\u4EF6\uFF08.ppsx\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"
+  ],
+  [
+    "powerpoint.slideshow.macroEnabled.main",
+    "\u653E\u6620\u6587\u4EF6\uFF08.ppsm\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"
+  ],
+  [
+    "presentationml.template.main",
+    " PowerPoint \u6A21\u677F\uFF08.potx\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"
+  ],
+  [
+    "powerpoint.template.macroEnabled.main",
+    " PowerPoint \u6A21\u677F\uFF08.potm\uFF09\u3002\u5728 PowerPoint \u91CC\u6253\u5F00\u5B83\uFF0C\u53E6\u5B58\u4E3A .pptx \u518D\u5BFC\u5165"
+  ],
   ["wordprocessingml.document.main", " Word \u6587\u4EF6\uFF0C\u4E0D\u662F PPTX\u3002\u770B\u770B\u662F\u4E0D\u662F\u62FF\u9519\u4E86\u6587\u4EF6"],
   ["spreadsheetml.sheet.main", " Excel \u6587\u4EF6\uFF0C\u4E0D\u662F PPTX\u3002\u770B\u770B\u662F\u4E0D\u662F\u62FF\u9519\u4E86\u6587\u4EF6"]
 ];
@@ -39346,7 +43295,10 @@ function importSlides(root, { presentation, slides }, changedLayers, print = (li
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const deck = JSON.parse(readFileSync34(join30(root, DECK_FILE), "utf8"));
   const lang = deck.langs[0];
-  const named = new Map(Object.entries(isRaw3(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [refKey(layer.from), name]));
+  const named = new Map(Object.entries(isRaw3(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [
+    refKey(layer.from),
+    name
+  ]));
   const layouts = new Map(listed3(presentation).map(([layout, from]) => [layout.part, named.get(refKey(from))]));
   for (const slide of slides)
     for (const [key, image] of slide.images) {
@@ -39356,7 +43308,10 @@ function importSlides(root, { presentation, slides }, changedLayers, print = (li
     }
   mkdirSync14(join30(root, "pages"), { recursive: true });
   const names = pageNames(slides.map((slide) => slide.title)), sections = readSections(presentation), starts = startsIn(sections);
-  writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf2(slide, layouts.get(slide.layout), lang, starts.get(k))) })));
+  writePages(root, slides.map((slide, k) => ({
+    file: `pages/00-${names[k]}.forge`,
+    text: formatForge(pageOf2(slide, layouts.get(slide.layout), lang, starts.get(k)))
+  })));
   report3(slides, changedLayers, say, sections, starts.size);
   return slides.length;
 }
@@ -39369,7 +43324,11 @@ function pageOf2(slide, layout, lang, section) {
     ...slide.master ? {} : { master: false },
     ...carried2(slide) ? { transition: slide.transition } : {},
     ...slide.bg === null ? {} : { bg_color: slide.bg },
-    [lang]: { ...slide.title === null ? {} : { title: slide.title }, blocks: slide.blocks, ...slide.notes ? { notes: [{ text: slide.notes }] } : {} }
+    [lang]: {
+      ...slide.title === null ? {} : { title: slide.title },
+      blocks: slide.blocks,
+      ...slide.notes ? { notes: [{ text: slide.notes }] } : {}
+    }
   };
 }
 function pageNames(titles) {
@@ -39446,7 +43405,11 @@ async function allOrNothing2(deck, make) {
   }
 }
 async function create(skill, argv) {
-  const { values, positionals } = parseArgs2({ args: argv, allowPositionals: true, options: { title: { type: "string" }, langs: { type: "string" }, from: { type: "string" } } });
+  const { values, positionals } = parseArgs2({
+    args: argv,
+    allowPositionals: true,
+    options: { title: { type: "string" }, langs: { type: "string" }, from: { type: "string" } }
+  });
   if (positionals.length !== 1)
     throw new UsageError(`${NEW_USAGE}
 \u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
@@ -39484,7 +43447,10 @@ async function create(skill, argv) {
     return;
   }
   await allOrNothing2(deck, async () => {
-    cpSync3(join31(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename16(src)) });
+    cpSync3(join31(skill, "template"), deck, {
+      recursive: true,
+      filter: (src) => !SKIP.has(basename16(src))
+    });
     copySkeleton(skill, deck);
     if (langs !== null)
       keepLangs(deck, langs);
@@ -39529,7 +43495,10 @@ async function upgrade(skill, argv) {
   const skel = join31(deck, "skeleton");
   if (!existsSync28(join31(skel, "VERSION")) || !existsSync28(join31(deck, DECK_FILE)))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
-  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
+    cwd: deck,
+    stderr: "pipe"
+  });
   if (status.exitCode !== 0)
     throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
   if (status.stdout.toString().trim() && !hasSkeletonOf(skill, deck))
@@ -39548,7 +43517,15 @@ import { existsSync as existsSync34, mkdirSync as mkdirSync18, readdirSync as re
 import { basename as basename20, join as join38, relative as relative4 } from "path";
 
 // src/forge/bring.ts
-import { closeSync, existsSync as existsSync29, mkdirSync as mkdirSync16, openSync, rmSync as rmSync13, statSync as statSync15, writeFileSync as writeFileSync25 } from "fs";
+import {
+  closeSync,
+  existsSync as existsSync29,
+  mkdirSync as mkdirSync16,
+  openSync,
+  rmSync as rmSync13,
+  statSync as statSync15,
+  writeFileSync as writeFileSync25
+} from "fs";
 import { basename as basename17, dirname as dirname10, extname as extname2, join as join32, posix as posix5 } from "path";
 var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 var PATIENCE = 1e4;
@@ -39572,13 +43549,18 @@ function lend(root, file) {
   const files = filesUsed(shelf, HTML.test(checked(file)) ? { html: file } : { image: file }).filter(inAssets).map(checked);
   if (files.reduce((sum, path) => sum + statSync15(join32(root, path)).size, 0) > MOST * MEGABYTE)
     throw new Conflict(TOO_BIG);
-  return { files: Object.fromEntries(files.map((path) => [path, Buffer.from(shelf.read(path)).toString("base64")])) };
+  return {
+    files: Object.fromEntries(files.map((path) => [path, Buffer.from(shelf.read(path)).toString("base64")]))
+  };
 }
 async function answerOf(from, file) {
   const parts = [];
   let size = 0, ok = false;
   try {
-    const got = await fetch(`${from}/api/lend?file=${encodeURIComponent(file)}`, { redirect: "error", signal: AbortSignal.timeout(PATIENCE) });
+    const got = await fetch(`${from}/api/lend?file=${encodeURIComponent(file)}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(PATIENCE)
+    });
     ok = got.ok;
     for await (const part of got.body ?? []) {
       size += part.length;
@@ -39602,7 +43584,13 @@ async function answerOf(from, file) {
 }
 var lent = (files) => {
   const all = new Map([...files].map(([path, bytes]) => [folded(path), bytes]));
-  return { root: "", has: (path) => all.has(folded(path)), read: (path) => all.get(folded(path)), stamp: () => "", strays: () => false };
+  return {
+    root: "",
+    has: (path) => all.has(folded(path)),
+    read: (path) => all.get(folded(path)),
+    stamp: () => "",
+    strays: () => false
+  };
 };
 async function borrow(from, file) {
   const { ok, body } = await answerOf(from, file), given = isRaw3(body) && isRaw3(body.files) ? Object.entries(body.files) : [];
@@ -39631,7 +43619,10 @@ async function gather2(root, body) {
   if (!NEARBY.test(from))
     throw refused("\u53EA\u80FD\u4ECE\u8FD9\u53F0\u7535\u8111\u4E0A\u5F00\u7740\u7684\u7A3F\u5B50\u7C98\u8FC7\u6765");
   const own = deckRaw(root).styles;
-  const looks = new Map([...Object.entries(styles).filter((x) => typeof x[1] === "string"), ...Object.keys(isRaw3(own) ? own : {}).map((name) => [name, `@${name}`])]);
+  const looks = new Map([
+    ...Object.entries(styles).filter((x) => typeof x[1] === "string"),
+    ...Object.keys(isRaw3(own) ? own : {}).map((name) => [name, `@${name}`])
+  ]);
   const dressed = expandTree(blocks, looks, () => "\u6CA1\u7C98\u8D34"), files = named4(dressed), originals = new Set(files.flatMap(([key, path]) => key === ORIGINAL ? [path] : [])), behind = new Set;
   for (const [key, path] of files) {
     if (key === ORIGINAL) {
@@ -39724,7 +43715,10 @@ function store2(root, fresh) {
     throw e;
   }
 }
-var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)])) : node;
+var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [
+  key,
+  FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)
+])) : node;
 function unload(root, { blocks, loads }) {
   try {
     const { at, fresh, used } = place3(root, loads);
@@ -39777,9 +43771,20 @@ class Drawing {
   }
   static of(deck, { web, frame }, revs, contentOf, { groups, raws }) {
     const shelf = onDisk(deck.root), pages = deck.pages.map((page) => `pages/${page.file}`);
-    const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k], filesUsed(shelf, page.raw)]), ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)])]);
+    const uses = new Map([
+      [DECK_FILE, filesUsed(shelf, deck.raw)],
+      ...deck.pages.map((page, k) => [pages[k], filesUsed(shelf, page.raw)]),
+      ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)])
+    ]);
     const files = Object.fromEntries([...new Set([...uses.values()].flat())].map((path) => [path, contentOf(path)]));
-    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, variants: groups, frame }, uses, web);
+    return new Drawing({
+      revs,
+      files,
+      web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])),
+      pages,
+      variants: groups,
+      frame
+    }, uses, web);
   }
   changedSince(seen, nameOf) {
     const { revs, files } = this.drawn, known = new Map(Object.entries(seen.revs).map(([file, rev]) => [nameOf(file), rev]));
@@ -39807,7 +43812,11 @@ class Lent {
     this.settle();
     const { stamp } = onDisk(this.root);
     for (const path of made)
-      this.files.set(folded(path), { path, pages: this.files.get(folded(path))?.pages ?? 0, stamp: stamp(path) });
+      this.files.set(folded(path), {
+        path,
+        pages: this.files.get(folded(path))?.pages ?? 0,
+        stamp: stamp(path)
+      });
     const held = wanted.flatMap((path) => this.files.get(folded(path)) ?? []);
     for (const file of held)
       file.pages += 1;
@@ -39850,7 +43859,11 @@ class Lent {
   texts() {
     const config = join34(this.root, CONFIG_FILE);
     try {
-      return [...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)), readHistory(this.root), ...existsSync31(config) ? [parseRaw(readFileSync37(config, "utf8"), CONFIG_FILE)] : []];
+      return [
+        ...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)),
+        readHistory(this.root),
+        ...existsSync31(config) ? [parseRaw(readFileSync37(config, "utf8"), CONFIG_FILE)] : []
+      ];
     } catch (e) {
       if (!(e instanceof BrokenFile))
         throw e;
@@ -39891,7 +43904,10 @@ function noteDiff(root, id, pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live)
       continue;
-    const [before, after] = [pageIn2(gitBytes(root, ["show", `${id}:${old}`])), pageIn2(readFileSync38(join35(root, live)))];
+    const [before, after] = [
+      pageIn2(gitBytes(root, ["show", `${id}:${old}`])),
+      pageIn2(readFileSync38(join35(root, live)))
+    ];
     if (!before || !after || isDeepStrictEqual11(notesOf3(before), notesOf3(after)))
       continue;
     out[name] = isDeepStrictEqual11(drawnOf(before), drawnOf(after)) ? "only" : "also";
@@ -39946,7 +43962,10 @@ class Past {
     try {
       mkdirSync17(dir);
       layOut(this.root, id, dir);
-      const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
+      const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({
+        ...loadDeck(dir),
+        stillsFrom: this.root
+      }));
       for (const { file } of deck.config.fonts) {
         const [there, here] = [join36(dir, file), join36(this.root, file)];
         if (existsSync32(there) || !existsSync32(here) || linkedOut(this.root, file))
@@ -39974,7 +43993,9 @@ class Past {
   }
   async view(id) {
     const held = await this.open(id), versions = held.deck.config.versions;
-    return held.html ??= (await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => assemble2(held.deck, cutOf(held.deck, { vid: versions.has("internal") ? "internal" : [...versions.keys()][0] }), undefined, checkWeb)))[0];
+    return held.html ??= (await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => assemble2(held.deck, cutOf(held.deck, {
+      vid: versions.has("internal") ? "internal" : [...versions.keys()][0]
+    }), undefined, checkWeb)))[0];
   }
   async page(id, name) {
     const { deck } = await this.open(id), page = deck.pages.find((p) => p.name === name);
@@ -39982,7 +44003,11 @@ class Past {
       throw new ArchiveError("\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u6CA1\u6709\u8FD9\u4E00\u9875");
     return drawable("\u90A3\u4E00\u9875\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u753B\u4E0D\u51FA\u6765", async () => {
       const { secs } = pageHtml(deck, `pages/${page.file}`);
-      return { secs, look: lookOf(deck), fonts: deck.config.fonts.length ? await fontFaces(deck.root, secs.join(""), deck.config.fonts) : "" };
+      return {
+        secs,
+        look: lookOf(deck),
+        fonts: deck.config.fonts.length ? await fontFaces(deck.root, secs.join(""), deck.config.fonts) : ""
+      };
     });
   }
 }
@@ -40016,7 +44041,11 @@ function arranged2(book, files) {
       continue;
     order.splice(order.indexOf(here.slice(0, k).findLast((n) => order.includes(n)) ?? "") + 1, 0, name);
   }
-  const docs = [book.get(""), ...order.map((name) => pages.get(name)), ...[...book.values()].filter((doc) => variantIn(doc.file))];
+  const docs = [
+    book.get(""),
+    ...order.map((name) => pages.get(name)),
+    ...[...book.values()].filter((doc) => variantIn(doc.file))
+  ];
   book.clear();
   for (const doc of docs)
     book.set(doc.key, doc);
@@ -40033,11 +44062,21 @@ function patched(book, patch, trails, uses = () => 1) {
     return;
   for (const file of after)
     if (!was.includes(pageName(file)))
-      addPage(book, file, bodies[pageName(file)], { use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? uses(pageName(file)), bodies: {} });
+      addPage(book, file, bodies[pageName(file)], {
+        use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? uses(pageName(file)),
+        bodies: {}
+      });
   arranged2(book, after);
 }
 function put4(book, file, key, text) {
-  book.set(key, { ...book.get(""), file, key, part: partOf({ file }), text, raw: parseRaw(text, file) });
+  book.set(key, {
+    ...book.get(""),
+    file,
+    key,
+    part: partOf({ file }),
+    text,
+    raw: parseRaw(text, file)
+  });
 }
 function addPage(book, file, text, variants) {
   const name = pageName(file);
@@ -40068,7 +44107,10 @@ var swapsOf = (patch, back) => ((back ? inverse(patch) : patch).files ?? []).fil
 var listed7 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
 function laidOver(root, texts, files) {
   const given = new Set(files.map((f) => f.path));
-  return { ...Object.fromEntries(Object.entries(texts).filter(([file]) => !given.has(file))), ...Object.fromEntries([...swappedIn(root, files)].map(([path, { bytes }]) => [path, Buffer.from(bytes).toString()])) };
+  return {
+    ...Object.fromEntries(Object.entries(texts).filter(([file]) => !given.has(file))),
+    ...Object.fromEntries([...swappedIn(root, files)].map(([path, { bytes }]) => [path, Buffer.from(bytes).toString()]))
+  };
 }
 var pageAt = (path) => isPage(path) ? pageName(path) : asideOf(path);
 var orderIn2 = (texts) => Object.keys(texts).filter(isPage).sort(byCodePoint);
@@ -40101,7 +44143,10 @@ function textsOf({ book, texts }) {
   const read = new Set([...bookFrom(texts).values()].map((doc) => doc.file));
   return Object.fromEntries([
     ...Object.entries(texts).filter(([file]) => !read.has(file) && !(isRecord(file) && names.includes(asideOf(file)))),
-    ...[...book.values()].map((doc) => [onPage2(doc) && homes.get(pageName(doc.file)) || doc.file, wordsIn2(doc)]),
+    ...[...book.values()].map((doc) => [
+      onPage2(doc) && homes.get(pageName(doc.file)) || doc.file,
+      wordsIn2(doc)
+    ]),
     ...pages.filter((doc) => variantOf(doc) !== 1).map((doc) => [recordOf(pageName(doc.file)), JSON.stringify({ use: variantOf(doc) })])
   ]);
 }
@@ -40157,7 +44202,10 @@ function restoring(ts, restore, today, trails, snapshotOf) {
   const put = (deck, keys, alone, over = []) => {
     const { book } = deck, here = new Map(book), held = (one) => keys.has(keyLent(one));
     laid(book, then(), keys, orderOn(book));
-    deck.lent = [...deck.lent.filter((one) => !held(one)), ...snapshotOf(restore.id).lent.filter(held)];
+    deck.lent = [
+      ...deck.lent.filter((one) => !held(one)),
+      ...snapshotOf(restore.id).lent.filter(held)
+    ];
     for (const key of keys) {
       const [was, now, own] = [here, book, alone].map((side) => side?.get(key)), late = was && own ? changedIn(own, was) : [];
       if (!was || !now || !(late.length || over.length))
@@ -40174,48 +44222,76 @@ function restoring(ts, restore, today, trails, snapshotOf) {
     return places.length > 0;
   };
   const changed = (t) => patch.touches.some((other) => meets(other, t));
-  const whole = { ts, lists: false, firm: true, run: ({ book }, forward) => {
-    const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter((key) => !touched.has(key));
-    return keys.map((key) => uncover(book, forward ? "under" : "made", key)).includes(true);
-  } };
-  const beside = { ts, lists, run: (deck, forward, alone) => {
-    if (!forward)
-      throw new Conflict("");
-    const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
-    const swept = (path) => brought(path) && (page === undefined || isPage(path) || isRecord(path) || keys.has(keyInHistory(path)));
-    put(deck, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
-    deck.texts = Object.fromEntries([...Object.entries(texts).filter(([path]) => !swept(path)), ...files.map((path) => [path, then()[path]])]);
-  } };
-  return [beside, whole, ...[...touched].map((key) => {
-    let over = [];
-    return { ts, lists, firm: true, force: (deck) => put(deck, new Set([key])), run: (deck, forward, alone) => {
-      const { book, lent } = deck;
-      if (!forward) {
-        const back = inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k])), cuts: [] }).touches, out = back.filter(takesOut);
-        const [given, here] = [out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined, book.get(key)];
-        if (given && here && reordered2(given, here).some((t) => out.some((other) => other.layout === t.layout && other.step.lang === t.step.lang)))
-          throw new Conflict("");
-        touch(book, back, quiet2, trails);
-        return void uncover(book, "made", key, changed);
-      }
-      const here = book.get(key), { theirs } = snapshotOf(restore.id);
-      let tries = copied(new Map(here ? [[key, here]] : []));
-      over = patch.touches.filter((t) => {
-        if (!here || (t.page ?? "") !== key || theirs.some((other) => meets(other, t)))
-          return false;
-        const turned = (taken) => tried(copied(tries), (made) => {
-          asShown(made, taken);
-          touch(made, [t], quiet2, trails);
-        });
-        const next = turned([]) ?? claimed(lent, (other) => near(other, t), turned);
-        if (next)
-          tries = next;
-        return !next;
-      });
-      put(deck, new Set([key]), alone, over);
-      return uncover(book, "under", key, changed) || over.length > 0;
-    } };
-  })];
+  const whole = {
+    ts,
+    lists: false,
+    firm: true,
+    run: ({ book }, forward) => {
+      const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter((key) => !touched.has(key));
+      return keys.map((key) => uncover(book, forward ? "under" : "made", key)).includes(true);
+    }
+  };
+  const beside = {
+    ts,
+    lists,
+    run: (deck, forward, alone) => {
+      if (!forward)
+        throw new Conflict("");
+      const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
+      const swept = (path) => brought(path) && (page === undefined || isPage(path) || isRecord(path) || keys.has(keyInHistory(path)));
+      put(deck, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
+      deck.texts = Object.fromEntries([
+        ...Object.entries(texts).filter(([path]) => !swept(path)),
+        ...files.map((path) => [path, then()[path]])
+      ]);
+    }
+  };
+  return [
+    beside,
+    whole,
+    ...[...touched].map((key) => {
+      let over = [];
+      return {
+        ts,
+        lists,
+        firm: true,
+        force: (deck) => put(deck, new Set([key])),
+        run: (deck, forward, alone) => {
+          const { book, lent } = deck;
+          if (!forward) {
+            const back = inverse({
+              touches: today.touches.filter((_, k) => over.includes(patch.touches[k])),
+              cuts: []
+            }).touches, out = back.filter(takesOut);
+            const [given, here] = [
+              out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined,
+              book.get(key)
+            ];
+            if (given && here && reordered2(given, here).some((t) => out.some((other) => other.layout === t.layout && other.step.lang === t.step.lang)))
+              throw new Conflict("");
+            touch(book, back, quiet2, trails);
+            return void uncover(book, "made", key, changed);
+          }
+          const here = book.get(key), { theirs } = snapshotOf(restore.id);
+          let tries = copied(new Map(here ? [[key, here]] : []));
+          over = patch.touches.filter((t) => {
+            if (!here || (t.page ?? "") !== key || theirs.some((other) => meets(other, t)))
+              return false;
+            const turned = (taken) => tried(copied(tries), (made) => {
+              asShown(made, taken);
+              touch(made, [t], quiet2, trails);
+            });
+            const next = turned([]) ?? claimed(lent, (other) => near(other, t), turned);
+            if (next)
+              tries = next;
+            return !next;
+          });
+          put(deck, new Set([key]), alone, over);
+          return uncover(book, "under", key, changed) || over.length > 0;
+        }
+      };
+    })
+  ];
 }
 function unrestored(root, deck, { id, patch }, forward) {
   const { book } = deck, files = swapsOf(patch, forward), paths = files.map((f) => f.path), now = textsIn(root, id);
@@ -40230,7 +44306,15 @@ function copiedPage({ body, of, variants }, alone) {
   if (!alone || !source)
     return { body, ...variants ? { variants } : {} };
   const words = (doc) => wordsIn2({ ...doc, raw: unmarked(doc.raw) }), asides = [...alone.values()].filter((doc) => variantIn(doc.file)?.page === of);
-  return { body: words(source), ...asides.length ? { variants: { use: variantOf(source), bodies: Object.fromEntries(asides.map((doc) => [String(variantOf(doc)), words(doc)])) } } : {} };
+  return {
+    body: words(source),
+    ...asides.length ? {
+      variants: {
+        use: variantOf(source),
+        bodies: Object.fromEntries(asides.map((doc) => [String(variantOf(doc)), words(doc)]))
+      }
+    } : {}
+  };
 }
 function replay2(book, c, forward, trails, alone) {
   const deck = book.get(""), pages = [...book.values()].filter((d) => d !== deck);
@@ -40265,7 +44349,11 @@ function replay2(book, c, forward, trails, alone) {
   apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet2, trails);
 }
 function docOf(book, c) {
-  const doc = docFor(book, { ...c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) }, block: c.block, step: c.steps[0] ?? { lang: c.lang } });
+  const doc = docFor(book, {
+    ...c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) },
+    block: c.block,
+    step: c.steps[0] ?? { lang: c.lang }
+  });
   if (!doc)
     throw new Conflict("");
   return { ...doc, part: partOf({ ...c, file: doc.file }) };
@@ -40290,7 +44378,10 @@ function lending(c, shown, trails) {
   return ({ book, lent }, now) => {
     const real = tried(copied(book), (made) => replay2(made, { ...c, steps: shown }, true, trails));
     const older = lent.filter((one) => isDoc(one) || book.has(keyLent(one)) && !(sheet && one.layout === c.layout));
-    return [...older, ...[...real ?? []].flatMap(([key, doc]) => now.book.has(key) ? changedIn(now.book.get(key), doc) : [asideFrom(doc)])];
+    return [
+      ...older,
+      ...[...real ?? []].flatMap(([key, doc]) => now.book.has(key) ? changedIn(now.book.get(key), doc) : [asideFrom(doc)])
+    ];
   };
 }
 function reaches(c) {
@@ -40308,17 +44399,34 @@ function byUser(root, was, now, since, theirs, snapshotOf, then) {
     const { change, rest } = takeOut(left, left.findIndex((x) => x.id === c.id));
     left = rest;
     const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed7) === true;
-    undone.push({ ts: since, lists, run: (deck, forward) => restore ? unrestored(root, deck, restore, forward) : replay2(deck.book, change, !forward), force: ({ book }) => forced(book, change, false) });
+    undone.push({
+      ts: since,
+      lists,
+      run: (deck, forward) => restore ? unrestored(root, deck, restore, forward) : replay2(deck.book, change, !forward),
+      force: ({ book }) => forced(book, change, false)
+    });
   }
-  return [...undone, ...now.applied.flatMap((c, at) => {
-    if (before.has(key(c)) || theirs.has(c.id))
-      return [];
-    const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
-    if (c.restore)
-      return restoring(ts, c.restore, change.restore.patch, trails(c.id), snapshotOf);
-    const { own: steps, shown } = recopied(c, then), own = { ...c, steps };
-    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay2(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true), over: reaches(c), lend: lending(own, shown, trails(c.id)) }];
-  })];
+  return [
+    ...undone,
+    ...now.applied.flatMap((c, at) => {
+      if (before.has(key(c)) || theirs.has(c.id))
+        return [];
+      const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
+      if (c.restore)
+        return restoring(ts, c.restore, change.restore.patch, trails(c.id), snapshotOf);
+      const { own: steps, shown } = recopied(c, then), own = { ...c, steps };
+      return [
+        {
+          ts,
+          lists: listsPages(c),
+          run: ({ book }, forward, alone) => replay2(book, forward ? own : change, forward, trails(c.id), alone),
+          force: ({ book }) => forced(book, own, true),
+          over: reaches(c),
+          lend: lending(own, shown, trails(c.id))
+        }
+      ];
+    })
+  ];
 }
 function tried(next, run) {
   try {
@@ -40362,11 +44470,14 @@ function without3(effects, first, last) {
   return stuck.length ? without3(effects.map((effect) => stuck.includes(effect) ? pressed(effect) : effect), first, last) : { before, after, alone };
 }
 function pressed({ force, firm: _, ...effect }) {
-  return { ...effect, run: (deck, forward) => {
-    if (!forward)
-      throw new Conflict("");
-    force(deck);
-  } };
+  return {
+    ...effect,
+    run: (deck, forward) => {
+      if (!forward)
+        throw new Conflict("");
+      force(deck);
+    }
+  };
 }
 function changedIn(was, now) {
   if (isDeepStrictEqual12(was.raw, now.raw))
@@ -40414,7 +44525,11 @@ function worked(root, before, now, since, finished, busy, by, kept = { of: () =>
   const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
   const earlier = new Set(then.applied.map((c) => c.id)), others = finished.flatMap((f) => f.own ?? []);
   const ownIn = (applied) => applied.filter((c) => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map((c) => c.id), own = ownIn(history.applied);
-  const done = finished.map((f) => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
+  const done = finished.map((f) => ({
+    ts: Date.parse(f.ts),
+    lists: f.patch.pages !== undefined,
+    run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch))
+  }));
   const snapshots = new Map;
   const moments = new Map;
   const aloneAt = (moment, applied) => {
@@ -40422,12 +44537,18 @@ function worked(root, before, now, since, finished, busy, by, kept = { of: () =>
       return;
     const [last = { ts: since, applied: then.applied }, next] = kept.beside(moment), known = new Set(last.applied.map((c) => c.id));
     const fresh = new Map([...applied, ...next?.applied ?? []].filter((c) => !known.has(c.id) && bornAt(c) >= Date.parse(last.ts)).map((c) => [c.id, c]));
-    const made = [...last.applied, ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))].filter((c) => bornAt(c) < moment), key = JSON.stringify([made.map((c) => [c.id, c.ts]), done.filter((e) => e.ts <= moment).length]);
+    const made = [
+      ...last.applied,
+      ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))
+    ].filter((c) => bornAt(c) < moment), key = JSON.stringify([made.map((c) => [c.id, c.ts]), done.filter((e) => e.ts <= moment).length]);
     if (!moments.has(key))
       moments.set(key, upTo(made, moment).reduce(byItself, { book: first, texts: before, lent: [] }).book);
     return moments.get(key);
   };
-  const upTo = (applied, end = Infinity) => [...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf, (moment) => aloneAt(moment, applied)), ...done.filter((e) => e.ts <= end)].sort((a, b) => a.ts - b.ts);
+  const upTo = (applied, end = Infinity) => [
+    ...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf, (moment) => aloneAt(moment, applied)),
+    ...done.filter((e) => e.ts <= end)
+  ].sort((a, b) => a.ts - b.ts);
   const snapshotOf = (id) => {
     const known = snapshots.get(id);
     if (known)
@@ -40437,27 +44558,47 @@ function worked(root, before, now, since, finished, busy, by, kept = { of: () =>
     return made;
   };
   const unworked = (texts, { ts, applied }) => {
-    const real = bookFrom(texts), { before: under, after: made, alone } = without3(upTo(applied, Date.parse(ts)), { book: first, texts: before, lent: [] }, { book: real, texts, lent: [] });
+    const real = bookFrom(texts), {
+      before: under,
+      after: made,
+      alone
+    } = without3(upTo(applied, Date.parse(ts)), { book: first, texts: before, lent: [] }, { book: real, texts, lent: [] });
     const places = [...under.book].flatMap(([key, doc]) => {
       const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
       return wrote.length ? changedIn(doc, after).filter((t) => wrote.some((other) => meets(other, t))) : [];
     });
-    return { covered: { places, under: under.book, made: made.book }, texts: textsOf(alone), lent: under.lent, theirs: [...alone.book].flatMap(([key, doc]) => real.has(key) ? changedIn(doc, real.get(key)) : []) };
+    return {
+      covered: { places, under: under.book, made: made.book },
+      texts: textsOf(alone),
+      lent: under.lent,
+      theirs: [...alone.book].flatMap(([key, doc]) => real.has(key) ? changedIn(doc, real.get(key)) : [])
+    };
   };
   const effects = upTo(history.applied);
-  const { before: { book: was, texts: old }, after: { book: is, texts: made } } = without3(effects, { book: first, texts: before, lent: [] }, { book: last, texts: now, lent: [] });
+  const {
+    before: { book: was, texts: old },
+    after: { book: is, texts: made }
+  } = without3(effects, { book: first, texts: before, lent: [] }, { book: last, texts: now, lent: [] });
   const stays = (page) => pageIn(was, page) !== undefined === (pageIn(is, page) !== undefined);
   const shared = [...was.keys()].filter((name) => is.has(name) && !busy.has(pageOf(is.get(name).file)) && (stays(pageOf(is.get(name).file)) || variantIn(was.get(name).file) && variantIn(is.get(name).file)));
   const { variants, strays } = variedIn({ book: was, disk: bookFrom(old), texts: old }, { book: is, disk: bookFrom(made), texts: made }, busy);
   const reseated = variants.flatMap(({ page }) => [[pageIn(was, page), pageIn(is, page)]]).flatMap(([a, b]) => a && b ? resettled(a, b) : []);
-  const touches = [...shared.flatMap((name) => changedIn(was.get(name), is.get(name))), ...reseated];
+  const touches = [
+    ...shared.flatMap((name) => changedIn(was.get(name), is.get(name))),
+    ...reseated
+  ];
   const names = new Set(touches.map((t) => t.page));
   const cuts = [...names].flatMap((page) => {
     const [a, b] = [first.get(page ?? ""), last.get(page ?? "")];
     return a && b ? [{ ...page === undefined ? {} : { page }, cut: cutOf2(a.text, b.text) }] : [];
   });
   const pages = turnedPages(was, is, first, effects.some((e) => e.lists));
-  return { patch: { touches, cuts, ...pages ? { pages } : {} }, variants, own, left: [...old["deck.json"] === made["deck.json"] ? [] : ["deck.json"], ...strays] };
+  return {
+    patch: { touches, cuts, ...pages ? { pages } : {} },
+    variants,
+    own,
+    left: [...old["deck.json"] === made["deck.json"] ? [] : ["deck.json"], ...strays]
+  };
 }
 
 // src/forge/restore.ts
@@ -40486,7 +44627,11 @@ function patchOf(root, before, after, files) {
   const rest = files.filter((f) => f.path !== DECK_FILE && !isPage(f.path));
   try {
     if (readable2(before) && readable2(after) && sameUse(before, after))
-      return { ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch, cuts: cutsIn2(before, after), ...rest.length ? { files: rest } : {} };
+      return {
+        ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch,
+        cuts: cutsIn2(before, after),
+        ...rest.length ? { files: rest } : {}
+      };
   } catch (e) {
     if (!(e instanceof BrokenFile))
       throw e;
@@ -40540,8 +44685,14 @@ async function pageBack(root, past, id, was, page) {
   const raw = parseRaw(body, file), state = stateOf(root, before);
   const [had, has] = [old, before].map((texts) => Object.keys(texts).filter((path) => isAside(path) && asideOf(path) === page));
   const [held, saved] = [filesIn(root, was), filesIn(root, id)], numbered = new Set([usesIn(old)(page), ...had.flatMap((path) => variantIn(path)?.n ?? [])]);
-  const later = [...now ? inUse(before, page).map((n) => ({ n, from: now })) : [], ...has.flatMap((from) => variantIn(from) ?? []).map(({ n }) => ({ n, from: variantFile(page, n) }))].filter(({ n }) => !numbered.has(n)).map(({ n, from }) => ({ path: variantFile(page, n), from }));
-  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...[...stateOf(root, old).raws].flatMap(([path, aside]) => had.includes(path) ? [aside] : [])], [...now ? [now] : [], ...has].filter((path) => !later.some((l) => l.from === path))), told = left.length ? { left } : {};
+  const later = [
+    ...now ? inUse(before, page).map((n) => ({ n, from: now })) : [],
+    ...has.flatMap((from) => variantIn(from) ?? []).map(({ n }) => ({ n, from: variantFile(page, n) }))
+  ].filter(({ n }) => !numbered.has(n)).map(({ n, from }) => ({ path: variantFile(page, n), from }));
+  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [
+    raw,
+    ...[...stateOf(root, old).raws].flatMap(([path, aside]) => had.includes(path) ? [aside] : [])
+  ], [...now ? [now] : [], ...has].filter((path) => !later.some((l) => l.from === path))), told = left.length ? { left } : {};
   for (const path of new Set([...had, ...has, ...later.map((l) => l.path)])) {
     const stays = later.find((l) => l.path === path), prev = held.get(path) ?? null, next = (stays ? held.get(stays.from) : saved.get(path)) ?? null;
     if (prev !== next)
@@ -40549,7 +44700,11 @@ async function pageBack(root, past, id, was, page) {
   }
   if (now && before[now] === body && !files.length)
     throw new Conflict(left.length ? `\u8FD9\u4E00\u9875\u81EA\u5DF1\u6CA1\u53D8\uFF0C\u53D8\u7684\u662F\u5B83\u7528\u7684\u6587\u4EF6\uFF1A${stayed(left)}\u3002\u8981\u5B83\u4EEC\u4E5F\u56DE\u5230\u90A3\u65F6\uFF0C\u5C31\u9000\u6574\u4EFD` : "\u8FD9\u4E00\u9875\u73B0\u5728\u548C\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u7684\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
-  const beside = { ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))), ...Object.fromEntries(had.map((path) => [path, old[path]])), ...Object.fromEntries(later.map((l) => [l.path, before[l.from]])) };
+  const beside = {
+    ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))),
+    ...Object.fromEntries(had.map((path) => [path, old[path]])),
+    ...Object.fromEntries(later.map((l) => [l.path, before[l.from]]))
+  };
   const list = now ? here.map((f) => ({ file: f })) : placed5(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename19(p.file)));
@@ -40561,15 +44716,32 @@ async function pageBack(root, past, id, was, page) {
     return assemble2(next, null, undefined, () => []);
   });
   if (now)
-    return { files, land: () => ({ ...putBack3(root, before, { ...beside, [now]: body }, [{ path: now, old: held.get(now), new: saved.get(file) }, ...files], now), ...told }) };
-  return { files, land: () => {
-    still3(isDeepStrictEqual13(pagesNow(root), here));
-    const flaws = turned6(root, before, { ...before, [file]: body }, files);
-    still3(swapFiles(root, files) === undefined);
-    const { pages, moves } = writePages(root, list), kept = Object.entries(beside).filter(([f]) => !isPage(f));
-    const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k], p.text ?? before[p.file]])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(root, before, after, files), ...flaws }, ...told };
-  } };
+    return {
+      files,
+      land: () => ({
+        ...putBack3(root, before, { ...beside, [now]: body }, [{ path: now, old: held.get(now), new: saved.get(file) }, ...files], now),
+        ...told
+      })
+    };
+  return {
+    files,
+    land: () => {
+      still3(isDeepStrictEqual13(pagesNow(root), here));
+      const flaws = turned6(root, before, { ...before, [file]: body }, files);
+      still3(swapFiles(root, files) === undefined);
+      const { pages, moves } = writePages(root, list), kept = Object.entries(beside).filter(([f]) => !isPage(f));
+      const after = Object.fromEntries([
+        ...kept,
+        ...list.map((p, k) => [pages[k], p.text ?? before[p.file]])
+      ]);
+      return {
+        file: moves[file] ?? file,
+        moves,
+        patch: { ...patchOf(root, before, after, files), ...flaws },
+        ...told
+      };
+    }
+  };
 }
 async function restore2(root, past, asked, shown) {
   if (!ASKED2.fits(asked))
@@ -40582,16 +44754,38 @@ async function restore2(root, past, asked, shown) {
   keepMoment(root, seen, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
-    return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...page === undefined ? {} : { page }, ...left ? { left } : {}, patch }, moves);
+    return recordRestore(root, shown, by, file, {
+      id,
+      ts: keptOn(root, id),
+      ...page === undefined ? {} : { page },
+      ...left ? { left } : {},
+      patch
+    }, moves);
   });
 }
 
 // src/forge/serve.ts
 var quiet3 = () => {};
 var PAUSE = 300;
-var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
+var WRITES = [
+  "/api/edit",
+  "/api/undo",
+  "/api/redo",
+  "/api/replace",
+  "/api/find",
+  "/api/preview",
+  "/api/asset",
+  "/api/bring",
+  "/api/ask",
+  "/api/archive/restore"
+];
 var EXPORTS = ["/api/export", "/api/export/reveal"];
-var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
+var ARCHIVED = [
+  "/api/archives",
+  "/api/archive/view",
+  "/api/archive/page",
+  "/api/archive/compare"
+];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const folder = join38(root, "pages");
@@ -40602,7 +44796,10 @@ function sources(root) {
 }
 function besideNow(root) {
   const groups = groupsNow(root, pagesNow(root)), files = variantFiles(root);
-  return { groups, raws: new Map(files.length ? [...bookNow(root).values()].flatMap(({ file, raw }) => files.includes(file) ? [[file, raw]] : []) : []) };
+  return {
+    groups,
+    raws: new Map(files.length ? [...bookNow(root).values()].flatMap(({ file, raw }) => files.includes(file) ? [[file, raw]] : []) : [])
+  };
 }
 function idsIn3(blocks, out = new Set) {
   for (const b of blocks) {
@@ -40624,7 +44821,10 @@ function where(deck, state) {
       const lang = typeof m.lang === "string" ? m.lang : "";
       const side = page?.sides.get(lang);
       const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
-      const under = page?.master ? [...layout?.master === false ? [] : deck.master.blocks.get(lang) ?? [], ...layout?.blocks.get(lang) ?? []] : [];
+      const under = page?.master ? [
+        ...layout?.master === false ? [] : deck.master.blocks.get(lang) ?? [],
+        ...layout?.blocks.get(lang) ?? []
+      ] : [];
       const ids = side ? idsIn3([...under, ...side.blocks]) : new Set;
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
@@ -40773,7 +44973,14 @@ class ForgeService {
         if (!(e instanceof DeckError))
           throw e;
       }
-      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: repliesNow(this.root), where: found, ai: overview(this.root) });
+      return json(200, {
+        state,
+        rev: this.reviewRev(),
+        done: reviewFile(this.root, "done.json"),
+        replies: repliesNow(this.root),
+        where: found,
+        ai: overview(this.root)
+      });
     } catch (e) {
       if (e instanceof BrokenFile)
         return json(409, { error: e.message });
@@ -40803,7 +45010,9 @@ class ForgeService {
       write(join38(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
       write(join38(this.review, "review.md"), body.md);
-      return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
+      return json(200, {
+        rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "")
+      });
     }).catch((e) => {
       if (e instanceof BadRequest)
         return json(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
@@ -40852,7 +45061,12 @@ class ForgeService {
     });
   }
   written(done) {
-    this.wrote([...done.files ?? [], ...done.made ?? [], ...done.file === undefined ? [] : [done.file], ...Object.entries(done.moves ?? {}).flat()]);
+    this.wrote([
+      ...done.files ?? [],
+      ...done.made ?? [],
+      ...done.file === undefined ? [] : [done.file],
+      ...Object.entries(done.moves ?? {}).flat()
+    ]);
     return Object.assign(done, { variants: groupsNow(this.root, pagesNow(this.root)) });
   }
   async rewound(done, keptAt = KEPT_AT_PAGE_SAVE) {
@@ -40902,7 +45116,11 @@ class ForgeService {
         return [];
       }
     };
-    return { drawn: this.drawing.drawn, changed: texts.flatMap((text) => drawn(text).map((html) => ({ ...html, ...text }))), web: this.drawing.webSince(seen) };
+    return {
+      drawn: this.drawing.drawn,
+      changed: texts.flatMap((text) => drawn(text).map((html) => ({ ...html, ...text }))),
+      web: this.drawing.webSince(seen)
+    };
   }
   async export(body) {
     await this.fresh();
@@ -40914,7 +45132,11 @@ class ForgeService {
   }
   kit(name) {
     if (name === null)
-      return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })), samples: SAMPLES.map(({ name, title }) => ({ name, title })) };
+      return {
+        components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })),
+        looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })),
+        samples: SAMPLES.map(({ name, title }) => ({ name, title }))
+      };
     const component = COMPONENTS.find((c) => c.name === name);
     if (!component)
       throw new DeckError(`\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7EC4\u4EF6\uFF0C\u91CD\u65B0\u6253\u5F00\u7EC4\u4EF6\u5217\u8868\u518D\u6311`);
@@ -40935,7 +45157,9 @@ class ForgeService {
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? ""))
       return json(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (EXPORTS.includes(path) && !near)
-      return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u65F6\u5BFC\u51FA" });
+      return json(403, {
+        error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u65F6\u5BFC\u51FA"
+      });
     if (req.method === "POST" && path === "/api/export")
       return this.answer(req, (body) => this.export(body));
     if (req.method === "POST" && path === "/api/export/reveal")
@@ -40944,8 +45168,14 @@ class ForgeService {
       return this.changeSource(req, (body) => {
         const done = edit(this.root, body, this.shown);
         if (done.change?.op === "page-copy")
-          Object.assign(done.revs, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map((file) => [file, pageState(this.root, file, this.shown).rev])));
-        return { ...done.change === null ? done : this.written(done), raws: seenRaws(this.shown, done) };
+          Object.assign(done.revs, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map((file) => [
+            file,
+            pageState(this.root, file, this.shown).rev
+          ])));
+        return {
+          ...done.change === null ? done : this.written(done),
+          raws: seenRaws(this.shown, done)
+        };
       });
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, (body) => {
@@ -40973,7 +45203,10 @@ class ForgeService {
         });
       });
     if (req.method === "POST" && path === "/api/ask")
-      return this.onceRebuilt(req, (body) => ({ ask: hand(this.root, body), ...overview(this.root) }));
+      return this.onceRebuilt(req, (body) => ({
+        ask: hand(this.root, body),
+        ...overview(this.root)
+      }));
     if (req.method === "POST" && path === "/api/undo")
       return this.onceRebuilt(req, (body) => this.rewound(undone(this.root, this.shown, body)));
     if (req.method === "POST" && path === "/api/redo")
@@ -40994,12 +45227,19 @@ class ForgeService {
     if (req.method !== "GET")
       return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html")
-      return reply(200, Buffer.concat([readFileSync40(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
-`)]), "text/html; charset=utf-8");
+      return reply(200, Buffer.concat([
+        readFileSync40(this.index),
+        Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
+`)
+      ]), "text/html; charset=utf-8");
     if (path === "/api/review")
       return this.reviewState();
     if (path === "/api/edit")
-      return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local, mustKeep: local ? whyNotDelete(this.root) : "" }));
+      return this.changeSource(req, () => ({
+        ...editState(this.root, this.shown),
+        local,
+        mustKeep: local ? whyNotDelete(this.root) : ""
+      }));
     if (path === "/api/webs") {
       if (!near)
         return json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" });
@@ -41026,7 +45266,12 @@ class ForgeService {
       await this.fresh();
       this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      return json(200, {
+        mtime,
+        error: this.error,
+        fonts: sha1(this.fonts),
+        review: this.reviewRev()
+      });
     }
     return reply(404, "not found", "text/plain");
   }
@@ -41102,7 +45347,13 @@ var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
   const here = relative5(process.cwd(), Bun.main), program = here.startsWith("..") ? Bun.main : here;
-  return (command, ...rest) => ["bun", quoted(program), command, ...rest, ...deckArg === undefined ? [] : [quoted(deckArg)]].join(" ");
+  return (command, ...rest) => [
+    "bun",
+    quoted(program),
+    command,
+    ...rest,
+    ...deckArg === undefined ? [] : [quoted(deckArg)]
+  ].join(" ");
 }
 var oneLine2 = (text) => text.replace(/\s+/g, " ").trim();
 var indented = (text) => text.trim().replace(/\n/g, `
@@ -41115,10 +45366,16 @@ function blockIn2(root, ask, id, group) {
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
   if (own)
     return { where: `\u5757 ${id}`, words: wordsOf(own) };
-  for (const [name, layer] of [["\u6BCD\u7248", deck.master], ...Object.entries(deck.layouts ?? {}).map(([n, l]) => [`\u7248\u5F0F\u300C${oneLine2(n)}\u300D`, l])]) {
+  for (const [name, layer] of [
+    ["\u6BCD\u7248", deck.master],
+    ...Object.entries(deck.layouts ?? {}).map(([n, l]) => [`\u7248\u5F0F\u300C${oneLine2(n)}\u300D`, l])
+  ]) {
     const block = within(side(layer, lang));
     if (block)
-      return { where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`, words: wordsOf(block) };
+      return {
+        where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`,
+        words: wordsOf(block)
+      };
   }
   return null;
 }
@@ -41133,7 +45390,9 @@ function placeOf3(root, ask) {
   const words = seen?.words || thread.at?.text;
   return [
     `\u5728\u54EA\uFF1A${page}${spot ? `\uFF0C${spot}` : ""}\u3002\u7528\u6237\u770B\u7684\u662F ${oneLine2(thread.lang)}`,
-    ...group ? [`\u8FD9\u4E00\u9875\u6709 ${group.all.length} \u4E2A\u65B9\u6848\uFF0C\u653E\u6620\u548C\u5BFC\u51FA\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF1A${group.all.map((v) => `\u65B9\u6848 ${v.n} \u662F ${v.file}`).join("\uFF0C")}`] : [],
+    ...group ? [
+      `\u8FD9\u4E00\u9875\u6709 ${group.all.length} \u4E2A\u65B9\u6848\uFF0C\u653E\u6620\u548C\u5BFC\u51FA\u7528\u7684\u662F\u65B9\u6848 ${group.use}\uFF1A${group.all.map((v) => `\u65B9\u6848 ${v.n} \u662F ${v.file}`).join("\uFF0C")}`
+    ] : [],
     ...words ? [`\u8FD9\u4E00\u5757\u7684\u539F\u6587\uFF1A${indented(words)}`] : [],
     ...thread.quote ? [`\u7528\u6237\u9009\u4E2D\u7684\u5B57\uFF1A${indented(thread.quote)}`] : []
   ];
@@ -41169,8 +45428,13 @@ function briefOf(root, ask, by, self2) {
 }
 var SHELLS = /(^|[/-])(sh|bash|zsh|dash|fish|env|nohup|timeout)$/;
 function owner2() {
-  const listed = Bun.which("ps") ? Bun.spawnSync(["sh", "-c", "ps -axo pid=,ppid=,comm= 2>/dev/null"], { stderr: "ignore" }).stdout.toString() : "";
-  const known = new Map([...listed.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/gm)].map(([, pid, parent2, name]) => [Number(pid), { parent: Number(parent2), name }]));
+  const listed = Bun.which("ps") ? Bun.spawnSync(["sh", "-c", "ps -axo pid=,ppid=,comm= 2>/dev/null"], {
+    stderr: "ignore"
+  }).stdout.toString() : "";
+  const known = new Map([...listed.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/gm)].map(([, pid, parent2, name]) => [
+    Number(pid),
+    { parent: Number(parent2), name }
+  ]));
   let pid = process.ppid;
   while (SHELLS.test(known.get(pid)?.name ?? ""))
     pid = known.get(pid).parent;
@@ -41230,7 +45494,10 @@ function changedLines(done) {
   const did = didIn(done.patch), clip = (s) => oneLine2(s).length > 40 ? oneLine2(s).slice(0, 40) + "\u2026" : oneLine2(s);
   if (!did.length)
     return ["\u8BB0\u4E0B\u6765\u4E86\uFF1A\u8FD9\u4E00\u53E5\u6CA1\u6709\u6539\u7A3F\u5B50"];
-  return ["\u8BB0\u4E0B\u6765\u4E86\uFF0C\u8FD9\u4E00\u53E5\u6539\u4E86\uFF1A", ...did.map((d) => `  - ${[d.page === null ? null : d.page + (d.variant ? ` \u7684\u65B9\u6848 ${d.variant}` : ""), d.page === null && (d.layout === null ? DECK_FILE : `\u7248\u5F0F\u300C${d.layout}\u300D`), d.lang, d.block && `\u5757 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `\uFF1A\u300C${clip(d.old)}\u300D\u2192\u300C${clip(d.new)}\u300D` : ""}`)];
+  return [
+    "\u8BB0\u4E0B\u6765\u4E86\uFF0C\u8FD9\u4E00\u53E5\u6539\u4E86\uFF1A",
+    ...did.map((d) => `  - ${[d.page === null ? null : d.page + (d.variant ? ` \u7684\u65B9\u6848 ${d.variant}` : ""), d.page === null && (d.layout === null ? DECK_FILE : `\u7248\u5F0F\u300C${d.layout}\u300D`), d.lang, d.block && `\u5757 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `\uFF1A\u300C${clip(d.old)}\u300D\u2192\u300C${clip(d.new)}\u300D` : ""}`)
+  ];
 }
 function reply2(root, id, said, by, failed, self2) {
   const found = find3(root, id);
@@ -41252,7 +45519,12 @@ function reply2(root, id, said, by, failed, self2) {
   if (!found.take)
     take2(root, ask.id, name);
   const turn = found.take ? found : { ...found, take: { ask: ask.id, by: name, ts: ask.ts } };
-  const done = finish2(root, turn, { by: name, text: said, ...failed ? { failed: true } : {}, ...workOf(root, turn) });
+  const done = finish2(root, turn, {
+    by: name,
+    text: said,
+    ...failed ? { failed: true } : {},
+    ...workOf(root, turn)
+  });
   writeReplies(root);
   console.log(["\u56DE\u597D\u4E86\uFF0C\u65F6\u95F4\u4E5F\u5199\u597D\u4E86", ...changedLines(done)].join(`
 `));
@@ -41274,7 +45546,15 @@ function workOf(root, turn) {
   try {
     const { finished, busy, kept } = around2(root, turn);
     const now = snapshot(root), { patch, variants, own, left } = worked(root, before, now, ts, finished, busy, by, kept);
-    return { patch: { ...patch, ...variants.length ? { variants } : {}, ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, ...own.length ? { own } : {}, left };
+    return {
+      patch: {
+        ...patch,
+        ...variants.length ? { variants } : {},
+        ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now)))
+      },
+      ...own.length ? { own } : {},
+      left
+    };
   } catch (e) {
     if (!(e instanceof BrokenFile))
       throw e;
@@ -41356,7 +45636,10 @@ function langsOf2(deck, lang, output) {
 }
 function fmt(argv) {
   const deck = loadDeck(deckRoot(args(argv, {}).positionals));
-  const changed = [...save2(deck, deckFiles(deck)), ...variantFiles(deck.root).flatMap((file) => save2(loadDeck(deck.root, true, new Map, [basename21(file)]), [file]))];
+  const changed = [
+    ...save2(deck, deckFiles(deck)),
+    ...variantFiles(deck.root).flatMap((file) => save2(loadDeck(deck.root, true, new Map, [basename21(file)]), [file]))
+  ];
   for (const file of changed)
     console.log(`\u6574\u7406\u597D\u4E86\uFF1A${file}`);
   if (!changed.length)
@@ -41365,7 +45648,11 @@ function fmt(argv) {
 function kit(argv) {
   const [wanted, ...rest] = args(argv, {}).positionals;
   if (wanted === undefined) {
-    for (const [what, all] of [["\u6837\u9875\uFF1A\u4E00\u6574\u9875\uFF0C\u5B58\u6210 pages/ \u91CC\u7684\u4E00\u4E2A\u65B0\u6587\u4EF6", SAMPLES], ["\u7EC4\u4EF6\uFF1A\u4E00\u7EC4\u4E1C\u897F\uFF0C\u628A\u5B83\u7684\u5757\u6284\u8FDB\u9875\u9762\u7684 blocks", COMPONENTS], ["\u98CE\u683C\uFF1A\u4E00\u5957\u989C\u8272\uFF0C\u6284\u8FDB deck.forge \u7684 theme.colors \u548C styles", LOOKS]]) {
+    for (const [what, all] of [
+      ["\u6837\u9875\uFF1A\u4E00\u6574\u9875\uFF0C\u5B58\u6210 pages/ \u91CC\u7684\u4E00\u4E2A\u65B0\u6587\u4EF6", SAMPLES],
+      ["\u7EC4\u4EF6\uFF1A\u4E00\u7EC4\u4E1C\u897F\uFF0C\u628A\u5B83\u7684\u5757\u6284\u8FDB\u9875\u9762\u7684 blocks", COMPONENTS],
+      ["\u98CE\u683C\uFF1A\u4E00\u5957\u989C\u8272\uFF0C\u6284\u8FDB deck.forge \u7684 theme.colors \u548C styles", LOOKS]
+    ]) {
       console.log(what);
       for (const { name, title } of all)
         console.log(`  ${name.padEnd(14)}${title.zh}`);
@@ -41394,7 +45681,11 @@ async function run2(command, rest) {
   else if (command === "upgrade")
     await upgrade(skillRoot(), rest);
   else if (command === "build") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, ...NOTES_OPTION, final: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      ...NOTES_OPTION,
+      final: { type: "boolean", default: false }
+    });
     const withNotes = values["with-notes"], vid = values.version || (values.final || withNotes ? "external" : null);
     if (vid === null)
       await build(deckRoot(positionals));
@@ -41403,18 +45694,32 @@ async function run2(command, rest) {
       await web(deck, cutOf(deck, { vid, withNotes }), print);
     }
   } else if (command === "serve") {
-    const { values, positionals } = args(rest, { port: { type: "string" }, lan: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      port: { type: "string" },
+      lan: { type: "boolean", default: false }
+    });
     const port = Number(values.port ?? 8765);
     if (!Number.isInteger(port) || port <= 0)
       throw new UsageError(`${USAGE}
 --port \u8981\u5199\u7AEF\u53E3\u53F7\uFF0C\u5982 --port 9000`);
     await serve(deckRoot(positionals), port, values.lan);
   } else if (command === "pptx") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, ...NOTES_OPTION, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      ...NOTES_OPTION,
+      lang: { type: "string" },
+      output: { type: "string", short: "o" },
+      "asset-dir": { type: "string", multiple: true, default: [] }
+    });
     const deck = opened(positionals), view = cutOf(deck, { vid: values.version || "external", withNotes: values["with-notes"] });
     await pptx(deck, view, langsOf2(deck, values.lang, values.output), print, values.output, values["asset-dir"]);
   } else if (command === "pdf") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, lang: { type: "string" }, output: { type: "string", short: "o" }, keep: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      lang: { type: "string" },
+      output: { type: "string", short: "o" },
+      keep: { type: "boolean", default: false }
+    });
     const deck = opened(positionals), view = cutOf(deck, { vid: values.version || "external" });
     await pdf(deck, view, langsOf2(deck, values.lang, values.output), print, values.output, values.keep);
   } else if (command === "check") {
@@ -41435,7 +45740,10 @@ import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template
   } else if (command === "kit")
     kit(rest);
   else if (command === "variant") {
-    const { values, positionals } = args(rest, { from: { type: "string" }, by: { type: "string" } });
+    const { values, positionals } = args(rest, {
+      from: { type: "string" },
+      by: { type: "string" }
+    });
     const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "use" || verb === "delete" ? 2 : 1;
     if (given.length < takes)
       throw new UsageError(`${USAGE}
@@ -41451,7 +45759,10 @@ variant ${verb === "list" ? "" : `${verb} `}\u8981\u5199${takes === 2 ? "\u54EA\
 wait \u8981\u5199\u4F60\u662F\u8C01\uFF0C\u5982 wait --by Codex`);
     await wait(deckRoot(positionals), by, selfIn(positionals[0]));
   } else if (command === "reply") {
-    const { values, positionals } = args(rest, { by: { type: "string" }, failed: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      by: { type: "string" },
+      failed: { type: "boolean", default: false }
+    });
     const [id, said, ...deck] = positionals;
     if (!id || !said?.trim())
       throw new UsageError(`${USAGE}

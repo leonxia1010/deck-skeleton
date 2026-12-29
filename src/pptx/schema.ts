@@ -1,4 +1,11 @@
-import { type ColorMap, FACES, SCHEME_COLORS, type Theme, THEME_FONTS, type Typefaces } from "./theme.ts";
+import {
+  type ColorMap,
+  FACES,
+  SCHEME_COLORS,
+  type Theme,
+  THEME_FONTS,
+  type Typefaces,
+} from "./theme.ts";
 
 export type Json = null | boolean | number | string | readonly Json[] | JsonObject;
 export type JsonObject = { readonly [key: string]: Json };
@@ -53,7 +60,15 @@ export type Section = Readonly<{ name: string; panels: number }>;
 export type { Theme };
 
 export type LayoutRef = string | Readonly<{ name: string; nth: number }>;
-export type Layer = Readonly<{ from: LayoutRef | null; color_map: ColorMap | null; bg_color: string | null; bg_image: string | null; master: boolean; as_is: boolean; blocks: readonly Block[] }>;
+export type Layer = Readonly<{
+  from: LayoutRef | null;
+  color_map: ColorMap | null;
+  bg_color: string | null;
+  bg_image: string | null;
+  master: boolean;
+  as_is: boolean;
+  blocks: readonly Block[];
+}>;
 
 export type Panel = Readonly<{
   title: string | null;
@@ -101,7 +116,8 @@ class Invalid extends Error {
   }
 }
 
-const RUST_SPACE = /^[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+const RUST_SPACE =
+  /^[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
 const RUST_FLOAT = /^[+-]?(?:inf|infinity|nan|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/i;
 const RUST_INT = /^[+-]?\d+$/;
 const I64_MAX = 2 ** 63;
@@ -111,7 +127,9 @@ const FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
 type Read<T> = (value: Json, loc: string) => T;
 
 function withoutUnderscores(text: string): string | null {
-  return text.startsWith("_") || text.endsWith("_") || text.includes("__") ? null : text.replaceAll("_", "");
+  return text.startsWith("_") || text.endsWith("_") || text.includes("__")
+    ? null
+    : text.replaceAll("_", "");
 }
 
 function rustFloat(text: string): number | null {
@@ -131,8 +149,10 @@ const float: Read<number> = (value, loc) => {
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value !== "string") throw new Invalid(loc, "Input should be a valid number");
   const stripped = withoutUnderscores(value);
-  const parsed = rustFloat(value.replace(RUST_SPACE, "")) ?? (stripped === null ? null : rustFloat(stripped));
-  if (parsed === null) throw new Invalid(loc, "Input should be a valid number, unable to parse string as a number");
+  const parsed =
+    rustFloat(value.replace(RUST_SPACE, "")) ?? (stripped === null ? null : rustFloat(stripped));
+  if (parsed === null)
+    throw new Invalid(loc, "Input should be a valid number, unable to parse string as a number");
   return parsed;
 };
 
@@ -146,24 +166,37 @@ function intFromText(raw: string): number | null {
   const trimmed = raw.replace(RUST_SPACE, "");
   const plain = (candidate: string) => {
     const stripped = withoutUnderscores(candidate);
-    const digits = RUST_INT.test(candidate) ? candidate : stripped !== null && RUST_INT.test(stripped) ? stripped : null;
+    const digits = RUST_INT.test(candidate)
+      ? candidate
+      : stripped !== null && RUST_INT.test(stripped)
+        ? stripped
+        : null;
     return digits === null ? null : Number(digits) + 0;
   };
   const point = trimmed.indexOf(".");
-  return plain(trimmed) ?? (point >= 0 && /^0+$/.test(trimmed.slice(point + 1)) ? plain(trimmed.slice(0, point)) : null);
+  return (
+    plain(trimmed) ??
+    (point >= 0 && /^0+$/.test(trimmed.slice(point + 1)) ? plain(trimmed.slice(0, point)) : null)
+  );
 }
 
 const int: Read<number> = (value, loc) => {
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Invalid(loc, "Input should be a finite number");
-    if (!Number.isInteger(value)) throw new Invalid(loc, "Input should be a valid integer, got a number with a fractional part");
-    if (Math.abs(value) >= I64_MAX) throw new Invalid(loc, "Unable to parse input string as an integer, exceeded maximum size");
+    if (!Number.isInteger(value))
+      throw new Invalid(
+        loc,
+        "Input should be a valid integer, got a number with a fractional part",
+      );
+    if (Math.abs(value) >= I64_MAX)
+      throw new Invalid(loc, "Unable to parse input string as an integer, exceeded maximum size");
     return value + 0;
   }
   if (typeof value !== "string") throw new Invalid(loc, "Input should be a valid integer");
   const parsed = intFromText(value);
-  if (parsed === null) throw new Invalid(loc, "Input should be a valid integer, unable to parse string as an integer");
+  if (parsed === null)
+    throw new Invalid(loc, "Input should be a valid integer, unable to parse string as an integer");
   return parsed;
 };
 
@@ -175,8 +208,14 @@ const bool: Read<boolean> = (value, loc) => {
     if (TRUE_WORDS.has(lowered)) return true;
     if (FALSE_WORDS.has(lowered)) return false;
   }
-  const parsing = typeof value === "string" || (typeof value === "number" && Number.isInteger(value));
-  throw new Invalid(loc, parsing ? "Input should be a valid boolean, unable to interpret input" : "Input should be a valid boolean");
+  const parsing =
+    typeof value === "string" || (typeof value === "number" && Number.isInteger(value));
+  throw new Invalid(
+    loc,
+    parsing
+      ? "Input should be a valid boolean, unable to interpret input"
+      : "Input should be a valid boolean",
+  );
 };
 
 const textOrFlag: Read<string | boolean> = (value, loc) => {
@@ -211,17 +250,27 @@ const literal =
     const found = options.find(option => option === value);
     if (found === undefined) {
       const names = options.map(option => `'${option}'`);
-      throw new Invalid(loc, `Input should be ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]}`);
+      throw new Invalid(
+        loc,
+        `Input should be ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]}`,
+      );
     }
     return found;
   };
 
 function model(value: Json, loc: string, name: string): JsonObject {
-  if (!isObject(value)) throw new Invalid(loc, `Input should be a valid dictionary or instance of ${name}`);
+  if (!isObject(value))
+    throw new Invalid(loc, `Input should be a valid dictionary or instance of ${name}`);
   return value;
 }
 
-function field<T>(source: JsonObject, key: string, loc: string, read: Read<T>, fallback: T | undefined): T {
+function field<T>(
+  source: JsonObject,
+  key: string,
+  loc: string,
+  read: Read<T>,
+  fallback: T | undefined,
+): T {
   const here = loc ? `${loc}/${key}` : key;
   if (!Object.hasOwn(source, key)) {
     if (fallback === undefined) throw new Invalid(here, "Field required");
@@ -239,35 +288,50 @@ const GUIDE_FIELDS = ["orient", "pos"];
 const guide: Read<Guide> = (value, loc) => {
   const source = model(value, loc, "Guide");
   const unknown = Object.keys(source).find(key => !GUIDE_FIELDS.includes(key));
-  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return {
+    orient: field(source, "orient", loc, literal(["v", "h"]), undefined),
+    pos: field(source, "pos", loc, float, undefined),
+  };
 };
 
 const section: Read<Section> = (value, loc) => {
   const source = model(value, loc, "Section");
-  return { name: field(source, "name", loc, text, undefined), panels: field(source, "panels", loc, int, undefined) };
+  return {
+    name: field(source, "name", loc, text, undefined),
+    panels: field(source, "panels", loc, int, undefined),
+  };
 };
 
 const THEME_FIELDS = ["colors", "fonts"];
 const THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
 
-function named<K extends string, T>(given: JsonObject, loc: string, names: readonly K[], read: Read<T>): Partial<Record<K, T>> {
+function named<K extends string, T>(
+  given: JsonObject,
+  loc: string,
+  names: readonly K[],
+  read: Read<T>,
+): Partial<Record<K, T>> {
   const out: Partial<Record<K, T>> = {};
   for (const [name, value] of Object.entries(given)) {
     const known = names.find(candidate => candidate === name);
-    if (known === undefined) throw new Invalid(`${loc}/${name}`, `Input should be one of ${names.join(", ")}`);
+    if (known === undefined)
+      throw new Invalid(`${loc}/${name}`, `Input should be one of ${names.join(", ")}`);
     out[known] = read(value, `${loc}/${name}`);
   }
   return out;
 }
 
 const themeRgb: Read<string> = (value, loc) => {
-  if (typeof value !== "string" || !THEME_RGB.test(value)) throw new Invalid(loc, "Input should be a colour written as #RRGGBB");
+  if (typeof value !== "string" || !THEME_RGB.test(value))
+    throw new Invalid(loc, "Input should be a colour written as #RRGGBB");
   return value.slice(1).toUpperCase();
 };
 
 const typeface: Read<string> = (value, loc) => {
-  if (typeof value !== "string" || !value.trim()) throw new Invalid(loc, "Input should be a font name");
+  if (typeof value !== "string" || !value.trim())
+    throw new Invalid(loc, "Input should be a font name");
   return value;
 };
 
@@ -276,9 +340,14 @@ const typefaces: Read<Typefaces> = (value, loc) => named(object(value, loc), loc
 const theme: Read<Theme> = (value, loc) => {
   const source = model(value, loc, "Theme");
   const unknown = Object.keys(source).find(key => !THEME_FIELDS.includes(key));
-  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  const part = <K extends string, T>(key: string, names: readonly K[], read: Read<T>) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
-  return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  const part = <K extends string, T>(key: string, names: readonly K[], read: Read<T>) =>
+    named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
+  return {
+    colors: part("colors", SCHEME_COLORS, themeRgb),
+    fonts: part("fonts", THEME_FONTS, typefaces),
+  };
 };
 
 const LAYOUT_REF_FIELDS = ["name", "nth"];
@@ -287,30 +356,64 @@ const layoutRef: Read<LayoutRef> = (value, loc) => {
   if (typeof value === "string") return value;
   const source = model(value, loc, "LayoutRef");
   const unknown = Object.keys(source).find(key => !LAYOUT_REF_FIELDS.includes(key));
-  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { name: field(source, "name", loc, text, undefined), nth: field(source, "nth", loc, int, undefined) };
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return {
+    name: field(source, "name", loc, text, undefined),
+    nth: field(source, "nth", loc, int, undefined),
+  };
 };
 
-const colorMap: Read<ColorMap> = (value, loc) => named(object(value, loc), loc, SCHEME_COLORS, literal(SCHEME_COLORS));
+const colorMap: Read<ColorMap> = (value, loc) =>
+  named(object(value, loc), loc, SCHEME_COLORS, literal(SCHEME_COLORS));
 
 const LAYER_FIELDS = ["from", "color_map", "bg_color", "bg_image", "master", "as_is", "blocks"];
 
 const layer = (value: Json, loc: string, name: string | null = null): Layer => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find(key => !LAYER_FIELDS.includes(key));
-  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  const at = <T>(key: string, read: Read<T>, fallback: T) => field(source, key, loc, read, fallback);
-  return { from: at("from", optional(layoutRef), name), color_map: at("color_map", optional(colorMap), null), bg_color: at("bg_color", optional(text), null), bg_image: at("bg_image", optional(text), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  const at = <T>(key: string, read: Read<T>, fallback: T) =>
+    field(source, key, loc, read, fallback);
+  return {
+    from: at("from", optional(layoutRef), name),
+    color_map: at("color_map", optional(colorMap), null),
+    bg_color: at("bg_color", optional(text), null),
+    bg_image: at("bg_image", optional(text), null),
+    master: at("master", bool, true),
+    as_is: at("as_is", bool, false),
+    blocks: at("blocks", listOf(object), []),
+  };
 };
 
 const layers: Read<Readonly<Record<string, Layer>>> = (value, loc) =>
-  Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`, name)]));
+  Object.fromEntries(
+    Object.entries(object(value, loc)).map(([name, entry]) => [
+      name,
+      layer(entry, `${loc}/${name}`, name),
+    ]),
+  );
 
-const PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+const PANEL_FIELDS = [
+  "title",
+  "layout",
+  "master",
+  "bg_color",
+  "bg_image",
+  "st",
+  "hidden",
+  "memo",
+  "page_number",
+  "page_start",
+  "transition",
+  "blocks",
+];
 
 const panel: Read<Panel> = (value, loc) => {
   const source = model(value, loc, "Panel");
-  const at = <T>(key: string, read: Read<T>, fallback: T) => field(source, key, loc, read, fallback);
+  const at = <T>(key: string, read: Read<T>, fallback: T) =>
+    field(source, key, loc, read, fallback);
   return {
     title: at("title", optional(text), null),
     layout: at("layout", optional(text), null),
@@ -328,10 +431,28 @@ const panel: Read<Panel> = (value, loc) => {
   };
 };
 
-const DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "master", "layouts", "panels", "sections"];
+const DOCUMENT_FIELDS = [
+  "schema_version",
+  "template",
+  "source_mime",
+  "unit",
+  "width",
+  "height",
+  "st",
+  "margin",
+  "page_start",
+  "lang",
+  "guides",
+  "theme",
+  "master",
+  "layouts",
+  "panels",
+  "sections",
+];
 
 export function parseDocument(raw: JsonObject): Document {
-  const at = <T>(key: string, read: Read<T>, fallback: T | undefined) => field(raw, key, "", read, fallback);
+  const at = <T>(key: string, read: Read<T>, fallback: T | undefined) =>
+    field(raw, key, "", read, fallback);
   try {
     return {
       schema_version: at("schema_version", literal(SCHEMA_VERSIONS), SCHEMA_VERSION),
@@ -354,7 +475,8 @@ export function parseDocument(raw: JsonObject): Document {
       given: { width: Object.hasOwn(raw, "width"), height: Object.hasOwn(raw, "height") },
     };
   } catch (error) {
-    if (error instanceof Invalid) throw new ForgeError(`schema validation failed: ${error.loc}: ${error.message}`);
+    if (error instanceof Invalid)
+      throw new ForgeError(`schema validation failed: ${error.loc}: ${error.message}`);
     throw error;
   }
 }
@@ -365,6 +487,14 @@ export function dumpPanel(panel: Panel): JsonObject {
 }
 
 export function dumpDocument(document: Document): JsonObject {
-  const { panels: _, extra, given: __, theme: ___, master: ____, layouts: _____, ...fields } = document;
+  const {
+    panels: _,
+    extra,
+    given: __,
+    theme: ___,
+    master: ____,
+    layouts: _____,
+    ...fields
+  } = document;
   return { ...fields, ...extra };
 }

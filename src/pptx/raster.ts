@@ -32,7 +32,8 @@ function wasm(): Exports {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), {
     env: {
       font_size: (id: number) => statSync(fontFiles![id]!).size,
-      font_read: (id: number, pointer: number) => new Uint8Array(wasm().memory.buffer).set(readFileSync(fontFiles![id]!), pointer),
+      font_read: (id: number, pointer: number) =>
+        new Uint8Array(wasm().memory.buffer).set(readFileSync(fontFiles![id]!), pointer),
     },
   });
   loaded = instance.exports as unknown as Exports;
@@ -48,7 +49,11 @@ function put(bytes: Uint8Array): readonly [number, number] {
 
 function output(): Uint8Array {
   const exports = wasm();
-  return new Uint8Array(exports.memory.buffer, exports.output_pointer() >>> 0, exports.output_len() >>> 0).slice();
+  return new Uint8Array(
+    exports.memory.buffer,
+    exports.output_pointer() >>> 0,
+    exports.output_len() >>> 0,
+  ).slice();
 }
 
 function entries(dir: string): Dirent[] {
@@ -88,9 +93,20 @@ function systemFontDirs(): string[] {
     const mobile = entries(assets)
       .filter(entry => entry.name.startsWith("com_apple_MobileAsset_Font"))
       .map(entry => join(assets, entry.name));
-    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join(homedir(), "Library", "Fonts")];
+    return [
+      "/Library/Fonts",
+      "/System/Library/Fonts",
+      ...mobile,
+      "/Network/Library/Fonts",
+      join(homedir(), "Library", "Fonts"),
+    ];
   }
-  return ["/usr/share/fonts", "/usr/local/share/fonts", join(homedir(), ".fonts"), join(homedir(), ".local", "share", "fonts")];
+  return [
+    "/usr/share/fonts",
+    "/usr/local/share/fonts",
+    join(homedir(), ".fonts"),
+    join(homedir(), ".local", "share", "fonts"),
+  ];
 }
 
 function loadFonts(): void {

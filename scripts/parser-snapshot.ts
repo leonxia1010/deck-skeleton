@@ -15,7 +15,16 @@ function guarded<T>(fn: () => T): T | { error: true } {
 }
 
 function node(n: Element): unknown {
-  return [n.tag, n.attrs.map(([k, v]) => [k, v]), n.start, n.openEnd, n.closeStart, n.end, n.raw, n.children.map(c => (typeof c === "string" ? c : node(c)))];
+  return [
+    n.tag,
+    n.attrs.map(([k, v]) => [k, v]),
+    n.start,
+    n.openEnd,
+    n.closeStart,
+    n.end,
+    n.raw,
+    n.children.map(c => (typeof c === "string" ? c : node(c))),
+  ];
 }
 
 function byCodePoint(a: string, b: string): number {
@@ -35,7 +44,8 @@ function marksOf(text: string) {
 
 function section(text: string, a: number, b: number) {
   const sec = new Section(text);
-  const ranges = (deep: boolean) => [...(sec.top ? [sec.top] : []), ...sec.els].map(n => sec.textRanges(n, deep));
+  const ranges = (deep: boolean) =>
+    [...(sec.top ? [sec.top] : []), ...sec.els].map(n => sec.textRanges(n, deep));
   return {
     span: [a, b],
     els: sec.els.map(n => n.start),
@@ -59,14 +69,23 @@ export function snapshot(text: string): Snapshot {
   return {
     tree: guarded(() => node(tree(text))),
     marks: guarded(() => marksOf(text)),
-    sections: [...text.matchAll(SECTION)].map(m => guarded(() => section(m[0], m.index, m.index + m[0].length))),
+    sections: [...text.matchAll(SECTION)].map(m =>
+      guarded(() => section(m[0], m.index, m.index + m[0].length)),
+    ),
   };
 }
 
 function sectionWithBrowserContext(py: unknown): unknown {
   if (!py || typeof py !== "object" || !("around" in py)) return py;
   const sec = py as SectionSnapshot;
-  return { ...sec, at: sec.at.map((a, k) => ({ ...a, before: sec.around[k]![0].slice(-30), after: sec.around[k]![1].slice(0, 30) })) };
+  return {
+    ...sec,
+    at: sec.at.map((a, k) => ({
+      ...a,
+      before: sec.around[k]![0].slice(-30),
+      after: sec.around[k]![1].slice(0, 30),
+    })),
+  };
 }
 
 export function expectedFromPython(py: Snapshot): Snapshot {

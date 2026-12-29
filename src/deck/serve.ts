@@ -1,5 +1,17 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { roundInt, SPACE, strip, truthy } from "../python.ts";
@@ -14,17 +26,38 @@ import { exportName, GRID_KEYS, outputName, readConfig, readRaw, type Config } f
 import * as edit from "./edit.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
-import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
+import {
+  bringBack,
+  Conflict,
+  deletedIn,
+  namesTaken,
+  type From,
+  type PageOps,
+  type Want,
+} from "./pages.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
-type State = { seen: Stamp; builds: Map<string, Token[] | null>; pending: Token[]; fonts: string; error: string; n: number };
+type State = {
+  seen: Stamp;
+  builds: Map<string, Token[] | null>;
+  pending: Token[];
+  fonts: string;
+  error: string;
+  n: number;
+};
 type Body = Parameters<typeof dump>[0];
 type Action = (data: Obj) => Promise<Body>;
 type Format = (typeof FORMATS)[number];
 type Job = {
-  format: Format; version: string; lang: string; started: number;
-  state: "running" | "done" | "failed"; file: string; onlyOurs: boolean; error: string;
+  format: Format;
+  version: string;
+  lang: string;
+  started: number;
+  state: "running" | "done" | "failed";
+  file: string;
+  onlyOurs: boolean;
+  error: string;
 };
 
 class BuildFailed extends DeckError {}
@@ -63,9 +96,11 @@ export function json(status: number, body: Body): Response {
 
 function failed(e: unknown): Response {
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
-  if (e instanceof ArchiveError || e instanceof BrokenFile || e instanceof ExportRefused) return json(409, { error: e.message });
+  if (e instanceof ArchiveError || e instanceof BrokenFile || e instanceof ExportRefused)
+    return json(409, { error: e.message });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
-  if (e instanceof DeckError && !(e instanceof UsageError)) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
+  if (e instanceof DeckError && !(e instanceof UsageError))
+    return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
 }
 
@@ -90,9 +125,20 @@ export function sameStamps(a: Stamp, b: Stamp): boolean {
 
 function sources(root: string): Stamp {
   const folder = join(root, "pages");
-  const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".html")).map(f => join(folder, f)) : [];
+  const pages = existsSync(folder)
+    ? readdirSync(folder)
+        .filter(f => f.endsWith(".html"))
+        .map(f => join(folder, f))
+    : [];
   const assets = assetsIn(root).files.map(path => join(root, path));
-  return stamps([join(root, "deck.json"), join(root, "tokens.css"), join(root, "theme.css"), join(root, "master.html"), ...pages, ...assets]);
+  return stamps([
+    join(root, "deck.json"),
+    join(root, "tokens.css"),
+    join(root, "theme.css"),
+    join(root, "master.html"),
+    ...pages,
+    ...assets,
+  ]);
 }
 
 function isNumber(v: Json | undefined): v is number | bigint {
@@ -186,19 +232,33 @@ function fromIn(src: Json | undefined): From | null {
 }
 
 function wantIn(raw: Json): Want {
-  if (!isObj(raw) || typeof raw.name !== "string" || !PAGE_NAME.test(raw.name)) throw new BadRequest("页面清单里的一项不对");
+  if (!isObj(raw) || typeof raw.name !== "string" || !PAGE_NAME.test(raw.name))
+    throw new BadRequest("页面清单里的一项不对");
   const who = raw.for;
-  if (who !== undefined && who !== null && !(Array.isArray(who) && who.length && who.every(a => typeof a === "string" && NAME.test(a)))) {
+  if (
+    who !== undefined &&
+    who !== null &&
+    !(Array.isArray(who) && who.length && who.every(a => typeof a === "string" && NAME.test(a)))
+  ) {
     throw new BadRequest("页面清单里「给谁看」不对");
   }
-  return { name: raw.name, hidden: truthy(raw.hidden), for: (who ?? null) as string[] | null, from: fromIn(raw.from) };
+  return {
+    name: raw.name,
+    hidden: truthy(raw.hidden),
+    for: (who ?? null) as string[] | null,
+    from: fromIn(raw.from),
+  };
 }
 
 function opsIn(ops: Json): PageOps {
   if (!isObj(ops)) throw new BadRequest("pages 要是一个对象");
-  const base = need(ops, "base"), was = need(ops, "was"), want = need(ops, "want");
-  if (!Array.isArray(base) || !base.every(f => typeof f === "string")) throw new BadRequest("pages.base 要是文件名的列表");
-  if (!Array.isArray(was) || !Array.isArray(want)) throw new BadRequest("pages.was 和 pages.want 要是列表");
+  const base = need(ops, "base"),
+    was = need(ops, "was"),
+    want = need(ops, "want");
+  if (!Array.isArray(base) || !base.every(f => typeof f === "string"))
+    throw new BadRequest("pages.base 要是文件名的列表");
+  if (!Array.isArray(was) || !Array.isArray(want))
+    throw new BadRequest("pages.was 和 pages.want 要是列表");
   return { base: base as string[], was: was.map(wantIn), want: want.map(wantIn) };
 }
 
@@ -223,7 +283,8 @@ async function rendered(root: string, sha: string): Promise<string> {
   if (existsSync(out) && statSync(out).isFile()) return out;
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
   try {
-    const deck = join(tmp, "deck"), index = join(tmp, "index");
+    const deck = join(tmp, "deck"),
+      index = join(tmp, "index");
     mkdirSync(deck);
     archive.checkout(root, sha, deck, index);
     cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true });
@@ -235,8 +296,14 @@ async function rendered(root: string, sha: string): Promise<string> {
       throw new ArchiveError("那一份用现在的骨架拼不出来：" + e.message);
     }
     for (const font of cfg.fonts) {
-      const there = join(deck, font.file), here = join(root, font.file);
-      if (!existsSync(there) && existsSync(here) && statSync(here).isFile() && !linkedOut(root, font.file)) {
+      const there = join(deck, font.file),
+        here = join(root, font.file);
+      if (
+        !existsSync(there) &&
+        existsSync(here) &&
+        statSync(here).isFile() &&
+        !linkedOut(root, font.file)
+      ) {
         mkdirSync(dirname(there), { recursive: true });
         copyFileSync(here, there);
       }
@@ -251,9 +318,13 @@ async function rendered(root: string, sha: string): Promise<string> {
       if (!(e instanceof Error)) throw e;
       failed = e.message;
     }
-    const made = topHtml(deck).filter(f => !before.has(f)).sort(byCodePoint);
+    const made = topHtml(deck)
+      .filter(f => !before.has(f))
+      .sort(byCodePoint);
     if (failed || !made.length) {
-      const lines = strip(failed || said.join("\n")).split("\n").filter(Boolean);
+      const lines = strip(failed || said.join("\n"))
+        .split("\n")
+        .filter(Boolean);
       throw new ArchiveError("那一份用现在的骨架拼不出来：" + (lines.at(-1) ?? "没有输出"));
     }
     mkdirSync(cache, { recursive: true });
@@ -265,7 +336,14 @@ async function rendered(root: string, sha: string): Promise<string> {
 }
 
 export class Service {
-  private readonly state: State = { seen: new Map(), builds: new Map(), pending: [], fonts: "", error: "", n: 0 };
+  private readonly state: State = {
+    seen: new Map(),
+    builds: new Map(),
+    pending: [],
+    fonts: "",
+    error: "",
+    n: 0,
+  };
   private readonly start = Date.now().toString(16);
   private readonly writes = new Line();
   private readonly builds = new Line();
@@ -280,7 +358,9 @@ export class Service {
     const indexNs = statSync(this.index, { bigint: true }).mtimeNs;
     const now = sources(root);
     this.state.builds.set(String(indexNs), null);
-    this.state.seen = [...now.values()].every(v => BigInt(v.split(" ")[0]!) <= indexNs) ? now : new Map();
+    this.state.seen = [...now.values()].every(v => BigInt(v.split(" ")[0]!) <= indexNs)
+      ? now
+      : new Map();
     const fonts = /<style>\n((?:@font-face\{[^}]*\}\n)*)/.exec(readFileSync(this.index, "utf8"));
     this.state.fonts = fonts ? fonts[1]! : "";
     archive.stopComparing(root);
@@ -295,11 +375,19 @@ export class Service {
     return existsSync(f) ? sha1(readFileSync(f)) : "";
   }
 
-  private rebuild(tokens: Token[] | null, keptAt = archive.KEPT_AT_PAGE_SAVE, say: (line: string) => void = quiet): Promise<string> {
+  private rebuild(
+    tokens: Token[] | null,
+    keptAt = archive.KEPT_AT_PAGE_SAVE,
+    say: (line: string) => void = quiet,
+  ): Promise<string> {
     return this.builds.run(() => this.rebuildNow(tokens, keptAt, say));
   }
 
-  private async rebuildNow(tokens: Token[] | null, keptAt = archive.KEPT_AT_PAGE_SAVE, say: (line: string) => void = quiet): Promise<string> {
+  private async rebuildNow(
+    tokens: Token[] | null,
+    keptAt = archive.KEPT_AT_PAGE_SAVE,
+    say: (line: string) => void = quiet,
+  ): Promise<string> {
     const now = sources(this.root);
     const ours = tokens !== null && sameStamps(now, this.state.seen);
     this.state.seen = now;
@@ -316,7 +404,9 @@ export class Service {
     this.state.fonts = info!.fonts;
     const m = this.indexMtime();
     this.state.builds.set(m, ours ? tokens : null);
-    [...this.state.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.state.builds.delete(old));
+    [...this.state.builds.keys()]
+      .slice(0, -KEEP_BUILDS)
+      .forEach(old => this.state.builds.delete(old));
     return m;
   }
 
@@ -340,25 +430,37 @@ export class Service {
     return {
       unavailable: "",
       timeline: archive.timeline(this.root),
-      comparing: held && { id: held.id, ts: BigInt(held.ts), differs: archive.differsFromNow(this.root, held.id) },
+      comparing: held && {
+        id: held.id,
+        ts: BigInt(held.ts),
+        differs: archive.differsFromNow(this.root, held.id),
+      },
     };
   }
 
   private readonly posts: Record<string, Action> = {
     "/api/save": async data => {
-      const edits = editsIn(need(data, "edits")), by = byIn(data), cfg = readConfig(this.root);
+      const edits = editsIn(need(data, "edits")),
+        by = byIn(data),
+        cfg = readConfig(this.root);
       const ops = truthy(data.pages) ? opsIn(data.pages!) : null;
-      let refused = "", done: { files: string[] | null; made: ReadonlySet<string>; changed: boolean } = { files: null, made: new Set(), changed: false };
-      if (ops) await this.builds.run(() => {
-        archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
-        try {
-          done = edit.savePages(this.root, cfg, ops, by);
-        } catch (e) {
-          if (!(e instanceof Conflict)) throw e;
-          refused = e.message;
-        }
-        if (done.changed) this.state.seen = sources(this.root);
-      });
+      let refused = "",
+        done: { files: string[] | null; made: ReadonlySet<string>; changed: boolean } = {
+          files: null,
+          made: new Set(),
+          changed: false,
+        };
+      if (ops)
+        await this.builds.run(() => {
+          archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
+          try {
+            done = edit.savePages(this.root, cfg, ops, by);
+          } catch (e) {
+            if (!(e instanceof Conflict)) throw e;
+            refused = e.message;
+          }
+          if (done.changed) this.state.seen = sources(this.root);
+        });
       const before = new Map<string, [string, string]>();
       for (const e of edits) {
         try {
@@ -370,45 +472,80 @@ export class Service {
       }
       const out = edit.saveMany(this.root, cfg, edits, by);
       edit.settleNewPages(this.root, cfg, done.made);
-      const warn = [...before.values()].flatMap(([path, old]) => edit.newWarnings(basename(path), old, readText(path)));
-      warn.push(...out.files.filter(f => !f.endsWith(".html")).map(f => `新图存成了 ${relative(this.root, f)}，记得在 assets/来源.md 补上它的来源`));
+      const warn = [...before.values()].flatMap(([path, old]) =>
+        edit.newWarnings(basename(path), old, readText(path)),
+      );
+      warn.push(
+        ...out.files
+          .filter(f => !f.endsWith(".html"))
+          .map(f => `新图存成了 ${relative(this.root, f)}，记得在 assets/来源.md 补上它的来源`),
+      );
       const shown = new Set([...before.keys(), ...[...done.made].sort(byCodePoint)]);
       return {
-        token: out.files.length || done.changed ? this.wrote(out.files) : null, saved: out.saved.map(BigInt), failed: out.failed, warn,
-        pages: new Map([...shown].map(name => [name, workPage(this.root, cfg, name)])), files: done.files, pagesError: refused,
+        token: out.files.length || done.changed ? this.wrote(out.files) : null,
+        saved: out.saved.map(BigInt),
+        failed: out.failed,
+        warn,
+        pages: new Map([...shown].map(name => [name, workPage(this.root, cfg, name)])),
+        files: done.files,
+        pagesError: refused,
       };
     },
     "/api/undo": async data => {
       const cfg = readConfig(this.root);
       if (truthy(data.batch)) {
         const [undone, left] = edit.undoBatch(this.root, cfg, data.batch!);
-        return { undone: BigInt(undone.length), left: left.map(c => c.id!), mtime: undone.length ? await this.rebuild(null) : null };
+        return {
+          undone: BigInt(undone.length),
+          left: left.map(c => c.id!),
+          mtime: undone.length ? await this.rebuild(null) : null,
+        };
       }
       const id = need(data, "id");
-      if (edit.isPageRecord(this.root, id)) return this.builds.run(async () => {
-        archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
-        edit.undo(this.root, cfg, id, false);
-        return { reload: true, mtime: await this.rebuildNow(null) };
-      });
+      if (edit.isPageRecord(this.root, id))
+        return this.builds.run(async () => {
+          archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
+          edit.undo(this.root, cfg, id, false);
+          return { reload: true, mtime: await this.rebuildNow(null) };
+        });
       const [page, left] = edit.undo(this.root, cfg, id, truthy(data.step));
       return this.onePage(cfg, page, true, left);
     },
     "/api/replace": async data => {
       const cfg = readConfig(this.root);
       const dry = !truthy(data.write);
-      const find = need(data, "find"), to = data.to, langs = data.langs;
+      const find = need(data, "find"),
+        to = data.to,
+        langs = data.langs;
       textOrNothing(find, "find");
       textOrNothing(to, "to");
       if (truthy(langs) && !Array.isArray(langs)) throw new BadRequest("langs 要是一个列表");
-      const out = edit.replaceAll(this.root, cfg, truthy(find) ? (find as string) : "", truthy(to) ? (to as string) : "", truthy(langs) ? (langs as Json[]) : null, byIn(data), dry);
-      return { hits: out.hits, skipped: out.skipped, batch: out.batch, mtime: out.changes.length ? await this.rebuild(null) : null };
+      const out = edit.replaceAll(
+        this.root,
+        cfg,
+        truthy(find) ? (find as string) : "",
+        truthy(to) ? (to as string) : "",
+        truthy(langs) ? (langs as Json[]) : null,
+        byIn(data),
+        dry,
+      );
+      return {
+        hits: out.hits,
+        skipped: out.skipped,
+        batch: out.batch,
+        mtime: out.changes.length ? await this.rebuild(null) : null,
+      };
     },
     "/api/export": async data => this.startExport(data),
     "/api/export/reveal": async () => {
       const job = this.job;
       if (!job || job.state !== "done") throw new ExportRefused("还没有导出好的文件");
       if (!existsSync(job.file)) throw new ExportRefused(`${basename(job.file)} 不在稿子目录里了`);
-      if ((await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited) !== 0) throw new ExportRefused(`访达没打开 ${basename(job.file)}`);
+      if (
+        (await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" })
+          .exited) !== 0
+      )
+        throw new ExportRefused(`访达没打开 ${basename(job.file)}`);
       return { shown: job.file };
     },
     "/api/archive/compare": async data => {
@@ -419,11 +556,14 @@ export class Service {
     },
     "/api/archive/restore": async data => {
       const deleted = truthy(data.deleted);
-      const page = deleted ? need(data, "page") : data.page ?? null;
-      if ((deleted || page !== null) && typeof page !== "string") throw new BadRequest("页名要是文字");
+      const page = deleted ? need(data, "page") : (data.page ?? null);
+      if ((deleted || page !== null) && typeof page !== "string")
+        throw new BadRequest("页名要是文字");
       const sha = shaIn(need(data, "id"));
       return this.builds.run(async () => {
-        const changed = deleted ? bringBack(this.root, sha, page as string) : archive.restore(this.root, sha, page as string | null);
+        const changed = deleted
+          ? bringBack(this.root, sha, page as string)
+          : archive.restore(this.root, sha, page as string | null);
         archive.stopComparing(this.root);
         return { changed, mtime: await this.rebuildNow(null, archive.KEPT_AFTER_RESTORE) };
       });
@@ -433,25 +573,46 @@ export class Service {
   private startExport(data: Obj): Body {
     const cfg = readConfig(this.root);
     const { format, version, lang } = data;
-    if (typeof format !== "string" || !(FORMATS as readonly string[]).includes(format)) throw new BadRequest(`格式要是 ${FORMATS.join("、")} 之一`);
-    if (typeof version !== "string" || !cfg.versions.has(version)) throw new BadRequest(`这份稿子没有叫 ${asText(version ?? null)} 的版本`);
-    if (typeof lang !== "string" || !cfg.langs.includes(lang)) throw new BadRequest(`deck.json 的 langs 里没有 ${asText(lang ?? null)}`);
+    if (typeof format !== "string" || !(FORMATS as readonly string[]).includes(format))
+      throw new BadRequest(`格式要是 ${FORMATS.join("、")} 之一`);
+    if (typeof version !== "string" || !cfg.versions.has(version))
+      throw new BadRequest(`这份稿子没有叫 ${asText(version ?? null)} 的版本`);
+    if (typeof lang !== "string" || !cfg.langs.includes(lang))
+      throw new BadRequest(`deck.json 的 langs 里没有 ${asText(lang ?? null)}`);
     const running = this.job?.state === "running" ? this.job : null;
     if (running) throw new ExportRefused(`正在出 ${basename(running.file)}，出完再导出下一份`);
     const view = cfg.versions.get(version)!;
     const html = format === "html";
     this.job = {
-      format: format as Format, version, lang, started: Date.now(), state: "running", error: "",
-      file: join(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
+      format: format as Format,
+      version,
+      lang,
+      started: Date.now(),
+      state: "running",
+      error: "",
+      file: join(
+        this.root,
+        html
+          ? outputName(this.root, cfg, version)
+          : exportName(this.root, cfg, version, lang, "." + format),
+      ),
       onlyOurs: view.audience !== "external" || (format !== "pdf" && view.notes !== false),
     };
-    void this.runExport(this.job, html ? ["build", "--version", version] : [format, "--version", version, "--lang", lang]);
+    void this.runExport(
+      this.job,
+      html ? ["build", "--version", version] : [format, "--version", version, "--lang", lang],
+    );
     return this.exportState();
   }
 
   private async runExport(job: Job, args: string[]): Promise<void> {
-    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "inherit", stderr: "pipe" });
-    const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
+    const proc = Bun.spawn([process.execPath, Bun.main, ...args], {
+      cwd: this.root,
+      stdout: "inherit",
+      stderr: "pipe",
+    });
+    const said = strip(await new Response(proc.stderr).text()),
+      code = await proc.exited;
     if (code === 0 && existsSync(job.file)) job.state = "done";
     else {
       job.state = "failed";
@@ -463,18 +624,28 @@ export class Service {
     const job = this.job;
     if (!job) return { state: "idle" };
     return {
-      state: job.state, format: job.format, version: job.version, lang: job.lang, seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
-      file: job.file, name: basename(job.file), onlyOurs: job.onlyOurs, error: job.error,
+      state: job.state,
+      format: job.format,
+      version: job.version,
+      lang: job.lang,
+      seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
+      file: job.file,
+      name: basename(job.file),
+      onlyOurs: job.onlyOurs,
+      error: job.error,
     };
   }
 
   private async check(url: URL): Promise<Response> {
     const cfg = readConfig(this.root);
-    const view = cfg.versions.get(url.searchParams.get("version") ?? ""), lang = url.searchParams.get("lang") ?? "";
+    const view = cfg.versions.get(url.searchParams.get("version") ?? ""),
+      lang = url.searchParams.get("lang") ?? "";
     if (!view || !cfg.langs.includes(lang)) return json(400, { error: "没有这个版本或这种语言" });
     try {
       const found = await this.checks.run(() => inspect(this.root, cfg, [lang], [view.audience]));
-      return json(200, { found: found.map(f => ({ kind: f.kind, n: BigInt(f.n), page: f.page, text: f.text })) });
+      return json(200, {
+        found: found.map(f => ({ kind: f.kind, n: BigInt(f.n), page: f.page, text: f.text })),
+      });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
       return json(500, { error: e.message });
@@ -482,17 +653,28 @@ export class Service {
   }
 
   private onePage(cfg: Config, page: string, changed: boolean, change: Obj | null): Body {
-    return { token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
+    return {
+      token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null,
+      change,
+      name: page,
+      page: workPage(this.root, cfg, page),
+    };
   }
 
-  private readonly gets: Record<string, (url: URL, local: boolean) => Promise<Response> | Response> = {
+  private readonly gets: Record<
+    string,
+    (url: URL, local: boolean) => Promise<Response> | Response
+  > = {
     "/": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
       try {
         const state = edit.reviewFile(this.root, "comments.json") as Obj;
         return json(200, {
-          state, rev: this.reviewRev(), done: edit.reviewFile(this.root, "done.json"), replies: edit.reviewFile(this.root, "replies.json"),
+          state,
+          rev: this.reviewRev(),
+          done: edit.reviewFile(this.root, "done.json"),
+          replies: edit.reviewFile(this.root, "replies.json"),
           where: edit.resolveMarks(this.root, readConfig(this.root), state),
         });
       } catch (e) {
@@ -505,23 +687,38 @@ export class Service {
         this.state.builds.set(m, null);
         this.state.seen = sources(this.root);
       }
-      return json(200, { mtime: m, tokens: this.state.builds.get(m)!, error: this.state.error, fonts: sha1(this.state.fonts), review: this.reviewRev() });
+      return json(200, {
+        mtime: m,
+        tokens: this.state.builds.get(m)!,
+        error: this.state.error,
+        fonts: sha1(this.state.fonts),
+        review: this.reviewRev(),
+      });
     },
-    "/api/export": (_, local) => (local ? json(200, this.exportState()) : json(403, { error: "只能在开着这个服务的那台电脑上导出" })),
-    "/api/check": (url, local) => (local ? this.check(url) : json(403, { error: "只能在开着这个服务的那台电脑上导出" })),
+    "/api/export": (_, local) =>
+      local
+        ? json(200, this.exportState())
+        : json(403, { error: "只能在开着这个服务的那台电脑上导出" }),
+    "/api/check": (url, local) =>
+      local ? this.check(url) : json(403, { error: "只能在开着这个服务的那台电脑上导出" }),
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
     "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
     "/api/archive/view": async (url, local) => {
       if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
       try {
-        const file = await this.writes.run(() => rendered(this.root, url.searchParams.get("id") ?? ""));
+        const file = await this.writes.run(() =>
+          rendered(this.root, url.searchParams.get("id") ?? ""),
+        );
         return reply(200, readFileSync(file), "text/html; charset=utf-8");
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;
         return reply(409, e.message, "text/plain; charset=utf-8");
       }
     },
-    "/api/changes": (_, local) => this.writes.run(() => edit.listing(this.root, readConfig(this.root))).then(found => json(200, { ...found, local }), broken),
+    "/api/changes": (_, local) =>
+      this.writes
+        .run(() => edit.listing(this.root, readConfig(this.root)))
+        .then(found => json(200, { ...found, local }), broken),
     "/api/page": url => {
       const cfg = readConfig(this.root);
       let page;
@@ -533,12 +730,21 @@ export class Service {
       }
       return page ? json(200, page) : json(404, { error: "稿子里没有这一页" });
     },
-    "/api/pages": async () => json(200, await this.writes.run(() => ({
-      taken: [...namesTaken(this.root, edit.records(this.root))].sort(byCodePoint), noArchive: archive.whyUnavailable(this.root),
-    }))),
+    "/api/pages": async () =>
+      json(
+        200,
+        await this.writes.run(() => ({
+          taken: [...namesTaken(this.root, edit.records(this.root))].sort(byCodePoint),
+          noArchive: archive.whyUnavailable(this.root),
+        })),
+      ),
     "/api/archive/pages": async url => {
       try {
-        return json(200, { pages: await this.writes.run(() => deletedIn(this.root, url.searchParams.get("id") ?? "", edit.records(this.root))) });
+        return json(200, {
+          pages: await this.writes.run(() =>
+            deletedIn(this.root, url.searchParams.get("id") ?? "", edit.records(this.root)),
+          ),
+        });
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;
         return json(409, { error: e.message });
@@ -550,7 +756,8 @@ export class Service {
     const action = Object.hasOwn(this.posts, path) ? this.posts[path] : undefined;
     if (!action) return reply(404, "not found", "text/plain");
     if (!local) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
-    if (strip((req.headers.get("Content-Type") ?? "").split(";")[0]!) !== "application/json") return json(415, { error: "请求的格式不对" });
+    if (strip((req.headers.get("Content-Type") ?? "").split(";")[0]!) !== "application/json")
+      return json(415, { error: "请求的格式不对" });
     try {
       const data = fields(await body(req));
       return json(200, await this.writes.run(() => action(data)));
@@ -560,8 +767,14 @@ export class Service {
   }
 
   private async put(req: Request, path: string, local: boolean): Promise<Response> {
-    if (!["/api/review", "/api/grid", "/api/master"].includes(path)) return reply(404, "not found", "text/plain");
-    if (path !== "/api/review" && !local) return reply(403, "出血线和母版位置只能在开着这个服务的那台电脑上改", "text/plain; charset=utf-8");
+    if (!["/api/review", "/api/grid", "/api/master"].includes(path))
+      return reply(404, "not found", "text/plain");
+    if (path !== "/api/review" && !local)
+      return reply(
+        403,
+        "出血线和母版位置只能在开着这个服务的那台电脑上改",
+        "text/plain; charset=utf-8",
+      );
     let data: Obj;
     try {
       data = fields(await body(req));
@@ -571,15 +784,19 @@ export class Service {
     }
     if (path === "/api/grid") return this.putGrid(data.name, data.value);
     if (path === "/api/master") return this.putMaster(data.name, data.box);
-    return this.writes.run(() => this.putReview(data)).catch(e => {
-      if (e instanceof Conflict) throw e;
-      return failed(e);
-    });
+    return this.writes
+      .run(() => this.putReview(data))
+      .catch(e => {
+        if (e instanceof Conflict) throw e;
+        return failed(e);
+      });
   }
 
   private putReview(data: Obj): Response {
-    if ("rev" in data && data.rev !== this.reviewRev()) return json(409, { error: "批注在别的标签里改过了" });
-    const state = need(data, "state"), md = need(data, "md");
+    if ("rev" in data && data.rev !== this.reviewRev())
+      return json(409, { error: "批注在别的标签里改过了" });
+    const state = need(data, "state"),
+      md = need(data, "md");
     if (typeof md !== "string") throw new BadRequest("md 要是文字");
     keepIn(this.root, ["review/comments.json", "review/comments.v1.json", "review/review.md"]);
     mkdirSync(this.review, { recursive: true });
@@ -590,7 +807,8 @@ export class Service {
   }
 
   private keepOldComments(next: Json): void {
-    const now = join(this.review, "comments.json"), kept = join(this.review, "comments.v1.json");
+    const now = join(this.review, "comments.json"),
+      kept = join(this.review, "comments.v1.json");
     const isV2 = (v: Json) => isObj(v) && isNumber(v.v) && Number(v.v) === 2;
     if (existsSync(kept) || !existsSync(now) || !isV2(next)) return;
     let old: Json = null;
@@ -603,18 +821,36 @@ export class Service {
   }
 
   private putGrid(name: Json | undefined, value: Json | undefined): Promise<Response> | Response {
-    if (typeof name !== "string" || !GRID_KEYS.includes(name) || !(value === null || value === undefined || isNumber(value))) {
+    if (
+      typeof name !== "string" ||
+      !GRID_KEYS.includes(name) ||
+      !(value === null || value === undefined || isNumber(value))
+    ) {
       return reply(400, "不认识的出血线", "text/plain; charset=utf-8");
     }
-    return this.putSetting("grid", name, value === null || value === undefined ? null : roundToInt(value));
+    return this.putSetting(
+      "grid",
+      name,
+      value === null || value === undefined ? null : roundToInt(value),
+    );
   }
 
   private putMaster(name: Json | undefined, box: Json | undefined): Promise<Response> | Response {
     const keys = isObj(box) ? Object.keys(box) : [];
-    const boxOk = box === null || box === undefined
-      || (isObj(box) && ["x", "y", "w"].every(k => keys.includes(k)) && keys.every(k => BOX_KEYS.includes(k)) && Object.values(box).every(isNumber));
-    if (typeof name !== "string" || !NAME.test(name) || !boxOk) return reply(400, "母版元素的名字或位置不对", "text/plain; charset=utf-8");
-    const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, roundToInt(v as number | bigint)])) : null;
+    const boxOk =
+      box === null ||
+      box === undefined ||
+      (isObj(box) &&
+        ["x", "y", "w"].every(k => keys.includes(k)) &&
+        keys.every(k => BOX_KEYS.includes(k)) &&
+        Object.values(box).every(isNumber));
+    if (typeof name !== "string" || !NAME.test(name) || !boxOk)
+      return reply(400, "母版元素的名字或位置不对", "text/plain; charset=utf-8");
+    const rounded = isObj(box)
+      ? Object.fromEntries(
+          Object.entries(box).map(([k, v]) => [k, roundToInt(v as number | bigint)]),
+        )
+      : null;
     return this.putSetting("master", name, rounded);
   }
 
@@ -630,7 +866,11 @@ export class Service {
       if (!truthy(group)) delete cfg[key];
       writeFileSync(file, dump(cfg, { indent: 2 }) + "\n");
       try {
-        return reply(200, await this.rebuild(null, archive.KEPT_AT_PAGE_SAVE, line => console.log(line)), "text/plain");
+        return reply(
+          200,
+          await this.rebuild(null, archive.KEPT_AT_PAGE_SAVE, line => console.log(line)),
+          "text/plain",
+        );
       } catch (e) {
         if (!(e instanceof BuildFailed)) throw e;
         return reply(500, `位置存了，但重拼失败：${e.message}`, "text/plain; charset=utf-8");
@@ -663,13 +903,22 @@ export async function lanIp(): Promise<string> {
 }
 
 export async function serve(root: string, argv: string[]): Promise<void> {
-  const a = parseArgs(HELP, [{ long: "--port", takes: true, int: true }, { long: "--lan", takes: false }], argv);
+  const a = parseArgs(
+    HELP,
+    [
+      { long: "--port", takes: true, int: true },
+      { long: "--lan", takes: false },
+    ],
+    argv,
+  );
   if (a === null) {
     console.log(HELP);
     return;
   }
-  const port = Number(a.get("--port") ?? 8765), lan = a.has("--lan");
-  if (!existsSync(join(root, "index.html"))) throw new DeckError("还没有 index.html，先跑 bun skeleton/cli.js build");
+  const port = Number(a.get("--port") ?? 8765),
+    lan = a.has("--lan");
+  if (!existsSync(join(root, "index.html")))
+    throw new DeckError("还没有 index.html，先跑 bun skeleton/cli.js build");
   const service = new Service(root);
   try {
     Bun.serve({
@@ -685,7 +934,8 @@ export async function serve(root: string, argv: string[]): Promise<void> {
       },
     });
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
+      throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
     throw e;
   }
   console.log(`审稿地址：http://127.0.0.1:${port}/`);

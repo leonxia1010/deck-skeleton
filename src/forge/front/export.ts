@@ -39,9 +39,16 @@ function saved(): Promise<boolean> {
 }
 
 export function openExport(kind: Kind): void {
-  const version = host.versionShown(), { lang } = host.current(), { langs } = host.deck, offersNotes = kind !== "pdf" && version.notes === false;
+  const version = host.versionShown(),
+    { lang } = host.current(),
+    { langs } = host.deck,
+    offersNotes = kind !== "pdf" && version.notes === false;
   openModal("export", phrase("导出", kind), (body, foot) => {
-    const label = el("label", "fe-check"), tick = el("input") as HTMLInputElement, ours = el("p", "fe-ours", `带讲稿的文件${ONLY_OURS}`), left = el("p", "fe-left"), go = action("", () => void run(), "", "fe-main");
+    const label = el("label", "fe-check"),
+      tick = el("input") as HTMLInputElement,
+      ours = el("p", "fe-ours", `带讲稿的文件${ONLY_OURS}`),
+      left = el("p", "fe-left"),
+      go = action("", () => void run(), "", "fe-main");
     tick.type = "checkbox";
     label.append(tick, el("span", "", "带讲稿"));
     const draw = () => {
@@ -52,7 +59,8 @@ export function openExport(kind: Kind): void {
       go.textContent = saving ? "正在保存" : unsaved ? "保存并导出" : "导出";
       go.disabled = saving;
     };
-    const redraw = () => (go.isConnected ? draw() : document.removeEventListener("deck:dirty", redraw));
+    const redraw = () =>
+      go.isConnected ? draw() : document.removeEventListener("deck:dirty", redraw);
     const run = async () => {
       const order: Order = { kind, version: version.id, lang, withNotes: tick.checked };
       if (unsaved() && !(await saved())) {
@@ -61,10 +69,18 @@ export function openExport(kind: Kind): void {
       }
       if (!go.isConnected) return;
       go.disabled = true;
-      await follow(kind, post("api/export", order).finally(() => go.isConnected && closeModal()));
+      await follow(
+        kind,
+        post("api/export", order).finally(() => go.isConnected && closeModal()),
+      );
     };
     tick.onchange = draw;
-    body.append(line("版本", versionName(version)), line("语言", (kind === "web" ? langs : [lang]).map(languageName).join("、")), ...(offersNotes ? [label, ours] : []), left);
+    body.append(
+      line("版本", versionName(version)),
+      line("语言", (kind === "web" ? langs : [lang]).map(languageName).join("、")),
+      ...(offersNotes ? [label, ours] : []),
+      left,
+    );
     foot.append(commandButton("page-new-dialog-cancel", "text"), go);
     draw();
     document.addEventListener("deck:dirty", redraw);
@@ -72,7 +88,10 @@ export function openExport(kind: Kind): void {
   });
 }
 
-async function follow(kind: Kind, asked: Promise<{ code: number; body: Told & { error?: string } }>): Promise<void> {
+async function follow(
+  kind: Kind,
+  asked: Promise<{ code: number; body: Told & { error?: string } }>,
+): Promise<void> {
   card.replaceChildren();
   running = true;
   try {
@@ -83,7 +102,8 @@ async function follow(kind: Kind, asked: Promise<{ code: number; body: Told & { 
       ({ code, body } = await get("api/export"));
     }
     if (code !== 200) show({ state: "failed", kind, error: body.error! });
-    else if (body.state === "idle") show({ state: "failed", kind, error: "本地服务中途重开过，再导出一次" });
+    else if (body.state === "idle")
+      show({ state: "failed", kind, error: "本地服务中途重开过，再导出一次" });
     else if (body.state !== "running") show(body);
   } catch {
     show({ state: "failed", kind, error: "本地服务停了。重新开着，再导出一次" });
@@ -94,25 +114,42 @@ async function follow(kind: Kind, asked: Promise<{ code: number; body: Told & { 
 }
 
 function show(end: Ended): void {
-  const head = el("p", "fe-end"), close = action(icon("close"), () => card.replaceChildren(), "关掉", "fe-square");
+  const head = el("p", "fe-end"),
+    close = action(icon("close"), () => card.replaceChildren(), "关掉", "fe-square");
   if (end.state === "failed") {
     head.append(icon("warning"), el("b", "", phrase("", end.kind, "没导出来")), close);
-    card.replaceChildren(head, el("p", "", end.error), action("再导出一次", () => openExport(end.kind), "", "fe-main"));
+    card.replaceChildren(
+      head,
+      el("p", "", end.error),
+      action("再导出一次", () => openExport(end.kind), "", "fe-main"),
+    );
     return;
   }
   head.append(icon("tick"), el("b", "", end.name), close);
   const notes = el("ul");
   notes.append(...end.warnings.map(text => el("li", "", text)));
-  card.replaceChildren(head, ...(end.ours ? [el("p", "fe-ours", end.ours)] : []), ...(end.warnings.length ? [notes] : []), action("在访达里显示", () => void reveal(), "", "fe-main"));
+  card.replaceChildren(
+    head,
+    ...(end.ours ? [el("p", "fe-ours", end.ours)] : []),
+    ...(end.warnings.length ? [notes] : []),
+    action("在访达里显示", () => void reveal(), "", "fe-main"),
+  );
 }
 async function reveal(): Promise<void> {
-  const { code, body } = await post("api/export/reveal", {}).catch(() => ({ code: 0, body: { error: "本地服务停了，叫不动访达" } }));
+  const { code, body } = await post("api/export/reveal", {}).catch(() => ({
+    code: 0,
+    body: { error: "本地服务停了，叫不动访达" },
+  }));
   if (code !== 200) say(body.error);
 }
 
 export function mountExport(): void {
   document.getElementById("fe")!.append(card);
-  void get("api/export").then(({ code, body }: { code: number; body: Told }) => {
-    if (code === 200 && body.state === "running") void follow(body.kind, Promise.resolve({ code, body }));
-  }, () => {});
+  void get("api/export").then(
+    ({ code, body }: { code: number; body: Told }) => {
+      if (code === 200 && body.state === "running")
+        void follow(body.kind, Promise.resolve({ code, body }));
+    },
+    () => {},
+  );
 }

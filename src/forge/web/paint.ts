@@ -1,4 +1,11 @@
-import { type Color, type Gradient, isGradient, isScheme, type Paint, rgbOf } from "../../pptx/color.ts";
+import {
+  type Color,
+  type Gradient,
+  isGradient,
+  isScheme,
+  type Paint,
+  rgbOf,
+} from "../../pptx/color.ts";
 import { mod } from "../../python.ts";
 import type { SchemeRgb } from "../../pptx/theme.ts";
 
@@ -14,14 +21,21 @@ export function px(pt: number): string {
 }
 
 export function escapeHtml(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 export const fileMark = (key: string, path: string): string => `data-${key}="${escapeHtml(path)}"`;
 
 export function colorCss(color: Color, opacity = 1): string {
   const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
-  if (isScheme(color)) return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
+  if (isScheme(color))
+    return alpha >= 1
+      ? `var(--${color.scheme})`
+      : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
   if (alpha >= 1) return `#${color.rgb}`;
   const [r, g, b] = channels(color.rgb);
   return `rgba(${r},${g},${b},${num(alpha)})`;
@@ -29,9 +43,12 @@ export function colorCss(color: Color, opacity = 1): string {
 
 export function gradientCss(gradient: Gradient, scheme: SchemeRgb, opacity = 1): string {
   const stops = gradientStops(gradient, scheme, opacity)
-    .map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`)
+    .map(
+      ([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`,
+    )
     .join(", ");
-  if (gradient.kind === "linear") return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
+  if (gradient.kind === "linear")
+    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
   const [cx, cy] = gradient.center;
   const shape = gradient.kind === "circle" ? "circle" : "ellipse";
   return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
@@ -57,7 +74,12 @@ function hsv([r, g, b]: readonly number[]): Hsv {
   const high = Math.max(red, green, blue);
   const spread = high - Math.min(red, green, blue);
   if (spread === 0) return [Number.NaN, 0, high];
-  const hue = high === red ? ((green - blue) / spread) % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  const hue =
+    high === red
+      ? ((green - blue) / spread) % 6
+      : high === green
+        ? (blue - red) / spread + 2
+        : (red - green) / spread + 4;
   return [mod(hue * 60, 360), spread / high, high];
 }
 
@@ -65,10 +87,24 @@ function rgb([hue, saturation, value]: Hsv): string {
   const chroma = value * saturation;
   const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
   const second = chroma * (1 - Math.abs((sector % 2) - 1));
-  const table: readonly (readonly [number, number, number])[] = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
+  const table: readonly (readonly [number, number, number])[] = [
+    [chroma, second, 0],
+    [second, chroma, 0],
+    [0, chroma, second],
+    [0, second, chroma],
+    [second, 0, chroma],
+    [chroma, 0, second],
+  ];
   const [r, g, b] = table[Math.min(Math.floor(sector), 5)]!;
   const offset = value - chroma;
-  return [r, g, b].map(part => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return [r, g, b]
+    .map(part =>
+      Math.round((part + offset) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase();
 }
 
 function mix(a: Hsv, b: Hsv, t: number): Hsv {
@@ -77,8 +113,15 @@ function mix(a: Hsv, b: Hsv, t: number): Hsv {
   return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-export function gradientStops(gradient: Gradient, scheme: SchemeRgb, opacity = 1): readonly (readonly [offset: number, color: string, alpha: number])[] {
-  const stops = gradient.stops.map(stop => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
+export function gradientStops(
+  gradient: Gradient,
+  scheme: SchemeRgb,
+  opacity = 1,
+): readonly (readonly [offset: number, color: string, alpha: number])[] {
+  const stops = gradient.stops.map(stop => ({
+    hsv: hsv(channels(rgbOf(stop, scheme))),
+    alpha: stop.alpha * opacity,
+  }));
   const last = stops.length - 1;
   return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
     const at = index / GRADIENT_STEPS;

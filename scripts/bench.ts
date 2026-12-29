@@ -36,12 +36,18 @@ function timed(name: Command, ...args: string[]): number {
   const t0 = performance.now();
   const done = deck.run(name, ...args);
   const ms = performance.now() - t0;
-  if (done.code !== 0) throw new Error(`${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
+  if (done.code !== 0)
+    throw new Error(`${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
   return ms;
 }
 
 function record(what: string, span: string, ms: number[]): void {
-  results.push({ 量的是: what, 从哪到哪: span, 每次毫秒: ms.map(x => x.toFixed(0)).join(" "), 中间值: Math.round(median(ms)) });
+  results.push({
+    量的是: what,
+    从哪到哪: span,
+    每次毫秒: ms.map(x => x.toFixed(0)).join(" "),
+    中间值: Math.round(median(ms)),
+  });
   console.error(`${what}：${ms.map(x => x.toFixed(0)).join(" ")} 毫秒`);
 }
 
@@ -92,13 +98,25 @@ try {
   });
   record("拼一次，不走字体缓存", "起进程到进程退出（含启动）；每次先删掉字体缓存", cold);
   timed("build");
-  record("拼一次，走字体缓存", "起进程到进程退出（含启动）；先拼一次把缓存填上", Array.from({ length: runs }, () => timed("build")));
-  record("本地服务改一个字到重拼完", "发出保存请求到 /api/mtime 报出这次保存的重拼已完成（服务已在跑，不含启动）", await serveEdit());
-  record("转一次 PPTX", "起进程到进程退出（含启动、Chrome、画 PPTX、officecli 校验）", Array.from({ length: runs }, () => {
-    const ms = timed("pptx");
-    stopResidents(root);
-    return ms;
-  }));
+  record(
+    "拼一次，走字体缓存",
+    "起进程到进程退出（含启动）；先拼一次把缓存填上",
+    Array.from({ length: runs }, () => timed("build")),
+  );
+  record(
+    "本地服务改一个字到重拼完",
+    "发出保存请求到 /api/mtime 报出这次保存的重拼已完成（服务已在跑，不含启动）",
+    await serveEdit(),
+  );
+  record(
+    "转一次 PPTX",
+    "起进程到进程退出（含启动、Chrome、画 PPTX、officecli 校验）",
+    Array.from({ length: runs }, () => {
+      const ms = timed("pptx");
+      stopResidents(root);
+      return ms;
+    }),
+  );
   console.table(results);
 } finally {
   finish();

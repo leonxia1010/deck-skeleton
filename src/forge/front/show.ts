@@ -13,7 +13,9 @@ import { editing, ui } from "./ui.ts";
 const OWN = "#fe-bar,#fe-over,#fe-banner,#fe-modal,.fe-menu,#rv,.fe-cbox,.fe-pins,#nt";
 const HINTED = "deck-forge-touch";
 
-const bar: HTMLElement = el("div"), page = el("span", "fe-count"), jumpBox = el("div");
+const bar: HTMLElement = el("div"),
+  page = el("span", "fe-count"),
+  jumpBox = el("div");
 bar.id = "fe-bar";
 jumpBox.id = "fe-jump";
 
@@ -24,12 +26,26 @@ function turner(id: "lang-switch" | "audience-switch"): HTMLButtonElement {
   return button;
 }
 function build() {
-  const language = turner("lang-switch"), audience = turner("audience-switch"), notes = commandButton("notes-toggle", "icon"), exit = commandButton("show-exit", "text"), line = () => el("i", "fe-vr");
+  const language = turner("lang-switch"),
+    audience = turner("audience-switch"),
+    notes = commandButton("notes-toggle", "icon"),
+    exit = commandButton("show-exit", "text"),
+    line = () => el("i", "fe-vr");
   bar.append(
-    commandButton("show-prev", "icon"), page, commandButton("show-next", "icon"), line(),
-    commandButton("view-overview", "icon"), commandButton("comment-panel-toggle", "icon"), notes, line(),
-    language, audience, line(),
-    commandButton("show-fullscreen", "icon"), commandButton("view-shortcuts", "icon"), exit,
+    commandButton("show-prev", "icon"),
+    page,
+    commandButton("show-next", "icon"),
+    line(),
+    commandButton("view-overview", "icon"),
+    commandButton("comment-panel-toggle", "icon"),
+    notes,
+    line(),
+    language,
+    audience,
+    line(),
+    commandButton("show-fullscreen", "icon"),
+    commandButton("view-shortcuts", "icon"),
+    exit,
   );
   return { language, audience, notes, exit };
 }
@@ -37,7 +53,9 @@ let parts: ReturnType<typeof build> | null = null;
 
 export function drawBar(): void {
   if (!parts) return;
-  const { index, lang } = host.current(), version = host.version(), { language, audience, notes, exit } = parts;
+  const { index, lang } = host.current(),
+    version = host.version(),
+    { language, audience, notes, exit } = parts;
   page.textContent = `${index + 1} / ${host.list().length}`;
   language.hidden = host.deck.langs.length < 2;
   relabel(language, languageName(lang));
@@ -47,7 +65,8 @@ export function drawBar(): void {
   notes.hidden = !host.canShowNotes();
   exit.hidden = !local;
   bar.querySelectorAll<HTMLElement>("[data-cmd]").forEach(button => {
-    const id = button.dataset.cmd as CommandId, key = drawnKey(id);
+    const id = button.dataset.cmd as CommandId,
+      key = drawnKey(id);
     button.title = t(tipOf(id), commandOf(id).name[1] + (key && ` (${key})`));
     button.setAttribute("aria-label", button.title);
   });
@@ -56,7 +75,9 @@ export function drawBar(): void {
 }
 
 export function showRoom(): host.Box {
-  const { clientWidth: w, clientHeight: h } = document.documentElement, room = { x: 0, y: 0, w, h }, notes = document.querySelector("#nt.open");
+  const { clientWidth: w, clientHeight: h } = document.documentElement,
+    room = { x: 0, y: 0, w, h },
+    notes = document.querySelector("#nt.open");
   if (has("bare")) return room;
   if (ui.side) {
     const { left, top } = panel.getBoundingClientRect();
@@ -67,7 +88,8 @@ export function showRoom(): host.Box {
   return room;
 }
 
-let typed = "", waiting = 0;
+let typed = "",
+  waiting = 0;
 export function jumping(): boolean {
   return typed !== "";
 }
@@ -103,8 +125,12 @@ export function mountShow(): void {
   document.body.append(bar, jumpBox);
   mountMenu();
   mountModal();
-  document.addEventListener("touchstart", e => {
-    if (editing() || (e.target as Element).closest(OWN)) e.stopPropagation();
-  }, { passive: true });
+  document.addEventListener(
+    "touchstart",
+    e => {
+      if (editing() || (e.target as Element).closest(OWN)) e.stopPropagation();
+    },
+    { passive: true },
+  );
   host.whenReady(drawBar);
 }

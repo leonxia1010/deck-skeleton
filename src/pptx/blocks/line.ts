@@ -23,7 +23,12 @@ export function renderLine(shapes: ShapeTree, block: Block, ctx: Context): void 
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
   stripThemeStyle(connector);
   applyAppearance(find(connector, "p:spPr")!, block, stroked(ctx), false);
-  const drawn: BBox = [least(beginX, endX), least(beginY, endY), Math.abs(endX - beginX), Math.abs(endY - beginY)];
+  const drawn: BBox = [
+    least(beginX, endX),
+    least(beginY, endY),
+    Math.abs(endX - beginX),
+    Math.abs(endY - beginY),
+  ];
   finish(connector, block, "line", drawn, ctx);
 }
 
@@ -33,7 +38,10 @@ export function renderLines(shapes: ShapeTree, block: Block, ctx: Context): void
     warn(ctx, "lines needs at least two points; skipped");
     return;
   }
-  const segments: Segment[] = [["M", [points[0]!]], ...points.slice(1).map((item): Segment => ["L", [item]])];
+  const segments: Segment[] = [
+    ["M", [points[0]!]],
+    ...points.slice(1).map((item): Segment => ["L", [item]]),
+  ];
   renderFreeform(shapes, block, "lines", segments, stroked(ctx), Object.hasOwn(block, "fill"));
 }
 
@@ -46,13 +54,23 @@ export function renderPath(shapes: ShapeTree, block: Block, ctx: Context): void 
   renderFreeform(shapes, block, "path", segments, ctx, true);
 }
 
-function renderFreeform(shapes: ShapeTree, block: Block, kind: string, segments: readonly Segment[], ctx: Context, filled: boolean): void {
+function renderFreeform(
+  shapes: ShapeTree,
+  block: Block,
+  kind: string,
+  segments: readonly Segment[],
+  ctx: Context,
+  filled: boolean,
+): void {
   const bbox = resolveBbox(block) ?? extent(segments);
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
   stripThemeStyle(element);
   const spPr = find(element, "p:spPr")!;
-  spPr.replaceChild(customGeometry(spPr.ownerDocument!, segments, width, height, filled), find(spPr, "a:prstGeom")!);
+  spPr.replaceChild(
+    customGeometry(spPr.ownerDocument!, segments, width, height, filled),
+    find(spPr, "a:prstGeom")!,
+  );
   applyAppearance(spPr, block, ctx);
   applyTransform(spPr, block);
   const content: Json = Object.hasOwn(block, "text") ? block.text! : "";
@@ -76,7 +94,8 @@ function extent(segments: readonly Segment[]): BBox {
 function point(text: string): Point {
   const parts = text.split(",");
   if (parts.length > 2) throw new ValueError("too many values to unpack (expected 2)");
-  if (parts.length < 2) throw new ValueError(`not enough values to unpack (expected 2, got ${parts.length})`);
+  if (parts.length < 2)
+    throw new ValueError(`not enough values to unpack (expected 2, got ${parts.length})`);
   return [toFloat(parts[0]!), toFloat(parts[1]!)];
 }
 

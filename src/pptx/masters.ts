@@ -6,7 +6,22 @@ import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, warn } from "./context.ts";
 import { addImagePart } from "./media.ts";
 import { expandBlocks } from "./macros.ts";
-import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remove, removeChildren, setText, sub, type Tag, walk } from "./oxml.ts";
+import {
+  elements,
+  find,
+  findAll,
+  FILL_TAGS,
+  getOrAdd,
+  insert,
+  iter,
+  make,
+  remove,
+  removeChildren,
+  setText,
+  sub,
+  type Tag,
+  walk,
+} from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
@@ -16,8 +31,24 @@ import { blankLayout } from "./template.ts";
 import { type ColorMap, SCHEME_COLORS, seenThrough, slotOf, type Swap, swapIn } from "./theme.ts";
 import { retarget } from "./timing.ts";
 
-export const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { from: null, color_map: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
+export const SHAPES = new Set([
+  "sp",
+  "grpSp",
+  "graphicFrame",
+  "cxnSp",
+  "pic",
+  "contentPart",
+  "AlternateContent",
+]);
+const BARE: Layer = {
+  from: null,
+  color_map: null,
+  bg_color: null,
+  bg_image: null,
+  master: true,
+  as_is: false,
+  blocks: [],
+};
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -26,11 +57,17 @@ export function core(shape: Element): Element {
   return (choice && elements(choice)[0]) ?? shape;
 }
 
-export function nonVisual(shape: Element): Readonly<{ id: number; placeholder: boolean; hidden: boolean }> {
+export function nonVisual(
+  shape: Element,
+): Readonly<{ id: number; placeholder: boolean; hidden: boolean }> {
   const info = elements(core(shape))[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
-  return { id: Number(properties?.getAttribute("id")), placeholder: !!(visual && find(visual, "p:ph")), hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "") };
+  return {
+    id: Number(properties?.getAttribute("id")),
+    placeholder: !!(visual && find(visual, "p:ph")),
+    hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? ""),
+  };
 }
 
 export function shapeId(shape: Element): number {
@@ -40,7 +77,11 @@ export function shapeId(shape: Element): number {
 export function topShapes(root: Element): Element[] {
   const data = find(root, "p:cSld");
   const tree = data && find(data, "p:spTree");
-  return tree ? elements(tree).filter(shape => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder) : [];
+  return tree
+    ? elements(tree).filter(
+        shape => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder,
+      )
+    : [];
 }
 
 export function hiddenShapes(root: Element): Element[] {
@@ -48,26 +89,45 @@ export function hiddenShapes(root: Element): Element[] {
     elements(parent).flatMap(shape => {
       if (!SHAPES.has(shape.localName ?? "")) return [];
       if (nonVisual(shape).hidden) return [shape];
-      return shape.localName === "AlternateContent" ? elements(shape).flatMap(within) : within(shape);
+      return shape.localName === "AlternateContent"
+        ? elements(shape).flatMap(within)
+        : within(shape);
     });
-  const data = find(root, "p:cSld"), tree = data && find(data, "p:spTree");
+  const data = find(root, "p:cSld"),
+    tree = data && find(data, "p:spTree");
   return tree ? within(tree) : [];
 }
 
 export function firstMaster(presentation: Presentation): PartName {
   const list = find(presentation.root, "p:sldMasterIdLst");
   const entry = list && find(list, "p:sldMasterId");
-  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "").target as PartName;
+  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "")
+    .target as PartName;
 }
 
-export function drawLayers(presentation: Presentation, document: Document, base: Context): (panel: Panel, index: number) => Layout {
+export function drawLayers(
+  presentation: Presentation,
+  document: Document,
+  base: Context,
+): (panel: Panel, index: number) => Layout {
   const master = firstMaster(presentation);
   paint(presentation, master, document.master ?? BARE, child(base, {}, "master"), true);
-  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)] as const);
+  const found = Object.entries(document.layouts).map(
+    ([name, layer]) =>
+      [
+        name,
+        layer,
+        layer.from === null ? undefined : shellLayout(presentation, layer.from),
+      ] as const,
+  );
   const claimed = new Set<PartName>();
   const layouts = new Map(
     found.map(([name, , shell]) => {
-      const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
+      const layout = !shell
+        ? blankCopy(presentation, master, blankLayout(presentation), name)
+        : claimed.has(shell.part)
+          ? addLayout(presentation, masterOf(presentation, shell.part), shell, name)
+          : shell;
       claimed.add(layout.part);
       return [name, { part: layout.part, name }] as const;
     }),
@@ -75,17 +135,25 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   for (const [name, layer] of found) {
     const { part } = layouts.get(name)!;
     find(presentation.pkg.xml(part).documentElement!, "p:cSld")!.setAttribute("name", name);
-    if (!layer.as_is) paint(presentation, part, layer, child(on(base, layer), {}, `layouts/${name}`), false);
+    if (!layer.as_is)
+      paint(presentation, part, layer, child(on(base, layer), {}, `layouts/${name}`), false);
   }
   const drawn = [...layouts.values()];
-  const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
+  const plain =
+    document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) ||
+    !drawn.some(layout => masterOf(presentation, layout.part) === master);
   const bare = plain ? bareLayout(presentation, master) : undefined;
-  keepOnly(presentation, [...drawn, ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : [])]);
+  keepOnly(presentation, [
+    ...drawn,
+    ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : []),
+  ]);
   return (panel, index) => {
     if (panel.layout === null) return bare!;
     const found = layouts.get(panel.layout);
     if (found) return found;
-    base.env.warnings.push(`[slide ${index + 1}] 版式「${panel.layout}」不在 layouts 里，这页只套了母版`);
+    base.env.warnings.push(
+      `[slide ${index + 1}] 版式「${panel.layout}」不在 layouts 里，这页只套了母版`,
+    );
     return bare!;
   };
 }
@@ -100,17 +168,21 @@ function keepOnly(presentation: Presentation, layouts: readonly Layout[]): void 
   for (const entry of findAll(find(presentation.root, "p:sldMasterIdLst")!, "p:sldMasterId")) {
     const id = entry.getAttributeNS(NS.r, "id") ?? "";
     const master = pkg.rel(presentation.part, id).target as PartName;
-    const kept = layouts.filter(layout => masterOf(presentation, layout.part) === master).map(layout => layout.part);
+    const kept = layouts
+      .filter(layout => masterOf(presentation, layout.part) === master)
+      .map(layout => layout.part);
     if (!kept.length && master !== first) {
       pkg.unrelate(presentation.part, id);
       remove(entry);
       continue;
     }
     const list = find(pkg.xml(master).documentElement!, "p:sldLayoutIdLst")!;
-    const items = new Map(findAll(list, "p:sldLayoutId").map(item => {
-      const link = item.getAttributeNS(NS.r, "id") ?? "";
-      return [pkg.rel(master, link).target as PartName, { item, link }] as const;
-    }));
+    const items = new Map(
+      findAll(list, "p:sldLayoutId").map(item => {
+        const link = item.getAttributeNS(NS.r, "id") ?? "";
+        return [pkg.rel(master, link).target as PartName, { item, link }] as const;
+      }),
+    );
     for (const [part, { item, link }] of items) {
       remove(item);
       if (!kept.includes(part)) pkg.unrelate(master, link);
@@ -121,13 +193,15 @@ function keepOnly(presentation: Presentation, layouts: readonly Layout[]): void 
 
 export function dropHidden(presentation: Presentation): void {
   for (const part of shellParts(presentation)) {
-    const root = presentation.pkg.xml(part).documentElement!, gone = new Set<number>();
+    const root = presentation.pkg.xml(part).documentElement!,
+      gone = new Set<number>();
     for (const shape of hiddenShapes(root)) {
       if (root.localName === "sldMaster" && nonVisual(shape).placeholder) {
         hollow(shape);
         continue;
       }
-      for (const properties of iter(shape, ["p:cNvPr"])) gone.add(Number(properties.getAttribute("id")));
+      for (const properties of iter(shape, ["p:cNvPr"]))
+        gone.add(Number(properties.getAttribute("id")));
       remove(shape);
     }
     if (gone.size) retarget(root, new Map(), gone);
@@ -148,10 +222,19 @@ function hollow(placeholder: Element): void {
 function moves(blocks: readonly Block[], drawn: readonly Element[][]): Map<number, number> {
   const from = new Map<number, Element[]>();
   blocks.forEach((block, k) => {
-    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    const id =
+      typeof block.from === "number"
+        ? block.from
+        : typeof block.keep === "number"
+          ? block.keep
+          : null;
     if (id !== null) from.set(id, [...(from.get(id) ?? []), ...drawn[k]!]);
   });
-  return new Map([...from].flatMap(([id, shapes]) => (shapes.length === 1 ? [[id, shapeId(shapes[0]!)] as const] : [])));
+  return new Map(
+    [...from].flatMap(([id, shapes]) =>
+      shapes.length === 1 ? [[id, shapeId(shapes[0]!)] as const] : [],
+    ),
+  );
 }
 
 function shellLayout(presentation: Presentation, from: LayoutRef): Layout | undefined {
@@ -159,7 +242,13 @@ function shellLayout(presentation: Presentation, from: LayoutRef): Layout | unde
   return presentation.layouts().filter(layout => layout.name === name)[nth - 1];
 }
 
-function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Context, master: boolean): void {
+function paint(
+  presentation: Presentation,
+  part: PartName,
+  layer: Layer,
+  ctx: Context,
+  master: boolean,
+): void {
   const root = presentation.pkg.xml(part).documentElement!;
   const tree = find(find(root, "p:cSld")!, "p:spTree")!;
   const kept = new Map<number, Element[]>();
@@ -168,8 +257,16 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
     remove(shape);
   }
   const link = (url: string) => presentation.pkg.relate(part, REL.hyperlink, url, true);
-  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  const gone = new Set([...kept.values()].flat().flatMap(shape => [...iter(shape, ["p:cNvPr"])].map(node => Number(node.getAttribute("id")))));
+  const blocks = expandBlocks(
+    layer.blocks,
+    (path, message) => ctx.env.warnings.push(`${path}: ${message}`),
+    ctx.path,
+  );
+  const gone = new Set(
+    [...kept.values()]
+      .flat()
+      .flatMap(shape => [...iter(shape, ["p:cNvPr"])].map(node => Number(node.getAttribute("id")))),
+  );
   const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
   retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
@@ -184,10 +281,13 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
 }
 
 export function on(ctx: Context, layout: Layer | undefined): Context {
-  return layout?.color_map ? { ...ctx, env: { ...ctx.env, scheme: seenThrough(ctx.env.scheme, layout.color_map) } } : ctx;
+  return layout?.color_map
+    ? { ...ctx, env: { ...ctx.env, scheme: seenThrough(ctx.env.scheme, layout.color_map) } }
+    : ctx;
 }
 
-const mapOf = (presentation: Presentation, layout: PartName) => find(presentation.pkg.xml(masterOf(presentation, layout)).documentElement!, "p:clrMap");
+const mapOf = (presentation: Presentation, layout: PartName) =>
+  find(presentation.pkg.xml(masterOf(presentation, layout)).documentElement!, "p:clrMap");
 
 export function swapOn(presentation: Presentation, layout: PartName): Swap | null {
   return swapIn(presentation.pkg.xml(layout).documentElement!, mapOf(presentation, layout));
@@ -196,17 +296,38 @@ export function swapOn(presentation: Presentation, layout: PartName): Swap | nul
 function writeMap(presentation: Presentation, layout: PartName, map: ColorMap): void {
   if (isDeepStrictEqual(swapOn(presentation, layout)?.map ?? {}, map)) return;
   const usual = mapOf(presentation, layout);
-  mapColors(presentation, layout, "a:overrideClrMapping", Object.fromEntries(SCHEME_COLORS.map(name => [name, slotOf(usual, map[name] ?? name)])));
+  mapColors(
+    presentation,
+    layout,
+    "a:overrideClrMapping",
+    Object.fromEntries(SCHEME_COLORS.map(name => [name, slotOf(usual, map[name] ?? name)])),
+  );
 }
 
-function mapColors(presentation: Presentation, layout: PartName, tag: Tag, slots: Readonly<Record<string, string>> = {}): void {
-  const override = getOrAdd(presentation.pkg.xml(layout).documentElement!, "p:clrMapOvr", ["p:transition", "p:timing", "p:hf", "p:extLst"]);
+function mapColors(
+  presentation: Presentation,
+  layout: PartName,
+  tag: Tag,
+  slots: Readonly<Record<string, string>> = {},
+): void {
+  const override = getOrAdd(presentation.pkg.xml(layout).documentElement!, "p:clrMapOvr", [
+    "p:transition",
+    "p:timing",
+    "p:hf",
+    "p:extLst",
+  ]);
   elements(override).forEach(remove);
   sub(override, tag, slots);
 }
 
-function blankCopy(presentation: Presentation, master: PartName, blank: Layout, name: string): Layout {
-  const swaps = swapOn(presentation, blank.part) !== null, layout = addLayout(presentation, master, blank, name);
+function blankCopy(
+  presentation: Presentation,
+  master: PartName,
+  blank: Layout,
+  name: string,
+): Layout {
+  const swaps = swapOn(presentation, blank.part) !== null,
+    layout = addLayout(presentation, master, blank, name);
   if (swaps) mapColors(presentation, layout.part, "a:masterClrMapping");
   return layout;
 }
@@ -232,21 +353,43 @@ function bareLayout(presentation: Presentation, master: PartName): Layout {
   return layout;
 }
 
-function addLayout(presentation: Presentation, master: PartName, from: Layout, name: string): Layout {
+function addLayout(
+  presentation: Presentation,
+  master: PartName,
+  from: Layout,
+  name: string,
+): Layout {
   const pkg = presentation.pkg;
   const part = pkg.nextPartname(number => `/ppt/slideLayouts/slideLayout${number}.xml`);
   pkg.add(part, pkg.contentType(from.part), serializeXml(pkg.xml(from.part)));
-  const ids = new Map(pkg.rels(from.part).map(rel => [rel.id, rel.type === REL.slideMaster ? pkg.relate(part, REL.slideMaster, master) : pkg.relate(part, rel.type, rel.target, rel.external)]));
+  const ids = new Map(
+    pkg
+      .rels(from.part)
+      .map(rel => [
+        rel.id,
+        rel.type === REL.slideMaster
+          ? pkg.relate(part, REL.slideMaster, master)
+          : pkg.relate(part, rel.type, rel.target, rel.external),
+      ]),
+  );
   const root = pkg.xml(part).documentElement!;
   for (const node of walk(root)) {
     for (const attribute of Array.from(node.attributes)) {
-      if (attribute.namespaceURI === NS.r && ids.has(attribute.value)) attribute.value = ids.get(attribute.value)!;
+      if (attribute.namespaceURI === NS.r && ids.has(attribute.value))
+        attribute.value = ids.get(attribute.value)!;
     }
   }
   find(root, "p:cSld")!.setAttribute("name", name);
-  for (const attribute of ["type", "matchingName", "preserve", "userDrawn"]) root.removeAttribute(attribute);
+  for (const attribute of ["type", "matchingName", "preserve", "userDrawn"])
+    root.removeAttribute(attribute);
   const masterRoot = pkg.xml(master).documentElement!;
-  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", ["p:transition", "p:timing", "p:hf", "p:txStyles", "p:extLst"]);
+  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", [
+    "p:transition",
+    "p:timing",
+    "p:hf",
+    "p:txStyles",
+    "p:extLst",
+  ]);
   const used = idEntries(presentation).map(entry => Number(entry.getAttribute("id")));
   const entry = sub(list, "p:sldLayoutId", { id: Math.max(2147483647, ...used) + 1 });
   entry.setAttributeNS(NS.r, "r:id", pkg.relate(master, REL.slideLayout, part));
@@ -257,7 +400,8 @@ function idEntries(presentation: Presentation): Element[] {
   const pkg = presentation.pkg;
   const list = find(presentation.root, "p:sldMasterIdLst");
   return (list ? findAll(list, "p:sldMasterId") : []).flatMap(entry => {
-    const master = pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target as PartName;
+    const master = pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "")
+      .target as PartName;
     const layouts = find(pkg.xml(master).documentElement!, "p:sldLayoutIdLst");
     return [entry, ...(layouts ? findAll(layouts, "p:sldLayoutId") : [])];
   });
@@ -265,7 +409,14 @@ function idEntries(presentation: Presentation): Element[] {
 
 export type Backdrop = Readonly<{ bg_color: string | null; bg_image: string | null }>;
 
-function layerBackground(presentation: Presentation, part: PartName, root: Element, layer: Backdrop, ctx: Context, master: boolean): void {
+function layerBackground(
+  presentation: Presentation,
+  part: PartName,
+  root: Element,
+  layer: Backdrop,
+  ctx: Context,
+  master: boolean,
+): void {
   const data = find(root, "p:cSld")!;
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -276,7 +427,13 @@ function layerBackground(presentation: Presentation, part: PartName, root: Eleme
   background(presentation, part, root, layer, ctx);
 }
 
-export function background(presentation: Presentation, part: PartName, root: Element, { bg_color: bgColor, bg_image: bgImage }: Backdrop, ctx: Context): void {
+export function background(
+  presentation: Presentation,
+  part: PartName,
+  root: Element,
+  { bg_color: bgColor, bg_image: bgImage }: Backdrop,
+  ctx: Context,
+): void {
   if (bgImage && picture(presentation, part, root, bgImage, ctx)) return;
   if (!bgColor) return;
   let paint;
@@ -293,7 +450,13 @@ export function background(presentation: Presentation, part: PartName, root: Ele
   insert(properties, 0, fillElement(root.ownerDocument!, paint));
 }
 
-function picture(presentation: Presentation, part: PartName, root: Element, source: string, ctx: Context): boolean {
+function picture(
+  presentation: Presentation,
+  part: PartName,
+  root: Element,
+  source: string,
+  ctx: Context,
+): boolean {
   const path = resolve(source, ctx);
   if (path === null) {
     warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);

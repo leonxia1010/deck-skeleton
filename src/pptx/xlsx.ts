@@ -3,7 +3,11 @@ import { CONTENT_TYPE, NS, Package, REL } from "./package.ts";
 import { formatGeneral, IndexError, PythonTypeError, SPACE, toInt, typeName } from "../python.ts";
 import type { Json } from "./schema.ts";
 
-export type SeriesColumn = Readonly<{ name: string; values: readonly (number | null)[]; numberFormat: Json }>;
+export type SeriesColumn = Readonly<{
+  name: string;
+  values: readonly (number | null)[];
+  numberFormat: Json;
+}>;
 
 type Content =
   | Readonly<{ kind: "number"; text: string }>
@@ -22,9 +26,35 @@ const FIRST_CUSTOM_FORMAT = 164;
 const CATEGORY_COLUMN_WIDTH = 10.7109375;
 const GENERAL = "General";
 const DYNAMIC_FUNCTIONS = [
-  "ANCHORARRAY", "BYCOL", "BYROW", "CHOOSECOLS", "CHOOSEROWS", "DROP", "EXPAND", "FILTER", "HSTACK", "LAMBDA", "MAKEARRAY", "MAP",
-  "RANDARRAY", "REDUCE", "SCAN", "SINGLE", "SEQUENCE", "SORT", "SORTBY", "SWITCH", "TAKE", "TEXTSPLIT", "TOCOL", "TOROW", "UNIQUE",
-  "VSTACK", "WRAPCOLS", "WRAPROWS", "XLOOKUP",
+  "ANCHORARRAY",
+  "BYCOL",
+  "BYROW",
+  "CHOOSECOLS",
+  "CHOOSEROWS",
+  "DROP",
+  "EXPAND",
+  "FILTER",
+  "HSTACK",
+  "LAMBDA",
+  "MAKEARRAY",
+  "MAP",
+  "RANDARRAY",
+  "REDUCE",
+  "SCAN",
+  "SINGLE",
+  "SEQUENCE",
+  "SORT",
+  "SORTBY",
+  "SWITCH",
+  "TAKE",
+  "TEXTSPLIT",
+  "TOCOL",
+  "TOROW",
+  "UNIQUE",
+  "VSTACK",
+  "WRAPCOLS",
+  "WRAPROWS",
+  "XLOOKUP",
 ];
 const WORD_START = "(?<![\\p{L}\\p{N}_])";
 const DYNAMIC = new RegExp(`${WORD_START}(?:${DYNAMIC_FUNCTIONS.join("|")})\\(`, "u");
@@ -50,7 +80,8 @@ function truncated(text: string): string {
 
 function columnName(index: number): string {
   let name = "";
-  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
+  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26))
+    name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
   return name;
 }
 
@@ -59,7 +90,10 @@ function preparedFormula(text: string): string {
   if (formula.startsWith("=")) formula = formula.slice(1);
   if (formula.endsWith("}")) formula = formula.slice(0, -1);
   if (formula.includes("_xlfn.")) return formula;
-  return PREFIXED.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), formula);
+  return PREFIXED.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    formula,
+  );
 }
 
 function relativePath(path: string): boolean {
@@ -76,7 +110,11 @@ function linkText(url: string): string {
   if (url.startsWith("mailto:")) return url.replace("mailto:", "");
   if (url.startsWith("internal:")) return url.replace("internal:", "");
   if (url.startsWith("file://") || url.startsWith("external:")) {
-    const path = url.replace("external:", "file:///").replace("file:///", "").replace("file://", "").replaceAll("/", "\\");
+    const path = url
+      .replace("external:", "file:///")
+      .replace("file:///", "")
+      .replace("file://", "")
+      .replaceAll("/", "\\");
     relativePath(path);
     return path;
   }
@@ -86,7 +124,10 @@ function linkText(url: string): string {
 function escapeControls(text: string): string {
   return text
     .replace(/(_x[0-9a-fA-F]{4}_)/g, "_x005F$1")
-    .replace(/[\x00-\x08\x0b-\x1f]/g, char => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`)
+    .replace(
+      /[\x00-\x08\x0b-\x1f]/g,
+      char => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`,
+    )
     .replaceAll("￾", "_xFFFE_")
     .replaceAll("￿", "_xFFFF_");
 }
@@ -119,13 +160,20 @@ class Sheet {
     if (token === null) return this.blank(row, column, format);
     if (typeof token === "number") return this.number(row, column, token, format);
     if (token === "") return this.blank(row, column, format);
-    if (token.startsWith("=") || (token.startsWith("{=") && token.endsWith("}"))) return this.formula(row, column, token, format);
+    if (token.startsWith("=") || (token.startsWith("{=") && token.endsWith("}")))
+      return this.formula(row, column, token, format);
     if (token.includes(":") && URL.test(token)) return this.url(row, column, token, format);
     return this.string(row, column, token, format);
   }
 
-  writeColumn(row: number, column: number, tokens: readonly (number | null)[], format: number | null): void {
-    for (const [offset, token] of tokens.entries()) if (this.write(row + offset, column, token, format)) return;
+  writeColumn(
+    row: number,
+    column: number,
+    tokens: readonly (number | null)[],
+    format: number | null,
+  ): void {
+    for (const [offset, token] of tokens.entries())
+      if (this.write(row + offset, column, token, format)) return;
   }
 
   save(): Uint8Array {
@@ -140,7 +188,11 @@ class Sheet {
     book.relate("/xl/workbook.xml", REL.worksheet, "/xl/worksheets/sheet1.xml");
     book.relate("/xl/workbook.xml", REL.styles, "/xl/styles.xml");
     if (this.strings.length) {
-      book.add("/xl/sharedStrings.xml", CONTENT_TYPE.sharedStrings, strToU8(this.sharedStringsXml()));
+      book.add(
+        "/xl/sharedStrings.xml",
+        CONTENT_TYPE.sharedStrings,
+        strToU8(this.sharedStringsXml()),
+      );
       book.relate("/xl/workbook.xml", REL.sharedStrings, "/xl/sharedStrings.xml");
     }
     return book.save();
@@ -162,14 +214,27 @@ class Sheet {
   }
 
   private number(row: number, column: number, value: number, format: number | null): number {
-    if (!Number.isFinite(value)) throw new PythonTypeError("NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option");
-    return this.put(row, column, { kind: "number", text: formatGeneral(value, 16).toUpperCase() }, format);
+    if (!Number.isFinite(value))
+      throw new PythonTypeError(
+        "NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option",
+      );
+    return this.put(
+      row,
+      column,
+      { kind: "number", text: formatGeneral(value, 16).toUpperCase() },
+      format,
+    );
   }
 
   private formula(row: number, column: number, text: string, format: number | null): number {
     if (this.outside(row, column)) return -1;
     const array = DYNAMIC.test(text) || (text.startsWith("{") && text.endsWith("}"));
-    return this.put(row, column, { kind: "formula", formula: preparedFormula(text), array }, format);
+    return this.put(
+      row,
+      column,
+      { kind: "formula", formula: preparedFormula(text), array },
+      format,
+    );
   }
 
   private url(row: number, column: number, url: string, format: number | null): number {
@@ -196,12 +261,17 @@ class Sheet {
   }
 
   private formatIds(): (bigint | null)[] {
-    const used = new Set([...this.rows.values()].flatMap(cells => [...cells.values()].map(cell => cell.format)));
+    const used = new Set(
+      [...this.rows.values()].flatMap(cells => [...cells.values()].map(cell => cell.format)),
+    );
     const custom = new Map<string, bigint>();
     return this.formats.map((numberFormat, index) => {
       if (!used.has(index)) return null;
       if (typeof numberFormat !== "string") {
-        if (typeof numberFormat === "object" && numberFormat !== null) throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(numberFormat)}'`);
+        if (typeof numberFormat === "object" && numberFormat !== null)
+          throw new PythonTypeError(
+            `int() argument must be a string, a bytes-like object or a real number, not '${typeName(numberFormat)}'`,
+          );
         const id = toInt(numberFormat);
         return id === 0n ? 1n : id;
       }
@@ -218,13 +288,17 @@ class Sheet {
   }
 
   private sheetXml(style: (format: number | null) => number | null): string {
-    const columns = this.widened ? `<cols><col min="1" max="1" width="${CATEGORY_COLUMN_WIDTH}" customWidth="1"/></cols>` : "";
+    const columns = this.widened
+      ? `<cols><col min="1" max="1" width="${CATEGORY_COLUMN_WIDTH}" customWidth="1"/></cols>`
+      : "";
     const rows = [...this.rows.entries()]
       .sort(([a], [b]) => a - b)
       .map(([row, cells]) => {
         const body = [...cells.entries()]
           .sort(([a], [b]) => a - b)
-          .map(([column, cell]) => this.cellXml(`${columnName(column)}${row + 1}`, cell, style(cell.format)))
+          .map(([column, cell]) =>
+            this.cellXml(`${columnName(column)}${row + 1}`, cell, style(cell.format)),
+          )
           .join("");
         return `<row r="${row + 1}">${body}</row>`;
       });
@@ -242,10 +316,20 @@ class Sheet {
   }
 
   private stylesXml(xfs: readonly bigint[], ids: readonly (bigint | null)[]): string {
-    const custom = [...new Set(ids.filter((id): id is bigint => id !== null && id >= FIRST_CUSTOM_FORMAT))];
-    const codes = custom.map(id => `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(this.formats[ids.indexOf(id)] as string)}"/>`);
-    const numberFormats = codes.length ? `<numFmts count="${codes.length}">${codes.join("")}</numFmts>` : "";
-    const cellFormats = xfs.map(id => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"${id ? ' applyNumberFormat="1"' : ""}/>`);
+    const custom = [
+      ...new Set(ids.filter((id): id is bigint => id !== null && id >= FIRST_CUSTOM_FORMAT)),
+    ];
+    const codes = custom.map(
+      id =>
+        `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(this.formats[ids.indexOf(id)] as string)}"/>`,
+    );
+    const numberFormats = codes.length
+      ? `<numFmts count="${codes.length}">${codes.join("")}</numFmts>`
+      : "";
+    const cellFormats = xfs.map(
+      id =>
+        `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"${id ? ' applyNumberFormat="1"' : ""}/>`,
+    );
     return (
       `${DECLARATION}<styleSheet xmlns="${NS.ss}">${numberFormats}<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
       `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
@@ -267,7 +351,10 @@ class Sheet {
   }
 }
 
-export function categoryWorkbook(categories: readonly string[], series: readonly SeriesColumn[]): Uint8Array {
+export function categoryWorkbook(
+  categories: readonly string[],
+  series: readonly SeriesColumn[],
+): Uint8Array {
   const sheet = new Sheet();
   const categoryFormat = sheet.format(GENERAL);
   const depth = categories.length ? 1 : 0;

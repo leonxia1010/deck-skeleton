@@ -1,4 +1,13 @@
-export type Quiet = "load" | "presenter" | "edit" | "over" | "then" | "pick" | "print" | "turn" | "still";
+export type Quiet =
+  | "load"
+  | "presenter"
+  | "edit"
+  | "over"
+  | "then"
+  | "pick"
+  | "print"
+  | "turn"
+  | "still";
 export type Stop = () => void;
 export type Start = (el: HTMLElement) => Stop | void;
 export type Live = {
@@ -12,12 +21,15 @@ type Deck = Live & { id: string; web?: Record<string, string> };
 
 function forgeLive(): void {
   const D = (globalThis as unknown as { DECK: Deck }).DECK;
-  const stage = document.getElementById("stage")!, overview = document.getElementById("ov")!;
+  const stage = document.getElementById("stage")!,
+    overview = document.getElementById("ov")!;
   const presenter = window.name === `deck-pv:${D.id}`;
   const quiet = new Set<Quiet>(presenter ? ["load", "presenter"] : ["load"]);
   const rules = new Set<Rule>();
   const frames = new Set<HTMLIFrameElement>();
-  let worn: { slide: HTMLElement; strip: Stop | void } | null = null, settling = false, again = false;
+  let worn: { slide: HTMLElement; strip: Stop | void } | null = null,
+    settling = false,
+    again = false;
 
   const seen = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest(".fz-wait");
   function drop(rule: Rule, el: HTMLElement): void {
@@ -32,7 +44,8 @@ function forgeLive(): void {
   }
   function pass(): void {
     const slide = quiet.size ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
-    const live = ({ selector }: Rule) => (slide ? [...slide.querySelectorAll<HTMLElement>(selector)].filter(seen) : []);
+    const live = ({ selector }: Rule) =>
+      slide ? [...slide.querySelectorAll<HTMLElement>(selector)].filter(seen) : [];
     if (worn && worn.slide !== slide) strip();
     for (const rule of rules) {
       const now = live(rule);
@@ -40,7 +53,8 @@ function forgeLive(): void {
     }
     if (!slide) return;
     worn ??= { slide, strip: D.dress?.(slide) };
-    for (const rule of rules) for (const el of live(rule)) if (!rule.running.has(el)) rule.running.set(el, rule.start(el));
+    for (const rule of rules)
+      for (const el of live(rule)) if (!rule.running.has(el)) rule.running.set(el, rule.start(el));
   }
   D.settle = () => {
     again = true;
@@ -78,20 +92,33 @@ function forgeLive(): void {
     strip();
     soon();
   });
-  new MutationObserver(() => D.hush("over", overview.classList.contains("open"))).observe(overview, { attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(() => D.hush("over", overview.classList.contains("open"))).observe(
+    overview,
+    { attributes: true, attributeFilter: ["class"] },
+  );
   const watch = new MutationObserver(D.settle);
   watch.observe(document.body, { attributes: true, attributeFilter: ["data-aud"] });
-  watch.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  watch.observe(stage, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 
   D.whenLive(".fz-web", host => {
     const page = D.web && D.web[host.dataset.web!];
     if (!page) return;
-    const root = host.shadowRoot || host.attachShadow({ mode: "open" }), frame = document.createElement("iframe");
-    frame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads");
+    const root = host.shadowRoot || host.attachShadow({ mode: "open" }),
+      frame = document.createElement("iframe");
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads",
+    );
     frame.allow = "autoplay; fullscreen";
     frame.srcdoc = page;
     frame.onload = () => (frame.className = "up");
-    root.innerHTML = "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}.up{visibility:visible}.up+slot{display:none}@media print{iframe{display:none}.up+slot{display:contents}}</style><slot></slot>";
+    root.innerHTML =
+      "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}.up{visibility:visible}.up+slot{display:none}@media print{iframe{display:none}.up+slot{display:contents}}</style><slot></slot>";
     root.lastElementChild!.before(frame);
     frames.add(frame);
     return () => {
@@ -99,14 +126,35 @@ function forgeLive(): void {
       root.innerHTML = "<slot></slot>";
     };
   });
-  const known = (source: Window | null) => !!source && (source === window || (presenter ? source === window.opener : source.opener === window));
-  addEventListener("message", event => {
-    const { data } = event, source = event.source as Window | null;
-    if (known(source)) return;
-    event.stopImmediatePropagation();
-    if (!data || data.kind !== "deck-key" || /^v$/i.test(data.key) || ![...frames].some(frame => frame.contentWindow === source)) return;
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, code: data.code, shiftKey: data.shift, bubbles: true, cancelable: true }));
-  }, true);
+  const known = (source: Window | null) =>
+    !!source &&
+    (source === window || (presenter ? source === window.opener : source.opener === window));
+  addEventListener(
+    "message",
+    event => {
+      const { data } = event,
+        source = event.source as Window | null;
+      if (known(source)) return;
+      event.stopImmediatePropagation();
+      if (
+        !data ||
+        data.kind !== "deck-key" ||
+        /^v$/i.test(data.key) ||
+        ![...frames].some(frame => frame.contentWindow === source)
+      )
+        return;
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: data.key,
+          code: data.code,
+          shiftKey: data.shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    },
+    true,
+  );
 }
 
 function forgeOpenShadows(): void {
@@ -117,20 +165,39 @@ function forgeOpenShadows(): void {
 }
 
 function forgeGuest(): void {
-  const TYPED = "input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=color],[type=file]),textarea,select,[contenteditable]";
+  const TYPED =
+    "input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=color],[type=file]),textarea,select,[contenteditable]";
   const CONTROL = "input,button,a,summary,video,audio";
   let byPointer = false;
-  addEventListener("pointerdown", () => {
-    byPointer = true;
-  }, true);
+  addEventListener(
+    "pointerdown",
+    () => {
+      byPointer = true;
+    },
+    true,
+  );
   addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Tab") byPointer = false;
-    if (event.key === "Tab" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-    const within = (what: string) => event.composedPath().some(node => node instanceof Element && node.matches(what)), control = within(CONTROL);
+    if (
+      event.key === "Tab" ||
+      event.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.defaultPrevented
+    )
+      return;
+    const within = (what: string) =>
+        event.composedPath().some(node => node instanceof Element && node.matches(what)),
+      control = within(CONTROL);
     if (within(TYPED) || (control && !byPointer)) return;
     if (control) event.preventDefault();
     setTimeout(() => {
-      if (control || !event.defaultPrevented) parent.postMessage({ kind: "deck-key", key: event.key, code: event.code, shift: event.shiftKey }, "*");
+      if (control || !event.defaultPrevented)
+        parent.postMessage(
+          { kind: "deck-key", key: event.key, code: event.code, shift: event.shiftKey },
+          "*",
+        );
     });
   });
 }

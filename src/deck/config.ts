@@ -10,13 +10,37 @@ export type View = { audience: string; notes: string | false };
 export type Version = View & { name: Obj };
 export type Font = { file: string; family: string; weight: string; style: string };
 export type MasterBox = { x: Num; y: Num; w: Num; h: Num | null };
-export type PptxSettings = { template: string; layout: string | null; layouts: Map<string, string>; guides: { x: Num[]; y: Num[] } | null };
+export type PptxSettings = {
+  template: string;
+  layout: string | null;
+  layouts: Map<string, string>;
+  guides: { x: Num[]; y: Num[] } | null;
+};
 export type Config = {
-  title: Map<string, string>; langs: string[]; pageNumber: boolean; favicon: string; fonts: Font[]; output: string;
-  grid: Map<string, Num>; master: Map<string, MasterBox>; versions: Map<string, Version>; compare: string; keepCJK: string[]; pptx: PptxSettings;
+  title: Map<string, string>;
+  langs: string[];
+  pageNumber: boolean;
+  favicon: string;
+  fonts: Font[];
+  output: string;
+  grid: Map<string, Num>;
+  master: Map<string, MasterBox>;
+  versions: Map<string, Version>;
+  compare: string;
+  keepCJK: string[];
+  pptx: PptxSettings;
 };
 
-export const GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
+export const GRID_KEYS = [
+  "bleed-x",
+  "title-top",
+  "title-bottom",
+  "title2-bottom",
+  "body-top",
+  "body-bottom",
+  "foot-top",
+  "foot-bottom",
+];
 export const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 export const DEFAULT_VERSIONS = {
   internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
@@ -55,7 +79,10 @@ function numbers(v: Json | undefined, where: string): Num[] {
 
 export function readRaw(root: string): Obj {
   const path = join(root, "deck.json");
-  if (!existsSync(path)) throw new DeckError(`${root} 里没有 deck.json，这里不是稿子目录。到稿子目录里跑，或先用 new 新建一份`);
+  if (!existsSync(path))
+    throw new DeckError(
+      `${root} 里没有 deck.json，这里不是稿子目录。到稿子目录里跑，或先用 new 新建一份`,
+    );
   let raw: Json;
   try {
     raw = parse(readFileSync(path, "utf8").replace(/\r\n?/g, "\n"));
@@ -69,15 +96,18 @@ export function readRaw(root: string): Obj {
 
 function langsIn(v: Json | undefined): string[] {
   const langs = list(v, "langs");
-  if (!langs.length) bad('要写 langs：这份稿子有哪几种语言，第一种是默认语言，如 ["zh-Hans", "en"]');
-  if (!langs.every(l => typeof l === "string" && NAME.test(l))) bad('的 langs 里每一项要是语言代号，如 "zh-Hans"、"en"');
+  if (!langs.length)
+    bad('要写 langs：这份稿子有哪几种语言，第一种是默认语言，如 ["zh-Hans", "en"]');
+  if (!langs.every(l => typeof l === "string" && NAME.test(l)))
+    bad('的 langs 里每一项要是语言代号，如 "zh-Hans"、"en"');
   if (new Set(langs).size !== langs.length) bad("的 langs 里有重复的语言");
   return langs as string[];
 }
 
 function titleIn(v: Json | undefined, langs: string[], fallback: string): Map<string, string> {
   if (isObj(v)) {
-    if (!Object.values(v).every(t => typeof t === "string")) bad('的 title 按语言写时，每种语言的标题要是文字，如 {"zh-Hans": "标题", "en": "Title"}');
+    if (!Object.values(v).every(t => typeof t === "string"))
+      bad('的 title 按语言写时，每种语言的标题要是文字，如 {"zh-Hans": "标题", "en": "Title"}');
     return new Map(langs.map(l => [l, (v[l] as string | undefined) ?? fallback]));
   }
   const one = text(v, "title") || fallback;
@@ -88,17 +118,25 @@ function fontsIn(v: Json | undefined): Font[] {
   return list(v, "fonts").map((raw, k) => {
     const where = `fonts 第 ${k + 1} 项`;
     const f = group(raw, where);
-    const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
+    const file = text(f.file, `${where}.file`),
+      family = text(f.family, `${where}.family`);
     if (!file || !family) bad(`的 ${where} 要写 file（字体文件）和 family（字体名）`);
-    return { file, family, weight: asText("weight" in f ? f.weight : "400"), style: asText("style" in f ? f.style : "normal") };
+    return {
+      file,
+      family,
+      weight: asText("weight" in f ? f.weight : "400"),
+      style: asText("style" in f ? f.style : "normal"),
+    };
   });
 }
 
 function gridIn(v: Json | undefined): Map<string, Num> {
   const grid = group(v, "grid");
   const unknown = Object.keys(grid).filter(k => !GRID_KEYS.includes(k));
-  if (unknown.length) bad(`的 grid 里有不认识的键：${unknown.join("、")}（能用的：${GRID_KEYS.join("、")}）`);
-  for (const [k, value] of Object.entries(grid)) if (!isNum(value)) bad(`的 grid.${k} 要写数字（像素）`);
+  if (unknown.length)
+    bad(`的 grid 里有不认识的键：${unknown.join("、")}（能用的：${GRID_KEYS.join("、")}）`);
+  for (const [k, value] of Object.entries(grid))
+    if (!isNum(value)) bad(`的 grid.${k} 要写数字（像素）`);
   return new Map(Object.entries(grid) as [string, Num][]);
 }
 
@@ -108,9 +146,17 @@ function masterIn(v: Json | undefined): Map<string, MasterBox> {
     if (!NAME.test(name)) bad(`的 master 里名字不对：${name}`);
     const b = group(raw, `master.${name}`);
     const missing = ["x", "y", "w"].filter(k => !isNum(b[k]));
-    if (missing.length) bad(`的 master.${name} 缺 ${missing.join("、")}：母版元素的位置要写 x、y、w（像素），h 可以不写`);
+    if (missing.length)
+      bad(
+        `的 master.${name} 缺 ${missing.join("、")}：母版元素的位置要写 x、y、w（像素），h 可以不写`,
+      );
     if ("h" in b && !isNum(b.h)) bad(`的 master.${name}.h 要写数字（像素）`);
-    out.set(name, { x: b.x as Num, y: b.y as Num, w: b.w as Num, h: "h" in b ? (b.h as Num) : null });
+    out.set(name, {
+      x: b.x as Num,
+      y: b.y as Num,
+      w: b.w as Num,
+      h: "h" in b ? (b.h as Num) : null,
+    });
   }
   return out;
 }
@@ -118,13 +164,21 @@ function masterIn(v: Json | undefined): Map<string, MasterBox> {
 function versionsIn(v: Json | undefined): Map<string, Version> {
   const out = new Map<string, Version>();
   for (const [vid, entry] of Object.entries(truthy(v) ? group(v, "versions") : DEFAULT_VERSIONS)) {
-    if (!NAME.test(vid)) bad(`的 versions 里版本名不对：${vid}（只用字母、数字、横线，它会进文件名）`);
+    if (!NAME.test(vid))
+      bad(`的 versions 里版本名不对：${vid}（只用字母、数字、横线，它会进文件名）`);
     const one = group(entry, `versions.${vid}`);
-    const aud = one.audience, notes = "notes" in one ? one.notes! : false;
-    if (!(typeof aud === "string" && NAME.test(aud))) bad(`的 versions.${vid}.audience 要写这一版给谁看，如 "internal"、"external"`);
-    if (!(notes === false || (typeof notes === "string" && NAME.test(notes)))) bad(`的 versions.${vid}.notes 写 false（不带讲稿），或写讲稿按谁筛，如 "internal"`);
+    const aud = one.audience,
+      notes = "notes" in one ? one.notes! : false;
+    if (!(typeof aud === "string" && NAME.test(aud)))
+      bad(`的 versions.${vid}.audience 要写这一版给谁看，如 "internal"、"external"`);
+    if (!(notes === false || (typeof notes === "string" && NAME.test(notes))))
+      bad(`的 versions.${vid}.notes 写 false（不带讲稿），或写讲稿按谁筛，如 "internal"`);
     const name = truthy(one.name) ? one.name! : vid;
-    out.set(vid, { name: isObj(name) ? name : { zh: name, en: name }, audience: aud as string, notes: notes as string | false });
+    out.set(vid, {
+      name: isObj(name) ? name : { zh: name, en: name },
+      audience: aud as string,
+      notes: notes as string | false,
+    });
   }
   return out;
 }
@@ -138,15 +192,29 @@ function pptxIn(v: Json | undefined): PptxSettings {
     const g = group(px.guides, "pptx.guides");
     guides = { x: numbers(g.x, "pptx.guides.x"), y: numbers(g.y, "pptx.guides.y") };
   }
-  return { template: text(px.template, "pptx.template"), layout: text(px.layout, "pptx.layout") || null, layouts: new Map(Object.entries(layouts) as [string, string][]), guides };
+  return {
+    template: text(px.template, "pptx.template"),
+    layout: text(px.layout, "pptx.layout") || null,
+    layouts: new Map(Object.entries(layouts) as [string, string][]),
+    guides,
+  };
 }
 
 export function readConfig(root: string, raw: Obj = readRaw(root)): Config {
   const langs = langsIn(raw.langs);
   return {
-    title: titleIn(raw.title, langs, basename(root)), langs, pageNumber: truthy(raw.pageNumber), favicon: text(raw.favicon, "favicon"),
-    fonts: fontsIn(raw.fonts), output: text(raw.output, "output"), grid: gridIn(raw.grid), master: masterIn(raw.master),
-    versions: versionsIn(raw.versions), compare: text(raw.compare, "compare"), keepCJK: list(raw.keepCJK, "keepCJK").map(k => text(k, "keepCJK")), pptx: pptxIn(raw.pptx),
+    title: titleIn(raw.title, langs, basename(root)),
+    langs,
+    pageNumber: truthy(raw.pageNumber),
+    favicon: text(raw.favicon, "favicon"),
+    fonts: fontsIn(raw.fonts),
+    output: text(raw.output, "output"),
+    grid: gridIn(raw.grid),
+    master: masterIn(raw.master),
+    versions: versionsIn(raw.versions),
+    compare: text(raw.compare, "compare"),
+    keepCJK: list(raw.keepCJK, "keepCJK").map(k => text(k, "keepCJK")),
+    pptx: pptxIn(raw.pptx),
   };
 }
 
@@ -160,11 +228,27 @@ export function outputName(root: string, cfg: Config, vid: string): string {
   return stem + (vid === "external" ? "" : "-" + vid) + ".html";
 }
 
-export function exportName(root: string, cfg: Config, vid: string, lang: string, ext: string): string {
-  return outputName(root, cfg, "external").slice(0, -5) + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
+export function exportName(
+  root: string,
+  cfg: Config,
+  vid: string,
+  lang: string,
+  ext: string,
+): string {
+  return (
+    outputName(root, cfg, "external").slice(0, -5) +
+    (lang === cfg.langs[0] ? "" : "-" + lang) +
+    (vid === "external" ? "" : "-" + vid) +
+    ext
+  );
 }
 
 export function isBuiltPage(root: string, cfg: Config, file: string): boolean {
-  const page = file.normalize(), stem = outputName(root, cfg, "external").slice(0, -5).normalize();
-  return page === "index.html" || page === `${stem}.html` || (page.startsWith(`${stem}-`) && page.endsWith(".html"));
+  const page = file.normalize(),
+    stem = outputName(root, cfg, "external").slice(0, -5).normalize();
+  return (
+    page === "index.html" ||
+    page === `${stem}.html` ||
+    (page.startsWith(`${stem}-`) && page.endsWith(".html"))
+  );
 }

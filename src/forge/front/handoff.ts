@@ -1,6 +1,18 @@
 import type { View } from "../asks.ts";
 import { redraw } from "./comments.ts";
-import { hold, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from "./doc.js";
+import {
+  hold,
+  known,
+  landOn,
+  layPages,
+  local,
+  reload,
+  save,
+  sending,
+  served,
+  settle,
+  unsaved,
+} from "./doc.js";
 import { get, post, who } from "./dom.js";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
@@ -10,9 +22,17 @@ import { ai, changed, closed, flush, forAi, handed, msgs } from "./threads.js";
 
 type Waiter = { readonly id: string; readonly by: string; readonly since: string };
 type Reply = { readonly code: number; readonly body: Record<string, any> };
-export type Turn = { readonly is: "held" } | { readonly is: "handing" } | { readonly is: "waiting" | "taken" | "done" | "failed"; readonly ask: View; readonly stuck: boolean };
+export type Turn =
+  | { readonly is: "held" }
+  | { readonly is: "handing" }
+  | {
+      readonly is: "waiting" | "taken" | "done" | "failed";
+      readonly ask: View;
+      readonly stuck: boolean;
+    };
 
-export const CALL = "守着网页改这份稿子：在稿子目录里跑 bun skeleton/cli.js wait --by 你的名字，按它打印的那句话改，改完用它给的命令回话，再接着等。";
+export const CALL =
+  "守着网页改这份稿子：在稿子目录里跑 bun skeleton/cli.js wait --by 你的名字，按它打印的那句话改，改完用它给的命令回话，再接着等。";
 const QUIET = 2 * 60_000;
 const STOPPED = "本地服务停了，起来以后再点一次";
 const handing = new Set<string>();
@@ -20,11 +40,17 @@ const undoings = new Map<string, string>();
 
 export const canAsk = () => served && local;
 export const waiters = () => ai.waiting as readonly Waiter[];
-export const asksOf = (thread: Thread) => (ai.asks as readonly View[]).filter(ask => ask.thread === thread.id);
+export const asksOf = (thread: Thread) =>
+  (ai.asks as readonly View[]).filter(ask => ask.thread === thread.id);
 
 function stuck(ask: View): boolean {
   if (ask.state === "taken") return Date.now() - Date.parse(ask.taken!) > QUIET;
-  return ask.state === "waiting" && ask.to !== null && waiters().length > 0 && !waiters().some(waiter => waiter.by === ask.to!.by);
+  return (
+    ask.state === "waiting" &&
+    ask.to !== null &&
+    waiters().length > 0 &&
+    !waiters().some(waiter => waiter.by === ask.to!.by)
+  );
 }
 export function turnOf(thread: Thread): Turn | null {
   if (!forAi(thread)) return null;
@@ -34,14 +60,27 @@ export function turnOf(thread: Thread): Turn | null {
   if (ask && thread.msgs.length <= ask.msgs) return { is: ask.state, ask, stuck: stuck(ask) };
   return msgs(thread).at(-1)?.mine ? { is: "held" } : null;
 }
-export const atWork = () => [...new Set((ai.asks as readonly View[]).filter(ask => ask.state === "taken" && !stuck(ask)).map(ask => ask.by!))];
-export const stuckNow = () => (ai.asks as readonly View[]).filter(stuck).map(ask => ask.id).join();
+export const atWork = () => [
+  ...new Set(
+    (ai.asks as readonly View[])
+      .filter(ask => ask.state === "taken" && !stuck(ask))
+      .map(ask => ask.by!),
+  ),
+];
+export const stuckNow = () =>
+  (ai.asks as readonly View[])
+    .filter(stuck)
+    .map(ask => ask.id)
+    .join();
 
 export function pickWaiter(at: Spot, run: (to?: string) => void): void {
   const all = waiters();
   if (all.length < 2) return run();
   if (at instanceof HTMLElement) at.focus();
-  openMenu(at, [{ title: "交给谁" }, ...all.map(({ id, by }) => ({ label: by, run: () => run(id) }))]);
+  openMenu(at, [
+    { title: "交给谁" },
+    ...all.map(({ id, by }) => ({ label: by, run: () => run(id) })),
+  ]);
 }
 
 export async function handOver(thread: Thread, to?: string, again?: true): Promise<boolean> {
@@ -58,7 +97,12 @@ export async function handOver(thread: Thread, to?: string, again?: true): Promi
 async function given({ id, msgs }: Thread, to?: string, again?: true): Promise<string | null> {
   const said = msgs.map(({ by, ts, text }) => ({ by, ts, text }));
   try {
-    const { code, body } = (await post("api/ask", { id, msgs: said, ...(to ? { to } : {}), ...(again ? { again } : {}) })) as Reply;
+    const { code, body } = (await post("api/ask", {
+      id,
+      msgs: said,
+      ...(to ? { to } : {}),
+      ...(again ? { again } : {}),
+    })) as Reply;
     if (code !== 200) return body.error ?? "没交出去";
     handed(body);
     return null;
@@ -73,8 +117,14 @@ export function unsavedInTheWay(): boolean {
   say("先保存或放弃没保存的改动，再用这个", ["保存", save]);
   return true;
 }
-const turnBack = (body: object, done: (res: Record<string, any>) => void) => sendNow("api/undo", body, "没撤掉", done);
-export async function sendNow(path: string, body: object, failed: string, done: (res: Record<string, any>) => void): Promise<void> {
+const turnBack = (body: object, done: (res: Record<string, any>) => void) =>
+  sendNow("api/undo", body, "没撤掉", done);
+export async function sendNow(
+  path: string,
+  body: object,
+  failed: string,
+  done: (res: Record<string, any>) => void,
+): Promise<void> {
   if (unsavedInTheWay()) return;
   hold(true);
   let res: Reply;

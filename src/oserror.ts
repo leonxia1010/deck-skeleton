@@ -11,14 +11,20 @@ const ERRNO: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 export function strerror(error: NodeJS.ErrnoException): string | undefined {
-  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code]![1] : undefined;
+  return error.code !== undefined && Object.hasOwn(ERRNO, error.code)
+    ? ERRNO[error.code]![1]
+    : undefined;
 }
 
 export function osError(error: unknown, path: string): unknown {
   const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
   if (code === undefined) return error;
-  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code]! : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
-  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
+  const [name, text] = Object.hasOwn(ERRNO, code)
+    ? ERRNO[code]!
+    : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
+  const translated = new OSError(
+    `${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`,
+  );
   translated.name = name;
   return translated;
 }

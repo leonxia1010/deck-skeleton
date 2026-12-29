@@ -14,7 +14,10 @@ function oneSentence(done: Done, ...says: string[]): void {
 describe("系统错误一句话", () => {
   test("临时目录不在，转 PPT 说一句 TMPDIR，退出码 1", async () => {
     await using deck = newDeck();
-    const done = spawn(commandFor(CLI, "pptx", []), deck.dir, { ...deck.env, TMPDIR: join(deck.tmp, "没有这个目录") });
+    const done = spawn(commandFor(CLI, "pptx", []), deck.dir, {
+      ...deck.env,
+      TMPDIR: join(deck.tmp, "没有这个目录"),
+    });
     oneSentence(done, "TMPDIR");
   });
 
@@ -51,7 +54,7 @@ describe("deck.json 不对", () => {
 
   test("deck.json 写坏了", async () => {
     await using deck = newDeck();
-    deck.write("deck.json", "{\"title\": ");
+    deck.write("deck.json", '{"title": ');
     oneSentence(deck.run("build"), "deck.json");
   });
 
@@ -81,10 +84,13 @@ describe("review/ 里的文件写坏了", () => {
   test("done.json 写坏了：保存回 409 说是哪个文件，页面不动；批注接口也说清", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    deck.write("review/done.json", "[\"e1\",");
+    deck.write("review/done.json", '["e1",');
     const before = deck.page("text");
     const at = await s.at("text", ZH, { tag: "h2" });
-    const r = await s.post("/api/save", { by: "小王", edits: [{ page: "text", lang: ZH, at, html: "改过的标题" }] });
+    const r = await s.post("/api/save", {
+      by: "小王",
+      edits: [{ page: "text", lang: ZH, at, html: "改过的标题" }],
+    });
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("review/done.json");
     expect(deck.page("text")).toBe(before);
@@ -96,7 +102,7 @@ describe("review/ 里的文件写坏了", () => {
   test("done.json 不是列表", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
-    deck.write("review/done.json", "{\"e1\": true}");
+    deck.write("review/done.json", '{"e1": true}');
     const r = await s.get("/api/changes");
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("review/done.json");
@@ -120,10 +126,17 @@ describe("用错了 cli.js", () => {
   test("在稿子里跑技能目录的 cli.js build，说用稿子里的", async () => {
     await using deck = newDeck();
     const skill = join(tempDir(), "skill");
-    const bundled = spawn([process.execPath, join(REPO, "scripts", "bundle.ts"), join(skill, "skeleton")], REPO);
+    const bundled = spawn(
+      [process.execPath, join(REPO, "scripts", "bundle.ts"), join(skill, "skeleton")],
+      REPO,
+    );
     expect(bundled.code).toBe(0);
     mkdirSync(join(skill, "template"));
-    const done = spawn([process.execPath, join(skill, "skeleton", "cli.js"), "build"], deck.dir, deck.env);
+    const done = spawn(
+      [process.execPath, join(skill, "skeleton", "cli.js"), "build"],
+      deck.dir,
+      deck.env,
+    );
     oneSentence(done, "skeleton/cli.js");
   });
 });
@@ -133,7 +146,10 @@ describe("图表写错了结构", () => {
 
   test.each([
     ["series 是数字列表", { type: "column", categories: ["a", "b"], series: [1, 2] }],
-    ["series 是单个对象", { type: "column", categories: ["a", "b"], series: { name: "x", values: [1, 2] } }],
+    [
+      "series 是单个对象",
+      { type: "column", categories: ["a", "b"], series: { name: "x", values: [1, 2] } },
+    ],
     ["series 是 null", { type: "column", categories: ["a", "b"], series: null }],
     ["整个是数字", 3],
   ])("%s：说是哪一页的图表", async (_, spec) => {
@@ -146,7 +162,13 @@ describe("图表写错了结构", () => {
   test("隐藏页里的坏图表不挡拼装", async () => {
     await using deck = newDeck();
     const file = deck.pageFile("chart");
-    deck.write(file, "<!-- hidden -->\n" + deck.read(file).replace(CHART, "data-chart='{\"type\":\"column\",\"categories\":[\"a\"],\"series\":[1]}'"));
+    deck.write(
+      file,
+      "<!-- hidden -->\n" +
+        deck
+          .read(file)
+          .replace(CHART, 'data-chart=\'{"type":"column","categories":["a"],"series":[1]}\''),
+    );
     const out = deck.runOk("build");
     expect(out).toContain("隐藏页");
     expect(out).toContain("图表");
@@ -160,9 +182,12 @@ describe("新建要 git", () => {
     const noTools = join(tmp, "空");
     mkdirSync(noTools);
     mkdirSync(join(tmp, "t"));
-    const done = spawn(commandFor(CLI, "new", [dir]), tmp, { ...process.env, PATH: noTools, TMPDIR: join(tmp, "t") });
+    const done = spawn(commandFor(CLI, "new", [dir]), tmp, {
+      ...process.env,
+      PATH: noTools,
+      TMPDIR: join(tmp, "t"),
+    });
     oneSentence(done, "git");
     expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
   });
 });
-

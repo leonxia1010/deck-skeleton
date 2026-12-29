@@ -1,14 +1,28 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
-import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
+import {
+  KEPT_AFTER_RESTORE,
+  KEPT_AT_BUILD,
+  KEPT_AT_PAGE_SAVE,
+  whyUnavailable,
+} from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
-import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps, WRONG_ADDRESS } from "../deck/serve.ts";
+import {
+  json,
+  lanIp,
+  LOCAL,
+  reply,
+  sameStamps,
+  sha1,
+  stamps,
+  WRONG_ADDRESS,
+} from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
@@ -16,7 +30,26 @@ import { build, drawer, fileHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
-import { deckRaw, type Done, edit, bookNow, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone, whyNotDelete } from "./edit.ts";
+import {
+  deckRaw,
+  type Done,
+  edit,
+  bookNow,
+  editState,
+  findAll,
+  listing,
+  pageState,
+  preview,
+  redo,
+  replaceAll,
+  seenRaws,
+  Shown,
+  storeAsset,
+  undo,
+  undoAsk,
+  type Undone,
+  whyNotDelete,
+} from "./edit.ts";
 import { Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { NotImported, requireImported } from "./import.ts";
@@ -36,22 +69,52 @@ type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
 const PAUSE = 300;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
+const WRITES = [
+  "/api/edit",
+  "/api/undo",
+  "/api/redo",
+  "/api/replace",
+  "/api/find",
+  "/api/preview",
+  "/api/asset",
+  "/api/bring",
+  "/api/ask",
+  "/api/archive/restore",
+];
 const EXPORTS = ["/api/export", "/api/export/reveal"];
-const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
+const ARCHIVED = [
+  "/api/archives",
+  "/api/archive/view",
+  "/api/archive/page",
+  "/api/archive/compare",
+];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
   const folder = join(root, "pages");
-  const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".forge")).map(f => join(folder, f)) : [];
+  const pages = existsSync(folder)
+    ? readdirSync(folder)
+        .filter(f => f.endsWith(".forge"))
+        .map(f => join(folder, f))
+    : [];
   pages.push(...recordFiles(root).map(f => join(root, f)));
   const assets = assetsIn(root).files.map(path => join(root, path));
   return stamps([join(root, "deck.json"), join(root, DECK_FILE), ...pages, ...assets]);
 }
 
 function besideNow(root: string): Beside {
-  const groups = groupsNow(root, pagesNow(root)), files = variantFiles(root);
-  return { groups, raws: new Map(files.length ? [...bookNow(root).values()].flatMap(({ file, raw }) => (files.includes(file) ? [[file, raw] as const] : [])) : []) };
+  const groups = groupsNow(root, pagesNow(root)),
+    files = variantFiles(root);
+  return {
+    groups,
+    raws: new Map(
+      files.length
+        ? [...bookNow(root).values()].flatMap(({ file, raw }) =>
+            files.includes(file) ? [[file, raw] as const] : [],
+          )
+        : [],
+    ),
+  };
 }
 
 function idsIn(blocks: readonly Raw[], out = new Set<string>()): Set<string> {
@@ -72,7 +135,12 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
       const lang = typeof m.lang === "string" ? m.lang : "";
       const side = page?.sides.get(lang);
       const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
-      const under = page?.master ? [...(layout?.master === false ? [] : (deck.master.blocks.get(lang) ?? [])), ...(layout?.blocks.get(lang) ?? [])] : [];
+      const under = page?.master
+        ? [
+            ...(layout?.master === false ? [] : (deck.master.blocks.get(lang) ?? [])),
+            ...(layout?.blocks.get(lang) ?? []),
+          ]
+        : [];
       const ids = side ? idsIn([...under, ...side.blocks]) : new Set<string>();
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
@@ -83,7 +151,8 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
 function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof undo> {
   if (!isObj(body as Json) || (body as Raw).ask === undefined) return undo(root, shown, body);
   const { ask, by = "" } = body as Raw;
-  if (typeof ask !== "string" || typeof by !== "string") throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
+  if (typeof ask !== "string" || typeof by !== "string")
+    throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
   return undoAsk(root, shown, askedOf(root, ask), by);
 }
 
@@ -112,7 +181,10 @@ export class ForgeService {
   private readonly review: string;
   private readonly index: string;
 
-  constructor(readonly root: string, private readonly look: Look | null = null) {
+  constructor(
+    readonly root: string,
+    private readonly look: Look | null = null,
+  ) {
     this.past = new Past(root);
     this.shown = new Shown(root);
     this.lent = new Lent(root);
@@ -137,17 +209,21 @@ export class ForgeService {
     for (const [p, v] of stamps(paths)) this.seen.set(p, v);
     this.pending = true;
     const last = ++this.made;
-    this.paused = Bun.sleep(PAUSE).then(() => this.serial(() => (last === this.made ? this.catchUp() : undefined))).catch(quiet);
+    this.paused = Bun.sleep(PAUSE)
+      .then(() => this.serial(() => (last === this.made ? this.catchUp() : undefined)))
+      .catch(quiet);
   }
 
   private async catchUp(): Promise<void> {
     if (!this.pending) return;
     this.pending = false;
-    await this.rebuildNow(sameStamps(sources(this.root), this.seen) ? KEPT_AT_PAGE_SAVE : KEPT_AT_BUILD);
+    await this.rebuildNow(
+      sameStamps(sources(this.root), this.seen) ? KEPT_AT_PAGE_SAVE : KEPT_AT_BUILD,
+    );
   }
 
   private async rested(): Promise<void> {
-    for (let last: Promise<unknown> | null = null; last !== this.paused; ) {
+    for (let last: Promise<unknown> | null = null; last !== this.paused;) {
       last = this.paused;
       await last;
     }
@@ -157,15 +233,34 @@ export class ForgeService {
     const before = sources(this.root);
     let failed: unknown = null;
     try {
-      const files = [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")), revs = revsOf(this.root, files);
+      const files = [...before.keys()]
+          .map(p => relative(this.root, p))
+          .filter(f => f.endsWith(".forge")),
+        revs = revsOf(this.root, files);
       const { deck, info, written } = await build(this.root, quiet, keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      const beside = besideNow(this.root), { fonts } = deck.config;
-      if (beside.raws.size && fonts.length) this.fonts = await fontFaces(this.root, readFileSync(this.index, "utf8") + JSON.stringify([...beside.raws.values()]), fonts);
-      const whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
-      this.drawing = Drawing.of(deck, info, whole, path => this.contents.of(path, before.get(join(this.root, path))), beside);
+      const beside = besideNow(this.root),
+        { fonts } = deck.config;
+      if (beside.raws.size && fonts.length)
+        this.fonts = await fontFaces(
+          this.root,
+          readFileSync(this.index, "utf8") + JSON.stringify([...beside.raws.values()]),
+          fonts,
+        );
+      const whole = Object.fromEntries(
+        Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(
+          ([file]) => !variantIn(file) || beside.raws.has(file),
+        ),
+      );
+      this.drawing = Drawing.of(
+        deck,
+        info,
+        whole,
+        path => this.contents.of(path, before.get(join(this.root, path))),
+        beside,
+      );
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -178,13 +273,16 @@ export class ForgeService {
 
   async start(): Promise<void> {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || (this.error && !existsSync(this.index))) throw new DeckError(this.error);
+    if (failed instanceof NotImported || (this.error && !existsSync(this.index)))
+      throw new DeckError(this.error);
     if (this.error) console.log(`注意，拼装失败，先放上一次拼好的 index.html：${this.error}`);
   }
 
   async fresh(): Promise<void> {
     await this.rested();
-    await this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
+    await this.serial(() =>
+      sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow(),
+    );
   }
 
   private async lookOver(): Promise<void> {
@@ -195,7 +293,12 @@ export class ForgeService {
     try {
       noteLayout(this.root, ids, await this.look(this.root));
     } catch (e) {
-      noteLayout(this.root, ids, [], plainMessage(e) ?? `查版面出错了：${e instanceof Error ? e.message : String(e)}`);
+      noteLayout(
+        this.root,
+        ids,
+        [],
+        plainMessage(e) ?? `查版面出错了：${e instanceof Error ? e.message : String(e)}`,
+      );
     } finally {
       this.looking = false;
     }
@@ -219,7 +322,14 @@ export class ForgeService {
       } catch (e) {
         if (!(e instanceof DeckError)) throw e;
       }
-      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: repliesNow(this.root), where: found, ai: overview(this.root) });
+      return json(200, {
+        state,
+        rev: this.reviewRev(),
+        done: reviewFile(this.root, "done.json"),
+        replies: repliesNow(this.root),
+        where: found,
+        ai: overview(this.root),
+      });
     } catch (e) {
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       throw e;
@@ -231,27 +341,35 @@ export class ForgeService {
     try {
       data = parse(await req.text());
     } catch (e) {
-      if (e instanceof SyntaxError) return reply(400, `请求里的内容不对：${e.message}`, "text/plain; charset=utf-8");
+      if (e instanceof SyntaxError)
+        return reply(400, `请求里的内容不对：${e.message}`, "text/plain; charset=utf-8");
       throw e;
     }
     return this.serial(() => {
       if (!isObj(data)) throw new BadRequest("要的是一个 JSON 对象");
       const body = data as Obj;
       const [seen, others] = typeof body.rev === "string" ? body.rev.split(".") : [];
-      if ("rev" in body && seen !== this.commentsRev()) return json(409, { error: "批注在别的标签里改过了" });
-      if (!("state" in body) || typeof body.md !== "string") throw new BadRequest("要有 state 和 md");
+      if ("rev" in body && seen !== this.commentsRev())
+        return json(409, { error: "批注在别的标签里改过了" });
+      if (!("state" in body) || typeof body.md !== "string")
+        throw new BadRequest("要有 state 和 md");
       keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync(this.review, { recursive: true });
       write(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
       write(join(this.review, "review.md"), body.md);
-      return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
+      return json(200, {
+        rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? ""),
+      });
     }).catch(e => {
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     });
   }
 
-  private async answer(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+  private async answer(
+    req: Request,
+    job: (body: ForgeJson) => object | Promise<object>,
+  ): Promise<Response> {
     let body: ForgeJson;
     try {
       body = JSON.parse((await req.text()) || "null");
@@ -278,34 +396,53 @@ export class ForgeService {
     return { gone };
   }
 
-  private changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+  private changeSource(
+    req: Request,
+    job: (body: ForgeJson) => object | Promise<object>,
+  ): Promise<Response> {
     return this.answer(req, body => this.serial(() => job(body)));
   }
 
-  private onceRebuilt(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+  private onceRebuilt(
+    req: Request,
+    job: (body: ForgeJson) => object | Promise<object>,
+  ): Promise<Response> {
     return this.changeSource(req, async body => {
       await this.catchUp();
       return job(body);
     });
   }
 
-  private written<T extends { file?: string; files?: string[]; made?: string[]; moves?: Record<string, string> }>(done: T): T {
-    this.wrote([...(done.files ?? []), ...(done.made ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]);
+  private written<
+    T extends { file?: string; files?: string[]; made?: string[]; moves?: Record<string, string> },
+  >(done: T): T {
+    this.wrote([
+      ...(done.files ?? []),
+      ...(done.made ?? []),
+      ...(done.file === undefined ? [] : [done.file]),
+      ...Object.entries(done.moves ?? {}).flat(),
+    ]);
     return Object.assign(done, { variants: groupsNow(this.root, pagesNow(this.root)) });
   }
 
-  private async rewound<T extends Done | Undone>(done: T, keptAt = KEPT_AT_PAGE_SAVE): Promise<object> {
+  private async rewound<T extends Done | Undone>(
+    done: T,
+    keptAt = KEPT_AT_PAGE_SAVE,
+  ): Promise<object> {
     if (!("change" in done) || done.change?.op !== "restore") return this.written(done);
     await this.rebuildNow(keptAt);
     return { ...done, reload: true };
   }
 
   private async archived(url: URL): Promise<Response> {
-    const id = url.searchParams.get("id") ?? "", path = url.pathname, page = url.searchParams.get("name") ?? "";
+    const id = url.searchParams.get("id") ?? "",
+      path = url.pathname,
+      page = url.searchParams.get("name") ?? "";
     try {
       await this.rested();
       return await this.serial(async () => {
-        if (path === "/api/archive/view") return reply(200, await this.past.view(id), "text/html; charset=utf-8");
+        if (path === "/api/archive/view")
+          return reply(200, await this.past.view(id), "text/html; charset=utf-8");
         if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
         if (path === "/api/archive/compare") {
           const found = differs(this.root, id);
@@ -316,7 +453,9 @@ export class ForgeService {
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
-      return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json(409, { error: e.message });
+      return path === "/api/archive/view"
+        ? reply(409, e.message, "text/plain; charset=utf-8")
+        : json(409, { error: e.message });
     }
   }
 
@@ -326,9 +465,14 @@ export class ForgeService {
   }
 
   private since(body: ForgeJson): object {
-    const given = (key: string) => (isObj(body as Json) && isObj((body as Obj)[key]) ? ((body as Obj)[key] as Record<string, string>) : {});
-    const seen: Seen = { revs: given("revs"), files: given("files"), web: given("web") }, files = this.drawing.changedSince(seen, pageName);
-    const texts = files.map(file => ({ file, ...pageState(this.root, file, this.shown) })), draw = files.length ? drawer(loadDeck(this.root)) : null;
+    const given = (key: string) =>
+      isObj(body as Json) && isObj((body as Obj)[key])
+        ? ((body as Obj)[key] as Record<string, string>)
+        : {};
+    const seen: Seen = { revs: given("revs"), files: given("files"), web: given("web") },
+      files = this.drawing.changedSince(seen, pageName);
+    const texts = files.map(file => ({ file, ...pageState(this.root, file, this.shown) })),
+      draw = files.length ? drawer(loadDeck(this.root)) : null;
     const drawn = ({ file }: { file: string }) => {
       if (!variantIn(file)) return [draw!(file)];
       try {
@@ -338,7 +482,11 @@ export class ForgeService {
         return [];
       }
     };
-    return { drawn: this.drawing.drawn, changed: texts.flatMap(text => drawn(text).map(html => ({ ...html, ...text }))), web: this.drawing.webSince(seen) };
+    return {
+      drawn: this.drawing.drawn,
+      changed: texts.flatMap(text => drawn(text).map(html => ({ ...html, ...text }))),
+      web: this.drawing.webSince(seen),
+    };
   }
 
   private async export(body: ForgeJson): Promise<object> {
@@ -351,7 +499,12 @@ export class ForgeService {
   }
 
   private kit(name: string | null): object {
-    if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })), samples: SAMPLES.map(({ name, title }) => ({ name, title })) };
+    if (name === null)
+      return {
+        components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })),
+        looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })),
+        samples: SAMPLES.map(({ name, title }) => ({ name, title })),
+      };
     const component = COMPONENTS.find(c => c.name === name);
     if (!component) throw new DeckError(`没有叫「${name}」的组件，重新打开组件列表再挑`);
     const blocks = piecesFrom(deckRaw(this.root), component);
@@ -360,75 +513,157 @@ export class ForgeService {
 
   async handle(req: Request, ip: string): Promise<Response> {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url), path = url.pathname;
-    const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
-    if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
+    const url = new URL(req.url),
+      path = url.pathname;
+    const local = LOCAL.has(ip),
+      near = local && LOOPBACK.test(req.headers.get("host") ?? "");
+    if (req.method !== "GET" && foreign(req))
+      return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
-    if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
-    if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
-    if (EXPORTS.includes(path) && !near) return json(403, { error: "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出" });
-    if (req.method === "POST" && path === "/api/export") return this.answer(req, body => this.export(body));
-    if (req.method === "POST" && path === "/api/export/reveal") return this.answer(req, () => this.exporter.reveal());
-    if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
-      const done = edit(this.root, body, this.shown);
-      if (done.change?.op === "page-copy") Object.assign(done.revs!, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map(file => [file, pageState(this.root, file, this.shown).rev])));
-      return { ...(done.change === null ? done : this.written(done)), raws: seenRaws(this.shown, done) };
-    });
-    if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
-      const { given, pages, spare, ...seen } = preview(this.root, body, this.shown);
-      const drawn = seen.failed ? {} : fileHtml(this.root, seen.file, given, pages.map(f => basename(f)), spare);
-      return { ...drawn, ...seen, raws: Object.fromEntries(given) };
-    });
-    if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
-      if (isObj(body) && Array.isArray(body.drop)) return this.takeBack(body.drop.filter(src => typeof src === "string"));
-      const from = Date.now(), { src } = storeAsset(this.root, body);
-      this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
-      this.wrote([src]);
-      return { src };
-    });
-    if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
-      const haul = await gather(this.root, body);
-      return this.serial(() => {
-        const { blocks, made, used } = unload(this.root, haul);
-        if (made.length) this.wrote(made);
-        return { blocks, files: this.lent.hold(made, used) };
+    if (req.method === "POST" && !local && WRITES.includes(path))
+      return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
+    if (
+      req.method === "POST" &&
+      WRITES.includes(path) &&
+      !LOOPBACK.test(req.headers.get("host") ?? "")
+    )
+      return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
+    if (EXPORTS.includes(path) && !near)
+      return json(403, {
+        error: "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出",
       });
-    });
-    if (req.method === "POST" && path === "/api/ask") return this.onceRebuilt(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
-    if (req.method === "POST" && path === "/api/undo") return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
-    if (req.method === "POST" && path === "/api/redo") return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
-    if (req.method === "POST" && path === "/api/archive/restore") return this.onceRebuilt(req, async body => this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
-    if (req.method === "POST" && path === "/api/replace") return this.onceRebuilt(req, body => {
-      const done = replaceAll(this.root, body, this.shown);
-      return done.files.length ? this.written(done) : done;
-    });
-    if (req.method === "POST" && path === "/api/find") return this.changeSource(req, body => findAll(this.root, body, this.shown));
+    if (req.method === "POST" && path === "/api/export")
+      return this.answer(req, body => this.export(body));
+    if (req.method === "POST" && path === "/api/export/reveal")
+      return this.answer(req, () => this.exporter.reveal());
+    if (req.method === "POST" && path === "/api/edit")
+      return this.changeSource(req, body => {
+        const done = edit(this.root, body, this.shown);
+        if (done.change?.op === "page-copy")
+          Object.assign(
+            done.revs!,
+            Object.fromEntries(
+              variantFiles(this.root, pageName(done.file)).map(file => [
+                file,
+                pageState(this.root, file, this.shown).rev,
+              ]),
+            ),
+          );
+        return {
+          ...(done.change === null ? done : this.written(done)),
+          raws: seenRaws(this.shown, done),
+        };
+      });
+    if (req.method === "POST" && path === "/api/preview")
+      return this.changeSource(req, body => {
+        const { given, pages, spare, ...seen } = preview(this.root, body, this.shown);
+        const drawn = seen.failed
+          ? {}
+          : fileHtml(
+              this.root,
+              seen.file,
+              given,
+              pages.map(f => basename(f)),
+              spare,
+            );
+        return { ...drawn, ...seen, raws: Object.fromEntries(given) };
+      });
+    if (req.method === "POST" && path === "/api/asset")
+      return this.changeSource(req, body => {
+        if (isObj(body) && Array.isArray(body.drop))
+          return this.takeBack(body.drop.filter(src => typeof src === "string"));
+        const from = Date.now(),
+          { src } = storeAsset(this.root, body);
+        this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
+        this.wrote([src]);
+        return { src };
+      });
+    if (req.method === "POST" && path === "/api/bring")
+      return this.answer(req, async body => {
+        const haul = await gather(this.root, body);
+        return this.serial(() => {
+          const { blocks, made, used } = unload(this.root, haul);
+          if (made.length) this.wrote(made);
+          return { blocks, files: this.lent.hold(made, used) };
+        });
+      });
+    if (req.method === "POST" && path === "/api/ask")
+      return this.onceRebuilt(req, body => ({
+        ask: hand(this.root, body),
+        ...overview(this.root),
+      }));
+    if (req.method === "POST" && path === "/api/undo")
+      return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
+    if (req.method === "POST" && path === "/api/redo")
+      return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
+    if (req.method === "POST" && path === "/api/archive/restore")
+      return this.onceRebuilt(req, async body =>
+        this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
+      );
+    if (req.method === "POST" && path === "/api/replace")
+      return this.onceRebuilt(req, body => {
+        const done = replaceAll(this.root, body, this.shown);
+        return done.files.length ? this.written(done) : done;
+      });
+    if (req.method === "POST" && path === "/api/find")
+      return this.changeSource(req, body => findAll(this.root, body, this.shown));
     if (req.method === "POST" && path === "/api/since") {
       await this.fresh();
       return this.changeSource(req, body => this.since(body));
     }
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`)]), "text/html; charset=utf-8");
+    if (path === "/" || path === "/index.html")
+      return reply(
+        200,
+        Buffer.concat([
+          readFileSync(this.index),
+          Buffer.from(
+            `<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`,
+          ),
+        ]),
+        "text/html; charset=utf-8",
+      );
     if (path === "/api/review") return this.reviewState();
-    if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local, mustKeep: local ? whyNotDelete(this.root) : "" }));
+    if (path === "/api/edit")
+      return this.changeSource(req, () => ({
+        ...editState(this.root, this.shown),
+        local,
+        mustKeep: local ? whyNotDelete(this.root) : "",
+      }));
     if (path === "/api/webs") {
-      if (!near) return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
-      const files = htmlIn(this.root), file = url.searchParams.get("file");
+      if (!near)
+        return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
+      const files = htmlIn(this.root),
+        file = url.searchParams.get("file");
       if (file === null) return json(200, { files });
-      return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
+      return files.includes(file)
+        ? json(200, { source: webSource(this.root, file) })
+        : json(404, { error: `找不到 ${file}` });
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
-    if (path === "/api/kit") return this.answer(req, () => this.kit(url.searchParams.get("component")));
-    if (path === "/api/lend") return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
-    if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
-    if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
-    if (path === "/api/page") return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
+    if (path === "/api/kit")
+      return this.answer(req, () => this.kit(url.searchParams.get("component")));
+    if (path === "/api/lend")
+      return near
+        ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? ""))
+        : json(403, { error: "只在这台电脑上能拿" });
+    if (path === "/api/changes")
+      return this.changeSource(req, () => ({ ...listing(this.root), local }));
+    if (ARCHIVED.includes(path))
+      return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
+    if (path === "/api/page")
+      return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
       await this.fresh();
       void this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      return json(200, {
+        mtime,
+        error: this.error,
+        fonts: sha1(this.fonts),
+        review: this.reviewRev(),
+      });
     }
     return reply(404, "not found", "text/plain");
   }
@@ -451,11 +686,14 @@ export async function serve(root: string, port: number, lan: boolean): Promise<v
       },
     });
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
+      throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
     throw e;
   }
   console.log(`审稿地址：http://127.0.0.1:${port}/`);
   if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
-  console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。");
+  console.log(
+    "意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。",
+  );
   for (const end of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(end, () => process.exit(0));
 }

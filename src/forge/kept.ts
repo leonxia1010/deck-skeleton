@@ -12,7 +12,9 @@ function historyText(root: string): string | undefined {
 }
 
 export function moment(root: string): Moment {
-  const history = historyText(root), tree = treeNow(root), ts = new Date().toISOString();
+  const history = historyText(root),
+    tree = treeNow(root),
+    ts = new Date().toISOString();
   return historyText(root) === history ? { tree, history, ts } : moment(root);
 }
 

@@ -24,14 +24,17 @@ const OLD = "OLD-CONTENT-MARKER";
 const declared = `xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"`;
 const rels = (items: [string, string, string][]) =>
   `<Relationships xmlns="${NS.rels}">${items
-    .map(([id, type, target]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"/>`)
+    .map(
+      ([id, type, target]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"/>`,
+    )
     .join("")}</Relationships>`;
 const layout = (name: string) =>
   `<p:sldLayout ${declared}><p:cSld name="${name}"><p:spTree/></p:cSld></p:sldLayout>`;
 const oldSlide = `<p:sld ${declared}><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>${OLD}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`;
 
 function fixture(): Uint8Array {
-  const override = (part: string, type: string) => `<Override PartName="${part}" ContentType="${TYPE}.${type}"/>`;
+  const override = (part: string, type: string) =>
+    `<Override PartName="${part}" ContentType="${TYPE}.${type}"/>`;
   const files: Record<string, string> = {
     "[Content_Types].xml":
       `<Types xmlns="${NS.types}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
@@ -73,9 +76,13 @@ function fixture(): Uint8Array {
       ["rId3", "theme", "../theme/theme1.xml"],
     ]),
     "ppt/slideLayouts/slideLayout1.xml": layout("Title Slide"),
-    "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels([["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels([
+      ["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"],
+    ]),
     "ppt/slideLayouts/slideLayout2.xml": layout("Title Only"),
-    "ppt/slideLayouts/_rels/slideLayout2.xml.rels": rels([["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
+    "ppt/slideLayouts/_rels/slideLayout2.xml.rels": rels([
+      ["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"],
+    ]),
     "ppt/theme/theme1.xml": `<a:theme xmlns:a="${NS.a}" name="Fixture"><a:themeElements/></a:theme>`,
     "ppt/viewProps.xml": `<p:viewPr ${declared}><p:normalViewPr/><p:gridSpacing cx="72008" cy="72008"/></p:viewPr>`,
     "ppt/slides/slide1.xml": oldSlide,
@@ -91,10 +98,14 @@ function fixture(): Uint8Array {
       ["rId2", "chart", "../charts/chart1.xml"],
     ]),
     "ppt/charts/chart1.xml": `<c:chartSpace xmlns:c="${NS.c}"><c:chart><c:autoTitleDeleted val="${OLD}"/></c:chart></c:chartSpace>`,
-    "ppt/charts/_rels/chart1.xml.rels": rels([["rId1", "package", "../embeddings/Microsoft_Excel_Sheet1.xlsx"]]),
+    "ppt/charts/_rels/chart1.xml.rels": rels([
+      ["rId1", "package", "../embeddings/Microsoft_Excel_Sheet1.xlsx"],
+    ]),
     "ppt/embeddings/Microsoft_Excel_Sheet1.xlsx": OLD,
   };
-  return zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])));
+  return zipSync(
+    Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])),
+  );
 }
 
 const made: string[] = [];
@@ -120,7 +131,8 @@ function probe(dir: string, output: string, layoutName: string) {
 
 type Entries = Record<string, Uint8Array>;
 
-const xml = (bytes: Uint8Array) => new DOMParser().parseFromString(strFromU8(bytes), "application/xml").documentElement!;
+const xml = (bytes: Uint8Array) =>
+  new DOMParser().parseFromString(strFromU8(bytes), "application/xml").documentElement!;
 
 function all(scope: Element, ns: string, name: string): Element[] {
   return Array.from(scope.getElementsByTagNameNS(ns, name));
@@ -139,14 +151,17 @@ function entry(entries: Entries, part: string): Uint8Array {
 }
 
 function relsOf(entries: Entries, part: string) {
-  const file = posix.join(posix.dirname(part), "_rels", `${posix.basename(part)}.rels`).replace(/^\//, "");
+  const file = posix
+    .join(posix.dirname(part), "_rels", `${posix.basename(part)}.rels`)
+    .replace(/^\//, "");
   const data = entries[file];
   return (data ? all(xml(data), NS.rels, "Relationship") : []).map(node => ({
     id: node.getAttribute("Id")!,
     type: node.getAttribute("Type")!,
-    target: node.getAttribute("TargetMode") === "External"
-      ? node.getAttribute("Target")!
-      : posix.join(posix.dirname(part), node.getAttribute("Target")!),
+    target:
+      node.getAttribute("TargetMode") === "External"
+        ? node.getAttribute("Target")!
+        : posix.join(posix.dirname(part), node.getAttribute("Target")!),
   }));
 }
 
@@ -158,8 +173,18 @@ function target(entries: Entries, part: string, id: string): string {
 
 function contentTypes(entries: Entries) {
   const types = xml(entry(entries, "[Content_Types].xml"));
-  const defaults = new Map(all(types, NS.types, "Default").map(n => [n.getAttribute("Extension")!, n.getAttribute("ContentType")!]));
-  const overrides = new Map(all(types, NS.types, "Override").map(n => [n.getAttribute("PartName")!, n.getAttribute("ContentType")!]));
+  const defaults = new Map(
+    all(types, NS.types, "Default").map(n => [
+      n.getAttribute("Extension")!,
+      n.getAttribute("ContentType")!,
+    ]),
+  );
+  const overrides = new Map(
+    all(types, NS.types, "Override").map(n => [
+      n.getAttribute("PartName")!,
+      n.getAttribute("ContentType")!,
+    ]),
+  );
   return (part: string) => overrides.get(part) ?? defaults.get(posix.extname(part).slice(1));
 }
 
@@ -168,7 +193,10 @@ function cellValues(sheet: Element, strings: string[], ref: string): string[] {
   const cells = new Map(
     all(sheet, NS.ss, "c").map(cell => {
       const value = one(cell, NS.ss, "v").textContent!;
-      return [cell.getAttribute("r")!, cell.getAttribute("t") === "s" ? strings[Number(value)]! : value];
+      return [
+        cell.getAttribute("r")!,
+        cell.getAttribute("t") === "s" ? strings[Number(value)]! : value,
+      ];
     }),
   );
   const parse = (address: string) => {
@@ -178,7 +206,8 @@ function cellValues(sheet: Element, strings: string[], ref: string): string[] {
   const from = parse(start!);
   const to = parse(end ?? start!);
   const values: string[] = [];
-  for (let row = from.row; row <= to.row; row++) values.push(cells.get(`${from.column}${row}`) ?? "");
+  for (let row = from.row; row <= to.row; row++)
+    values.push(cells.get(`${from.column}${row}`) ?? "");
   return values;
 }
 
@@ -218,9 +247,15 @@ describe("探路命令在底版上做出一页", () => {
       expect(`/${name} ${typeOf(`/${name}`) !== undefined}`).toBe(`/${name} true`);
     }
     for (const name of Object.keys(entries).filter(name => name.endsWith(".rels"))) {
-      const source = posix.join("/", posix.dirname(posix.dirname(name)), posix.basename(name).slice(0, -".rels".length));
+      const source = posix.join(
+        "/",
+        posix.dirname(posix.dirname(name)),
+        posix.basename(name).slice(0, -".rels".length),
+      );
       for (const rel of relsOf(entries, source)) {
-        expect(`${source} -> ${rel.target} ${entries[rel.target.slice(1)] !== undefined}`).toBe(`${source} -> ${rel.target} true`);
+        expect(`${source} -> ${rel.target} ${entries[rel.target.slice(1)] !== undefined}`).toBe(
+          `${source} -> ${rel.target} true`,
+        );
       }
     }
     expect(typeOf(slidePart)).toBe(`${TYPE}.presentationml.slide+xml`);
@@ -230,7 +265,11 @@ describe("探路命令在底版上做出一页", () => {
     const slide = xml(entry(entries, slidePart));
     const shapes = all(slide, NS.p, "sp");
     expect(shapes).toHaveLength(1);
-    expect(all(shapes[0]!, NS.a, "t").map(t => t.textContent).join("")).not.toBe("");
+    expect(
+      all(shapes[0]!, NS.a, "t")
+        .map(t => t.textContent)
+        .join(""),
+    ).not.toBe("");
     const table = one(slide, NS.a, "tbl");
     const rows = all(table, NS.a, "tr");
     expect(rows).toHaveLength(3);
@@ -241,18 +280,30 @@ describe("探路命令在底版上做出一页", () => {
   test("柱状图带内嵌 Excel，Excel 里的格子和图里存的数一致", () => {
     const typeOf = contentTypes(entries);
     const slide = xml(entry(entries, slidePart));
-    const chartPart = target(entries, slidePart, one(slide, NS.c, "chart").getAttributeNS(NS.r, "id")!);
+    const chartPart = target(
+      entries,
+      slidePart,
+      one(slide, NS.c, "chart").getAttributeNS(NS.r, "id")!,
+    );
     expect(typeOf(chartPart)).toBe(`${TYPE}.drawingml.chart+xml`);
     const chart = xml(entry(entries, chartPart));
     expect(one(one(chart, NS.c, "barChart"), NS.c, "barDir").getAttribute("val")).toBe("col");
 
-    const workbookPart = target(entries, chartPart, one(chart, NS.c, "externalData").getAttributeNS(NS.r, "id")!);
+    const workbookPart = target(
+      entries,
+      chartPart,
+      one(chart, NS.c, "externalData").getAttributeNS(NS.r, "id")!,
+    );
     expect(typeOf(workbookPart)).toBe(`${TYPE}.spreadsheetml.sheet`);
     const book = unzipSync(entry(entries, workbookPart));
-    const workbookMain = relsOf(book, "/").find(rel => rel.type === `${REL}/officeDocument`)!.target;
+    const workbookMain = relsOf(book, "/").find(
+      rel => rel.type === `${REL}/officeDocument`,
+    )!.target;
     const sheetId = one(xml(entry(book, workbookMain)), NS.ss, "sheet").getAttributeNS(NS.r, "id")!;
     const sheet = xml(entry(book, target(book, workbookMain, sheetId)));
-    const stringsPart = relsOf(book, workbookMain).find(rel => rel.type === `${REL}/sharedStrings`)!.target;
+    const stringsPart = relsOf(book, workbookMain).find(
+      rel => rel.type === `${REL}/sharedStrings`,
+    )!.target;
     const strings = all(xml(entry(book, stringsPart)), NS.ss, "t").map(t => t.textContent!);
 
     const series = all(chart, NS.c, "ser");
@@ -273,7 +324,9 @@ describe("探路命令在底版上做出一页", () => {
     const expected = String(Math.round((SLIDE_WIDTH_PT / 2) * 8));
     const presentation = xml(entry(entries, "/ppt/presentation.xml"));
     const guides = all(presentation, NS.p15, "guide");
-    expect(guides.map(guide => [guide.getAttribute("orient"), guide.getAttribute("pos")])).toEqual([[null, expected]]);
+    expect(guides.map(guide => [guide.getAttribute("orient"), guide.getAttribute("pos")])).toEqual([
+      [null, expected],
+    ]);
     const view = xml(entry(entries, "/ppt/viewProps.xml"));
     const common = one(view, NS.p, "cSldViewPr");
     expect(common.getAttribute("showGuides")).toBe("1");
@@ -285,7 +338,9 @@ test("同样的底版跑两次，出的文件逐字节一样", () => {
   const dir = workdir();
   expect(probe(dir, "first.pptx", "Title Only").exitCode).toBe(0);
   expect(probe(dir, "second.pptx", "Title Only").exitCode).toBe(0);
-  expect(readFileSync(join(dir, "second.pptx")).equals(readFileSync(join(dir, "first.pptx")))).toBe(true);
+  expect(readFileSync(join(dir, "second.pptx")).equals(readFileSync(join(dir, "first.pptx")))).toBe(
+    true,
+  );
 });
 
 test("版式名找不到时报错，并列出底版里有哪些版式", () => {

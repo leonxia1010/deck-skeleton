@@ -17,7 +17,8 @@ let adding = "";
 
 const keyOf = ({ file, lang }: Place) => `${file}|${lang}`;
 const listOf = ({ file, lang }: Place): Note[] => notesNow(file, lang);
-const put = ({ file, lang }: Place, value: readonly Note[]) => act([{ file, lang, op: "notes", value }]);
+const put = ({ file, lang }: Place, value: readonly Note[]) =>
+  act([{ file, lang, op: "notes", value }]);
 const typingIn = () => {
   const at = document.activeElement;
   return at instanceof HTMLTextAreaElement && at.dataset.note !== undefined ? at : null;
@@ -35,7 +36,9 @@ export function settleNote(keep = true): number | null {
   return gone;
 }
 export function keepNote(run: () => void): void {
-  const area = typingIn(), from = area?.selectionStart ?? 0, to = area?.selectionEnd ?? 0;
+  const area = typingIn(),
+    from = area?.selectionStart ?? 0,
+    to = area?.selectionEnd ?? 0;
   run();
   if (!area?.isConnected || modalOpen()) return;
   area.focus();
@@ -47,7 +50,9 @@ function settledAt(at: number): number | null {
 }
 
 function write(place: Place, at: number, typed: string): void {
-  const list = listOf(place), now = list[at], text = typed.trim();
+  const list = listOf(place),
+    now = list[at],
+    text = typed.trim();
   if (!now) {
     const wasAdding = adding;
     adding = "";
@@ -62,8 +67,14 @@ function drop(place: Place, at: number): void {
   if (now !== null) put(place, listOf(place).toSpliced(now, 1));
 }
 function mark(place: Place, at: number, who: Readers): void {
-  const now = settledAt(at), list = listOf(place), note = now === null ? undefined : list[now];
-  if (note) put(place, list.with(now!, { ...(without(note, ["for"]) as Note), ...(who ? { for: [...who] } : {}) }));
+  const now = settledAt(at),
+    list = listOf(place),
+    note = now === null ? undefined : list[now];
+  if (note)
+    put(
+      place,
+      list.with(now!, { ...(without(note, ["for"]) as Note), ...(who ? { for: [...who] } : {}) }),
+    );
 }
 function add(place: Place): void {
   settleNote();
@@ -73,24 +84,57 @@ function add(place: Place): void {
 }
 
 function card(place: Place, note: Note | undefined, at: number): HTMLElement {
-  const who = readersOf(note?.for), area = wired(el("textarea", "fe-note-words") as HTMLTextAreaElement, `note-${at}`, note?.text ?? "", area => {
-    area.oninput = () => refresh();
-    area.onkeydown = e => void undoneFrom(area, e);
-    area.onblur = () => {
-      if (!redrawing) write(place, at, area.value);
-    };
-  });
+  const who = readersOf(note?.for),
+    area = wired(
+      el("textarea", "fe-note-words") as HTMLTextAreaElement,
+      `note-${at}`,
+      note?.text ?? "",
+      area => {
+        area.oninput = () => refresh();
+        area.onkeydown = e => void undoneFrom(area, e);
+        area.onblur = () => {
+          if (!redrawing) write(place, at, area.value);
+        };
+      },
+    );
   area.rows = 1;
   area.dataset.note = `${at}`;
   area.placeholder = "这一页要讲的话";
   if (!note) return part("div", "fe-note-card", area);
-  const readers = action(icon("eye"), button => openMenu(button, readerChoices(undefined, noteAudiences(host.versions()), who, next => mark(place, at, next))), "这一条给谁看", "fe-note-for");
+  const readers = action(
+    icon("eye"),
+    button =>
+      openMenu(
+        button,
+        readerChoices(undefined, noteAudiences(host.versions()), who, next =>
+          mark(place, at, next),
+        ),
+      ),
+    "这一条给谁看",
+    "fe-note-for",
+  );
   readers.append(el("span", "fe-face", words(who)), icon("caret"));
   readers.onmousedown = e => e.preventDefault();
-  return part("div", "fe-note-card", area, part("div", "fe-note-foot", readers, symbol("bin", "删掉这一条", () => drop(place, at))));
+  return part(
+    "div",
+    "fe-note-card",
+    area,
+    part(
+      "div",
+      "fe-note-foot",
+      readers,
+      symbol("bin", "删掉这一条", () => drop(place, at)),
+    ),
+  );
 }
 export function notesSection(): HTMLElement {
-  const { el: page, lang } = host.current(), place: Place = { file: whereOf(page).file, lang }, list = listOf(place);
+  const { el: page, lang } = host.current(),
+    place: Place = { file: whereOf(page).file, lang },
+    list = listOf(place);
   const drafts = !list.length || adding === keyOf(place) ? [undefined] : [];
-  return section("讲稿", [part("div", "fe-note-list", ...[...list, ...drafts].map((note, at) => card(place, note, at)))], symbol("plus", "加一条", () => add(place)));
+  return section(
+    "讲稿",
+    [part("div", "fe-note-list", ...[...list, ...drafts].map((note, at) => card(place, note, at)))],
+    symbol("plus", "加一条", () => add(place)),
+  );
 }

@@ -57,15 +57,33 @@ export type Context = Readonly<{
 }>;
 
 export function rootContext(env: RenderEnv): Context {
-  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null, parked: false };
+  return {
+    env,
+    slideNumber: 0,
+    pageNumber: 0,
+    style: {},
+    props: {},
+    offset: [0, 0],
+    path: "blocks",
+    link: null,
+    parked: false,
+  };
 }
 
 const MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"] as const;
 const BOX_KEYS = ["left", "top", "width", "height"] as const;
 
 export function child(ctx: Context, node: JsonObject, path?: string): Context {
-  const own = Object.fromEntries(INHERITED_PROPS.filter(key => Object.hasOwn(node, key)).map(key => [key, node[key]!]));
-  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path, parked: ctx.parked || node._off === true };
+  const own = Object.fromEntries(
+    INHERITED_PROPS.filter(key => Object.hasOwn(node, key)).map(key => [key, node[key]!]),
+  );
+  return {
+    ...ctx,
+    style: mergeStyle(ctx.style, parseSt(node.st)),
+    props: { ...ctx.props, ...own },
+    path: path ?? ctx.path,
+    parked: ctx.parked || node._off === true,
+  };
 }
 
 export function get(ctx: Context, key: InheritedProp): Json {
@@ -102,7 +120,13 @@ export function margin(ctx: Context): Margin | null {
 
 export function resolveBbox(block: Block): BBox | null {
   const bbox = block.bbox;
-  const values = BOX_KEYS.map((key, index) => (Object.hasOwn(block, key) ? block[key] : Array.isArray(bbox) && bbox.length === 4 ? bbox[index] : null));
+  const values = BOX_KEYS.map((key, index) =>
+    Object.hasOwn(block, key)
+      ? block[key]
+      : Array.isArray(bbox) && bbox.length === 4
+        ? bbox[index]
+        : null,
+  );
   const numbers = values.filter(value => typeof value === "number");
   return numbers.length === 4 ? [numbers[0]!, numbers[1]!, numbers[2]!, numbers[3]!] : null;
 }

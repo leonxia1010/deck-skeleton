@@ -15,10 +15,19 @@ import { SCALE } from "./web/paint.ts";
 
 const POINTS_PER_INCH = 72;
 const CSS_PX_PER_INCH = 96;
-const fitted = (width: number) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
+const fitted = (width: number) =>
+  `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 
-export async function pdf(deck: Deck, view: Cut, langs: readonly string[], say: (line: string) => void, output?: string, keep = false): Promise<Made[]> {
-  const odd = langs.find(l => !deck.langs.includes(l)), made: Made[] = [];
+export async function pdf(
+  deck: Deck,
+  view: Cut,
+  langs: readonly string[],
+  say: (line: string) => void,
+  output?: string,
+  keep = false,
+): Promise<Made[]> {
+  const odd = langs.find(l => !deck.langs.includes(l)),
+    made: Made[] = [];
   if (odd) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${odd}`);
   if (output !== undefined) outTo(deck.root, purePath(output));
   const scratch = workDir("deck-pdf-");
@@ -36,11 +45,26 @@ export async function pdf(deck: Deck, view: Cut, langs: readonly string[], say: 
         await load(chrome, s, page, l, "");
         const { count }: { count: number } = await evaluate(chrome, s, lay(l));
         await evaluate(chrome, s, fitted(width));
-        const printed = await chrome.call("Page.printToPDF", {
-          paperWidth: width / SCALE / POINTS_PER_INCH, paperHeight: height / SCALE / POINTS_PER_INCH, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
-          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE, printBackground: true, preferCSSPageSize: false,
-        }, s, 600);
-        const out = output !== undefined ? purePath(output) : join(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
+        const printed = await chrome.call(
+          "Page.printToPDF",
+          {
+            paperWidth: width / SCALE / POINTS_PER_INCH,
+            paperHeight: height / SCALE / POINTS_PER_INCH,
+            marginTop: 0,
+            marginBottom: 0,
+            marginLeft: 0,
+            marginRight: 0,
+            scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE,
+            printBackground: true,
+            preferCSSPageSize: false,
+          },
+          s,
+          600,
+        );
+        const out =
+          output !== undefined
+            ? purePath(output)
+            : join(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
         writeFileSync(out + ".tmp", Buffer.from(printed.data, "base64"));
         renameSync(out + ".tmp", out);
         const ours = oursInside(deck.config.versions, info.held.get(l)!);

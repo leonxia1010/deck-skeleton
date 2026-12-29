@@ -10,7 +10,10 @@ async function inBrowser<T>(blocks: object[], script: string): Promise<T> {
   const dir = tempDir("forge-parity-");
   copyDemo(dir);
   for (const file of readdirSync(join(dir, "pages"))) rmSync(join(dir, "pages", file));
-  writeFileSync(join(dir, "pages", "01-only.forge"), JSON.stringify({ master: false, zh: { title: "页", blocks }, en: { title: "页", blocks } }));
+  writeFileSync(
+    join(dir, "pages", "01-only.forge"),
+    JSON.stringify({ master: false, zh: { title: "页", blocks }, en: { title: "页", blocks } }),
+  );
   const done = spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "build", dir], dir);
   expect([done.code, done.err]).toEqual([0, ""]);
   const chrome = Chrome.open(tempDir("forge-parity-chrome-"));
@@ -34,11 +37,22 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
         { id: "plain", arrow: text, direction: "up", bbox: [40, 40, 90, 160], ...S },
         { id: "flip", arrow: text, direction: "down", flip: "v", bbox: [160, 40, 90, 160], ...S },
         { id: "turn", arrow: text, direction: "up", rot: 30, bbox: [280, 40, 90, 160], ...S },
-        { id: "group", group: [{ id: "inner", arrow: text, direction: "up", bbox: [0, 0, 90, 160], ...S }], local_coord: true, flip: "h", bbox: [400, 40, 90, 160] },
+        {
+          id: "group",
+          group: [{ id: "inner", arrow: text, direction: "up", bbox: [0, 0, 90, 160], ...S }],
+          local_coord: true,
+          flip: "h",
+          bbox: [400, 40, 90, 160],
+        },
       ],
       `Object.fromEntries([...document.querySelectorAll('.slide[lang="zh"] .b[data-kind="arrow"]')].map(b => [b.dataset.id, b.querySelectorAll('.p br').length]))`,
     );
     expect(lines.plain).toBeGreaterThan(1);
-    expect(lines).toEqual({ plain: lines.plain!, flip: lines.plain!, turn: lines.plain!, inner: lines.plain! });
+    expect(lines).toEqual({
+      plain: lines.plain!,
+      flip: lines.plain!,
+      turn: lines.plain!,
+      inner: lines.plain!,
+    });
   }, 60_000);
 });
