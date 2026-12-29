@@ -53,6 +53,16 @@ const placeOf = (row: Row) =>
 const verdict = ({ side }: Row) => (side === "theirs" ? "收了" : "没收");
 const yes = ({ state }: Row, by: string) => (state === "both" ? `用${by}的` : "收");
 const no = ({ state }: Row) => (state === "both" ? "留我的" : "不收");
+const yesTip = ({ state, how }: Row, by: string) =>
+  how === "dropped"
+    ? `照${by}的删掉这一页，能撤`
+    : state === "both"
+      ? `换成${by}的这一页，我改的会被换掉，能撤`
+      : how === "added"
+        ? "把这一页放进稿子，能撤"
+        : `把这一页换成${by}改的，能撤`;
+const noTip = ({ state }: Row, by: string) =>
+  `${state === "both" ? `留着我的，${by}的不收` : "留着我现在的"}。这一项就定了，能撤`;
 
 function asks(row: Row, by: string): string | null {
   const goes =
@@ -235,9 +245,13 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
     return `${what}，收了排在${after === null ? "最前面" : `第 ${host.pages().indexOf(after) + 1} 页后面`}`;
   };
   const acts = (row: Row): HTMLElement[] => {
-    if (!isOpen(row))
-      return [el("span", "fe-verdict", verdict(row)), barButton("撤掉", () => void undo(row))];
+    if (!isOpen(row)) {
+      const back = barButton("撤掉", () => void undo(row));
+      back.title = "撤掉这个决定，这一项回到没定";
+      return [el("span", "fe-verdict", verdict(row)), back];
+    }
     const sure = asks(row, by),
+      keep = barButton(no(row), () => void decide(row, "mine")),
       take = barButton(place.sure ? sure! : yes(row, by), () => {
         if (!sure || place.sure) return void decide(row, "theirs");
         if (blocked()) return;
@@ -246,7 +260,9 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
       });
     take.classList.add("fe-main");
     take.disabled = grey(row, place);
-    return [take, barButton(no(row), () => void decide(row, "mine"))];
+    take.title = take.disabled ? "这一页收不了，原因写在页面上" : yesTip(row, by);
+    keep.title = noTip(row, by);
+    return [take, keep];
   };
   return {
     id,
@@ -258,9 +274,11 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
       const row = here(),
         open = openIn(rows),
         said = row ? note(row) : "";
+      const all = barButton(open ? `${open} 项没定` : "都定了", at => openMenu(at, menu()), true);
+      all.title = `${by}改了哪几样，哪几样还没定`;
       return [
         el("span", "fe-said", `${by}发回的`),
-        barButton(open ? `${open} 项没定` : "都定了", at => openMenu(at, menu()), true),
+        all,
         sides,
         ...(said ? [el("span", "fe-note", said)] : []),
         ...(row ? acts(row) : []),
