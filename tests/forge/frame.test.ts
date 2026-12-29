@@ -18,7 +18,8 @@ const KEYS: Record<string, [string, number]> = {
 };
 const SHIFT = 8,
   META = 4;
-const MESSAGE_ONLY = ["state-master-unavailable"];
+const MESSAGE_ONLY = ["state-master-unavailable"],
+  ONLY_IN_A_COPY = ["export-changes"];
 const PAGE_MENU = [
   "复制这一页 ⌘D",
   "新建一页 ↩",
@@ -598,7 +599,9 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
         await ui.command("show-exit");
         expect(BUTTON_IDS.filter(id => !seen.has(id))).toEqual([]);
         const keysOnly = table.filter(id => !seen.has(id));
-        expect(table.filter(id => !seen.has(id) && !listed.includes(id))).toEqual(MESSAGE_ONLY);
+        expect(
+          table.filter(id => !seen.has(id) && !listed.includes(id) && !ONLY_IN_A_COPY.includes(id)),
+        ).toEqual(MESSAGE_ONLY);
         if (process.env.SHOW_COMMANDS)
           console.log(
             `命令表 ${table.length} 个；有按钮 ${table.length - keysOnly.length} 个；只有按键 ${keysOnly.length} 个：${keysOnly.join("、")}`,

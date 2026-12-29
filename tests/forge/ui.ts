@@ -354,7 +354,7 @@ export class Ui {
     go: string;
   } | null> {
     return this.run(
-      `(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`,
+      `(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-goes, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`,
     );
   }
   exportEnd(): Promise<string[]> {

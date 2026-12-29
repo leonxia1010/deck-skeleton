@@ -84,12 +84,14 @@ export var unseen = {},
   stash = {},
   laid = "",
   landing = null,
-  mustKeep = "";
+  mustKeep = "",
+  copied = false;
 
 export function open(body) {
   served = true;
   local = !!body.local;
   mustKeep = body.mustKeep || "";
+  copied = !!body.copy;
   revs = body.revs;
   raws = body.raws;
   var painted = host.drawn().revs;

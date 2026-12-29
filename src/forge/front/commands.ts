@@ -35,9 +35,20 @@ import {
   showResolvedToo,
   threadOpen,
 } from "./comments.ts";
-import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
+import {
+  act,
+  canRedo,
+  canUndo,
+  copied,
+  discard,
+  opFor,
+  rawOf,
+  redo,
+  undo,
+  unsaved,
+} from "./doc.js";
 import { t } from "./dom.js";
-import { exporting, openExport } from "./export.ts";
+import { exporting, openExport, openPack } from "./export.ts";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import { closeGoto, gotoOpen, openGoto } from "./goto.ts";
@@ -1112,6 +1123,20 @@ const COMMANDS = {
     when: onPages,
     grey: exporting,
     run: () => void openExport("web"),
+  },
+  "export-deck": {
+    name: ["打包给同事", "Pack for a colleague"],
+    scope: "edit",
+    when: onPages,
+    grey: exporting,
+    run: () => void openPack("deck"),
+  },
+  "export-changes": {
+    name: ["发回改动", "Send changes back"],
+    scope: "edit",
+    when: () => onPages() && copied,
+    grey: exporting,
+    run: () => void openPack("changes"),
   },
   "print": {
     name: ["打印，或存成 PDF", "Print or save as PDF"],
