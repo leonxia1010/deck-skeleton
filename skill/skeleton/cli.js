@@ -13731,7 +13731,7 @@ var SOURCE_LABEL = {
   "theme.css": "\u914D\u8272\u548C\u5B57\u53F7",
   "deck.json": "\u8BBE\u7F6E"
 };
-var SHA = /^[0-9a-f]{40}$/;
+var HEX = /^[0-9a-f]+$/;
 
 class ArchiveError extends DeckError {
 }
@@ -13877,8 +13877,11 @@ function namesEver(root) {
 `);
   return new Set(files.filter((p) => p.endsWith(".html")).map(pageName));
 }
+var idLength = (root) => git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+var isWholeId = (root, said) => HEX.test(said) && said.length === idLength(root);
 function onTheLine(root, sha) {
-  if (!SHA.test(sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
+  ownGitDir(root);
+  if (!isWholeId(root, sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
     throw new ArchiveError("\u6CA1\u6709\u8FD9\u4E00\u4EFD\u5B58\u6863");
   }
   return sha;
@@ -21378,15 +21381,16 @@ function versionOf(skill) {
   const file = join10(skill, "VERSION");
   return existsSync10(file) ? strip(readFileSync7(file, "utf8")) : "dev";
 }
-function run(args, cwd) {
-  const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
+function run(args, cwd, env = process.env) {
+  const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
   if (done.exitCode !== 0)
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
+var makeRepo = (deck) => run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
 function askWhoCommits(deck) {
   const made = mkdirSync4(deck, { recursive: true }) ?? join10(deck, ".git");
   try {
-    run(["git", "init", "-q"], deck);
+    makeRepo(deck);
     const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
     if (!known)
       throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
@@ -21441,7 +21445,7 @@ async function create(skill, argv) {
   writeFileSync7(cfgPath, dump(cfg, { indent: 2 }) + `
 `);
   writeFileSync7(join10(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
-  run(["git", "init", "-q"], deck);
+  makeRepo(deck);
   await main2(deck, []);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf(skill)}\uFF0C\u5E26\u793A\u8303\u9875`], deck);
@@ -24869,7 +24873,7 @@ function target(parent, { spid, paragraph, bg }) {
 class ColorError extends ValueError {
   name = "ColorError";
 }
-var HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+var HEX2 = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 var SCHEME = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
 var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
 var CENTER = [50, 50];
@@ -24889,7 +24893,7 @@ function parseColor(value) {
   const named = SCHEME.exec(text);
   if (named)
     return { scheme: named[2], alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
-  if (!HEX.test(text))
+  if (!HEX2.test(text))
     throw new ColorError(`invalid colour ${repr(value)}`);
   const digits = text.slice(1).toUpperCase();
   return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
