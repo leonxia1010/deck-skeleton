@@ -5,6 +5,7 @@ import { identify } from "../pptx/image-file.ts";
 import { OSError, ValueError } from "../python.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { type Frame, isFrame } from "./frame.ts";
+import { ADDED, recorded } from "./recorded.ts";
 import { leaf, maybe, object, oneOf, rule, type Shaped, text } from "./shape.ts";
 import { RADIUS } from "./style.ts";
 
@@ -104,19 +105,8 @@ const SIZES: Record<Exclude<Kind, "table" | "image">, Size> = {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-export function addedWhat({ kind }: New): string {
-  return kind === "tbox"
-    ? "加文字框"
-    : kind === "line"
-      ? "加线"
-      : kind === "table"
-        ? "加表格"
-        : kind === "image"
-          ? "加图片"
-          : kind === "html"
-            ? "加网页块"
-            : "加形状";
-}
+export const addedWhat = ({ kind }: New): string =>
+  recorded(Object.hasOwn(ADDED, kind) ? ADDED[kind as keyof typeof ADDED] : ADDED.shape);
 
 function pictureSize(path: string): Size {
   try {

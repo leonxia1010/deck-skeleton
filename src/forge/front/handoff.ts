@@ -153,11 +153,15 @@ export function undoAsk(ask: View): Promise<void> {
   });
 }
 export async function redoAsk(ask: View): Promise<void> {
-  const id = undoings.get(ask.id) ?? (await undoingOf(ask));
+  let id = undoings.get(ask.id);
+  if (id === undefined) {
+    const { code, body } = await (get("api/changes") as Promise<Reply>).catch(() => ({
+      code: 0,
+      body: { error: STOPPED } as Reply["body"],
+    }));
+    if (code !== 200) return say(body.error);
+    id = body.changes.find((c: Record<string, string>) => c.ask === ask.id)?.id;
+  }
   if (!id) return say("找不到撤销的那条记录，到「改动历史」里撤");
   return turnBack({ id, by: who() }, () => say("恢复这处了"));
-}
-async function undoingOf({ id }: View): Promise<string | undefined> {
-  const { body } = (await get("api/changes")) as Reply;
-  return (body.changes ?? []).find((c: Record<string, string>) => c.ask === id)?.id;
 }

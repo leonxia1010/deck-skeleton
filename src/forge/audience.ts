@@ -1,4 +1,5 @@
 import type { Json, Raw } from "./deck.ts";
+import { recorded, SAID } from "./recorded.ts";
 
 export type Readers = readonly string[] | null;
 export type Version = {
@@ -72,7 +73,7 @@ export const readerNames = (versions: readonly Version[], who: readonly string[]
     })
     .join("、");
 export const readerWords = (versions: readonly Version[], who: Readers): string =>
-  who ? `只给${readerNames(versions, who)}看` : "都能看";
+  who ? recorded(SAID.only, { readers: readerNames(versions, who) }) : recorded(SAID.everyone);
 
 function spots(list: Json | undefined, within: Readers): Spot[] {
   if (!Array.isArray(list)) return [];

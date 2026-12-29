@@ -8,6 +8,7 @@ import { copy, isObj, same, without } from "./dom.js";
 import * as host from "./host.ts";
 import { type Choice, openMenu, type Spot } from "./menu.ts";
 import { paintOfFill } from "./paint.ts";
+import { LISTS, recorded, SAID } from "../recorded.ts";
 import { commit } from "./text.js";
 
 type Raw = Readonly<Record<string, unknown>>;
@@ -231,17 +232,17 @@ export function setStyle(node: Element, name: string): void {
       st: [`@${name}`, ...off].join(", "),
     };
   };
-  reword(node, { what: `换成样式「${name}」`, now: styleOf, change });
+  reword(node, { what: recorded(SAID.style, { name }), now: styleOf, change });
 }
-const LISTS: readonly (readonly [Listed, string])[] = [
-  ["", "不用列表"],
-  ["ul", "圆点"],
-  ["ol", "数字"],
+const LISTED: readonly (readonly [Listed, string])[] = [
+  ["", recorded(SAID.listless)],
+  ["ul", recorded(LISTS.ul)],
+  ["ol", recorded(LISTS.ol)],
 ];
-export const listName = (list: Listed | undefined) => LISTS.find(([id]) => id === list)?.[1] ?? "";
+export const listName = (list: Listed | undefined) => LISTED.find(([id]) => id === list)?.[1] ?? "";
 export function setList(node: Element, list: Listed): void {
   reword(node, {
-    what: list ? `改成${listName(list)}列表` : "不用列表",
+    what: list ? recorded(SAID.list, { list: listName(list) }) : recorded(SAID.listless),
     now: (_, paras) => paras.map(listedAs),
     change: para => ({ ...without(para, ["list"]), ...(list ? { list } : {}) }),
   });
@@ -288,7 +289,7 @@ export function listMenu(at: Spot, node: Element): void {
   const now = lookOf(node).list;
   openMenu(
     at,
-    LISTS.map(([value, label]) =>
+    LISTED.map(([value, label]) =>
       pick("text-list-menu", label, value === now, () => setList(node, value)),
     ),
   );

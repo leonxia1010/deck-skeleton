@@ -30,6 +30,7 @@ import {
   source,
   text,
 } from "./shape.ts";
+import { LABELS, recorded } from "./recorded.ts";
 import { type Bodies, pageOf, variantFiles } from "./variants.ts";
 
 const DIR = "pages/",
@@ -350,16 +351,16 @@ export function turnedList(
   return { list, files: sameList(here, now) ? [...want] : undefined };
 }
 
-export function pagesLabel(op: string, pages: Pages): string {
-  return op === "page-del"
-    ? "删掉这一页"
-    : op === "page-copy"
-      ? `照 ${pages.of} 复制`
-      : op === "page-order"
-        ? `调了顺序：挪了${pages.section === undefined ? ` ${pages.moved!.join("、")}` : `「${pages.section}」这一节`}`
-        : pages.sample === undefined
-          ? "新建空白页"
-          : `照样页「${pages.sample}」新建`;
+export function pagesLabel(op: string, { of, section, moved, sample }: Pages): string {
+  if (op === "page-del") return recorded(LABELS.pageDeleted);
+  if (op === "page-copy") return recorded(LABELS.pageCopied, { name: of! });
+  if (op === "page-order")
+    return section === undefined
+      ? recorded(LABELS.pagesMoved, { names: moved!.join("、") })
+      : recorded(LABELS.sectionMoved, { name: section });
+  return sample === undefined
+    ? recorded(LABELS.pageBlank)
+    : recorded(LABELS.pageSampled, { title: sample });
 }
 
 export function layoutIn(body: string): Json | undefined {

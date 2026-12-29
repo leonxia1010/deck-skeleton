@@ -704,7 +704,9 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       await save();
       expect(block(dir, "c1").corner_radius).toBe(16);
       await ui.openPanel("history");
-      await until("换样式和列表各是一条", async () => (await ui.historyBatch())?.includes("列表"));
+      await until("换样式和列表各是一条", async () =>
+        (await ui.historyBatch())?.includes("bulleted list"),
+      );
     }));
 
   test("母版视图里加的东西加到母版上，回来用这个母版的每一页都看得到，不用母版的封面没有", () =>

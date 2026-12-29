@@ -13,6 +13,15 @@ import {
 import { PythonTypeError, str, truthy, ValueError } from "../python.ts";
 import type { Json, Raw } from "./deck.ts";
 import { isPercent, unitOf, withUnit } from "./number-format.ts";
+import {
+  CHART,
+  CHART_EDGES,
+  CHART_KINDS,
+  CHART_TOO,
+  CHART_VALUES,
+  chinese,
+  recorded,
+} from "./recorded.ts";
 import { json, leaf, object, oneOf, type Shape, type Shaped, text } from "./shape.ts";
 
 const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -48,17 +57,10 @@ export function malformed(edit: Raw): string | null {
   return fault && `改图表${fault.at}${fault.says}`;
 }
 
-export const KINDS = {
-  bar: "柱状图",
-  line: "折线图",
-  area: "面积图",
-  pie: "饼图",
-  doughnut: "环形图",
-} as const;
+export const KINDS = chinese(CHART_KINDS);
 export type Kind = keyof typeof KINDS;
 export type Edge = "min" | "max";
-const EDGES = ["min", "max"] as const,
-  EDGE_NAMES: Readonly<Record<Edge, string>> = { min: "刻度的最小值", max: "刻度的最大值" };
+const EDGES = ["min", "max"] as const;
 type End = { readonly row: number; readonly value: number };
 export type View = {
   readonly kind: Kind;
@@ -574,48 +576,66 @@ function turned(chart: Raw, edit: Exclude<ChartEdit, { key: "axis" }>, lang: str
 
 export function chartWhat(was: Raw, now: Raw, edit: ChartEdit): string {
   const [old, next] = [readChart(was)!, readChart(now)!],
-    limit = (value: number | null) => (value === null ? "自动" : ` ${value} `);
-  const moved = (edge: Edge) =>
-    `${EDGE_NAMES[edge]}从${limit(old.limits[edge])}改成${limit(next.limits[edge])}`.trimEnd();
-  if (edit.key === "axis") return moved(edit.edge);
+    limit = (value: number | null) => (value === null ? recorded(CHART_VALUES.auto) : ` ${value} `);
+  const moved = (edge: Edge) => ({
+    edge: recorded(CHART_EDGES[edge]),
+    was: limit(old.limits[edge]),
+    now: limit(next.limits[edge]).trimEnd(),
+  });
+  if (edit.key === "axis") return recorded(CHART.axis, moved(edit.edge));
   const freed = EDGES.filter(edge => old.limits[edge] !== null && next.limits[edge] === null)
-    .map(edge => `，${moved(edge)}`)
+    .map(edge => recorded(CHART_TOO.freed, moved(edge)))
     .join("");
   return whatOf(old, next, edit) + freed;
 }
 
 function whatOf(old: View, next: View, edit: Exclude<ChartEdit, { key: "axis" }>): string {
-  const said = (value: Json | undefined) => (value == null ? "空" : str(value));
+  const said = (value: Json | undefined) =>
+    value == null ? recorded(CHART_VALUES.empty) : str(value);
   switch (edit.key) {
     case "type":
-      return `换成${KINDS[next.kind]}`;
+      return recorded(CHART.type, { kind: KINDS[next.kind] });
     case "cell": {
       const [row, column] = edit.cell;
-      if (!row) return `「${old.header[column]}」这组数改名「${next.header[column]}」`;
+      if (!row)
+        return recorded(CHART.series, { name: old.header[column]!, to: next.header[column]! });
       if (!column)
-        return `类别「${label(old.rows[row - 1]![0] ?? "")}」改名「${label(next.rows[row - 1]![0]!)}」`;
-      return `「${nameAt(next, row - 1)}」的「${next.groups.find(group => group.column === column)?.name ?? next.header[column]}」从 ${said(old.rows[row - 1]![column])} 改成 ${said(next.rows[row - 1]![column])}`;
+        return recorded(CHART.category, {
+          name: label(old.rows[row - 1]![0] ?? ""),
+          to: label(next.rows[row - 1]![0]!),
+        });
+      return recorded(CHART.cell, {
+        row: nameAt(next, row - 1),
+        name: next.groups.find(group => group.column === column)?.name ?? next.header[column]!,
+        was: said(old.rows[row - 1]![column]),
+        now: said(next.rows[row - 1]![column]),
+      });
     }
     case "unit": {
       const [counted] = old.rows.flatMap((cells, row) =>
         cells.flatMap((cell, k) =>
           cell === next.rows[row]![k]
             ? []
-            : [`，原来的 ${said(cell)} 记成 ${said(next.rows[row]![k])}`],
+            : [recorded(CHART_TOO.counted, { was: said(cell), now: said(next.rows[row]![k]) })],
         ),
       );
-      return (edit.value ? `单位改成「${edit.value}」` : "去掉单位") + (counted ?? "");
+      return (
+        (edit.value ? recorded(CHART.unit, { name: edit.value }) : recorded(CHART.unitless)) +
+        (counted ?? "")
+      );
     }
     case "labels":
-      return edit.value ? "标出数" : "不标数";
+      return recorded(edit.value ? CHART.labels : CHART.unlabelled);
     case "category-add":
-      return `加类别「${nameAt(next, next.rows.length - 1)}」`;
+      return recorded(CHART.categoryAdded, { name: nameAt(next, next.rows.length - 1) });
     case "category-del":
-      return `删掉类别「${nameAt(old, edit.at - 1)}」`;
+      return recorded(CHART.categoryDeleted, { name: nameAt(old, edit.at - 1) });
     case "series-add":
-      return `加一组数「${next.header.at(-1)}」`;
+      return recorded(CHART.seriesAdded, { name: next.header.at(-1)! });
     case "series-del":
-      return `删掉「${old.groups.find(({ column }) => column === edit.at)!.name}」这组数`;
+      return recorded(CHART.seriesDeleted, {
+        name: old.groups.find(({ column }) => column === edit.at)!.name,
+      });
   }
 }
 

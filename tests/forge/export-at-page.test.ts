@@ -64,7 +64,7 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
         await body(desk);
       } finally {
         await tab.run(
-          `(window.DECK.ed.discard(), window.DECK.setVersion('internal'), Object.keys(sessionStorage).filter(k => k.startsWith('deck-forge-name:')).forEach(k => sessionStorage.removeItem(k)))`,
+          `window.DECK.ed.discard().then(() => (window.DECK.setVersion('internal'), Object.keys(sessionStorage).filter(k => k.startsWith('deck-forge-name:')).forEach(k => sessionStorage.removeItem(k))))`,
         );
         await tab.speak("zh");
       }
