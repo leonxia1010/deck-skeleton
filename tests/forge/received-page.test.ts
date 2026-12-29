@@ -107,7 +107,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       return [
         ...[...document.querySelectorAll('#fe-banner *')].filter(n => out(n.getBoundingClientRect(), box)).map(n => n.textContent),
         ...(side.width && box.right > side.left ? ['条压到右栏'] : []),
-        ...[...document.querySelectorAll('#fe-banner .fe-said')].filter(n => n.getBoundingClientRect().height > 30).map(n => '折成了几行：' + n.textContent),
+        ...[...document.querySelectorAll('#fe-banner .fe-from')].filter(n => n.getBoundingClientRect().height > 30).map(n => '折成了几行：' + n.textContent),
         ...[...document.querySelectorAll('#fe-banner button')].filter(n => !n.title).map(n => '悬停没有说明：' + n.textContent),
       ];
     })()`) as Promise<string[]>;
@@ -444,7 +444,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
         justBeforeTake = () => li.writes(SALES, "小李刚又改的");
         await press(SURE);
         await says("第 4 页");
-        await shows("小王发回的", "1 项没定", "小王的 [我的]", "用小王的", "留我的");
+        await shows("小王发回的", "1 项没定", "[小王的] 我的", "用小王的", "留我的");
         expect(li.title(SALES)).toBe("小李刚又改的");
         expect(li.history().filter(one => one.take)).toEqual([]);
       }),
@@ -501,7 +501,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
     90_000,
   );
 
-  test("收不了的页：该看到页的地方写着为什么，那一行变灰；点「不收」照样定下来", () => {
+  test("我的稿子多一种语言，他加的页没有这种语言：照样收，说这种语言是照中文抄的", () => {
     const from = team(),
       { li } = from;
     li.deck(raw => {
@@ -512,11 +512,25 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
     return site(async ({ wang }) => {
       wang.adds(APPENDIX, "附录");
       await receives(li, wang, "1 项没定");
+      await sees("附录");
+      await presses("收");
+      await says("收了「附录」", "ja 是照中文抄的，还没翻");
+      expect(li.json(APPENDIX).ja).toEqual(li.json(APPENDIX).zh);
+    }, from);
+  }, 90_000);
+
+  test("收不了的页：该看到页的地方写着为什么，那一行变灰；点「不收」照样定下来", () => {
+    const from = team(),
+      { li } = from;
+    li.deck(raw => Object.assign(raw, { width: 1280, height: 720 }));
+    return site(async ({ wang }) => {
+      wang.adds(APPENDIX, "附录");
+      await receives(li, wang, "1 项没定");
       const why = await until("写着为什么", async () => {
         const said = await seen();
         return said.startsWith("收不了：") && said;
       });
-      expect(why).toContain("ja");
+      expect(why).toBe("收不了：那份稿子的页面是 960×540，这一份是 1280×720，大小不一样，拿不过来");
       await shows("小王发回的", "1 项没定", "[小王的] 我的", "(收)", "不收");
       expect(await opens()).toEqual(["小王加的「附录」（灰）", "-", "看小王的整份稿子"]);
       await choose("小王加的「附录」");

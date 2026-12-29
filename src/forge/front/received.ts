@@ -276,8 +276,11 @@ function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => vo
         said = row ? note(row) : "";
       const all = barButton(open ? `${open} 项没定` : "都定了", at => openMenu(at, menu()), true);
       all.title = `${by}改了哪几样，哪几样还没定`;
+      const from = el("span", "fe-said fe-from");
+      from.append(el("span", "fe-who", by), "发回的");
+      from.title = `${by}发回的`;
       return [
-        el("span", "fe-said", `${by}发回的`),
+        from,
         all,
         sides,
         ...(said ? [el("span", "fe-note", said)] : []),

@@ -22,6 +22,8 @@
 #fe-banner.fe-comparing :is(.fe-said,.fe-note,.fe-main){flex:0 1 auto;white-space:normal;overflow-wrap:anywhere}
 #fe-banner.fe-comparing .fe-main{height:auto;min-height:28px;padding-block:4px;line-height:20px}
 #fe-banner.fe-comparing :is(.fe-sides,.fe-verdict){flex:none}
+#fe-banner.fe-comparing .fe-from{flex:none;display:flex;white-space:nowrap}
+#fe-banner .fe-who{max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fe-banner.fe-comparing .fe-sides .fe-b{display:block;max-width:10em;overflow:hidden;text-overflow:ellipsis;line-height:24px}
 #stage .slide.old.fe-wont{background:#fff}
 .fe-wont>p{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;padding:0 160px;font:500 34px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#5e5e5e;text-align:center;overflow-wrap:anywhere}
