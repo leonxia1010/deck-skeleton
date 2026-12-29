@@ -125,7 +125,7 @@ function settle(root: string, id: string, name: string, believed?: Believed): st
           ? `update ${ref} ${id} ${held.id}`
           : `create ${ref} ${id}`;
     const done = moved(root, [...(name ? [put] : []), ...others.map(drop)]);
-    if (done && others.length) return others[0]!.name;
+    if (done && others.length) return others.map(r => r.name).join("、");
     wrote = done;
   }
   throw new ArchiveError(NOT_DONE);
