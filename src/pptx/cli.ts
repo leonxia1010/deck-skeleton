@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { DeckError } from "../deck/error.ts";
 import { renderFiles } from "./renderer.ts";
 import { ForgeError } from "./schema.ts";
 
@@ -67,7 +68,7 @@ export function main(argv: string[]): number {
   try {
     result = renderFiles(args.inputs, args.output, args.assetDirs);
   } catch (error) {
-    if (!(error instanceof ForgeError)) throw error;
+    if (!(error instanceof ForgeError || error instanceof DeckError)) throw error;
     if (args.json) console.log(dumps({ ok: false, error: error.message }));
     else console.error(`error: ${error.message}`);
     return 1;

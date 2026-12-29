@@ -1,10 +1,11 @@
-import { renameSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "./args.ts";
 import { assemble } from "./build.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
 import { exportName, readConfig, versionName } from "./config.ts";
 import { DeckError } from "./error.ts";
+import { checkOutput, outputOf, writeOutput } from "./output.ts";
 import { purePath } from "./topptx.ts";
 
 const HELP = `usage: pdf [-h] [--lang LANG] [-o OUT] [--keep] [--presenter]
@@ -79,6 +80,8 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const langs = lang ? [lang] : cfg.langs;
   if (outArg !== undefined && langs.length > 1)
     throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
+  const outs = langs.map(l => outputOf(outArg, join(root, exportName(root, cfg, vid, l, ".pdf"))));
+  outs.forEach(checkOutput);
   const scratch = workDir("deck-pdf-");
   const work = scratch.path;
   try {
@@ -92,7 +95,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
-      for (const l of langs) {
+      for (const [k, l] of langs.entries()) {
         await load(chrome, s, page, l, "");
         const { count, videos }: { count: number; videos: [number, string][] } = await evaluate(
           chrome,
@@ -115,16 +118,12 @@ export async function main(root: string, argv: string[]): Promise<void> {
           s,
           600,
         );
-        const out =
-          outArg !== undefined
-            ? purePath(outArg)
-            : join(root, exportName(root, cfg, vid, l, ".pdf"));
-        writeFileSync(out + ".tmp", Buffer.from(pdf.data, "base64"));
-        renameSync(out + ".tmp", out);
+        const out = purePath(outs[k]!.path);
+        writeOutput(outs[k]!, Buffer.from(pdf.data, "base64"));
         console.log(`已转好 ${out}：${count} 页（${l}）`);
-        for (const [k, name] of videos)
+        for (const [nth, name] of videos)
           console.log(
-            `注意，第 ${k} 页（${name}）的视频在 PDF 里是它的第一帧。要换成封面图，视频写 data-ppt="skip"，下面垫一张图`,
+            `注意，第 ${nth} 页（${name}）的视频在 PDF 里是它的第一帧。要换成封面图，视频写 data-ppt="skip"，下面垫一张图`,
           );
         console.log(`版本：${versionName(vid, view.name)}`);
         if (view.audience !== "external")

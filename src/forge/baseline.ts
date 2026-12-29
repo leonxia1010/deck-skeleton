@@ -1,5 +1,4 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { readFileSync, writeFileSync } from "node:fs";
 import type { Json, Raw } from "./deck.ts";
 
 const OPEN = "";
@@ -35,12 +34,12 @@ export function markBaselines(node: Json): Json {
   return Array.isArray(node.runs) ? { ...out, runs: node.runs.map(marked) } : out;
 }
 
-export function applyBaselines(path: string): void {
-  const files = unzipSync(readFileSync(path));
+export function applyBaselines(pptx: Uint8Array): Uint8Array {
+  const files = unzipSync(pptx);
   const marked = Object.keys(files).filter(
     name => PART.test(name) && strFromU8(files[name]!).includes(OPEN),
   );
-  if (!marked.length) return;
+  if (!marked.length) return pptx;
   for (const name of marked) {
     const xml = strFromU8(files[name]!).replace(
       MARKED,
@@ -49,5 +48,5 @@ export function applyBaselines(path: string): void {
     );
     files[name] = strToU8(xml.replaceAll(new RegExp(`${OPEN}-?\\d+(?:\\.\\d+)?${CLOSE}`, "g"), ""));
   }
-  writeFileSync(path, zipSync(files));
+  return zipSync(files);
 }
