@@ -92,7 +92,7 @@ async function withDeck(body: (desk: Desk) => Promise<void>, { ip = "127.0.0.1",
     });
   } finally {
     await run(`window.DECK.ed.discard()`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 const oneAsk = async (desk: Desk) => (await until("交出去了", async () => desk.asks()[0]))!;

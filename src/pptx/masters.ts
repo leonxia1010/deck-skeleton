@@ -66,7 +66,7 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)] as const);
   const claimed = new Set<PartName>();
   const layouts = new Map(
-    found.map(([name, layer, shell]) => {
+    found.map(([name, , shell]) => {
       const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
       claimed.add(layout.part);
       return [name, { part: layout.part, name }] as const;

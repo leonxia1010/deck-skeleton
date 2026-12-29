@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -57,7 +56,7 @@ async function withDeck(body: () => Promise<void>, { ip = LOCAL, query = "" } = 
     await body();
   } finally {
     await run(`(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + window.DECK.id + location.pathname), document.fullscreenElement && document.exitFullscreen())`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 async function byHand(body: () => Promise<void>): Promise<void> {

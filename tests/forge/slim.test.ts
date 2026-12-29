@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { copyDemo, spawn, tempDir } from "../harness.ts";
 import { exportDeck, FORGE_CLI, importDeck, type Raw } from "../roundtrip.ts";
 import { box, picture, rel, sp, withSlides, words } from "../slides.ts";
-import { BRAND, editTemplate, EXTRAS, makeTemplate, PNG_BASE64, twoMasters } from "../template.ts";
+import { editTemplate, EXTRAS, makeTemplate, PNG_BASE64, twoMasters } from "../template.ts";
 
 const PNG = Uint8Array.from(atob(PNG_BASE64), char => char.charCodeAt(0));
 const VERSIONS: [string, ...string[]][] = [["internal"], ["external"], ["external", "--with-notes"]];

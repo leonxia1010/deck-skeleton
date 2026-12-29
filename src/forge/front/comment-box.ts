@@ -8,7 +8,7 @@ import { canAsk, pickWaiter } from "./handoff.ts";
 import * as host from "./host.ts";
 import { say } from "./notice.ts";
 import { areaTarget, blockAt, blocksIn, onPage, pageBox, placeOf, type Point, type Rect, rectOf, type Target, targetOf } from "./place.ts";
-import { editing, enter, ui } from "./ui.ts";
+import { editing, ui } from "./ui.ts";
 
 type Draft = { readonly target: Target; readonly page: string | null; readonly lang: string; text: string };
 const APART = 9, MARGIN = 6, STEP = 16, SLOP = 8, LEAST = 12;

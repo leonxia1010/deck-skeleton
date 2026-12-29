@@ -6,7 +6,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
 import { between, filesIn, isAside, isPage, isText, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
-import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
+import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { leftOver, movedPages, pagesNow, type Placed, placed, readPages, writePages } from "./pages.ts";

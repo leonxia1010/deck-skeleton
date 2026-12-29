@@ -71,7 +71,7 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     try {
       await body(`http://127.0.0.1:${server.port}`);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }
   async function present(base: string, extra = ""): Promise<void> {

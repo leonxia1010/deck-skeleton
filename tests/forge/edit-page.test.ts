@@ -80,7 +80,7 @@ async function withPage(body: (deck: Deck) => Promise<void>, ip?: string, prep?:
 
 const raw = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), "utf8"));
 const block = (dir: string, file: string, lang: string, id: string) => raw(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id);
-const saved = (deck: Deck) => until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
+const saved = () => until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 const SUMMARY = "pages/02-summary.forge";
 const NEXT = "pages/05-next.forge";
 
@@ -101,7 +101,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
       expect(await run(`T.unit('summary', 'c1-body').textContent`)).toContain("华东 8 家");
       await run(`(() => { const u = T.start('summary', 'c1-body'); T.all(u); T.type('华东 9 家'); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 9 家");
       expect(block(deck.dir, SUMMARY, "en", "c1-body").tbox).toBe("8 in East China, 4 in South China. Shanghai and Shenzhen open first.");
       const after = readFileSync(join(deck.dir, SUMMARY), "utf8").split("\n");
@@ -133,7 +133,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
         const u = D.current().el.querySelector('.b[data-id="title"]:not([data-master]) > .tb');
         D.ed.start(u); T.all(u); T.type('在新页上改的标题'); D.ed.commit(); D.ed.save();
       })()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, twin, "zh", "title").tbox).toBe("在新页上改的标题");
       expect(block(deck.dir, old, "zh", "title").tbox).toBe("2027 年开 12 家店，重心放在华东");
     }, undefined, dir => {
@@ -153,7 +153,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
         T.pick(u, '深圳'); window.DECK.ed.colour('accent2');
         window.DECK.ed.commit(); window.DECK.ed.save();
       })()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toEqual({
         runs: [
           { text: "华东", st: "bold" }, { text: " " }, { text: "8", baseline: 30 }, { text: " 家，华南 4 家。上半年先开" },
@@ -162,7 +162,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       });
       expect(await run(`T.unit('summary', 'c1-body').querySelector('sup[data-b="30"]').textContent`)).toBe("8");
       await run(`(() => { const u = T.start('summary', 'c1-body'); T.pick(u, '8'); window.DECK.ed.sup(); T.pick(u, '华东'); window.DECK.ed.bold(); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
-      await saved(deck);
+      await saved();
       const runs = block(deck.dir, SUMMARY, "zh", "c1-body").tbox.runs;
       expect(runs[0]).toEqual({ text: "华东 8 家，华南 4 家。上半年先开" });
     }));
@@ -179,7 +179,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       const shown = await run(look);
       expect(JSON.parse(shown)).toEqual(["全都有", "后面粗斜线", "样式名", "斜的"]);
       await run(`window.DECK.ed.save()`);
-      await saved(deck);
+      await saved();
       expect(JSON.stringify(block(deck.dir, SUMMARY, "zh", "fx3").tbox)).not.toContain("italic");
       await fresh(() => chrome.call("Page.reload", {}, session));
       await run(`T.go('summary', 'zh')`);
@@ -211,11 +211,11 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
         const v = T.start('summary', 'c3-body'); T.pick(v, '的平均', 'start'); T.key(v, 'Enter', true);
         window.DECK.ed.commit(); window.DECK.ed.save();
       })()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, SUMMARY, "zh", "c2-body").tbox).toBe("含装修、设备和前三个月租金。\n超出的店单独报批。");
       expect(block(deck.dir, SUMMARY, "zh", "c3-body").tbox).toEqual({ runs: [{ text: "按现有门店 2026 年\n的平均坪效估算。" }] });
       await run(`(() => { T.go('next', 'zh'); const u = T.start('next', 'steps'); T.pick(u, '开业后', 'start'); T.key(u, 'Enter'); T.type('再开一家'); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
-      await saved(deck);
+      await saved();
       const steps = block(deck.dir, "pages/05-next.forge", "zh", "steps").tbox;
       expect(steps).toHaveLength(4);
       expect(steps[2]).toEqual({ text: "三月上海第一家店开业，", list: "ol", space_after: 10 });
@@ -338,10 +338,10 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
     withPage(async deck => {
       const file = "pages/03-stores.forge";
       await run(`(() => { T.go('stores', 'zh'); const u = T.start('stores', 'stores', '1,2'); T.all(u); T.type('2 月起'); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, file, "zh", "stores").table[1].tr).toEqual(["上海", "4", "2 月起", "写字楼底商"]);
       await run(`(() => { const u = T.start('stores', 'stores', '2,0'); T.all(u); T.type('深圳市'); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
-      await saved(deck);
+      await saved();
       await ui.openPanel("history");
       const rows = await until("历史栏", async () => {
         const texts = await ui.historyTexts();
@@ -366,7 +366,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await until("页面上换好", () => run(`T.unit('stores', 'stores', '1,0').textContent === '沪'`));
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
       await run(`window.DECK.ed.save()`);
-      await saved(deck);
+      await saved();
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("沪");
       expect(block(deck.dir, "pages/03-stores.forge", "en", "stores").table[1].tr[0]).toBe("Shanghai");
       await ui.openPanel("history");

@@ -279,7 +279,7 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails, alone?
         const { body, variants } = copiedPage(c.pages, forward ? alone : undefined);
         addPage(book, c.file, body, variants);
       }
-      else for (const doc of [...book.values()]) if (doc.key && pageOf(doc.file) === name) book.delete(doc.key);
+      else for (const doc of book.values()) if (doc.key && pageOf(doc.file) === name) book.delete(doc.key);
     }
     const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map(doc => doc.file).filter(file => !moved.includes(pageName(file)));
     return arranged(book, want.filter(file => moved.includes(pageName(file))).reduce((list, file) => placed(list, want, file, "").map(p => p.file), here));

@@ -8,7 +8,7 @@ import { exportDeck, FORGE_CLI, importDeck, type Raw } from "../roundtrip.ts";
 import { editTemplate, NIGHT } from "../template.ts";
 import { editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { BARE, block, colour, type Colours, DARK, filesIn, ground, LABELS, LIGHT, layoutOf, lum, MAP, MASTER_GROUND, only, overrideIn, pptxSeen, SAME, sectionsIn, SEEN, SLIDES, source, SWAP, template, USUAL, webSeen } from "./swapped.ts";
+import { BARE, block, colour, type Colours, DARK, filesIn, ground, LABELS, LIGHT, layoutOf, lum, MAP, only, overrideIn, pptxSeen, SAME, sectionsIn, SEEN, SLIDES, source, SWAP, USUAL, webSeen } from "./swapped.ts";
 
 afterAll(cleanUp);
 
@@ -58,7 +58,7 @@ const served = async (dir: string, body: (url: string) => Promise<void>) => {
   try {
     await body(`http://127.0.0.1:${server.port}/`);
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 };
 const INK = { id: "mine", rect: "", bbox: [420, 200, 30, 40], fill: "#tx1" };

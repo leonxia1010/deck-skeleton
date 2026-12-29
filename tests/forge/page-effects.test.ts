@@ -412,7 +412,7 @@ describe.skipIf(!hasChrome())("页面效果在浏览器里", () => {
       expect(await words()).toBe("1,400 家");
       expect(block("n").tbox).toBe("1,400 家");
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   });
 });

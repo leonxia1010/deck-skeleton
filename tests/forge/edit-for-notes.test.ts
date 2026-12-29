@@ -17,7 +17,7 @@ const changes = async (deck: Service) => (await deck.call("GET", "/api/changes")
 const page = async (deck: Service, file: string) => (await deck.call("GET", `/api/page?file=${file}`)).body;
 const alone = (dir: string, files: string[], who: string[]) => files.forEach(file => rewrite(dir, file, raw => (raw.for = who)));
 const grouped = (dir: string) => rewrite(dir, SUMMARY, raw => LANGS.forEach(lang => {
-  const { blocks } = raw[lang], inside = (b: Block) => /^c1/.test(b.id);
+  const { blocks } = raw[lang], inside = (b: Block) => b.id.startsWith("c1");
   raw[lang].blocks = [...blocks.filter((b: Block) => !inside(b)), { id: "card", group: blocks.filter(inside) }];
 }));
 

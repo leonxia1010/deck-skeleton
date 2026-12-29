@@ -34,7 +34,10 @@ async function having<T>(env: Record<string, string>, run: () => Promise<T>): Pr
   try {
     return await run();
   } finally {
-    for (const [key, value] of Object.entries(before)) value === undefined ? delete process.env[key] : (process.env[key] = value);
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 }
 

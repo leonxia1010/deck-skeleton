@@ -147,15 +147,19 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js upgrade my-deck
 - `scripts/`：打包、安装和开发用的小工具。
 - `.claude/skills/verify-deck-skeleton/`：在真浏览器里逐项验收 HTML 版页面功能的清单，给 Claude Code 用。
 
-装依赖、跑测试、查类型：
+装依赖、跑测试、查类型、查代码毛病：
 
 ```sh
 bun install
 bun test
 bun run typecheck
+bun run lint
+bun run lint:types
 ```
 
 `bun test` 跑全部测试，在作者的电脑上要一个小时上下；用到浏览器的测试，没有 Chrome 时会跳过。平时只跑改到的那几个文件，比如 `bun test tests/newdeck.test.ts`。
+
+`bun run lint` 查所有手写的脚本，找写错的地方和没用到的代码。`bun run lint:types` 还会看类型，找出没人等结果的 promise。
 
 改了 `src/`，两个技能都要重新打包，和源码一起提交：
 

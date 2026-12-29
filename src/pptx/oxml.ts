@@ -51,7 +51,7 @@ export function setText(element: Element, value: string): void {
 
 export function clear(element: Element): void {
   while (element.firstChild) element.removeChild(element.firstChild);
-  for (const attribute of [...Array.from(element.attributes)]) element.removeAttributeNode(attribute);
+  for (const attribute of Array.from(element.attributes)) element.removeAttributeNode(attribute);
 }
 
 function namespace(tag: Tag): string {

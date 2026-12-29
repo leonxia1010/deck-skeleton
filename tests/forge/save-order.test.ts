@@ -134,6 +134,6 @@ test.each(TARGETS)("随机几十串挪、改大小、换填充、拖线头（$na
       writeFileSync(join(dir, "review", "changes.json"), JSON.stringify({ applied: [], undone: [] }));
     }
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 }, 60000);

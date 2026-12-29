@@ -2160,7 +2160,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
     id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.variants ? variantLabel(c) : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? (step?.old === undefined ? `从这一页开始「${plain(step?.new)}」` : `「${plain(step.old)}」，页都留着`) : c.op === "page-for" ? "整页" : c.op === "look" ? "主题色和文字样式的颜色" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.op === "paste" ? c.steps.filter(s => s.lang === c.lang).map(wholeId).join("、") : c.block}`), ...whereOf(partOf(c)),
     page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
-    sync: textual || spoken || (c.op === "chart" && !same((step?.old as Raw).data, (step?.new as Raw).data)) ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
+    sync: textual || spoken || (c.op === "chart" && !same((step!.old as Raw).data, (step!.new as Raw).data)) ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
   };
 }
 

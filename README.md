@@ -147,15 +147,19 @@ What the repository holds:
 - `scripts/`: small tools for bundling, installing and development.
 - `.claude/skills/verify-deck-skeleton/`: a checklist Claude Code follows to verify the HTML edition's page features one by one in a real browser.
 
-Install dependencies, run the tests, check types:
+Install dependencies, run the tests, check types, lint:
 
 ```sh
 bun install
 bun test
 bun run typecheck
+bun run lint
+bun run lint:types
 ```
 
 `bun test` runs every test and takes about an hour on the author's machine. Tests that need a browser are skipped when there is no Chrome. Day to day, run only the test files for what you changed, for example `bun test tests/newdeck.test.ts`.
+
+`bun run lint` checks every hand-written script for mistakes and unused code. `bun run lint:types` reads the types as well, and finds promises that nobody waits for.
 
 After changing `src/`, bundle both skills again and commit the result together with the source:
 
