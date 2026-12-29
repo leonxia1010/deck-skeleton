@@ -6,7 +6,7 @@ import {
   onTheLine,
   whyUnavailable,
 } from "../deck/archive.ts";
-import { type Kept, keptOn, newest, timeline, treeNow, treeOf } from "./archive.ts";
+import { type Kept, keptOn, keptTimes, newest, timeline, treeNow, treeOf } from "./archive.ts";
 import type { Snapshot } from "./order.ts";
 
 const NAMES = "refs/deck-named/",
@@ -182,12 +182,23 @@ export async function nameNow(
   return { id, name };
 }
 
-export function listed(root: string): Listed[] {
-  const names = new Map(
+const namesNow = (root: string): Map<string, string> =>
+  new Map(
     refsNow(root)
       .reverse()
       .map(({ id, name }) => [id, name]),
   );
+
+export function snapshotsOf(root: string): Snapshot[] {
+  const names = namesNow(root);
+  return keptTimes(root).map(([id, ts]) => {
+    const name = names.get(id);
+    return { id, ...(name !== undefined && { name }), when: minute(ts) };
+  });
+}
+
+export function listed(root: string): Listed[] {
+  const names = namesNow(root);
   return timeline(root).map(kept => {
     const name = names.get(kept.id);
     return name === undefined ? kept : { ...kept, name };

@@ -1,11 +1,12 @@
 import { randomInt } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
 import { keepIn, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { textAt } from "../deck/read.ts";
 import { type ColorMap, SCHEME_COLORS, type SchemeColor } from "../pptx/theme.ts";
 import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
@@ -78,7 +79,7 @@ function readJson(root: string, label: string): Raw {
   let data: Json;
   readIn(root, label);
   try {
-    data = JSON.parse(readFileSync(join(root, label), "utf8"));
+    data = JSON.parse(textAt(join(root, label)));
   } catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
     return fail(`${label} 写坏了，不是合法的 JSON（${e.message}）`);
@@ -140,7 +141,7 @@ export function idMaker(root: string, staged: () => Iterable<Json>): () => strin
       ]
         .map(f => join(root, f))
         .filter(existsSync)
-        .map(f => readFileSync(f, "utf8")),
+        .map(textAt),
     ];
     let id: string;
     do
@@ -550,7 +551,7 @@ export function save(deck: Deck, files: readonly string[]): string[] {
     const text = formatForge(
       file === DECK_FILE ? deck.raw : deck.pages.find(p => `pages/${p.file}` === file)!.raw,
     );
-    if (readFileSync(path, "utf8") === text) return false;
+    if (textAt(path) === text) return false;
     writeFileSync(path, text);
     return true;
   });

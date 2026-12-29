@@ -35,6 +35,7 @@ import {
   type PageOps,
   type Want,
 } from "./pages.ts";
+import { textAt } from "./read.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
@@ -278,7 +279,7 @@ function topHtml(dir: string): string[] {
 
 async function rendered(root: string, sha: string): Promise<string> {
   const cache = join(tmpdir(), "deck-skeleton-archive");
-  const skeleton = strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"));
+  const skeleton = strip(textAt(join(root, "skeleton", "VERSION")));
   const out = join(cache, `${archive.onTheLine(root, sha)}-${skeleton}.html`);
   if (existsSync(out) && statSync(out).isFile()) return out;
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
@@ -361,7 +362,7 @@ export class Service {
     this.state.seen = [...now.values()].every(v => BigInt(v.split(" ")[0]!) <= indexNs)
       ? now
       : new Map();
-    const fonts = /<style>\n((?:@font-face\{[^}]*\}\n)*)/.exec(readFileSync(this.index, "utf8"));
+    const fonts = /<style>\n((?:@font-face\{[^}]*\}\n)*)/.exec(textAt(this.index));
     this.state.fonts = fonts ? fonts[1]! : "";
     archive.stopComparing(root);
   }
@@ -813,7 +814,7 @@ export class Service {
     if (existsSync(kept) || !existsSync(now) || !isV2(next)) return;
     let old: Json = null;
     try {
-      old = parse(readFileSync(now, "utf8"));
+      old = parse(textAt(now));
     } catch (e) {
       if (!(e instanceof SyntaxError)) throw e;
     }

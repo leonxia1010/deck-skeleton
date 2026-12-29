@@ -1,11 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError } from "../deck/archive.ts";
 import { byCodePoint } from "../deck/chars.ts";
-import { BrokenFile } from "../deck/error.ts";
+import { BrokenFile, reasonOf } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import {
@@ -30,7 +31,7 @@ import {
   renameIn,
   reseat,
   rewindSheet,
-  sourceTexts,
+  sourceFiles,
   takeOut,
   touch,
   touchesIn,
@@ -75,6 +76,7 @@ import {
 } from "./variants.ts";
 
 export type Texts = Record<string, string>;
+export type Unread = { file: string; why: string };
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: Change[] };
 export type Records = {
@@ -103,20 +105,31 @@ type Restored = NonNullable<Change["restore"]>;
 
 const quiet = () => "";
 
-export function snapshot(root: string): Texts {
-  const history = join(root, HISTORY),
-    config = join(root, "deck.json");
-  return {
-    ...Object.fromEntries(sourceTexts(root)),
-    ...Object.fromEntries(
-      recordFiles(root).map(file => [file, readFileSync(join(root, file), "utf8")]),
-    ),
-    ...(existsSync(history) ? { [HISTORY]: readFileSync(history, "utf8") } : {}),
-    ...(existsSync(config) ? { "deck.json": readFileSync(config, "utf8") } : {}),
-  };
+const textNow = (root: string, file: string) => textAt(join(root, file));
+const filesNow = (root: string): string[] => [
+  ...sourceFiles(root),
+  ...recordFiles(root),
+  ...[HISTORY, "deck.json"].filter(file => existsSync(join(root, file))),
+];
+
+export const snapshot = (root: string): Texts =>
+  Object.fromEntries(filesNow(root).map(file => [file, textNow(root, file)]));
+
+export function readable(root: string): { texts: Texts; unread: Unread[] } {
+  const texts: Texts = {},
+    unread: Unread[] = [];
+  for (const file of filesNow(root))
+    try {
+      texts[file] = textNow(root, file);
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === null) throw e;
+      unread.push({ file, why: `${file} 现在读不出来：${reason}` });
+    }
+  return { texts, unread };
 }
 
-export function unreadIn(texts: Texts): { file: string; why: string }[] {
+export function unreadIn(texts: Texts): Unread[] {
   return Object.entries(texts).flatMap(([file, text]) => {
     try {
       if (isRecord(file)) usesIn(texts)(asideOf(file)!);

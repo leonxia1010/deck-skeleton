@@ -4,6 +4,7 @@ import { assetsIn } from "../deck/assets.ts";
 import { readText } from "../deck/build.ts";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
+import { textAt } from "../deck/read.ts";
 import { originalOf } from "../pptx/blocks/image.ts";
 import { plainText } from "../pptx/text.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
@@ -70,7 +71,7 @@ function leftIn(root: string, block: Raw, blank: (left: Json) => boolean): strin
     ...(blank(rows) ? ["的数字是样页里的例子，还没换"] : []),
     ...(picture.endsWith(".svg") &&
     statSync(picture, { throwIfNoEntry: false })?.isFile() &&
-    readFileSync(picture, "utf8") === PHOTO.svg
+    textAt(picture) === PHOTO.svg
       ? ["是占位的图，还没换"]
       : []),
     ...originalLost(root, block, picture),

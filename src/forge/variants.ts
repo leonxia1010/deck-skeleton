@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { DIGIT } from "../deck/chars.ts";
 import { BrokenFile } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { textAt } from "../deck/read.ts";
 import type { Deck, Raw } from "./deck.ts";
 
 export type Uses = (page: string) => number;
@@ -88,7 +89,7 @@ function useIn(text: string, file: string): number {
 
 function stored(path: string, file: string): string | undefined {
   try {
-    return readFileSync(path, "utf8");
+    return textAt(path);
   } catch (e) {
     if (!(e instanceof Error && "code" in e)) throw e;
     if (e.code === "ENOENT") return undefined;
@@ -202,9 +203,7 @@ export function bodiesOf(root: string, page: string): Bodies | null {
   if (!files.length && use === 1) return null;
   return {
     use,
-    bodies: Object.fromEntries(
-      files.map(f => [String(variantIn(f)!.n), readFileSync(join(root, f), "utf8")]),
-    ),
+    bodies: Object.fromEntries(files.map(f => [String(variantIn(f)!.n), textAt(join(root, f))])),
   };
 }
 

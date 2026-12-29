@@ -4,7 +4,6 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -13,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Chrome, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
+import { textAt } from "../deck/read.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { sizeOf, webBlocks } from "./uses.ts";
 import { onDisk, pack } from "./webfile.ts";
@@ -142,7 +142,7 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
 
 function ownerGone(folder: string): boolean {
   const at = join(folder, OWNER),
-    root = existsSync(at) ? readFileSync(at, "utf8") : "",
+    root = existsSync(at) ? textAt(at) : "",
     disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
   return (
     root !== "" && (disk === undefined || existsSync(disk)) && !existsSync(join(root, DECK_FILE))

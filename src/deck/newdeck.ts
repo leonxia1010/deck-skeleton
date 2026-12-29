@@ -18,6 +18,7 @@ import { readConfig } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { DECK_IGNORES, leavePagesOut, newIgnoreFile } from "./history.ts";
 import { dump, isObj, parse } from "./json.ts";
+import { textAt } from "./read.ts";
 
 const NEW_HELP = `usage: new [-h] [--title TITLE] [--langs LANGS] deck
 
@@ -53,7 +54,7 @@ export function resolved(raw: string): string {
 
 export function versionOf(skill: string): string {
   const file = join(skill, "VERSION");
-  return existsSync(file) ? strip(readFileSync(file, "utf8")) : "dev";
+  return existsSync(file) ? strip(textAt(file)) : "dev";
 }
 
 export function run(args: string[], cwd: string, env = process.env): void {
@@ -141,7 +142,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   });
   copySkeleton(skill, deck);
   const cfgPath = join(deck, "deck.json");
-  const cfg = parse(readFileSync(cfgPath, "utf8"));
+  const cfg = parse(textAt(cfgPath));
   if (!isObj(cfg)) throw new DeckError(`${cfgPath} 不是一个对象`);
   cfg.title = title || basename(deck);
   cfg.langs = langs;
@@ -176,7 +177,7 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
     throw new DeckError(
       "skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString(),
     );
-  const old = strip(readFileSync(join(skel, "VERSION"), "utf8"));
+  const old = strip(textAt(join(skel, "VERSION")));
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, []);

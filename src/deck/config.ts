@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { truthy } from "../python.ts";
 import { WORD_CHARS } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { asText, isObj, parse, type Json, type Obj } from "./json.ts";
+import { textAt } from "./read.ts";
 
 export type Num = number | bigint;
 export type View = { audience: string; notes: string | false };
@@ -91,7 +92,7 @@ export function readRaw(root: string): Obj {
     );
   let raw: Json;
   try {
-    raw = parse(readFileSync(path, "utf8").replace(/\r\n?/g, "\n"));
+    raw = parse(textAt(path).replace(/\r\n?/g, "\n"));
   } catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
     throw new DeckError(`deck.json 写坏了，不是合法的 JSON（${e.message}）。改好再跑`);

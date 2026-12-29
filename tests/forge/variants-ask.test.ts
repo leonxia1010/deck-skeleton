@@ -1,7 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { cleanUp, REPO, spawn } from "../harness.ts";
+import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
 import { DECK, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -473,6 +482,51 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
     LONG,
   );
 
+  const asFolder = (file: string) => (deck: Service) => {
+      rmSync(join(deck.dir, file), { force: true });
+      mkdirSync(join(deck.dir, file));
+    },
+    NOT_FILE = "是目录，不是文件";
+  test.each<[string, string, (deck: Service) => void, string]>([
+    ["deck.forge 没了", DECK, deck => remove(deck, DECK), "不存在"],
+    ["deck.forge 成了文件夹", DECK, asFolder(DECK), NOT_FILE],
+    ["deck.forge 没有权限读", DECK, deck => chmodSync(join(deck.dir, DECK), 0), "没有权限读写"],
+    ["一页成了文件夹", STORES, asFolder(STORES), NOT_FILE],
+    ["一个方案成了文件夹", SECOND, asFolder(SECOND), NOT_FILE],
+    ["改动记录成了文件夹", CHANGES, asFolder(CHANGES), NOT_FILE],
+  ])(
+    "做不了，%s：照样收，说清哪个文件怎么了；不写 --failed 还是不收；文件放回去以后网页上还写着这一句没做成",
+    (_, file, hurt, why) =>
+      Service.use(async deck => {
+        await two(deck);
+        const whole = deck.text(file),
+          ask = await taken(deck),
+          left = [DECK, SUMMARY, STORES, SECOND].filter(f => f === SUMMARY || f === file);
+        say(deck, SUMMARY, "AI 改的");
+        hurt(deck);
+        expect(answer(deck, ask)).toMatchObject({ code: 1, told: [] });
+        expect(answer(deck, ask, "--failed")).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            LOST,
+            back(...left),
+            `${file} 现在读不出来：${why}。现在就改好，不用再回话${file === CHANGES ? "" : "。改好以后，撤销还是退不回它"}`,
+          ],
+        });
+        rmSync(join(deck.dir, file), { recursive: true, force: true });
+        put(file, whole)(deck);
+        expect(await card(deck)).toEqual({
+          state: "failed",
+          did: undefined,
+          left,
+          undoable: false,
+        });
+      }),
+    LONG,
+  );
+
   test(
     "交给 AI 的时候改动记录就是坏的：改好也算不出来，照样收，说没记下来；网页上写着哪些文件退不回",
     () =>
@@ -536,6 +590,62 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
         expect(await card(deck)).toMatchObject({ left: [], undoable: true });
         await undoAsk(deck, ask);
         expect(inside(deck)).toEqual(before);
+      }),
+    LONG,
+  );
+
+  test(
+    "做不了，AI 干活时多出来一个读不了的页文件：照样收，记下撤销退不回它",
+    () =>
+      Service.use(async deck => {
+        await two(deck);
+        const ask = await taken(deck),
+          added = "pages/06-new.forge",
+          left = [SUMMARY, added];
+        say(deck, SUMMARY, "AI 改的");
+        mkdirSync(join(deck.dir, added));
+        expect(answer(deck, ask, "--failed")).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            LOST,
+            back(...left),
+            `${added} 现在读不出来：${NOT_FILE}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
+          ],
+        });
+        rmSync(join(deck.dir, added), { recursive: true });
+        expect(await card(deck)).toEqual({
+          state: "failed",
+          did: undefined,
+          left,
+          undoable: false,
+        });
+      }),
+    LONG,
+  );
+
+  test.each([
+    ["这一句", (ask: string) => `review/ai/asks/${ask}.json`],
+    ["谁接的", (ask: string) => `review/ai/taken/${ask}.json`],
+    ["回了什么", (ask: string) => `review/ai/done/${ask}.json`],
+    ["网页上看到的回话", () => "review/replies.json"],
+  ])(
+    "记%s的文件其实是个文件夹：回话时说出是哪个路径",
+    (_, at) =>
+      Service.use(async deck => {
+        const ask = await taken(deck),
+          path = join(deck.dir, at(ask));
+        rmSync(path, { force: true });
+        mkdirSync(path, { recursive: true });
+        const { code, err } = spawn([process.execPath, CLI, "reply", ask, "好了", deck.dir], "/", {
+          ...ENV,
+          TMPDIR: tempDir("forge-folder-temp-"),
+        });
+        expect([code, err.trim()]).toEqual([
+          1,
+          `${path} 是目录，不是文件，没做完。检查这个路径再跑一次`,
+        ]);
       }),
     LONG,
   );

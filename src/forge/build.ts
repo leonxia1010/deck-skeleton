@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { ArchiveError, KEPT_AT_BUILD, whyUnavailable } from "../deck/archive.ts";
 import { inAssets } from "../deck/assets.ts";
@@ -10,6 +10,7 @@ import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { pageName } from "../deck/names.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
+import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
@@ -522,7 +523,7 @@ function audiencesIn(deck: Deck): Set<string> {
 
 export function skeletonVersion(root: string): string {
   const file = join(root, "skeleton", "VERSION");
-  return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
+  return existsSync(file) ? textAt(file).trim() : "dev";
 }
 
 function oursOf(deck: Deck, name: string, { view, withNotes, notes, held }: Info): string | null {

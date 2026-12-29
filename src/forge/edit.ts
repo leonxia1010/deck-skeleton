@@ -16,6 +16,7 @@ import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
 import {
@@ -527,7 +528,7 @@ export function parseRaw(text: string, file: string): Raw {
 }
 
 export function deckRaw(root: string): Raw {
-  return parseRaw(readFileSync(join(root, DECK_FILE), "utf8"), DECK_FILE);
+  return parseRaw(textAt(join(root, DECK_FILE)), DECK_FILE);
 }
 
 function langsOf(root: string): string[] {
@@ -572,7 +573,7 @@ function checkFile(root: string, file: string): void {
 
 function load(root: string, at: Where, shown: Shown): Doc {
   checkFile(root, at.file);
-  const text = readFileSync(join(root, at.file), "utf8");
+  const text = textAt(join(root, at.file));
   return {
     file: at.file,
     key: pageKey(at.file, usesNow(root)),
@@ -1606,8 +1607,7 @@ function allThere(doc: Doc): void {
     );
 }
 
-const pageRaw = (root: string, file: string) =>
-  parseRaw(readFileSync(join(root, file), "utf8"), file);
+const pageRaw = (root: string, file: string) => parseRaw(textAt(join(root, file)), file);
 
 function rawIn(root: string, file: string): Raw | null {
   try {
@@ -2505,10 +2505,7 @@ const bothWays = (history: History) => [...history.applied, ...history.undone];
 
 export function readHistory(root: string): History {
   const path = join(root, HISTORY);
-  return atHome(
-    pagesNow(root),
-    historyIn(existsSync(path) ? readFileSync(path, "utf8") : undefined),
-  );
+  return atHome(pagesNow(root), historyIn(existsSync(path) ? textAt(path) : undefined));
 }
 
 function atHome(here: readonly string[], history: History): History {
@@ -2682,9 +2679,7 @@ export function editState(
 } {
   const history = readHistory(root),
     aside = variantFiles(root).filter(file => rawIn(root, file) !== null);
-  const texts = [...forgeFiles(root), ...aside].map(
-    f => [f, readFileSync(join(root, f), "utf8")] as const,
-  );
+  const texts = [...forgeFiles(root), ...aside].map(f => [f, textAt(join(root, f))] as const);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
   return {
@@ -2709,7 +2704,7 @@ export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<s
 
 export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
   checkFile(root, file);
-  const text = readFileSync(join(root, file), "utf8");
+  const text = textAt(join(root, file));
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 
@@ -3099,7 +3094,7 @@ function putInUse(
     if (text !== null) store(root, then, shown, text);
   }
   const revs = Object.fromEntries(
-    [c.file, aside].map(file => [file, shown.keep(file, readFileSync(join(root, file), "utf8"))]),
+    [c.file, aside].map(file => [file, shown.keep(file, textAt(join(root, file)))]),
   );
   return { rev: revs[c.file]!, files: [c.file, aside, next.file, record], revs };
 }
@@ -3362,13 +3357,10 @@ export function docFor(book: Book, { page = "", block, step }: Touch): Doc | und
     : doc;
 }
 
+export const sourceFiles = (root: string): string[] => [...forgeFiles(root), ...variantFiles(root)];
+
 export function sourceTexts(root: string): Map<string, string> {
-  return new Map(
-    [...forgeFiles(root), ...variantFiles(root)].map(file => [
-      file,
-      readFileSync(join(root, file), "utf8"),
-    ]),
-  );
+  return new Map(sourceFiles(root).map(file => [file, textAt(join(root, file))]));
 }
 
 export function touch(
@@ -4244,7 +4236,7 @@ function lostIds(root: string, all: readonly Today[], langs: string[]): Set<stri
     if (!docs.has(file)) {
       const path = join(root, file);
       try {
-        const text = existsSync(path) ? readFileSync(path, "utf8") : null;
+        const text = existsSync(path) ? textAt(path) : null;
         docs.set(
           file,
           text === null
@@ -4319,7 +4311,7 @@ function deckTitle(root: string): string {
   const path = join(root, "deck.json");
   if (!existsSync(path)) return "";
   try {
-    const title = parseRaw(readFileSync(path, "utf8"), "deck.json").title;
+    const title = parseRaw(textAt(path), "deck.json").title;
     if (typeof title === "string") return title;
     if (isRaw(title))
       return Object.values(title).find((t): t is string => typeof t === "string") ?? "";

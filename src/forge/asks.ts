@@ -3,7 +3,6 @@ import {
   linkSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -16,6 +15,7 @@ import { BadRequest, BrokenFile } from "../deck/error.ts";
 import { dump, isObj, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
 import {
@@ -186,7 +186,7 @@ function idsIn(root: string, folder: Folder): string[] {
 function shaped<T>(path: string, shape: Shape<T>, name: string): T | null {
   let said: string;
   try {
-    said = readFileSync(path, "utf8");
+    said = textAt(path);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
     throw e;
@@ -249,7 +249,7 @@ type Thread = Shaped<typeof THREAD>;
 function threadsIn(root: string): { page: string | null; thread: Raw }[] {
   const path = join(root, COMMENTS);
   if (!existsSync(path)) return [];
-  const state = parseRaw(readFileSync(path, "utf8"), COMMENTS);
+  const state = parseRaw(textAt(path), COMMENTS);
   const some = (v: Json | undefined) => (Array.isArray(v) ? v.filter(raw.fits) : []);
   return [
     ...some(state.all).map(thread => ({ page: null, thread })),

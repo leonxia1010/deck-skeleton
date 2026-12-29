@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join } from "node:path";
 import { linkedOut } from "../deck/assets.ts";
 import { plainMessage } from "../deck/error.ts";
+import { textAt } from "../deck/read.ts";
 import { metafileKind } from "../pptx/image-file.ts";
 import { type Convert, type LayerImage, markOf, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
@@ -42,7 +43,7 @@ export class Pictures {
     const image = held(root, name);
     if (!image) return null;
     this.vouched ??= new Set(
-      vectorsIn(JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Json).flatMap(v =>
+      vectorsIn(JSON.parse(textAt(join(root, DECK_FILE))) as Json).flatMap(v =>
         isRaw(v) && typeof v.of === "string" && typeof v.file === "string"
           ? [`${v.of} ${v.file}`]
           : [],

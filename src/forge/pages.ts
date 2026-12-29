@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, strays } from "../deck/assets.ts";
@@ -13,6 +13,7 @@ import {
   renumber,
   writeList,
 } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { namesEver } from "./archive.ts";
 import { configOf, isPageFile, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
 import { PHOTO, SAMPLES } from "./kit.ts";
@@ -176,7 +177,7 @@ export function photoBack(root: string, src: string): void {
 
 export function photoGone(root: string, src: string): boolean {
   const at = join(root, src);
-  if (strays(root, src) || !existsSync(at) || readFileSync(at, "utf8") !== PHOTO.svg) return false;
+  if (strays(root, src) || !existsSync(at) || textAt(at) !== PHOTO.svg) return false;
   rmSync(at);
   return true;
 }
@@ -306,8 +307,7 @@ export function rewindPages(
     return { list, files, back: true };
   }
   if (at < 0) throw new Conflict(`${name} 这一页已经不在了，${verb}不了`);
-  if (!sameJson(readFileSync(join(root, here[at]!), "utf8"), pages.body!))
-    throw later(`${name} 这一页`);
+  if (!sameJson(textAt(join(root, here[at]!)), pages.body!)) throw later(`${name} 这一页`);
   list.splice(at, 1);
   return { list, files, back: false };
 }

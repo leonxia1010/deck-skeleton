@@ -13,6 +13,7 @@ import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import {
   json,
   lanIp,
@@ -259,7 +260,7 @@ export class ForgeService {
       if (beside.raws.size && fonts.length)
         this.fonts = await fontFaces(
           this.root,
-          readFileSync(this.index, "utf8") + JSON.stringify([...beside.raws.values()]),
+          textAt(this.index) + JSON.stringify([...beside.raws.values()]),
           fonts,
         );
       const whole = Object.fromEntries(

@@ -320,6 +320,14 @@ const stamped = (seconds: string) =>
 export const keptOn = (root: string, id: string) =>
   stamped(git(root, ["log", "-1", "--format=%ct", id])!);
 
+export const keptTimes = (root: string): [id: string, ts: string][] =>
+  git(root, ["log", "--format=%H %ct", LINE])!
+    .split("\n")
+    .map(line => {
+      const [id, seconds] = line.split(" ") as [string, string];
+      return [id, stamped(seconds)];
+    });
+
 function filesTurned(root: string, now: string, moves: readonly Move[]): Record<string, string[]> {
   const turned = new Set(
       moves

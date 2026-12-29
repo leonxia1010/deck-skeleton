@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
 import { checkOutput, type Output, writeOutput } from "../deck/output.ts";
+import { textAt } from "../deck/read.ts";
 import {
   type Convert,
   type Kept,
@@ -697,7 +698,7 @@ export async function importTemplate(
       moved.push(page);
     }
   }
-  const json = JSON.parse(readFileSync(join(root, "deck.json"), "utf8")) as Raw;
+  const json = JSON.parse(textAt(join(root, "deck.json"))) as Raw;
   const before = JSON.stringify(json);
   const px: Raw = isRaw(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;

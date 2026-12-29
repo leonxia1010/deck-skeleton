@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
@@ -25,9 +26,7 @@ export type Beside = {
 
 export function revsOf(root: string, files: readonly string[]): Record<string, string> {
   const uses = usesNow(root);
-  return Object.fromEntries(
-    files.map(file => [file, revOf(file, readFileSync(join(root, file), "utf8"), uses)]),
-  );
+  return Object.fromEntries(files.map(file => [file, revOf(file, textAt(join(root, file)), uses)]));
 }
 
 export class Contents {
