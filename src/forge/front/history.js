@@ -35,7 +35,7 @@ var list = el("div", "fe-changes"),
   namer = nameField(),
   only = el("button", "fe-only");
 var signer = null,
-  spoken = null,
+  seat = "",
   last = null,
   archives = null,
   opened = {},
@@ -46,6 +46,7 @@ only.onmousedown = function (e) {
   e.preventDefault();
 };
 only.onclick = function () {
+  closeRename();
   picky = !picky;
   draw();
 };
@@ -406,9 +407,10 @@ export function history(into) {
     return;
   }
   into.classList.add("fe-history");
-  var lang = host.current().lang;
-  if (list.parentNode !== into || lang !== spoken) closeRename();
-  spoken = lang;
+  var now = host.current(),
+    place = now.name + " " + now.lang;
+  if (list.parentNode !== into || place !== seat) closeRename();
+  seat = place;
   if (list.parentNode !== into) {
     signer = signature();
     into.innerHTML = "";
