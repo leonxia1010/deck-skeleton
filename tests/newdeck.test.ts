@@ -220,6 +220,53 @@ describe("新建之前先问 git 能不能提交", () => {
   });
 });
 
+describe("git 默认用 SHA-256 的电脑上，新建的稿子还是 SHA-1", () => {
+  const WHO = "[user]\n\tname = 小王\n\temail = wang@localhost\n";
+  const WAYS = [
+    ["git 的设置里写了", `${WHO}[init]\n\tdefaultObjectFormat = sha256\n`, {}],
+    ["环境变量里写了", WHO, { GIT_DEFAULT_HASH: "sha256" }],
+  ] as const;
+  const format = (dir: string) => git(dir, "rev-parse", "--show-object-format").trim();
+
+  describe.each(WAYS)("%s", (_, config, more) => {
+    function there() {
+      const work = tempDir(),
+        file = join(work, "gitconfig"),
+        env = {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_CONFIG_GLOBAL: file,
+          TMPDIR: work,
+          CHROME: "/usr/bin/false",
+          ...more,
+        };
+      writeFileSync(file, config);
+      expect(spawn(["git", "init", "-q", "自己建的"], work, env).code).toBe(0);
+      expect(format(join(work, "自己建的"))).toBe("sha256");
+      return (cli: string, verb: "new" | "pptx", ...args: string[]) => {
+        const done = spawn(commandFor(cli, verb, args), work, env);
+        expect([done.code, done.err]).toEqual([0, ""]);
+        return work;
+      };
+    }
+
+    test("HTML 版 new", () => {
+      expect(format(join(there()(CLI, "new", "稿子"), "稿子"))).toBe("sha1");
+    });
+
+    test("forge 版 new 和 new --from", () => {
+      const run = there(),
+        work = run(FORGE_CLI, "new", "稿子", "--langs", "zh");
+      run(FORGE_CLI, "pptx", "-o", join(work, "原稿.pptx"), "稿子");
+      run(FORGE_CLI, "new", "搬来的稿子", "--from", "原稿.pptx");
+      expect([format(join(work, "稿子")), format(join(work, "搬来的稿子"))]).toEqual([
+        "sha1",
+        "sha1",
+      ]);
+    });
+  });
+});
+
 describe("升级", () => {
   function oldDeck(): Deck {
     const deck = newDeck();
