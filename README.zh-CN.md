@@ -147,7 +147,7 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js upgrade my-deck
 - `scripts/`：打包、安装和开发用的小工具。
 - `.claude/skills/verify-deck-skeleton/`：在真浏览器里逐项验收 HTML 版页面功能的清单，给 Claude Code 用。
 
-装依赖、跑测试、查类型、查代码毛病：
+装依赖、跑测试、查类型、查代码毛病、排代码：
 
 ```sh
 bun install
@@ -155,11 +155,14 @@ bun test
 bun run typecheck
 bun run lint
 bun run lint:types
+bun run format
 ```
 
-`bun test` 跑全部测试，在作者的电脑上要一个小时上下；用到浏览器的测试，没有 Chrome 时会跳过。平时只跑改到的那几个文件，比如 `bun test tests/newdeck.test.ts`。
+`bun test` 一个接一个跑全部测试，在作者的电脑上要一个小时上下。`bun test --parallel=3` 一次同时跑三个测试文件：不用浏览器的那些测试，这样十分钟左右跑完，一个接一个要半个小时。用到浏览器的测试，用环境变量 `CHROME` 指的那个浏览器；没设的话它们不是跳过，而是失败，除非本机有 `ego-browser` 命令（作者的电脑就是经它跑的，见 [`tests/README.md`](tests/README.md)）。平时只跑改到的那几个文件，比如 `bun test tests/newdeck.test.ts`。
 
 `bun run lint` 查所有手写的脚本，找写错的地方和没用到的代码。`bun run lint:types` 还会看类型，找出没人等结果的 promise。
+
+`bun run format` 用 oxfmt 把所有手写的脚本排成同一种样子，一行最宽 100 个字符。提交之前跑一遍：有文件没排好，测试就不过；`bun run format:check` 只列出没排好的文件，不改它们。跑过一遍还有文件被列出来，就再跑一遍。把整个仓库排了一遍的那次提交记在 `.git-blame-ignore-revs` 里：GitHub 上看每行是谁改的会自动跳过它，本机用 `git blame --ignore-revs-file .git-blame-ignore-revs`。
 
 改了 `src/`，两个技能都要重新打包，和源码一起提交：
 

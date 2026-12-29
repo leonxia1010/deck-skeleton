@@ -147,7 +147,7 @@ What the repository holds:
 - `scripts/`: small tools for bundling, installing and development.
 - `.claude/skills/verify-deck-skeleton/`: a checklist Claude Code follows to verify the HTML edition's page features one by one in a real browser.
 
-Install dependencies, run the tests, check types, lint:
+Install dependencies, run the tests, check types, lint, format:
 
 ```sh
 bun install
@@ -155,11 +155,14 @@ bun test
 bun run typecheck
 bun run lint
 bun run lint:types
+bun run format
 ```
 
-`bun test` runs every test and takes about an hour on the author's machine. Tests that need a browser are skipped when there is no Chrome. Day to day, run only the test files for what you changed, for example `bun test tests/newdeck.test.ts`.
+`bun test` runs every test, one file after another, and takes about an hour on the author's machine. `bun test --parallel=3` runs three test files at a time: the tests that need no browser then finish in about ten minutes instead of half an hour. Tests that need a browser use the one that the `CHROME` environment variable points to. Without it they are not skipped, they fail, unless the machine has the `ego-browser` command, which is how the author's machine drives them (see [`tests/README.md`](tests/README.md)). Day to day, run only the test files for what you changed, for example `bun test tests/newdeck.test.ts`.
 
 `bun run lint` checks every hand-written script for mistakes and unused code. `bun run lint:types` reads the types as well, and finds promises that nobody waits for.
+
+`bun run format` lays out every hand-written script the same way with oxfmt, 100 columns wide. Run it before you commit: the tests fail when a file is not formatted, and `bun run format:check` lists such files without changing them. If a file is still listed after one run, run it once more. The commit that formatted the whole code base is named in `.git-blame-ignore-revs`. GitHub's blame view skips it by itself; on your machine use `git blame --ignore-revs-file .git-blame-ignore-revs`.
 
 After changing `src/`, bundle both skills again and commit the result together with the source:
 
