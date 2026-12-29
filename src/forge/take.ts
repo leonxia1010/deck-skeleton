@@ -281,7 +281,12 @@ export async function preview(
     const wrong = faultsIn(onDisk(deck.root), deck).filter(fault => fault.page === name);
     if (wrong.length)
       throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
-    return assemble(deck, null, undefined, () => []);
+    return assemble(
+      { ...deck, config: { ...deck.config, favicon: "" } },
+      null,
+      undefined,
+      () => [],
+    );
   });
   return apart(deck, tree, name, await past.page(tree, name));
 }

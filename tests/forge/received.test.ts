@@ -573,13 +573,15 @@ describe("看他的一页、他的整份", () => {
     expect(await li.kept()).toEqual(before);
   });
 
-  test("我这边用着 git 不收的网页块和字体：看他的一页照样能看，不会说收不了", async () => {
+  test("我这边用着 git 不收的网页块、字体和网页图标：看他的一页照样能看，不会说收不了", async () => {
     const { li, wang } = await team();
-    put(li.dir, ".gitignore", ".DS_Store\nassets/web/mine.html\nassets/own.ttf\n");
+    put(li.dir, ".gitignore", ".DS_Store\nassets/web/mine.html\nassets/own.ttf\nassets/own.svg\n");
+    put(li.dir, "assets/own.svg", pic("我的图标"));
     mkdirSync(join(li.dir, "assets"), { recursive: true });
     copyFileSync("/System/Library/Fonts/Supplemental/Arial.ttf", join(li.dir, "assets/own.ttf"));
     rewrite(li.dir, "deck.json", raw => {
       raw.fonts = [{ family: "Own", file: "assets/own.ttf" }];
+      raw.favicon = "assets/own.svg";
     });
     put(li.dir, "assets/web/mine.html", "<!doctype html><p>我的块</p>");
     rewrite(li.dir, SALES, raw =>
