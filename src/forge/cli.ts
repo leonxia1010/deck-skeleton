@@ -48,7 +48,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
                                     这份稿子是同事打包过来的：只把改了的和新写的批注打包，发回给他
   take <文件.deck>                  看同事发回了什么：哪几样改了、哪几样两边都改了；只看不收
   take <文件.deck> <哪几样…> [--theirs | --mine] [--with-scripts] [--by 名字]
-                                    收下写明的几样：页写页名，all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
+                                    收下写明的几样：照清单每行开头那个词写，页是页名，还有 主题、版式/标题页、顺序 这些；all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
   take                              列出收到过、还有没定的那几份
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉

@@ -163,7 +163,9 @@ export const TAKEN = {
   keptPart: ["{part}留了我的", "kept mine: {part}"],
 } as const satisfies Table;
 export const PARTS = {
-  order: ["顺序", "the order"],
+  order: ["页的顺序", "the slide order"],
+  sections: ["分节", "the sections"],
+  orderAndSections: ["页的顺序和分节", "the slide order and the sections"],
   theme: ["主题", "the theme"],
   master: ["母版", "the master"],
   guides: ["参考线", "the guides"],

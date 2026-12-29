@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   copyFileSync,
   existsSync,
@@ -9,185 +9,33 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
-import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, type Done, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, type Done, spawn, tempDir } from "../harness.ts";
 import {
-  CLI,
-  deckIn,
-  type Env,
-  files,
-  PARCEL,
-  picture,
-  put,
-  refs,
-  run,
-  sources,
-  TITLE,
-} from "./parcels.ts";
+  answered,
+  copied,
+  COVER,
+  Desk,
+  handedOut,
+  LOGO,
+  NEXT,
+  pic,
+  RECEIVED,
+  SALES,
+  served,
+  STORES,
+  SUMMARY,
+  team,
+  twin,
+} from "./desks.ts";
+import { CLI, type Env, picture, put, refs, run } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
 
-const COVER = "pages/01-cover.forge",
-  SUMMARY = "pages/02-summary.forge",
-  STORES = "pages/03-stores.forge",
-  SALES = "pages/04-sales.forge",
-  NEXT = "pages/05-next.forge",
-  LOGO = "assets/logo.svg",
-  RECEIVED = "refs/deck-received/",
-  LINE = "refs/deck-archive/main";
+const LINE = "refs/deck-archive/main";
 const WHEN = "\\d\\d-\\d\\d \\d\\d:\\d\\d";
-const pic = (id: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" id="${id}"/>`;
-
-type Ask = (
-  method: string,
-  path: string,
-  body?: unknown,
-) => Promise<{ status: number; body: Block }>;
-
-async function served<T>(dir: string, job: (ask: Ask) => Promise<T>): Promise<T> {
-  const service = new ForgeService(dir);
-  await service.start();
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: req => service.handle(req, "127.0.0.1"),
-  });
-  try {
-    return await job(async (method, path, body) => {
-      const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
-        method,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return { status: res.status, body: (await res.json()) as Block };
-    });
-  } finally {
-    void server.stop(true);
-  }
-}
-
-class Desk {
-  private sent = 0;
-
-  constructor(
-    readonly dir: string,
-    readonly name: string,
-  ) {}
-
-  text = (file: string) => readFileSync(join(this.dir, file), "utf8");
-  json = (file: string): Block => JSON.parse(this.text(file));
-  title = (page: string): string => named(this.json(page).zh.blocks, "title").tbox;
-  pages = () => readdirSync(join(this.dir, "pages")).sort();
-  sources = () => sources(this.dir);
-
-  writes(page: string, words: string): void {
-    rewrite(this.dir, page, raw => void (named(raw.zh.blocks, "title").tbox = words));
-  }
-  adds(file: string, title: string, more: Block = {}): void {
-    const side = (words: string) => ({
-      title: words,
-      blocks: [{ id: "title", tbox: words, bbox: [56, 52, 800, 36], st: "@title" }],
-    });
-    put(
-      this.dir,
-      file,
-      `${JSON.stringify({ ...more, zh: side(title), en: side("Extra") }, null, 2)}\n`,
-    );
-  }
-  drops(...pages: string[]): void {
-    for (const page of pages) rmSync(join(this.dir, page));
-  }
-  does(...args: string[]): Done {
-    const done = run(this.dir, args);
-    expect({ code: done.code, err: done.err }, args.join(" ")).toEqual({ code: 0, err: "" });
-    return done;
-  }
-  back(to: Desk): string {
-    const parcel = `${TITLE}-${this.name}改的.deck`,
-      file = `${this.name}-${++this.sent}.deck`;
-    this.does("pack", "--back", "--by", this.name);
-    copyFileSync(join(this.dir, parcel), join(to.dir, file));
-    return file;
-  }
-  list(parcel: string): string[] {
-    return this.does("take", parcel)
-      .out.split("\n")
-      .filter(line => line.startsWith("  "))
-      .map(line => line.trim().replace(/\s+/g, " "));
-  }
-  take(parcel: string, ...what: string[]): Done {
-    return run(this.dir, ["take", parcel, ...what, "--by", this.name]);
-  }
-  takes(parcel: string, ...what: string[]): string {
-    const done = this.take(parcel, ...what);
-    expect({ code: done.code, err: done.err }, `take ${what.join(" ")}`).toEqual({
-      code: 0,
-      err: "",
-    });
-    return done.out.trimEnd();
-  }
-  kept(): Block {
-    return {
-      files: files(this.dir),
-      refs: spawn(["git", "for-each-ref", "--format=%(refname) %(objectname)"], this.dir).out,
-    };
-  }
-  refused(parcel: string, what: string[], sentence: string): void {
-    const before = this.kept(),
-      done = this.take(parcel, ...what);
-    expect({ code: done.code, out: done.out, err: done.err }).toEqual({
-      code: 1,
-      out: "",
-      err: `${sentence}\n`,
-    });
-    expect(this.kept(), `没收 ${what.join("、")}，文件、历史和存档都没动`).toEqual(before);
-  }
-  history(): Block[] {
-    return existsSync(join(this.dir, "review", "changes.json"))
-      ? this.json(join("review", "changes.json")).applied
-      : [];
-  }
-  labels = () =>
-    served(this.dir, async ask =>
-      (await ask("GET", "/api/changes")).body.changes.map((c: Block) => c.label),
-    );
-  async undoes(id?: string): Promise<void> {
-    const { status, body } = await served(this.dir, ask =>
-      ask("POST", "/api/undo", ...(id === undefined ? [] : [{ id }])),
-    );
-    expect([status, body.error]).toEqual([200, undefined]);
-  }
-}
-
-const copied = (from: string): string => {
-  const up = tempDir("forge-take-");
-  expect(spawn(["cp", "-Rp", from, up], up).code).toBe(0);
-  return join(up, basename(from));
-};
-const twin = (desk: Desk) => new Desk(copied(desk.dir), desk.name);
-
-type Team = { li: Desk; wang: Desk; chen: Desk };
-function handedOut(prepare: (dir: string) => void = () => {}): Team {
-  const li = new Desk(deckIn(tempDir("forge-take-"), prepare), "小李");
-  li.does("pack", "--by", "小李");
-  const up = tempDir("forge-take-"),
-    opened = join(up, TITLE);
-  const done = run(up, ["new", opened, "--from", join(li.dir, PARCEL)]);
-  expect({ code: done.code, err: done.err }).toEqual({ code: 0, err: "" });
-  return { li, wang: new Desk(opened, "小王"), chen: new Desk(copied(opened), "小陈") };
-}
-let plain: Team;
-beforeAll(() => {
-  plain = handedOut();
-});
-const team = (): Team => ({
-  li: twin(plain.li),
-  wang: twin(plain.wang),
-  chen: twin(plain.chen),
-});
 
 describe("同一份拷贝发回不止一次", () => {
   test("第二次发回：他又改的列出来，上次收过、没再动的不再问；旧的那一份不再列", () => {
@@ -549,17 +397,6 @@ describe("不收的时候什么都不写", () => {
       );
   });
 
-  test("整份稿子共用的设置还收不进来：说清楚，不收；留我的可以", async () => {
-    const { li, wang } = team();
-    rewrite(wang.dir, "deck.forge", raw => void (raw.theme.colors.accent1 = "#112233"));
-    const parcel = wang.back(li);
-    expect(li.list(parcel)).toEqual(["主题 小王改了"]);
-    li.refused(parcel, ["主题"], "主题收不了：整份稿子共用的设置还收不进来。留我的加 --mine");
-    expect(li.takes(parcel, "主题", "--mine")).toBe("没收 主题");
-    expect(await li.labels()).toEqual(["主题留了我的"]);
-    expect(li.list(parcel)).toEqual(["主题 ✓ 没收"]);
-  });
-
   const odd = (from: string, to: string, change: (manifest: Manifest) => void, all = false) => {
     const { manifest, bytes } = readParcel(readFileSync(from));
     change(manifest);
@@ -791,38 +628,18 @@ describe("收几页，撤几页", () => {
     wang.adds("pages/06-appendix.forge", "附录");
     wang.drops(NEXT);
     const parcel = wang.back(li),
-      title = li.title(SUMMARY),
-      msgs = [{ by: "", ts: "2026-12-28T07:00:00.000Z", text: "标题改短" }];
+      title = li.title(SUMMARY);
     await served(li.dir, async ask => {
-      const { rev } = (await ask("GET", "/api/review")).body,
-        marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
-      const state = { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } };
-      await ask("PUT", "/api/review", { state, md: "# 批注\n", rev });
-      const waits = Bun.spawn([process.execPath, CLI, "wait", "--by", "Codex", li.dir], {
-        cwd: li.dir,
-        stdout: "pipe",
+      const { id, did, left } = await answered(li, ask, () => {
+        li.takes(parcel, "stores", "sales", "next", "appendix");
+        li.writes(SUMMARY, "AI 改的标题");
       });
-      try {
-        await until(
-          "AI 在等",
-          async () => (await ask("GET", "/api/review")).body.ai.waiting.length > 0,
-        );
-        expect((await ask("POST", "/api/ask", { id: "m1", msgs })).status).toBe(200);
-        await waits.exited;
-      } finally {
-        waits.kill();
-      }
-      li.takes(parcel, "stores", "sales", "next", "appendix");
-      li.writes(SUMMARY, "AI 改的标题");
-      const answered = (await ask("GET", "/api/review")).body.ai.asks[0].id as string;
-      li.does("reply", answered, "改短了");
-      const { did, left } = (await ask("GET", "/api/review")).body.ai.asks[0];
       expect([did.map((one: Block) => [one.what, one.page]), left]).toEqual([
         [["改字", "summary"]],
         [],
       ]);
       const all = li.sources();
-      expect((await ask("POST", "/api/undo", { ask: answered })).status).toBe(200);
+      expect((await ask("POST", "/api/undo", { ask: id })).status).toBe(200);
       expect(li.title(SUMMARY)).toBe(title);
       expect({ ...li.sources(), [SUMMARY]: "" }).toEqual({ ...all, [SUMMARY]: "" });
     });
@@ -932,13 +749,19 @@ describe("命令开始看稿子以后我又改了", () => {
     return { code, out, err };
   }
 
-  async function editedAtEveryLook(li: Desk, parcel: string, what: string[]) {
+  async function editedAtEveryLook(
+    li: Desk,
+    parcel: string,
+    what: string[],
+    file = SALES,
+    edits: (desk: Desk) => void = desk => desk.writes(SALES, MINE),
+  ) {
     const bin = counting(),
       git = Bun.which("git")!,
-      mine = join(tempDir("forge-take-"), "sales.forge"),
+      mine = join(tempDir("forge-take-"), "mine.forge"),
       draft = twin(li);
-    draft.writes(SALES, MINE);
-    copyFileSync(join(draft.dir, SALES), mine);
+    edits(draft);
+    copyFileSync(join(draft.dir, file), mine);
     const go = async (at: number) => {
       const desk = twin(li),
         looks = join(tempDir("forge-take-"), "looks"),
@@ -949,12 +772,12 @@ describe("命令开始看稿子以后我又改了", () => {
         LOOKS: looks,
         EDIT_AT: String(at),
         EDIT_FROM: mine,
-        EDIT_TO: join(desk.dir, SALES),
+        EDIT_TO: join(desk.dir, file),
       });
       return { at, done, desk, before, looks: Number(readFileSync(looks, "utf8")) };
     };
     const clean = await go(0);
-    expect([clean.done.code, clean.done.err, clean.desk.title(SALES)]).toEqual([0, "", HIS]);
+    expect([clean.done.code, clean.done.err]).toEqual([0, ""]);
     return Promise.all(Array.from({ length: clean.looks - 1 }, (_, k) => go(k + 2)));
   }
 
@@ -1006,6 +829,74 @@ describe("命令开始看稿子以后我又改了", () => {
         `第 2 页收不了：${MOVED}。后面 1 页没动`,
         `收了 1 页。${STALE}`,
         `收了 1 页。第 4 页收不了：${MOVED}`,
+      ].sort(),
+    );
+  }, 120_000);
+
+  const changed = (item: string) => `${item}刚又改过，没收。看一眼现在的，再收一次`,
+    stopped = (item: string) => `${item}收不了：${MOVED}`,
+    took = (desk: Desk) => desk.history().map(c => c.take.item);
+
+  test("只收主题：改在哪一刻，我改的颜色都还在；没赶上的不收，什么都不写", async () => {
+    const { li, wang } = team();
+    wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+    const parcel = wang.back(li),
+      said = new Set<string>();
+    li.list(parcel);
+    for (const { at, done, desk, before } of await editedAtEveryLook(
+      li,
+      parcel,
+      ["主题"],
+      "deck.forge",
+      draft => draft.deck(raw => void (raw.theme.colors.accent2 = "#445566")),
+    )) {
+      const when = `命令第 ${at} 次看稿子之前改的`;
+      expect(desk.json("deck.forge").theme.colors.accent2, when).toBe("#445566");
+      if (done.code === 0) continue;
+      said.add(done.err.trimEnd());
+      const after = desk.kept();
+      expect([took(desk), after.refs], when).toEqual([[], before.refs]);
+      expect({ ...after.files, "deck.forge": "" }, when).toEqual({
+        ...before.files,
+        "deck.forge": "",
+      });
+    }
+    expect([...said].sort()).toEqual([MOVED, changed("主题")].sort());
+  }, 120_000);
+
+  test("他加的一页，再加分节：自己加的页不算我改了；收到一半我改了节，页在，分节不收，我的节还在", async () => {
+    const { li, wang } = handedOut(dir => {
+      rewrite(dir, SUMMARY, raw => void (raw.section = "现状"));
+    });
+    wang.adds("pages/06-x.forge", "小王加的");
+    rewrite(wang.dir, SUMMARY, raw => void (raw.section = "近况"));
+    const parcel = wang.back(li),
+      said = new Set<string>();
+    expect(li.list(parcel)).toEqual(["x 小王加的「小王加的」", "分节 小王改了"]);
+    for (const { at, done, desk } of await editedAtEveryLook(
+      li,
+      parcel,
+      ["x", "分节"],
+      SALES,
+      draft => rewrite(draft.dir, SALES, raw => void (raw.section = "我的节")),
+    )) {
+      const when = `命令第 ${at} 次看稿子之前改的`,
+        items = took(desk);
+      expect(desk.json(SALES).section, when).toBe("我的节");
+      if (done.code === 0) {
+        expect(items, when).toEqual(["page/x", "order"]);
+        continue;
+      }
+      said.add(done.err.trimEnd());
+      expect([done.code, items], when).toEqual([1, items.length ? ["page/x"] : []]);
+      expect(desk.json(SUMMARY).section, when).toBe("现状");
+    }
+    expect([...said].sort()).toEqual(
+      [
+        changed("分节"),
+        `${stopped("「小王加的」")}。后面 1 项没动`,
+        `收了 1 项。${changed("分节")}`,
+        `收了 1 项。${stopped("分节")}`,
       ].sort(),
     );
   }, 120_000);

@@ -8,7 +8,7 @@ import { DECK_FILE, type Json } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
-import { type Chain, planned, srcIn, srcNow } from "./merge.ts";
+import { type Chain, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
 import { newerThan, readParcel, shown as plain } from "./parcel.ts";
@@ -21,7 +21,11 @@ import {
   type Decision,
   isPageItem,
   type Item,
+  type Marks,
+  listsIn,
   marksIn,
+  nameOf,
+  onlyIn,
   pageItem,
   replacedBy,
   type Row,
@@ -80,7 +84,7 @@ const CARRIED = (scripts: string) =>
 
 export const placeOf = ({ item, page, number, title }: Row): string =>
   !isPageItem(item)
-    ? wordOf(item)
+    ? nameOf({ item, title })
     : page === null && title !== null
       ? `「${title}」`
       : `第 ${number} 页`;
@@ -95,7 +99,7 @@ const ON_PAGE: Voice = {
 };
 export const BY_COMMAND: Voice = {
   settled: row =>
-    `${wordOf(row.item)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
+    `${nameOf(row)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
   both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
   scripts: paths => `${CARRIED(paths)}再加 --with-scripts`,
@@ -236,6 +240,11 @@ const decided = ({ held, theirs }: Case, row: Row) => ({
 });
 const EMPTY = { touches: [], cuts: [] };
 
+function orderKept({ base, theirs, mine, counting }: Case): Pick<Taken, "order"> {
+  const lists = listsIn(base, theirs, mine, counting);
+  return { order: { theirs: onlyIn(lists.theirs, lists.mine) } };
+}
+
 function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): Change {
   const file = Object.keys(now.mine.texts).find(
     path =>
@@ -256,10 +265,36 @@ function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): 
         file ?? DECK_FILE,
         "take",
         recorded(CHANGED.take),
-        { take: { ...decided(now, row), side: "mine", kept: newest(root), patch: EMPTY } },
+        {
+          take: {
+            ...decided(now, row),
+            side: "mine",
+            kept: newest(root),
+            ...(row.item === "order" ? orderKept(now) : {}),
+            patch: EMPTY,
+          },
+        },
         {},
       ).change!,
   );
+}
+
+function besides(
+  { theirs, held }: Case,
+  changes: readonly Change[],
+  rows: readonly Row[],
+): string[] {
+  const used = new Set(
+    changes.flatMap(({ take }) =>
+      take!.side === "theirs" ? usedIn(theirs, take!.item as Item) : [],
+    ),
+  );
+  return rows
+    .filter(row => isOpen(row) && used.has(row.item))
+    .map(({ item }) => {
+      const [kind, name] = wordOf(item).split(/\/(.*)/s);
+      return `「${name}」这个${kind}${signed(held.header.by)}也改了，在清单里另外收`;
+    });
 }
 
 export async function take(
@@ -290,11 +325,19 @@ export async function take(
     told: string[] = [];
   let kept: string | null | undefined,
     stopped: Stopped | null = null;
-  const land = async (first: Row): Promise<Change> => {
+  const due = new Map(rows.map(row => [row.item, row.seen])),
+    came = new Set<string>();
+  const landed = (tree: string, rest: readonly Row[]): void => {
+    const then = rest.length ? caseOf(root, held, tree, now).rows : [];
+    for (const { item } of rest)
+      if (rowOf(item)?.seen === due.get(item))
+        due.set(item, then.find(row => row.item === item)?.seen ?? null);
+  };
+  const land = async (first: Row, rest: readonly Row[]): Promise<Change> => {
     const seen = moment(root);
     now = caseOf(root, held, seen.tree, now);
     const fresh = rowOf(first.item);
-    if (fresh && fresh.seen !== first.seen) throw new Conflict(voice.stale(fresh));
+    if (fresh && fresh.seen !== due.get(first.item)) throw new Conflict(voice.stale(fresh));
     const row = checked(fresh, asked, signed(held.header.by), voice);
     if (side === "mine") return keepMine(root, now, row, shown, by);
     const plan = planned(root, now.base, now.theirs, now.mine, row.item, now.counting, now.chain),
@@ -303,7 +346,10 @@ export async function take(
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
     const change = allOrNothing(root, shown, ready.files, () => {
       const { moves, patch } = ready.land(),
-        after = marksIn(srcNow(root, treeNow(root)));
+        [there, after] = [now.theirs, srcNow(root, plan.tree)].map(src => marksIn(src)) as [
+          Marks,
+          Marks,
+        ];
       return recordTurn(
         root,
         shown,
@@ -315,8 +361,18 @@ export async function take(
           take: {
             ...decided(now, row),
             side: "theirs",
-            mine: after.get(pageItem(pageName(plan.file))) ?? null,
+            mine:
+              after.get(isPageItem(row.item) ? pageItem(pageName(plan.file)) : row.item) ?? null,
             kept: kept!,
+            ...(plan.came.length
+              ? {
+                  with: plan.came.map(item => ({
+                    item,
+                    theirs: there.get(item)!,
+                    mine: after.get(item)!,
+                  })),
+                }
+              : {}),
             ...plan.more,
             patch,
           },
@@ -325,11 +381,17 @@ export async function take(
       ).change!;
     });
     told.push(...plan.told);
+    for (const item of plan.came) came.add(item);
+    landed(plan.tree, rest);
     return change;
   };
   for (const [k, row] of rows.entries()) {
+    if (came.has(row.item)) {
+      told.push(`${wordOf(row.item)} 跟着前面收的一起进来了`);
+      continue;
+    }
     try {
-      changes.push(await land(row));
+      changes.push(await land(row, rows.slice(k + 1)));
     } catch (e) {
       const why = plainMessage(e);
       if (why === null || rows.length === 1) throw e;
@@ -337,5 +399,6 @@ export async function take(
       break;
     }
   }
-  return { changes, rows: standingOf(root, id).rows, told, stopped };
+  const left = standingOf(root, id).rows;
+  return { changes, rows: left, told: [...told, ...besides(now, changes, left)], stopped };
 }
