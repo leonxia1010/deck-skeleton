@@ -54,6 +54,7 @@ import {
 } from "./edit.ts";
 import { askedAt, Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
+import { allHeld, drop } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
@@ -65,7 +66,15 @@ import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
-import { preview as previewTheirs, receive, standingOf, take, treeSent } from "./take.ts";
+import {
+  isOpen,
+  preview as previewTheirs,
+  receive,
+  standingOf,
+  take,
+  treeSent,
+  waiting,
+} from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -89,6 +98,7 @@ const WRITES = [
   "/api/archive/name",
   "/api/receive",
   "/api/take",
+  "/api/received/drop",
 ];
 const EXPORTS = ["/api/export", "/api/export/reveal"];
 const ARCHIVED = [
@@ -488,7 +498,11 @@ export class ForgeService {
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
         const unavailable = whyUnavailable(this.root);
-        return json(200, { unavailable, timeline: unavailable ? [] : listed(this.root) });
+        return json(200, {
+          unavailable,
+          timeline: unavailable ? [] : listed(this.root),
+          received: unavailable ? [] : this.waiting(),
+        } as Obj);
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
@@ -496,6 +510,30 @@ export class ForgeService {
         ? reply(409, e.message, "text/plain; charset=utf-8")
         : json(409, { error: e.message });
     }
+  }
+
+  private waiting(): object[] {
+    if (!allHeld(this.root, "received").length) return [];
+    try {
+      return waiting(this.root).map(({ id, by, ts, title, whole, rows }) => ({
+        id,
+        by,
+        ts,
+        title,
+        whole,
+        open: rows.filter(isOpen).length,
+      }));
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return [];
+    }
+  }
+
+  private drops(body: ForgeJson): object {
+    const { id } = isObj(body as Json) ? (body as Raw) : ({} as Raw);
+    if (typeof id !== "string") throw new BadRequest("要写 id：哪一份");
+    drop(this.root, id);
+    return {};
   }
 
   private async takes(body: ForgeJson): Promise<object> {
@@ -710,6 +748,8 @@ export class ForgeService {
     }
     if (req.method === "POST" && path === "/api/take")
       return this.onceRebuilt(req, body => this.takes(body));
+    if (req.method === "POST" && path === "/api/received/drop")
+      return this.changeSource(req, body => this.drops(body));
     if (req.method === "POST" && path === "/api/archive/name")
       return this.changeSource(req, body => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
