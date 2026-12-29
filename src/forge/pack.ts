@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { gitBytes } from "../deck/archive.ts";
 import { inAssets, keepIn, linkedOut, linkLine, outTo, readIn } from "../deck/assets.ts";
@@ -15,6 +7,7 @@ import { reviewFile, write } from "../deck/edit.ts";
 import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { dump, type Json as Loose } from "../deck/json.ts";
 import { SKIP } from "../deck/newdeck.ts";
+import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { blobs, filesIn, isText, textsIn, treeNow } from "./archive.ts";
 import { repliesNow } from "./asks.ts";
@@ -245,13 +238,20 @@ export async function pack(
   const origin = originOf(root);
   if (back && !origin)
     throw new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
+  const sender = by.replace(/\s+/g, " ").trim(),
+    stem = outputName(root, deck.config, "external").slice(0, -".html".length),
+    own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,
+    file = output === undefined ? join(root, own) : resolve(output),
+    out = outputOf(output, join(root, own));
+  if (output === undefined) keepIn(root, [own]);
+  else outTo(root, output);
+  checkOutput(out);
   ownRepo(root, "打包");
   stampIds(deck, say);
   const files = travelling(deck);
   const [, { warnings }] = await standing(() => assemble(deck, null, undefined, checkWeb));
   for (const warning of warnings) say(`注意，${warning}`);
-  const sender = by.replace(/\s+/g, " ").trim(),
-    comments = commentsOf(root),
+  const comments = commentsOf(root),
     news = back ? toSendBack(root, origin!, files, comments) : null,
     held = new Set(back ? Object.values(origin!.tree) : []);
   const manifest: Manifest = {
@@ -276,25 +276,17 @@ export async function pack(
         [...files.values()].filter(id => !held.has(id)),
       ),
     ),
-    read = readParcel(parcel),
-    stem = outputName(root, deck.config, "external").slice(0, -".html".length),
-    own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,
-    file = output === undefined ? join(root, own) : resolve(output);
-  if (output === undefined) keepIn(root, [own]);
-  else outTo(root, output);
-  const tmp = `${file}.${process.pid}.tmp`,
-    undo = [() => rmSync(tmp, { force: true })];
+    read = readParcel(parcel);
+  hold(root, "given", read);
+  const undo = [() => drop(root, read.id, "given")];
   try {
-    writeFileSync(tmp, parcel);
-    hold(root, "given", read);
-    undo.push(() => drop(root, read.id, "given"));
     if (origin) {
       put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
       undo.push(() => put(root, FROM, origin));
     }
-    renameSync(tmp, file);
+    writeOutput(out, parcel);
   } catch (e) {
-    for (const back of undo.reverse()) back();
+    for (const step of undo.reverse()) step();
     throw e;
   }
   const pages = deck.pages.length,

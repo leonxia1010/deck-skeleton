@@ -21,6 +21,17 @@ export const deck = (prepare?: (dir: string) => void) => deckIn(tempDir("forge-p
 export const run = (dir: string, args: string[], env: Env = {}): Done =>
   spawn([process.execPath, CLI, ...args], dir, { ...process.env, ...env });
 
+export const cramped = (dir: string, args: string[], blocks: number): Done =>
+  spawn(
+    ["/bin/sh", "-c", `ulimit -f ${blocks}; exec "$@"`, "sh", process.execPath, CLI, ...args],
+    dir,
+    process.env,
+  );
+export const bulky = (dir: string): void => {
+  for (let k = 0; k < 12; k++)
+    put(dir, `assets/大图-${k}.bin`, crypto.getRandomValues(new Uint8Array(15_000)));
+};
+
 export function put(dir: string, file: string, body: string | Uint8Array): void {
   mkdirSync(dirname(join(dir, file)), { recursive: true });
   writeFileSync(join(dir, file), body);
