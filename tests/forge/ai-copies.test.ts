@@ -494,6 +494,26 @@ describe("AI 改稿时用户复制了它改过的东西，再撤销 AI 的改动
       LONG,
     );
 
+  test(
+    "用户给版式改名，复制一份，再从复制的那份复制一份，然后撤掉头一次复制和改名：撤销 AI 时点名剩下的那一份",
+    () =>
+      Service.use(async deck => {
+        const ask = await taken(deck);
+        ai(deck, tip, b => (b.tbox = WROTE));
+        const { change: named } = await ok(
+            deck.change(DECK, "rename", { layout: "旧版", value: "改名" }),
+          ),
+          { change: first } = await copyLayout(deck, "改名", "一");
+        await copyLayout(deck, "一", "二");
+        for (const { id } of [first, named]) await ok(deck.post("/api/undo", { id }));
+        reply(deck, ask);
+        const { stays } = await undoAsk(deck, ask);
+        expect(words(deck, tip)).toBe("原来的字");
+        expect(stays).toBe(stands(`版式「二」 的块 tip_2_2「${WROTE}」`));
+      }, deckWith),
+    LONG,
+  );
+
   for (const gone of ["在改动历史里撤掉这次复制", "把复制出来的那页删掉"])
     test(
       `甲乙一起改稿，用户复制乙改过的页，乙回话以后${gone}：甲的回话只列甲改的，两个都撤得掉`,
