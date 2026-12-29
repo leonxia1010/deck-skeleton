@@ -304,3 +304,22 @@ describe("上一次导出写到一半被杀掉，留下了临时文件", () => {
     },
   );
 });
+
+test.each([
+  ["forge 版", Place.forge, (place: Place) => [FORGE, "build", place.dir]],
+  ["HTML 版", Place.html, () => [HTML, "build"]],
+] as const)("%s：同一份稿子三处同时拼，都拼得成，不留临时文件", async (_, open, args) => {
+  const place = open();
+  for (let round = 0; round < 3; round += 1) {
+    const builds = [1, 2, 3].map(() =>
+      Bun.spawn([process.execPath, ...args(place)], {
+        cwd: place.dir,
+        stdout: "ignore",
+        stderr: "pipe",
+      }),
+    );
+    const said = await Promise.all(builds.map(build => new Response(build.stderr).text()));
+    expect(said).toEqual(["", "", ""]);
+  }
+  expect(readdirSync(place.dir).filter(name => name.endsWith(".tmp"))).toEqual([]);
+});
