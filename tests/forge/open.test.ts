@@ -684,7 +684,12 @@ describe("只把改动发回去", () => {
     nothing(two);
     expect(run(two, ["variant", "use", "stores", "2"])).toMatchObject({ code: 0, err: "" });
     const { manifest, bytes } = sent(two, "改了 stores");
+    expect(run(two, ["pack", "--by", "小李", "-o", `${TITLE}-整份.deck`]).code).toBe(0);
     expect([...bytes.keys()]).toEqual([manifest.tree["pages/stores~.json"]!]);
+
+    const renumbered = opened(join(two, MINE.replace("小王改的", "整份")));
+    put(renumbered, "pages/stores~.json", '{"use": 3}\n');
+    sent(renumbered, "改了 stores");
   });
 
   test("往 assets/ 里放了图，哪一页都没用：不发，说为什么", () => {
