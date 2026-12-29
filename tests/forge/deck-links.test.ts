@@ -410,6 +410,57 @@ describe("用 -o 点名的输出文件", () => {
     expect(named(dir, join(dir, "other.pptx")).code).toBe(0);
   });
 
+  test("链接指到稿子外面、那边还没有这个文件：一样不写，那边不多出文件，链接留着", () => {
+    const away = outside(),
+      dir = demo();
+    for (const at of [join(dir, "out.pptx"), join(tempDir("forge-desk-"), "out.pptx")]) {
+      symlinkSync(join(away, "new.pptx"), at);
+      const done = named(dir, at);
+      expect([at, done.code, done.err]).toEqual([at, 1, refused]);
+      expect(lstatSync(at).isSymbolicLink()).toBe(true);
+    }
+    expect(readdirSync(away)).toEqual(["theirs.png"]);
+  });
+
+  test("链接里写的、或你自己写的路径，先进一个指到外面的文件夹再用 .. 退出来：落在外面，不写，那边不多出文件", () => {
+    const up = tempDir("forge-outside-"),
+      away = join(up, "里面"),
+      dir = demo(),
+      through = `${dir}/out/../new.pptx`;
+    mkdirSync(away);
+    symlinkSync(away, join(dir, "out"));
+    symlinkSync(through, join(dir, "link.pptx"));
+    symlinkSync("out/../new.pptx", join(dir, "near.pptx"));
+    for (const at of [join(dir, "link.pptx"), join(dir, "near.pptx"), through]) {
+      const done = named(dir, at);
+      expect([at, done.code, done.err]).toEqual([at, 1, refused]);
+    }
+    expect([
+      readdirSync(up),
+      readdirSync(away),
+      existsSync(join(dir, "new.pptx")),
+      lstatSync(join(dir, "link.pptx")).isSymbolicLink(),
+      lstatSync(join(dir, "near.pptx")).isSymbolicLink(),
+    ]).toEqual([["里面"], [], false, true, true]);
+  });
+
+  test("链接放在稿子外面，你写的路径先进一个文件夹链接再用 .. 退到它跟前：照样认出它是链接，不写，那边的文件还是原来的", () => {
+    const away = outside(),
+      theirs = join(away, "theirs.png"),
+      desk = tempDir("forge-desk-"),
+      shelf = tempDir("forge-desk-"),
+      dir = demo();
+    mkdirSync(join(shelf, "里面"));
+    symlinkSync(join(shelf, "里面"), join(desk, "sub"));
+    symlinkSync(theirs, join(shelf, "out.pptx"));
+    const done = named(dir, `${desk}/sub/../out.pptx`);
+    expect([done.code, done.err]).toEqual([1, refused]);
+    expect([readFileSync(theirs).equals(THEIRS), existsSync(join(desk, "out.pptx"))]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   test("PDF 也一样：不写，也不把链接换掉", () => {
     const dir = demo(),
       at = join(dir, "out.pdf"),

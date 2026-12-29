@@ -15,6 +15,7 @@ import { ArchiveError } from "../deck/archive.ts";
 import { linkedOut } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
+import { running } from "../deck/output.ts";
 import { expandUser } from "../pptx/blocks/image.ts";
 import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
@@ -33,14 +34,6 @@ const HELD = /^deck-then-(\d+)-/;
 const open = new Set<Past>();
 
 export const closeAll = (): void => open.forEach(past => past.close());
-
-function running(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
 
 function sweep(): void {
   for (const name of readdirSync(tmpdir())) {

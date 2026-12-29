@@ -10,6 +10,7 @@ import { ValueError } from "../python.ts";
 import { draw, drawn, findOffice, inWorkDir, LONG_WAIT, spoken } from "./compare.ts";
 import { DECK_FILE, isRaw, type Json } from "./deck.ts";
 import { type Drawing, fromPair, PAIR_SIZE, pairOf, readMetafile } from "./metafile.ts";
+import { bled } from "./png.ts";
 import { ORIGINAL } from "./uses.ts";
 
 export const CONVERTED: readonly string[] = ["tiff", "emf", "wmf"];
@@ -219,7 +220,7 @@ function asIs(bytes: Uint8Array): LayerImage | null {
 
 function readTiff(bytes: Uint8Array): LayerImage | string {
   try {
-    return { type: "image/png", bytes: tiffToPng(bytes) };
+    return { type: "image/png", bytes: bled(tiffToPng(bytes)) };
   } catch (error) {
     if (!(error instanceof ValueError)) throw error;
     return error instanceof TooLargeError

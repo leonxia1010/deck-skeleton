@@ -4,15 +4,15 @@ import { snapshot } from "./archive.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { requireImported } from "./import.ts";
-import { snapshotOf, snapshotsOf } from "./named.ts";
+import { snapshotOf, snapshotsOf, wholeMinute } from "./named.ts";
 import { called, type Snapshot } from "./order.ts";
 import { drawable, type Past } from "./past.ts";
 
 export type Sent = { readonly at: Snapshot; readonly deck: Deck; readonly notes: string[] };
 
-const inFile = ({ name = "", when }: Snapshot): string =>
+const inFile = ({ name = "", ts }: Snapshot): string =>
   name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[. ]+|[. ]+$/g, "") ||
-  when.replace(" ", "-").replace(":", "");
+  wholeMinute(ts).replace(" ", "-").replace(":", "");
 const folded = (name: string) => name.toLowerCase().toUpperCase().normalize();
 
 function namesOf(deck: Deck): string[] {

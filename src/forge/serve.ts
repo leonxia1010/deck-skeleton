@@ -112,6 +112,7 @@ const ARCHIVED = [
   "/api/archive/cuts",
 ];
 const RECEIVED = ["/api/received", "/api/received/page", "/api/received/view"];
+const NOT_NEAR = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -811,8 +812,7 @@ export class ForgeService {
         copy: local ? this.copyOf() : null,
       }));
     if (path === "/api/webs") {
-      if (!near)
-        return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
+      if (!near) return json(403, NOT_NEAR);
       const files = htmlIn(this.root),
         file = url.searchParams.get("file");
       if (file === null) return json(200, { files });
@@ -831,12 +831,8 @@ export class ForgeService {
         : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes")
       return this.changeSource(req, () => ({ ...listing(this.root), local }));
-    if (ARCHIVED.includes(path))
-      return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
-    if (RECEIVED.includes(path))
-      return near
-        ? this.received(url)
-        : json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
+    if (ARCHIVED.includes(path)) return near ? this.archived(url) : json(403, NOT_NEAR);
+    if (RECEIVED.includes(path)) return near ? this.received(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");

@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { running } from "../deck/output.ts";
 import { isPage } from "./archive.ts";
 import {
   around,
@@ -27,7 +28,7 @@ import { bookNow, HISTORY, pageIn, parsed, walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
-import { readable, snapshot, turnedFiles, unreadIn, worked } from "./worked.ts";
+import { readable, snapshot, turnedFiles, unreadFolder, unreadIn, worked } from "./worked.ts";
 
 const POLL_MS = 300;
 
@@ -176,15 +177,6 @@ function owner(): number {
   return pid;
 }
 
-function gone(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (e) {
-    return e instanceof Error && "code" in e && e.code === "ESRCH";
-  }
-}
-
 export async function wait(root: string, by: string, self: Self): Promise<void> {
   if (!existsSync(join(root, DECK_FILE)))
     throw new DeckError(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
@@ -201,7 +193,7 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
   let stuck = "",
     told = "";
   for (let last = Date.now(); ; await Bun.sleep(POLL_MS)) {
-    if (gone(program)) {
+    if (!running(program)) {
       console.log("开着这条命令的程序已经退了，不等了");
       quit();
     }
@@ -270,8 +262,16 @@ export function reply(
   self: Self,
 ): void {
   const found = find(root, id);
-  if (found === null)
+  if (found === null) {
+    const lost = lstatSync(join(root, "review"), { throwIfNoEntry: false })
+      ? unreadFolder(root, "review")
+      : null;
+    if (lost)
+      throw new DeckError(
+        `还没回话：${lost.why}。交给 AI 的话和回话都记在这个文件夹里，先把它放回来再跑一次`,
+      );
     throw new DeckError(`没有编号是 ${id} 的话。编号在 wait 打印的第一行，或 review/review.md 里`);
+  }
   const next = (name: string) =>
     console.log(`接着等下一句：${self("wait", "--by", quotedName(name))}`);
   if (found === "thread") {
@@ -345,12 +345,9 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
     const early = unreadIn(before).find(({ why }) => why === e.message);
     if (!failed && !early)
       throw new DeckError(`还没回话：这一句改了什么现在算不出来，先改好再跑一次。${e.message}`);
-    const left = [
-      ...new Set([
-        ...turnedFiles(before, now),
-        ...unread.map(({ file }) => file).filter(file => file !== HISTORY),
-      ]),
-    ];
+    const lost = unread.map(({ file }) => file).filter(file => file !== HISTORY),
+      turned = turnedFiles(before, now).filter(file => !lost.some(at => file.startsWith(`${at}/`))),
+      left = [...new Set([...turned, ...lost])];
     if (!left.length) return { patch: { touches: [], cuts: [] }, left };
     return {
       left,

@@ -4,7 +4,7 @@ import { append, elements, find } from "../pptx/oxml.ts";
 import { NS, parseXml, REL } from "../pptx/package.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../pptx/presentation.ts";
 import { blankLayout } from "../pptx/template.ts";
-import { type Picture, writePng } from "./png.ts";
+import { bleed, type Picture, writePng } from "./png.ts";
 
 export type Drawing = Readonly<{ bytes: Uint8Array; kind: "emf" | "wmf"; ratio: number }>;
 type Pair = readonly [x: number, y: number];
@@ -293,29 +293,6 @@ function pixelsOf(image: Uint8Array): LayerImage | "empty" | null {
   return seen
     ? { type: "image/png", bytes: writePng({ width, height, rgba: bleed(rgba, width, height) }) }
     : "empty";
-}
-
-function bleed(rgba: Uint8Array, width: number, height: number): Uint8Array {
-  const count = width * height,
-    line = new Int32Array(count),
-    reached = new Uint8Array(count);
-  let end = 0;
-  for (let k = 0; k < count; k++) if (rgba[k * 4 + 3]) reached[(line[end++] = k)] = 1;
-  const take = (to: number, from: number) => {
-    if (reached[to]) return;
-    reached[to] = 1;
-    for (let c = 0; c < 3; c++) rgba[to * 4 + c] = rgba[from * 4 + c]!;
-    line[end++] = to;
-  };
-  for (let next = 0; next < end; next++) {
-    const from = line[next]!,
-      x = from % width;
-    if (x > 0) take(from - 1, from);
-    if (x < width - 1) take(from + 1, from);
-    if (from >= width) take(from - width, from);
-    if (from < count - width) take(from + width, from);
-  }
-  return rgba;
 }
 
 function boxOf(ratio: number): Rect {

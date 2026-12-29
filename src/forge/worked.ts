@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError } from "../deck/archive.ts";
@@ -106,25 +106,41 @@ type Restored = NonNullable<Change["restore"]>;
 const quiet = () => "";
 
 const textNow = (root: string, file: string) => textAt(join(root, file));
+const besidePages = (root: string): string[] =>
+  [HISTORY, "deck.json"].filter(file => existsSync(join(root, file)));
 const filesNow = (root: string): string[] => [
   ...sourceFiles(root),
   ...recordFiles(root),
-  ...[HISTORY, "deck.json"].filter(file => existsSync(join(root, file))),
+  ...besidePages(root),
 ];
 
 export const snapshot = (root: string): Texts =>
   Object.fromEntries(filesNow(root).map(file => [file, textNow(root, file)]));
 
+function unreadAt(file: string, e: unknown, reason = reasonOf(e)): Unread {
+  if (reason === null) throw e;
+  return { file, why: `${file} 现在读不出来：${reason}` };
+}
+
+export function unreadFolder(root: string, folder: string): Unread | null {
+  try {
+    readdirSync(join(root, folder));
+    return null;
+  } catch (e) {
+    const isFile = e instanceof Error && "code" in e && e.code === "ENOTDIR";
+    return unreadAt(folder, e, isFile ? "是文件，不是目录" : reasonOf(e));
+  }
+}
+
 export function readable(root: string): { texts: Texts; unread: Unread[] } {
   const texts: Texts = {},
-    unread: Unread[] = [];
-  for (const file of filesNow(root))
+    pages = unreadFolder(root, "pages"),
+    unread = pages ? [pages] : [];
+  for (const file of pages ? [DECK_FILE, ...besidePages(root)] : filesNow(root))
     try {
       texts[file] = textNow(root, file);
     } catch (e) {
-      const reason = reasonOf(e);
-      if (reason === null) throw e;
-      unread.push({ file, why: `${file} 现在读不出来：${reason}` });
+      unread.push(unreadAt(file, e));
     }
   return { texts, unread };
 }

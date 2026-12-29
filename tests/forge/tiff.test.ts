@@ -96,7 +96,9 @@ function drawnAs(
     const file = got[`${name}.tif`];
     if (!file) return [`${name}：没搬过来`];
     const seen = pixels(file.bytes),
-      at = expected.findIndex((colour, k) => colour.some((value, c) => seen[k]?.[c] !== value));
+      at = expected.findIndex((colour, k) =>
+        colour.some((value, c) => seen[k]?.[c] !== value && (colour[3] !== 0 || c === 3)),
+      );
     return seen.length === expected.length && at < 0
       ? []
       : [`${name}：第 ${at} 个像素是 ${seen[at]}，应该是 ${expected[at]}`];
@@ -292,21 +294,60 @@ describe("PPTX 里的 TIFF 图片搬过来，存成 PNG，每个像素都对得�
     );
   });
 
-  test("半透明的红在两种存法里都是正红；全透明的地方不留颜色", () => {
-    const half: Rgba = [255, 0, 0, 128];
-    drawnAs(
-      [
-        [1, [128, 0, 0, 128, 90, 80, 70, 0]],
-        [2, [255, 0, 0, 128, 90, 80, 70, 0]],
-      ].map(
-        ([extra, samples]) =>
-          [
-            `${extra}`,
-            tiff({ width: 2, height: 1, samples: samples as number[], extra: [extra as number] }),
-            [half, CLEAR],
-          ] as const,
+  test("半透明的红在两种存法里都是正红；全透明的地方不留它自己的颜色，存的是旁边看得见的颜色", () => {
+    const [half, blue]: Rgba[] = [
+        [255, 0, 0, 128],
+        [0, 0, 255, 255],
+      ],
+      hidden = [90, 80, 70, 0],
+      size = { width: 3, height: 2 };
+    const got = carried(
+      Object.fromEntries(
+        [1, 2].map(extra => [
+          `${extra}.tif`,
+          tiff({
+            ...size,
+            samples: [
+              ...(extra === 1 ? premultiplied(half!) : half!),
+              ...hidden,
+              ...hidden,
+              ...hidden,
+              ...hidden,
+              ...blue!,
+            ],
+            extra: [extra],
+            tags: { 34675: profile() },
+          }),
+        ]),
       ),
     );
+    const beside = (colour: Rgba) => [...colour.slice(0, 3), 0];
+    for (const file of Object.values(got)) {
+      const seen = pixels(file!.bytes).map(pixel => [...pixel]);
+      expect([seen[0], seen[5]]).toEqual([[...half!], [...blue!]]);
+      expect([seen[1], seen[3]]).toEqual([beside(half!), beside(half!)]);
+      expect([seen[2], seen[4]]).toEqual([beside(blue!), beside(blue!)]);
+      const inside = chunk(file!.bytes, "iCCP")!;
+      expect(unzlibSync(inside.subarray(inside.indexOf(0) + 2))).toEqual(profile());
+    }
+  });
+
+  test("没有全透明像素的、整张都透明的：转出来的文件和以前一个字节不差", () => {
+    const got = carried({
+      "不透明.tif": made("彩色", {}),
+      "半透明.tif": tiff({
+        width: 2,
+        height: 1,
+        samples: [255, 0, 0, 128, 0, 9, 0, 1],
+        extra: [2],
+      }),
+      "全透明.tif": tiff({ width: 2, height: 1, samples: [9, 9, 9, 0, 7, 7, 7, 0], extra: [2] }),
+    });
+    expect(Object.entries(got).map(([name, file]) => [name, digest(file!.bytes)])).toEqual([
+      ["不透明.tif", "692c92f0b74e"],
+      ["半透明.tif", "299dd1a617af"],
+      ["全透明.tif", "4e754b6398ee"],
+    ]);
   });
 
   test("存法少见、转出来颜色可能不对的，不搬，说读不了", () => {

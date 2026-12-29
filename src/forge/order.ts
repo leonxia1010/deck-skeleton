@@ -5,7 +5,12 @@ export const phrase = (before: string, kind: Kind, after = "") =>
   kind === "pptx" || kind === "pdf"
     ? [before, KINDS[kind], after].filter(Boolean).join(" ")
     : [before, KINDS[kind], after].join("");
-export type Snapshot = { readonly id: string; readonly name?: string; readonly when: string };
+export type Snapshot = {
+  readonly id: string;
+  readonly name?: string;
+  readonly ts: string;
+  readonly when: string;
+};
 export const called = ({ name, when }: Snapshot): string =>
   name === undefined ? `${when} 的存档` : `存档「${name}」（${when}）`;
 export const notNow = (at: Snapshot): string =>
