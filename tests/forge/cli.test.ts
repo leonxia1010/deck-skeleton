@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import {
   closeSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +17,7 @@ import { type Deck, loadDeck } from "../../src/forge/deck.ts";
 import { type Cut, cutOf } from "../../src/forge/flatten.ts";
 import { copyDemo, freePort, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
+import { ownRepo } from "./service.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 const DECK = {
@@ -588,6 +591,30 @@ test("稿子写错了，说清哪里错，不出文件", () => {
   expect(done.code).toBe(1);
   expect(done.err).toContain("pages/02-more.forge 缺 en");
   expect(existsSync(join(dir, "out.pptx"))).toBe(false);
+});
+
+test.each([
+  "deck.forge",
+  "deck.json",
+  "pages/02-summary.forge",
+  "pages/summary~2.forge",
+  "review/changes.json",
+])("%s 其实是个文件夹：build 说出是哪个路径，不出文件", file => {
+  const dir = join(tempDir("forge-folder-"), "稿子");
+  copyDemo(dir);
+  copyFileSync(join(dir, "pages/02-summary.forge"), join(dir, "pages/summary~2.forge"));
+  ownRepo(dir);
+  rmSync(join(dir, file), { force: true });
+  mkdirSync(join(dir, file), { recursive: true });
+  const done = spawn([process.execPath, CLI, "build"], dir, {
+    ...process.env,
+    TMPDIR: tempDir("forge-folder-temp-"),
+  });
+  expect([done.code, done.err.trim(), existsSync(join(dir, "index.html"))]).toEqual([
+    1,
+    `${join(dir, file)} 是目录，不是文件，没做完。检查这个路径再跑一次`,
+    false,
+  ]);
 });
 
 test("上标：run 写 baseline，PPTX 里那一段字带 baseline，网页上画成上标；表格格子里也一样", async () => {

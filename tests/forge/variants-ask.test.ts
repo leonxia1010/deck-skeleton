@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { cleanUp, REPO, spawn } from "../harness.ts";
+import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
 import { DECK, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -590,6 +590,31 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
         expect(await card(deck)).toMatchObject({ left: [], undoable: true });
         await undoAsk(deck, ask);
         expect(inside(deck)).toEqual(before);
+      }),
+    LONG,
+  );
+
+  test.each([
+    ["这一句", (ask: string) => `review/ai/asks/${ask}.json`],
+    ["谁接的", (ask: string) => `review/ai/taken/${ask}.json`],
+    ["回了什么", (ask: string) => `review/ai/done/${ask}.json`],
+    ["网页上看到的回话", () => "review/replies.json"],
+  ])(
+    "记%s的文件其实是个文件夹：回话时说出是哪个路径",
+    (_, at) =>
+      Service.use(async deck => {
+        const ask = await taken(deck),
+          path = join(deck.dir, at(ask));
+        rmSync(path, { force: true });
+        mkdirSync(path, { recursive: true });
+        const { code, err } = spawn([process.execPath, CLI, "reply", ask, "好了", deck.dir], "/", {
+          ...ENV,
+          TMPDIR: tempDir("forge-folder-temp-"),
+        });
+        expect([code, err.trim()]).toEqual([
+          1,
+          `${path} 是目录，不是文件，没做完。检查这个路径再跑一次`,
+        ]);
       }),
     LONG,
   );
