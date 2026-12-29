@@ -1,14 +1,14 @@
 import { askHolds, drawAsk } from "./ask.ts";
 import { select } from "./canvas.js";
 import { boxHolds, closeBox, drawBox, mountBox, placeBox, startBox } from "./comment-box.ts";
-import { listHolds, seatList } from "./comment-list.ts";
+import { listHolds, lostHere, seatList } from "./comment-list.ts";
 import { drawPins, heat, mountPins, pinsOn, point } from "./comment-pins.ts";
 import { isNewPage } from "./doc.js";
 import { el, t } from "./dom.js";
 import { canAsk, handOver, stuckNow, turnOf, waiters } from "./handoff.ts";
 import * as host from "./host.ts";
 import { watch } from "./live.js";
-import { MV_NO, say } from "./notice.ts";
+import { explain, MV_NO, say } from "./notice.ts";
 import {
   chosen,
   type Said,
@@ -37,6 +37,7 @@ import {
   save,
   served,
   toMd,
+  unkept,
 } from "./threads.js";
 import { closeSide, editing, enter, inMaster, openSide, reopenSide, revealSide, ui } from "./ui.ts";
 import { seenTake } from "./variants.ts";
@@ -347,7 +348,14 @@ export function mount(): void {
       closeSide();
   });
   let seat = "",
-    facts = "";
+    facts = "",
+    warned = false;
+  document.addEventListener("deck:comments", () => {
+    if (host.deck.review || warned === unkept) return;
+    warned = unkept;
+    if (unkept) explain(lostHere(), [t("复制全部批注", "Copy all comments"), copyComments]);
+    else explain(null);
+  });
   setInterval(() => {
     const { left, top, width } = host.current().el.getBoundingClientRect(),
       now = [left, top, width, pinsOn()].join();

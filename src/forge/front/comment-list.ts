@@ -21,7 +21,7 @@ import {
   write,
 } from "./comments.ts";
 import { el, t } from "./dom.js";
-import { action, type Field, field } from "./fields.ts";
+import { action, type Field, field, hinted } from "./fields.ts";
 import {
   asksOf,
   atWork,
@@ -48,6 +48,7 @@ import {
   resolve,
   save,
   served,
+  unkept,
   upgrade,
   legacyLost,
   marksOf,
@@ -299,10 +300,17 @@ function message({ by, ts, text }: Shown): HTMLElement {
   row.append(top, el("p", "fe-said-text", text));
   return row;
 }
+const aboutAll = () => t("对整份稿子说一句", "About the whole deck"),
+  answerHere = () => t("回复", "Reply");
+export const lostHere = (): string =>
+  t(
+    "这个浏览器存不下批注，关掉页面就没了。写完马上复制出来",
+    "This browser cannot keep your comments. They are gone once you close this page. Copy them right after writing",
+  );
 function replyLine(thread: Thread): Field {
   if (reply?.id === thread.id) return reply.line;
   const line = field(
-    t("回复", "Reply"),
+    answerHere(),
     desk.replies[thread.id] ?? "",
     text => {
       if (text) desk.replies[thread.id] = text;
@@ -498,6 +506,8 @@ export function drawComments(): void {
     typing = [whole, reply?.line].find(line => !!line && line.area === document.activeElement);
   (marksOf(name) as Thread[]).forEach(thread => thread.lang === lang && upgrade(thread, section));
   if (!whole) build();
+  hinted(whole!, aboutAll());
+  if (reply) hinted(reply.line, answerHere());
   drawScope();
   drawCalls(tab);
   const rows = rowsOf(tab),
@@ -522,10 +532,12 @@ export function drawComments(): void {
           el(
             "p",
             "fe-none",
-            t(
-              "没开本地服务，批注只存在这个浏览器里",
-              "No local server. Comments stay in this browser only",
-            ),
+            unkept
+              ? lostHere()
+              : t(
+                  "没开本地服务，批注只存在这个浏览器里",
+                  "No local server. Comments stay in this browser only",
+                ),
           ),
         ]),
   );
@@ -556,7 +568,7 @@ export function seatList(id: string): void {
 }
 function build(): void {
   whole = field(
-    t("对整份稿子说一句", "About the whole deck"),
+    aboutAll(),
     desk.whole,
     text => {
       desk.whole = text;

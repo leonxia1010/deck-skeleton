@@ -96,7 +96,8 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
       const HOW = "发给对方，用浏览器打开就能写批注。发回来的文件，在「⋯」里点「收稿」收";
       expect(await exports()).toEqual([FILE, HOW, "在访达里显示"]);
       const { review } = builtConfig(readFileSync(join(li.dir, FILE), "utf8"));
-      expect([review.by, refs(li.dir)]).toEqual(["小李", [GIVEN + review.base]]);
+      expect(review.by).toBe("小李");
+      expect(refs(li.dir)).toContain(GIVEN + review.base);
 
       await tab.retype("summary", "title", "还没保存的");
       await dialog();

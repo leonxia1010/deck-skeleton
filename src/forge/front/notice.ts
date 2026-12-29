@@ -15,7 +15,7 @@ export const MV_NO = "母版视图里不能用，按 M 回到普通视图";
 const banner = el("div");
 banner.id = "fe-banner";
 let warning: { readonly text: string; readonly way: Way | undefined } | null = null,
-  barred: string | null = null,
+  barred: { readonly text: string; readonly way: Way | undefined } | null = null,
   outside: Outside | null = null,
   standing: (() => Standing) | null = null,
   drawn: readonly [string, unknown] | null = null;
@@ -40,8 +40,8 @@ export function clearWarning(): void {
   warning = null;
   drawBanner();
 }
-export function explain(why: string): void {
-  barred = why;
+export function explain(why: string | null, way?: Way): void {
+  barred = why === null ? null : { text: why, way };
   drawBanner();
 }
 
@@ -68,7 +68,7 @@ export function drawBanner(): void {
     return kept(text, way[0], () => drawStanding(text, way, bad));
   }
   const { view } = ui,
-    said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
+    said = editing() ? warning : barred;
   const comparing = said === null && canFlip(),
     waiting = said === null && !comparing && editing() ? outside : null;
   const takes =

@@ -200,7 +200,8 @@ export async function openPack(kind: Packing["kind"]): Promise<void> {
   const told = kind === "changes" ? await changesSaid() : "里面有讲稿、对内的页和批注，只给自己人";
   if (told === null) return;
   openModal("export", kind === "changes" ? "发回改动" : "打包给同事", (body, foot) => {
-    const name = el("label", "fe-fact"),
+    const form = el("form") as HTMLFormElement,
+      name = el("label", "fe-fact"),
       typed = el("input") as HTMLInputElement,
       goes = el("p", "fe-goes"),
       left = el("p", "fe-left"),
@@ -235,12 +236,13 @@ export async function openPack(kind: Packing["kind"]): Promise<void> {
       );
     };
     typed.maxLength = 40;
-    typed.onkeydown = e => {
-      e.stopPropagation();
-      if (e.key === "Enter" && !e.isComposing && !go.disabled) void run();
+    form.onsubmit = e => {
+      e.preventDefault();
+      go.click();
     };
     name.append(el("span", "", "你的名字"), typed);
-    body.append(...(who() ? [] : [name]), goes, left);
+    form.append(name);
+    body.append(...(who() ? [] : [form]), goes, left);
     foot.append(commandButton("page-new-dialog-cancel", "text"), go);
     draw();
     document.addEventListener("deck:dirty", redraw);
