@@ -2,6 +2,7 @@ import { langName } from "../deck/build.ts";
 import { audiences, noteAudiences, readersOf, type Version } from "./audience.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { idsWithin } from "./newblock.ts";
+import { recorded, TOLD } from "./recorded.ts";
 import { shown } from "./shown.ts";
 import type { Item } from "./standing.ts";
 
@@ -137,7 +138,7 @@ export function layersFor(
   );
   return {
     layouts,
-    told: left.size ? [`版式里有 ${left.size} 样是那份模板的原件，带不过来`] : [],
+    told: left.size ? [recorded(TOLD.left, { n: left.size })] : [],
   };
 }
 
@@ -150,7 +151,12 @@ function translated(pages: readonly Raw[], from: Raw, to: Raw): { pages: Raw[]; 
       missing = lacking.filter(lang => !isRaw(page[lang]));
     if (first === undefined || !missing.length) return page;
     const words = missing.map(langName).join("、");
-    told.add(`${words}${/\w$/.test(words) ? " " : ""}是照${shown(langName(first))}抄的，还没翻`);
+    told.add(
+      recorded(TOLD.copied, {
+        langs: `${words}${/\w$/.test(words) ? " " : ""}`,
+        lang: shown(langName(first)),
+      }),
+    );
     return {
       ...page,
       ...Object.fromEntries(missing.map(lang => [lang, structuredClone(page[first]!)])),
@@ -188,9 +194,7 @@ export function fitTo(
 
 export function sizesApart(from: Raw, to: Raw): string | null {
   const [there, here] = [from, to].map(({ width, height }) => `${width}×${height}`);
-  return there === here
-    ? null
-    : `那份稿子的页面是 ${there}，这一份是 ${here}，大小不一样，拿不过来`;
+  return there === here ? null : recorded(TOLD.sizes, { from: there!, to: here! });
 }
 
 const marksWithin = (node: Json | undefined): (readonly string[])[] =>
@@ -208,15 +212,14 @@ export function unseenHere(
   const known = [...audiences(versions), ...noteAudiences(versions)],
     lost = (all: readonly (readonly string[])[]) =>
       all.filter(who => !who.some(one => known.includes(one)));
-  const said = (all: readonly (readonly string[])[], where: string) => [
-    `${where}标了只给 ${[...new Set(all.flat())].map(shown).join("、")} 看，这份稿子没有这个版本，哪个版本都看不到`,
-  ];
+  const readers = (all: readonly (readonly string[])[]) =>
+    [...new Set(all.flat())].map(shown).join("、");
   const whole = lost([readersOf(page.for) ?? []].filter(who => who.length));
-  if (whole.length) return said(whole, "");
+  if (whole.length) return [recorded(TOLD.unseen, { names: readers(whole) })];
   const [most = []] = langs
     .map(lang => page[lang])
     .filter(isRaw)
     .map(({ blocks, notes }) => lost([...marksWithin(blocks), ...marksWithin(notes)]))
     .sort((a, b) => b.length - a.length);
-  return most.length ? said(most, `有 ${most.length} 处`) : [];
+  return most.length ? [recorded(TOLD.unseenSome, { n: most.length, names: readers(most) })] : [];
 }

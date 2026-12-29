@@ -4,9 +4,8 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
-import { type Deck, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { effectsOf } from "./effects.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
@@ -16,7 +15,7 @@ import { signed } from "./pack.ts";
 import { newerThan, type Parcel, readParcel, shown as plain, sourcePath } from "./parcel.ts";
 import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
-import { CHANGED, PARTS, recorded } from "./recorded.ts";
+import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
 import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
@@ -46,8 +45,6 @@ import {
 } from "./standing.ts";
 import { onPages } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
-import { fileMark } from "./web/paint.ts";
-import { webSources } from "./webblock.ts";
 import { onDisk } from "./webfile.ts";
 
 export type Standing = {
@@ -317,13 +314,11 @@ export function placesOf(root: string, pages: readonly string[]): string {
   const here = pagesNow(root).map(pageName),
     at = pages.map(name => here.indexOf(name) + 1),
     numbers = at.filter(Boolean).sort((a, b) => a - b);
-  return [
-    ...(numbers.length ? [`第 ${numbers.join("、")} 页`] : []),
-    ...(at.includes(0) ? ["删掉的页"] : []),
-  ].join("和");
+  if (!numbers.length) return at.length ? recorded(SPOTS.gone) : "";
+  return recorded(at.includes(0) ? SPOTS.both : SPOTS.pages, { names: numbers.join("、") });
 }
 export const tornIn = ({ dropped }: Came): string[] =>
-  dropped ? [`有 ${dropped} 串批注写坏了，没收进来`] : [];
+  dropped ? [recorded(TOLD.torn, { n: dropped })] : [];
 
 const pagesIn = (comments: Json | null): Raw =>
   isRaw(comments) && isRaw(comments.pages) ? comments.pages : {};
@@ -374,9 +369,13 @@ function listened(root: string, parcel: Parcel): ReturnType<typeof arrive> {
         comments: came,
         told: [
           came.added
-            ? `收到${by}的 ${came.added} 条批注${places ? `，在${places}` : ""}`
-            : `${by}发回的文件里没有新的批注`,
-          ...(fresh && stray ? [`有 ${stray} 串批注写在那个网页上没有的页，没收进来`] : []),
+            ? recorded(places ? TOLD.commentsAt : TOLD.comments, {
+                who: by,
+                n: came.added,
+                spots: places,
+              })
+            : recorded(TOLD.noComments, { who: by }),
+          ...(fresh && stray ? [recorded(TOLD.stray, { n: stray })] : []),
           ...tornIn(came),
         ],
       },
@@ -488,39 +487,7 @@ export async function preview(
       () => [],
     );
   });
-  return apart(deck, tree, name, await past.page(tree, name));
-}
-
-function apart(
-  deck: Deck,
-  tree: string,
-  name: string,
-  { secs, look, fonts }: Omit<Preview, "web">,
-): Preview {
-  const effects = effectsOf(deck.pages.find(page => page.name === name)!),
-    still = effects
-      .filter(([key]) => key === "js")
-      .reduce(
-        (all, [key, path]) => all.map(sec => sec.replace(` ${fileMark(key, path)}`, "")),
-        secs,
-      ),
-    sources = Object.entries(webSources(deck, still.join("")));
-  const own = (path: string) => `${tree}/${path}`;
-  return {
-    secs: still.map(sec =>
-      sources.reduce(
-        (html, [path]) =>
-          ["web", "css"].reduce(
-            (now, key) => now.replaceAll(fileMark(key, path), () => fileMark(key, own(path))),
-            html,
-          ),
-        sec,
-      ),
-    ),
-    look,
-    fonts,
-    web: Object.fromEntries(sources.map(([path, source]) => [own(path), source])),
-  };
+  return past.apart(tree, name);
 }
 
 export function checked(
@@ -619,7 +586,12 @@ function tookOther(
       return `${kind}「${name}」`;
     });
   return [
-    `拿了《${plain(held.header.title)}》的第 ${number} 页，放在第 ${at} 页${beside.length ? `，带上了${beside.join("、")}` : ""}`,
+    recorded(beside.length ? TOLD.tookWith : TOLD.took, {
+      deck: plain(held.header.title),
+      n: number!,
+      page: at,
+      parts: beside.join("、"),
+    }),
     ...fitted,
   ].join("。");
 }

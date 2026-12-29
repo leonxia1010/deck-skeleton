@@ -113,6 +113,7 @@ const WAY_TO = {
   "export-pptx": ["menu-export"],
   "export-pdf": ["menu-export"],
   "export-web": ["menu-export"],
+  "export-review": ["menu-export"],
   "export-deck": ["menu-export"],
   "print": ["menu-export"],
   "lang-switch": "bar",

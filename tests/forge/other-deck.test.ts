@@ -767,6 +767,30 @@ describe("拿了以后", () => {
     });
   });
 
+  test("网页上先看再拿：说了放在哪一页后面，就照那个位置画，页码和拿进来以后的一样；那一页不在了说清楚，什么都不写", async () => {
+    const { li, zhang } = pair(),
+      file = readFileSync(join(li.dir, parcel(zhang, li)));
+    await served(li.dir, async ask => {
+      const { body: got } = await ask("POST", "/api/receive", file),
+        at = `/api/received/page?id=${got.id}&item=page%2Fpricing`,
+        before = li.kept(),
+        seen = await ask("GET", `${at}&after=cover`),
+        last = await ask("GET", at),
+        lost = await ask("GET", `${at}&after=${encodeURIComponent("没有")}`);
+      expect([seen.status, last.status]).toEqual([200, 200]);
+      expect(seen.body.secs).not.toEqual(last.body.secs);
+      expect([lost.status, lost.body.error]).toEqual([
+        409,
+        "没有 没有 这一页了，不知道放在哪儿。重新看一眼现在的页再拿",
+      ]);
+      expect(li.kept()).toEqual(before);
+      const items = [{ item: "page/pricing", seen: null }];
+      await ask("POST", "/api/take", { id: got.id, items, after: "cover" });
+      const page = await ask("GET", "/api/page?file=pages/02-pricing.forge");
+      expect(seen.body.secs).toEqual(page.body.secs);
+    });
+  });
+
   test("不算等着收的：没有几项没定，不列在收到的几份里；批注不进来，拿了那一页也不进来", async () => {
     const { li, zhang } = pair(),
       said = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs: [] as Block[] }];

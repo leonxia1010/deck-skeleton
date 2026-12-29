@@ -76,6 +76,20 @@ export class Tab {
         this.session,
       );
   }
+  async enter(composing = false): Promise<void> {
+    for (const type of composing ? ["rawKeyDown", "keyUp"] : ["keyDown", "keyUp"])
+      await this.chrome.call(
+        "Input.dispatchKeyEvent",
+        {
+          type,
+          key: composing ? "Process" : "Enter",
+          code: "Enter",
+          windowsVirtualKeyCode: composing ? 229 : 13,
+          ...(type === "keyDown" ? { text: "\r" } : {}),
+        },
+        this.session,
+      );
+  }
   async key(k: string, modifiers = 0): Promise<void> {
     await this.press(k, modifiers);
     await this.settled();

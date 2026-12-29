@@ -1,5 +1,5 @@
 import type { NoteDiff } from "../note-diff.ts";
-import { el, get, sectionOf, stage } from "./dom.js";
+import { el, get, sectionOf, stage, t } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
 import { when } from "./history.js";
@@ -299,10 +299,10 @@ export function compareBar(): HTMLElement[] {
   old.classList.toggle("on", past !== null);
   live.classList.toggle("on", past === null);
   old.disabled = !past && typeof now.sight() === "string";
-  old.title = live.title = "放映时按 Tab 换着看";
+  old.title = live.title = t("放映时按 Tab 换着看", "Press Tab to switch while presenting");
   sides.append(old, live);
   end.classList.add("fe-square");
-  end.title = "不对比了";
+  end.title = t("不对比了", "Stop comparing");
   end.append(icon("close"));
   return [...now.bar(sides), end];
 }

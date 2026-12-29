@@ -317,11 +317,20 @@ export function flush(force) {
       ));
   }
   if (REVIEW) store();
-  else
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state));
-    } catch (e) {}
+  else keep();
   return Promise.resolve("");
+}
+function keep() {
+  var was = unkept;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    unkept = false;
+  } catch (e) {
+    unkept = true;
+  }
+  if (was === unkept) return;
+  if (!busyTyping()) redraw();
+  changed();
 }
 function store() {
   var was = unkept,

@@ -64,6 +64,7 @@ export const keptExportMenu = (at: Spot, id: string) =>
 const exportItems = (): Item[] => [
   ...(copied ? [menuItem("export-changes")] : []),
   ...EXPORTS.map(([command]) => menuItem(command)),
+  menuItem("export-review"),
   "-",
   menuItem("export-deck"),
   "-",

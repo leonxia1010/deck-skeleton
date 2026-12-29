@@ -565,14 +565,15 @@ export class ForgeService {
 
   private async received(url: URL): Promise<Response> {
     const id = url.searchParams.get("id") ?? "",
-      item = url.searchParams.get("item") ?? "";
+      item = url.searchParams.get("item") ?? "",
+      after = url.searchParams.get("after") ?? undefined;
     if (url.pathname === "/api/received")
       return this.told(() => this.serial(() => standingOf(this.root, id)));
     if (url.pathname === "/api/received/page")
       return sealed(
         await this.told(() =>
           this.serial(async () => ({
-            ...(await previewTheirs(this.root, this.joined, id, item)),
+            ...(await previewTheirs(this.root, this.joined, id, item, after)),
             pages: this.joined.names(),
           })),
         ),

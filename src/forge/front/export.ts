@@ -1,4 +1,4 @@
-import { CLIENT, ONLY_OURS } from "../audience.ts";
+import { CLIENT, ONLY_OURS, READER_SEES } from "../audience.ts";
 import {
   type Kind,
   notNow,
@@ -12,7 +12,7 @@ import {
 import { commandButton, relabel } from "./buttons.ts";
 import { dirtyState } from "./chrome.ts";
 import { save, unsaved } from "./doc.js";
-import { el, get, NAME, post, who } from "./dom.js";
+import { el, get, NAME, post, t, who } from "./dom.js";
 import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
@@ -21,6 +21,21 @@ import { languageName, versionName } from "./menus.ts";
 import { closeModal, openModal } from "./modal.ts";
 import { say } from "./notice.ts";
 
+const notesGo = (kind: Kind) =>
+  kind === "review"
+    ? t(
+        `讲稿也在文件里，${READER_SEES}`,
+        "The notes are in the file too, and the reader sees them by pressing N. To keep them out, export without notes",
+      )
+    : `带讲稿的文件${ONLY_OURS}`;
+const NEXT: Partial<Record<Kind, () => string>> = {
+  deck: () => "同事把文件交给自己的 AI，说“打开这份稿子”",
+  review: () =>
+    t(
+      "发给对方，用浏览器打开就能写批注。发回来的文件，在「⋯」里点「收稿」收",
+      "Send it to the reader, who opens it in a browser and comments. Take the file that comes back in through ⋯, Take in changes",
+    ),
+};
 type Ended = Exclude<Told, { state: "idle" | "running" }>;
 const LOOK_AGAIN = 500;
 const card: HTMLElement = el("div");
@@ -93,7 +108,7 @@ export async function openExport(kind: Kind, id?: string): Promise<void> {
     (body, foot) => {
       const label = el("label", "fe-check"),
         tick = el("input") as HTMLInputElement,
-        ours = el("p", "fe-ours", `带讲稿的文件${ONLY_OURS}`),
+        ours = el("p", "fe-ours", notesGo(kind)),
         left = el("p", "fe-left"),
         go = action("", () => void run(), "", "fe-main");
       const draw = () => {
@@ -132,6 +147,7 @@ export async function openExport(kind: Kind, id?: string): Promise<void> {
           version: version.id(),
           lang: language.id(),
           withNotes: withNotes(),
+          ...(kind === "review" && { by: who() }),
         };
         if (edits().unsaved && !(await saved())) {
           if (go.isConnected) closeModal();
@@ -150,7 +166,9 @@ export async function openExport(kind: Kind, id?: string): Promise<void> {
       body.append(
         ...(at ? [el("p", "fe-from", notNow(at))] : []),
         version.row,
-        kind === "web" ? line("语言", langs.map(languageName).join("、")) : language.row,
+        kind === "web" || kind === "review"
+          ? line("语言", langs.map(languageName).join("、"))
+          : language.row,
         label,
         ours,
         left,
@@ -182,7 +200,8 @@ export async function openPack(kind: Packing["kind"]): Promise<void> {
   const told = kind === "changes" ? await changesSaid() : "里面有讲稿、对内的页和批注，只给自己人";
   if (told === null) return;
   openModal("export", kind === "changes" ? "发回改动" : "打包给同事", (body, foot) => {
-    const name = el("label", "fe-fact"),
+    const form = el("form") as HTMLFormElement,
+      name = el("label", "fe-fact"),
       typed = el("input") as HTMLInputElement,
       goes = el("p", "fe-goes"),
       left = el("p", "fe-left"),
@@ -217,12 +236,13 @@ export async function openPack(kind: Packing["kind"]): Promise<void> {
       );
     };
     typed.maxLength = 40;
-    typed.onkeydown = e => {
-      e.stopPropagation();
-      if (e.key === "Enter" && !e.isComposing && !go.disabled) void run();
+    form.onsubmit = e => {
+      e.preventDefault();
+      go.click();
     };
     name.append(el("span", "", "你的名字"), typed);
-    body.append(...(who() ? [] : [name]), goes, left);
+    form.append(name);
+    body.append(...(who() ? [] : [form]), goes, left);
     foot.append(commandButton("page-new-dialog-cancel", "text"), go);
     draw();
     document.addEventListener("deck:dirty", redraw);
@@ -272,12 +292,13 @@ function show(end: Ended): void {
     return;
   }
   head.append(icon("tick"), el("b", "", end.name), close);
-  const notes = el("ul");
+  const notes = el("ul"),
+    next = NEXT[end.kind];
   notes.append(...end.warnings.map(text => el("li", "", text)));
   card.replaceChildren(
     head,
     ...from,
-    ...(end.kind === "deck" ? [el("p", "", "同事把文件交给自己的 AI，说“打开这份稿子”")] : []),
+    ...(next ? [el("p", "", next())] : []),
     ...(end.ours ? [el("p", "fe-ours", end.ours)] : []),
     ...(end.warnings.length ? [notes] : []),
     action("在访达里显示", () => void reveal(), "", "fe-main"),

@@ -93,7 +93,7 @@ export function greet(): void {
   try {
     const said = sessionStorage.getItem(DONE);
     sessionStorage.removeItem(DONE);
-    if (said) say(said, ["改动历史", () => revealSide("history")]);
+    if (said) say(said, [t("改动历史", "History"), () => revealSide("history")]);
   } catch {}
 }
 

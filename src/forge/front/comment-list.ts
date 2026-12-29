@@ -21,7 +21,7 @@ import {
   write,
 } from "./comments.ts";
 import { el, t } from "./dom.js";
-import { action, type Field, field } from "./fields.ts";
+import { action, type Field, field, hinted } from "./fields.ts";
 import {
   asksOf,
   atWork,
@@ -48,6 +48,7 @@ import {
   resolve,
   save,
   served,
+  unkept,
   upgrade,
   legacyLost,
   marksOf,
@@ -292,17 +293,38 @@ export function changedHere(): Element[] {
     .flatMap(did => el.querySelector(`.b[data-id="${CSS.escape(did.block)}"]`) ?? []);
 }
 
-function message({ by, ts, text }: Shown): HTMLElement {
+const AT_ONCE = 10_000;
+const reach = new Map<string, number>();
+function lengthy(tag: string, look: string, said: string, text: string): HTMLElement[] {
+  const upTo = reach.get(said) ?? AT_ONCE;
+  if (text.length <= upTo) return [el(tag, look, text)];
+  const start = text.slice(0, upTo).replace(/[\uD800-\uDBFF]$/, "");
+  return [
+    el(tag, look, `${start}…`),
+    action(t("看后面的", "Show more"), () => {
+      reach.set(said, upTo + AT_ONCE);
+      drawComments();
+    }),
+  ];
+}
+function message({ by, ts, text }: Shown, thread: Thread): HTMLElement {
   const row = el("div", "fe-reply"),
     top = el("p", "fe-who-said");
   top.append(el("b", "", by || t("没署名", "No name")), el("span", "", ago(ts)));
-  row.append(top, el("p", "fe-said-text", text));
+  row.append(top, ...lengthy("p", "fe-said-text", `${thread.id} ${ts}`, text));
   return row;
 }
+const aboutAll = () => t("对整份稿子说一句", "About the whole deck"),
+  answerHere = () => t("回复", "Reply");
+export const lostHere = (): string =>
+  t(
+    "这个浏览器存不下批注，关掉页面就没了。写完马上复制出来",
+    "This browser cannot keep your comments. They are gone once you close this page. Copy them right after writing",
+  );
 function replyLine(thread: Thread): Field {
   if (reply?.id === thread.id) return reply.line;
   const line = field(
-    t("回复", "Reply"),
+    answerHere(),
     desk.replies[thread.id] ?? "",
     text => {
       if (text) desk.replies[thread.id] = text;
@@ -399,7 +421,8 @@ function card({ thread, page }: Row): HTMLElement {
   const row = el("div", ["fe-cc", open && "on", done && "fe-done"].filter(Boolean).join(" ")),
     main = el("button", "fe-cc-main") as HTMLButtonElement,
     top = el("span", "fe-cc-top"),
-    asks = asksOf(thread);
+    asks = asksOf(thread),
+    [words, ...further] = lengthy("span", "fe-cc-text", thread.id, first?.text ?? "");
   row.dataset.thread = thread.id;
   main.type = "button";
   top.append(
@@ -427,10 +450,10 @@ function card({ thread, page }: Row): HTMLElement {
           ? ` [${thread.lang}]`
           : ""),
     ),
-    el("span", "fe-cc-text", first?.text ?? ""),
+    words!,
   );
   main.onclick = () => (open ? closeThread() : openThread(thread.id));
-  row.append(main);
+  row.append(main, ...further);
   if (isLost(thread, page))
     row.append(
       said(
@@ -447,7 +470,7 @@ function card({ thread, page }: Row): HTMLElement {
     rest.forEach(one => {
       const ask = answers(one),
         latest = !!ask && !!turn && "ask" in turn && turn.ask.id === ask.id;
-      row.append(message(one));
+      row.append(message(one, thread));
       if (latest) row.append(statusOf(turn));
       if (ask?.state === "done") row.append(...outcome(ask));
       stated ||= latest;
@@ -498,6 +521,8 @@ export function drawComments(): void {
     typing = [whole, reply?.line].find(line => !!line && line.area === document.activeElement);
   (marksOf(name) as Thread[]).forEach(thread => thread.lang === lang && upgrade(thread, section));
   if (!whole) build();
+  hinted(whole!, aboutAll());
+  if (reply) hinted(reply.line, answerHere());
   drawScope();
   drawCalls(tab);
   const rows = rowsOf(tab),
@@ -522,10 +547,12 @@ export function drawComments(): void {
           el(
             "p",
             "fe-none",
-            t(
-              "没开本地服务，批注只存在这个浏览器里",
-              "No local server. Comments stay in this browser only",
-            ),
+            unkept
+              ? lostHere()
+              : t(
+                  "没开本地服务，批注只存在这个浏览器里",
+                  "No local server. Comments stay in this browser only",
+                ),
           ),
         ]),
   );
@@ -556,7 +583,7 @@ export function seatList(id: string): void {
 }
 function build(): void {
   whole = field(
-    t("对整份稿子说一句", "About the whole deck"),
+    aboutAll(),
     desk.whole,
     text => {
       desk.whole = text;
