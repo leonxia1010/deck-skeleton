@@ -2,13 +2,13 @@ import { realpathSync } from "node:fs";
 import { gitBytes, whyUnavailable } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
-import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom } from "./archive.ts";
+import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
 
 export type Pile = "given" | "received";
 export type Held = { id: string; header: Header; tree: string; comments: Json | null };
-export type Doing = "打包" | "收稿";
+export type Doing = "打包" | "收稿" | "导出能写批注的网页";
 type Ref = { id: string; commit: string };
 
 const REFS: Record<Pile, string> = {
@@ -20,6 +20,7 @@ const LISTING = "parcel.json",
 const CANNOT: Record<Doing, { wont: string; again: string }> = {
   打包: { wont: "打不了包", again: "再打包" },
   收稿: { wont: "收不了稿", again: "再收" },
+  导出能写批注的网页: { wont: "导不出能写批注的网页", again: "再导出" },
 };
 
 export const hasGit = (): boolean =>
@@ -124,16 +125,26 @@ export function hold(root: string, pile: Pile, parcel: Parcel): Held {
   const { id, manifest } = parcel,
     known = heldIn(root, pile, id);
   if (known) return known;
-  const tree = deckTree(root, parcel),
-    [listing] = putBlobs(root, [Buffer.from(JSON.stringify(manifest))]) as [string],
+  const tree = deckTree(root, parcel);
+  point(root, pile, id, manifest);
+  return { id, header: manifest.header, tree, comments: manifest.comments };
+}
+
+function point(root: string, pile: Pile, id: string, manifest: Manifest): void {
+  const [listing] = putBlobs(root, [Buffer.from(JSON.stringify(manifest))]) as [string],
     whole = treeFrom(root, [
       [LISTING, listing],
       ...Object.entries(manifest.tree).map(([path, blob]) => [`${DECK}/${path}`, blob] as const),
     ]),
     commit = gitBytes(root, ["commit-tree", whole, "-m", manifest.header.kind])!;
   gitBytes(root, ["update-ref", REFS[pile] + id, commit.toString().trim()]);
-  return { id, header: manifest.header, tree, comments: manifest.comments };
 }
+
+export const giveNow = (root: string, id: string, manifest: Omit<Manifest, "tree">): void =>
+  point(root, "given", id, {
+    ...manifest,
+    tree: Object.fromEntries(filesIn(root, treeNow(root))),
+  });
 
 export function drop(root: string, id: string, pile: Pile = "received"): void {
   if (refsIn(root, pile).some(ref => ref.id === id))

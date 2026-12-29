@@ -58,6 +58,7 @@ const ORIGIN = object({
 export type Made = { file: string; name: string; pages: number; size: number; told: string };
 export type Origin = Shaped<typeof ORIGIN>;
 
+export const senderIn = (by: string): string => by.replace(/\s+/g, " ").trim();
 export const signed = (by: string): string => shown(by) || NOBODY;
 
 function put(root: string, file: string, data: Json): void {
@@ -239,7 +240,7 @@ function toSendBack(root: string, origin: Origin, files: Map<string, string>, co
   );
 }
 
-const titleOf = ({ config, langs }: Deck) => config.title.get(langs[0]!)!;
+export const titleOf = ({ config, langs }: Deck) => config.title.get(langs[0]!)!;
 const startOf = (origin: Origin | null) => ({
   base: origin?.base ?? null,
   baseBy: origin?.by ?? "",
@@ -353,7 +354,7 @@ export async function pack(
   });
   const origin = originOf(root);
   if (back && !origin) throw notCopy();
-  const sender = by.replace(/\s+/g, " ").trim(),
+  const sender = senderIn(by),
     stem = outputName(root, deck.config, "external").slice(0, -".html".length),
     own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,
     file = output === undefined ? join(root, own) : resolve(output),

@@ -24,6 +24,7 @@ import { Past } from "./past.ts";
 import { pdf } from "./pdf.ts";
 import { Pictures } from "./pictures.ts";
 import { pptx } from "./pptx.ts";
+import { reviewPage } from "./reviewpage.ts";
 import { requireCut, sentFrom } from "./sent.ts";
 import { serve } from "./serve.ts";
 import { taking } from "./taking.ts";
@@ -39,6 +40,8 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   upgrade <稿子目录>
   build [--final | --version 版本] [--with-notes]
   build --at 存档 (--final | --version 版本) [--with-notes]
+  build --review [--version 版本] [--with-notes] [--by 名字]
+                                    导出能写批注的网页：发给只有浏览器的人，他写好发回一个文件，用 take 收
   serve [--port 端口] [--lan]
   pptx [--at 存档] [--lang 语言] [--version 版本] [--with-notes] [-o 输出.pptx] [--asset-dir 目录]...
   pdf [--at 存档] [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
@@ -51,6 +54,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
                                     收下写明的几样：照清单每行开头那个词写，页是页名，还有 主题、版式/标题页、顺序 这些；all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
   take <文件.deck，或本机另一份稿子的目录> [<页…> --after 页] [--with-scripts] [--by 名字]
                                     别的稿子的页：不写页就列出有哪几页，写明了就拿过来，放在 --after 那一页后面，不写放在最后；那个目录里什么都不动
+  take <批注文件.deck>              收只有浏览器的人发回的批注，都放在留言里
   take                              列出收到过、还有没定的那几份
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
@@ -254,15 +258,26 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       ...AT_OPTION,
       ...NOTES_OPTION,
       final: { type: "boolean", default: false },
+      review: { type: "boolean", default: false },
+      by: { type: "string" },
     });
+    if (values.review && values.at !== undefined)
+      throw new UsageError(`${USAGE}\n--review 导出的是现在的样子，不和 --at 一起写`);
+    if (values.by !== undefined && !values.review)
+      throw new UsageError(`${USAGE}\n--by 和 --review 一起写`);
     if (values.at !== undefined && !values.final && !values.version)
       throw new UsageError(
         `${USAGE}\n拼存档要写明拼哪一种：--final 是对外版，--version 版本 是别的版本`,
       );
     const withNotes = values["with-notes"]!,
-      vid = values.version || (values.final || withNotes ? "external" : null);
+      vid = values.version || (values.final || values.review || withNotes ? "external" : null);
     if (vid === null) await build(deckRoot(positionals));
-    else
+    else if (values.review) {
+      const deck = loadDeck(deckRoot(positionals));
+      requireImported(deck);
+      const { told } = await reviewPage(deck, cutOf(deck, { vid, withNotes }), values.by, print);
+      print(told!);
+    } else
       await exporting(positionals, { at: values.at, version: vid }, deck =>
         web(deck, cutOf(deck, { vid, withNotes }), print),
       );

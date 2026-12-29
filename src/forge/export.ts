@@ -20,6 +20,7 @@ import {
 import { pack } from "./pack.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
+import { reviewPage } from "./reviewpage.ts";
 import { requireCut } from "./sent.ts";
 
 type Ended =
@@ -47,9 +48,10 @@ const fieldsOf = (body: Json) =>
   >;
 
 export function askedAt(body: Json): string | undefined {
-  const { at } = fieldsOf(body);
+  const { at, kind } = fieldsOf(body);
   if (at !== undefined && typeof at !== "string")
     throw new BadRequest("at 要写存档的 id，不写就导出现在的样子");
+  if (at !== undefined && kind === "review") throw new BadRequest("导出的是现在的样子，不写 at");
   return at;
 }
 
@@ -60,16 +62,18 @@ export type Source = {
 };
 
 export function orderIn({ deck, at }: Source, body: Json): Order {
-  const { kind, version, lang, withNotes } = fieldsOf(body);
+  const { kind, version, lang, withNotes, by } = fieldsOf(body);
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind))
     throw new BadRequest(`kind 要是 ${Object.keys(KINDS).join("、")} 之一`);
   if (typeof version !== "string" || typeof lang !== "string" || typeof withNotes !== "boolean")
     throw new BadRequest("要写清 version、lang，withNotes 要写 true 或 false");
   if (kind === "pdf" && withNotes) throw new BadRequest("PDF 里不带讲稿");
+  if (by !== undefined && typeof by !== "string")
+    throw new BadRequest("by 要写成文字：导出的人叫什么");
   if (at) requireCut({ deck, at }, version, lang);
   if (!deck.langs.includes(lang)) throw new BadRequest(`这份稿子没有 ${lang} 这种语言`);
   cutOf(deck, { vid: version });
-  return { kind: kind as Kind, version, lang, withNotes };
+  return { kind: kind as Kind, version, lang, withNotes, ...(by === undefined ? {} : { by }) };
 }
 
 export function packingIn(body: Json): Packing | null {
@@ -88,9 +92,11 @@ async function packed(root: string, { kind, by }: Packing): Promise<Made> {
   return { file, ours: null, warnings, told };
 }
 
-async function make({ deck, order: { kind, version, lang, withNotes } }: Cut): Promise<Made> {
+async function make({ deck, order }: Cut): Promise<Made> {
+  const { kind, version, lang, withNotes, by = "" } = order;
   const view = cutOf(deck, { vid: version, withNotes });
   if (kind === "web") return web(deck, view, quiet);
+  if (kind === "review") return reviewPage(deck, view, by, quiet);
   return (await (kind === "pptx" ? pptx : pdf)(deck, view, [lang], quiet))[0]!;
 }
 
