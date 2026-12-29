@@ -44363,6 +44363,8 @@ function travelling(deck) {
 var plain5 = (read) => JSON.parse(dump(read));
 function commentsOf(root) {
   const state = plain5(reviewFile(root, "comments.json"));
+  if (isOld(state))
+    throw new DeckError("\u8FD9\u4EFD\u7A3F\u5B50\u7684\u6279\u6CE8\u8FD8\u662F\u65E7\u683C\u5F0F\uFF0C\u5E26\u4E0D\u8FC7\u53BB\u3002\u5148\u5728\u7F51\u9875\u4E0A\u6253\u5F00\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u6279\u6CE8\u4F1A\u6362\u6210\u65B0\u683C\u5F0F\uFF0C\u518D\u6253\u5305");
   return Object.keys(state).length ? carried2(state, plain5(repliesNow(root))) : null;
 }
 var newsSince = (root, origin, files, comments) => ({
@@ -44484,7 +44486,7 @@ async function pack3(root, { by, output, back = false }, say = () => {}) {
   const origin = originOf(root);
   if (back && !origin)
     throw notCopy();
-  const sender = senderIn(by), stem = outputName(root, deck.config, "external").slice(0, -".html".length), own = `${stem}-${back ? `${inName(sender) || NOBODY}\u6539\u7684` : "\u7ED9\u540C\u4E8B"}.deck`, file = output === undefined ? join27(root, own) : resolve9(output), out = outputOf(output, join27(root, own));
+  const comments = commentsOf(root), sender = senderIn(by), stem = outputName(root, deck.config, "external").slice(0, -".html".length), own = `${stem}-${back ? `${inName(sender) || NOBODY}\u6539\u7684` : "\u7ED9\u540C\u4E8B"}.deck`, file = output === undefined ? join27(root, own) : resolve9(output), out = outputOf(output, join27(root, own));
   if (output === undefined)
     keepIn(root, [own]);
   else
@@ -44496,7 +44498,7 @@ async function pack3(root, { by, output, back = false }, say = () => {}) {
   const [, { warnings }] = await standing(() => assemble2(deck, null, undefined, checkWeb));
   for (const warning of warnings)
     say(`\u6CE8\u610F\uFF0C${warning}`);
-  const comments = commentsOf(root), news = back ? toSendBack(root, origin, files, comments) : null, held = new Set(back ? Object.values(origin.tree) : []);
+  const news = back ? toSendBack(root, origin, files, comments) : null, held = new Set(back ? Object.values(origin.tree) : []);
   const manifest = {
     header: {
       v: 1,

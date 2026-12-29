@@ -35,7 +35,7 @@ import {
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
 import { inName } from "./shown.ts";
 import { rawIn } from "./standing.ts";
-import { arrived, carried, writtenSince } from "./threads.ts";
+import { arrived, carried, isOld, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
@@ -168,6 +168,10 @@ const plain = (read: Loose) => JSON.parse(dump(read)) as Raw;
 
 function commentsOf(root: string): Json {
   const state = plain(reviewFile(root, "comments.json"));
+  if (isOld(state))
+    throw new DeckError(
+      "这份稿子的批注还是旧格式，带不过去。先在网页上打开这份稿子，批注会换成新格式，再打包",
+    );
   return Object.keys(state).length ? carried(state, plain(repliesNow(root))) : null;
 }
 
@@ -353,7 +357,8 @@ export async function pack(
   });
   const origin = originOf(root);
   if (back && !origin) throw notCopy();
-  const sender = senderIn(by),
+  const comments = commentsOf(root),
+    sender = senderIn(by),
     stem = outputName(root, deck.config, "external").slice(0, -".html".length),
     own = `${stem}-${back ? `${inName(sender) || NOBODY}改的` : "给同事"}.deck`,
     file = output === undefined ? join(root, own) : resolve(output),
@@ -366,8 +371,7 @@ export async function pack(
   const files = travelling(deck);
   const [, { warnings }] = await standing(() => assemble(deck, null, undefined, checkWeb));
   for (const warning of warnings) say(`注意，${warning}`);
-  const comments = commentsOf(root),
-    news = back ? toSendBack(root, origin!, files, comments) : null,
+  const news = back ? toSendBack(root, origin!, files, comments) : null,
     held = new Set(back ? Object.values(origin!.tree) : []);
   const manifest: Manifest = {
     header: {
