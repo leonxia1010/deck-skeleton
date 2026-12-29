@@ -834,7 +834,9 @@ export class ForgeService {
     if (ARCHIVED.includes(path))
       return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (RECEIVED.includes(path))
-      return local ? this.received(url) : json(403, { error: "只在这台电脑上能看" });
+      return near
+        ? this.received(url)
+        : json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");

@@ -994,20 +994,24 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
     expect(li.title(SUMMARY)).toBe("小王的三件事");
   }, 60_000);
 
-  test("别的电脑什么都看不到：收到的清单、那一页、那整份、哪几份没定、这份是谁给的", async () => {
+  test("别的电脑什么都看不到：收到的清单、那一页、那整份、哪几份没定、这份是谁给的；这台电脑上换个主机名来问，同事的稿子也看不到", async () => {
     const { li, wang } = await team();
     wang.writes(SUMMARY, "小王的三件事");
     const { id } = await li.receives(await wang.sendsBack());
-    for (const path of [
-      `/api/received?id=${id}`,
-      `/api/received/page?id=${id}&item=page%2Fsummary`,
-      `/api/received/view?id=${id}`,
-      "/api/archives",
-      "/api/export/changes",
-    ]) {
-      const { status, body } = await li.asks("GET", path, undefined, { ip: "192.168.1.5" });
-      expect([path, status, JSON.stringify(body).includes("小王")]).toEqual([path, 403, false]);
-    }
+    const theirs = [
+        `/api/received?id=${id}`,
+        `/api/received/page?id=${id}&item=page%2Fsummary`,
+        `/api/received/view?id=${id}`,
+        "/api/export/changes",
+      ],
+      hidden = async (paths: string[], from: From) => {
+        for (const path of paths) {
+          const { status, body } = await li.asks("GET", path, undefined, from);
+          expect([path, status, JSON.stringify(body).includes("小王")]).toEqual([path, 403, false]);
+        }
+      };
+    await hidden([...theirs, "/api/archives"], { ip: "192.168.1.5" });
+    await hidden(theirs, { headers: { Host: "deck.example:8765" } });
     const copy = await new Person(copied(wang.dir), "小王").serves(),
       { body } = await copy.asks("GET", "/api/edit", undefined, { ip: "192.168.1.5" });
     expect(body.copy).toBeNull();
