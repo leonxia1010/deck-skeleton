@@ -263,6 +263,90 @@ describe("撤销 AI 的一整次改动，方案回到交给它之前", () => {
       }),
     LONG,
   );
+
+  const told = (deck: Service, ask: string, ...more: string[]) =>
+    forge(deck, "reply", ask, "好了", ...more, deck.dir)
+      .split("\n")
+      .filter(line => line && !line.startsWith("接着等下一句"));
+  const leftNow = async (deck: Service) =>
+    (await deck.call("GET", "/api/review")).body.ai.asks[0].left;
+
+  test(
+    "AI 把方案写坏了：回话当场告诉它是哪个文件、撤销退不回、现在就改好；改好以后撤销，那个文件留着改好的样子",
+    () =>
+      Service.use(async deck => {
+        await two(deck);
+        const old = titleOf(deck, STORES),
+          ask = await taken(deck);
+        writeFileSync(join(deck.dir, SECOND), "{ 写坏了");
+        say(deck, STORES, "改过");
+        expect(told(deck, ask)).toEqual([
+          "回好了，时间也写好了",
+          "记下来了，这一句改了：",
+          `  - stores zh 块 title 改字：「${old}」→「改过」`,
+          `撤销这一句时退不回 ${SECOND}。用户要退回，就由你改回去`,
+          `${SECOND} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
+        ]);
+        write(deck, SECOND, "修好的第二版", STORES);
+        expect(await leftNow(deck)).toEqual([SECOND]);
+        await undoAsk(deck, ask);
+        expect([titleOf(deck, STORES), titleOf(deck, SECOND)]).toEqual([old, "修好的第二版"]);
+      }),
+    LONG,
+  );
+
+  test(
+    "AI 只改了 deck.json：回话说撤销退不回它，不说没有改稿子；deck.json 写坏了、做不了的时候也叫它改好",
+    () =>
+      Service.use(async deck => {
+        const first = await taken(deck);
+        deck.outside("deck.json", raw => (raw.title = "换过的稿子名"));
+        const back = "撤销这一句时退不回 deck.json。用户要退回，就由你改回去";
+        expect(told(deck, first)).toEqual(["回好了，时间也写好了", back]);
+        const second = await taken(deck, "summary");
+        writeFileSync(join(deck.dir, "deck.json"), "{ 写坏了");
+        expect(told(deck, second, "--failed")).toEqual([
+          "回好了，时间也写好了",
+          back,
+          "deck.json 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话。改好以后，撤销还是退不回它",
+        ]);
+      }),
+    LONG,
+  );
+
+  test(
+    "AI 把没有页的方案写坏了：那个文件只点一次名",
+    () =>
+      Service.use(async deck => {
+        write(deck, "pages/idea~2.forge", "没有页的方案");
+        const ask = await taken(deck);
+        writeFileSync(join(deck.dir, "pages/idea~2.forge"), "{ 写坏了");
+        expect(told(deck, ask)[1]).toBe(
+          "撤销这一句时退不回 pages/idea~2.forge。用户要退回，就由你改回去",
+        );
+        expect(await leftNow(deck)).toEqual(["pages/idea~2.forge"]);
+      }),
+    LONG,
+  );
+
+  test(
+    "什么都没改，或者改的都退得回：回话不提退不回",
+    () =>
+      Service.use(async deck => {
+        expect(told(deck, await taken(deck))).toEqual([
+          "回好了，时间也写好了",
+          "记下来了：这一句没有改稿子",
+        ]);
+        const ask = await taken(deck, "summary");
+        write(deck, SECOND, "第二版");
+        expect(told(deck, ask)).toEqual([
+          "回好了，时间也写好了",
+          "记下来了，这一句改了：",
+          "  - stores 加了方案 2",
+        ]);
+      }),
+    LONG,
+  );
 });
 
 describe("回话以后用户又动过方案", () => {
