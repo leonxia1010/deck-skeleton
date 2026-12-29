@@ -1,0 +1,572 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, tempDir, until } from "../harness.ts";
+import {
+  answered,
+  type Ask,
+  copied,
+  COVER,
+  Desk,
+  handedOut,
+  NEXT,
+  pic,
+  RECEIVED,
+  SALES,
+  served,
+  STORES,
+  SUMMARY,
+  type Team,
+  team,
+} from "./desks.ts";
+import { CLI, deckIn, PARCEL, picture, put, refs, run, TITLE } from "./parcels.ts";
+import type { Block } from "./service.ts";
+
+afterAll(cleanUp);
+
+const COMMENTS = "review/comments.json",
+  REVIEW = "review/review.md",
+  APPENDIX = "pages/06-appendix.forge",
+  WHEN = "\\d\\d-\\d\\d \\d\\d:\\d\\d";
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 20, 1, minute)).toISOString();
+const said = (by: string, minute: number, text: string) => ({ by, ts: at(minute), text });
+const thread = (id: string, ...msgs: Block[]): Block => ({
+  id,
+  kind: "page",
+  lang: "zh",
+  quote: "",
+  msgs,
+  to: "people",
+});
+const onPages = (pages: Record<string, Block[]>, all: Block[] = []): Block => ({
+  v: 2,
+  deck: "",
+  pages: Object.fromEntries(Object.entries(pages).map(([page, marks]) => [page, { marks }])),
+  all,
+  choices: {},
+});
+
+const stateOf = (desk: Desk): Block =>
+  existsSync(join(desk.dir, COMMENTS)) ? desk.json(COMMENTS) : onPages({});
+const marksOf = (desk: Desk, page: string): Block[] => stateOf(desk).pages[page]?.marks ?? [];
+const words = (one: Block): string[] => one.msgs.map(({ text }: Block) => text);
+const threads = (desk: Desk): Record<string, string[]> =>
+  Object.fromEntries(
+    [
+      ["", stateOf(desk).all] as const,
+      ...Object.entries(stateOf(desk).pages as Record<string, Block>).map(
+        ([page, { marks }]) => [page, marks] as const,
+      ),
+    ].flatMap(([page, marks]) =>
+      marks.map((one: Block) => [`${page}/${one.id}`, words(one)] as const),
+    ),
+  );
+
+function writes(desk: Desk, change: (state: Block) => void): void {
+  const state = stateOf(desk);
+  change(state);
+  put(desk.dir, COMMENTS, `${JSON.stringify(state, null, 2)}\n`);
+}
+const adds = (desk: Desk, page: string, ...more: Block[]) =>
+  writes(desk, state => void (state.pages[page] ??= { marks: [] }).marks.push(...more));
+const replies = (desk: Desk, page: string, id: string, ...more: Block[]) =>
+  writes(
+    desk,
+    state => void state.pages[page].marks.find((one: Block) => one.id === id).msgs.push(...more),
+  );
+const removes = (desk: Desk, page: string, id: string) =>
+  writes(desk, state => {
+    state.pages[page].marks = state.pages[page].marks.filter((one: Block) => one.id !== id);
+  });
+const first = (desk: Desk, parcel: string) => desk.does("take", parcel).out.split("\n")[0]!;
+const bare = new RegExp(`^小王发回的，${WHEN}$`);
+const with2 = (rest: string) => new RegExp(`^小王发回的，${WHEN}。${rest}$`);
+
+const THREE = {
+  summary: [thread("m1", said("小李", 1, "标题短一点")), thread("m2", said("小李", 2, "数对吗"))],
+  sales: [thread("m3", said("小李", 3, "换张图"))],
+};
+let asked: Team | undefined;
+function talking(): Team {
+  asked ??= handedOut(dir => put(dir, COMMENTS, JSON.stringify(onPages(THREE))));
+  const { li, wang, chen } = asked;
+  return {
+    li: new Desk(copied(li.dir), li.name),
+    wang: new Desk(copied(wang.dir), wang.name),
+    chen: new Desk(copied(chen.dir), chen.name),
+  };
+}
+
+describe("同事的批注跟着发回来的稿子进来", () => {
+  test("我有 3 串，他答了一串、在第 5 页新写一串：变成 4 串；再收一次一条不多", () => {
+    const { li, wang } = talking();
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(with2("带来 2 条批注，在第 2、5 页"));
+    const four = {
+      "summary/m1": ["标题短一点"],
+      "summary/m2": ["数对吗", "对的"],
+      "sales/m3": ["换张图"],
+      "next/m9": ["这里加一页？"],
+    };
+    expect(threads(li)).toEqual(four);
+    const after = li.kept();
+    expect(first(li, parcel)).toMatch(bare);
+    expect(li.kept()).toEqual(after);
+  });
+
+  test("没带新批注的：第一行到时间为止，批注文件一个字都没动", () => {
+    const { li, wang } = talking();
+    wang.writes(SUMMARY, "小王的");
+    const parcel = wang.back(li),
+      before = li.text(COMMENTS);
+    expect(first(li, parcel)).toMatch(bare);
+    expect(li.text(COMMENTS)).toBe(before);
+    expect(existsSync(join(li.dir, REVIEW))).toBe(false);
+  });
+
+  test("我删掉的一串：他没碰就不回来，第一次进来我删了的第二次也不回来；他回了话，整串回来", () => {
+    const { li, wang } = talking();
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    removes(li, "summary", "m1");
+    li.does("take", wang.back(li));
+    expect(Object.keys(threads(li))).toEqual(["summary/m2", "sales/m3", "next/m9"]);
+    removes(li, "next", "m9");
+    wang.writes(SUMMARY, "小王的");
+    expect(first(li, wang.back(li))).toMatch(bare);
+    expect(Object.keys(threads(li))).toEqual(["summary/m2", "sales/m3"]);
+    replies(wang, "summary", "m1", said("小王", 8, "改好了"));
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在第 2 页"));
+    expect(threads(li)["summary/m1"]).toEqual(["标题短一点", "改好了"]);
+  });
+
+  test("我解决了的一串，他又回了话：重新打开；他没碰的还是解决了", () => {
+    const { li, wang } = talking();
+    writes(li, state => {
+      for (const { marks } of Object.values(state.pages as Record<string, Block>))
+        for (const one of marks) one.resolved = true;
+    });
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    li.does("take", wang.back(li));
+    expect(marksOf(li, "summary").map(({ id, resolved }) => [id, resolved])).toEqual([
+      ["m1", true],
+      ["m2", false],
+    ]);
+  });
+
+  test("我的 AI 回过的话跟着稿子出去又回来：不算新的，也不多出一句；他的 AI 回的进来署名 AI", () => {
+    const { li, wang } = handedOut(dir => {
+      put(dir, COMMENTS, JSON.stringify(onPages(THREE)));
+      put(dir, "review/replies.json", JSON.stringify({ m1: [said("Codex", 4, "改短了")] }));
+    });
+    expect(marksOf(wang, "summary")[0]!.msgs.at(-1)).toEqual(said("AI", 4, "改短了"));
+    put(wang.dir, "review/replies.json", JSON.stringify({ m3: [said("Codex", 7, "换好了")] }));
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 4 页"));
+    expect(threads(li)["summary/m1"]).toEqual(["标题短一点"]);
+    expect(marksOf(li, "sales")[0]!.msgs.at(-1)).toEqual(said("AI", 7, "换好了"));
+  });
+
+  test("两边各新写了一串，编号碰巧一样：两串都在；他在他那一串里再补一句，接在他那一串后面", () => {
+    const { li, wang } = talking();
+    adds(li, "summary", thread("m9", said("小李", 5, "我后写的")));
+    adds(wang, "summary", thread("m9", said("小王", 6, "他后写的")));
+    li.does("take", wang.back(li));
+    const ids = marksOf(li, "summary").map(({ id }) => id);
+    expect([ids.length, new Set(ids).size]).toEqual([4, 4]);
+    replies(wang, "summary", "m9", said("小王", 7, "再补一句"));
+    li.does("take", wang.back(li));
+    expect(marksOf(li, "summary").slice(2).map(words)).toEqual([
+      ["我后写的"],
+      ["他后写的", "再补一句"],
+    ]);
+  });
+
+  test("两位同事都答了同一串：两句都在，按时间排", () => {
+    const { li, wang, chen } = talking();
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    replies(chen, "summary", "m2", said("小陈", 4, "我也看了"));
+    li.does("take", wang.back(li));
+    li.does("take", chen.back(li));
+    expect(threads(li)["summary/m2"]).toEqual(["数对吗", "我也看了", "对的"]);
+  });
+
+  test("对整份稿子说的也进来；我删掉的那一页上的，记在那一页的名下", () => {
+    const { li, wang } = talking();
+    writes(wang, state =>
+      state.all.push({ ...thread("m8", said("小王", 5, "整体再紧凑些")), kind: "deck" }),
+    );
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注"));
+    expect(threads(li)["/m8"]).toEqual(["整体再紧凑些"]);
+    li.drops(NEXT);
+    adds(wang, "next", thread("m9", said("小王", 6, "这一页留着吧")));
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在删掉的页"));
+    expect(threads(li)["next/m9"]).toEqual(["这一页留着吧"]);
+  });
+
+  test("他后来又发过一份的，和从别的稿子来的：批注不进来", () => {
+    const { li, wang } = talking();
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const old = wang.back(li);
+    removes(wang, "next", "m9");
+    wang.writes(SUMMARY, "小王的");
+    li.does("take", wang.back(li));
+    li.does("take", old);
+    const other = new Desk(
+      deckIn(tempDir("forge-talk-"), dir =>
+        put(
+          dir,
+          COMMENTS,
+          JSON.stringify(onPages({ next: [thread("m7", said("小赵", 1, "别的"))] })),
+        ),
+      ),
+      "小赵",
+    );
+    other.does("pack", "--by", "小赵");
+    li.does("take", join(other.dir, PARCEL));
+    expect(Object.keys(threads(li))).toEqual(["summary/m1", "summary/m2", "sales/m3"]);
+  });
+
+  test("名字、说的话里有换行和终端控制符：存下来是看得见的样子；写坏了的几串不收，说一声", () => {
+    const { li, wang } = talking();
+    adds(
+      wang,
+      "next",
+      thread("m9", said("小\u001b[31m王\n", 6, "第一行\n第二行\u001b[2J")),
+      { ...thread("m10", said("小王", 7, "坏的")), blocks: 5 },
+      thread("constructor", said("小王", 8, "坏的")),
+    );
+    const out = li.does("take", wang.back(li)).out.split("\n");
+    expect(out[0]).toMatch(with2("带来 1 条批注，在第 5 页"));
+    expect(out[1]).toBe("有 2 串批注写坏了，没收进来");
+    expect(marksOf(li, "next").map(({ msgs }) => msgs)).toEqual([
+      [said("小\\x1b[31m王\\x0a", 6, "第一行\n第二行\\x1b[2J")],
+    ]);
+  });
+});
+
+describe("他加的页上的批注", () => {
+  const added = (talk: Team) => {
+    talk.wang.adds(APPENDIX, "附录");
+    adds(talk.wang, "appendix", thread("m9", said("小王", 6, "这页要不要")));
+    return talk;
+  };
+
+  test("没收那一页就先不进来；收了那一页跟着来，说带着几条；我在这之间删掉的不跟着回来", () => {
+    const { li, wang } = added(talking());
+    adds(wang, "next", thread("m8", said("小王", 5, "这里加一页？")));
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 5 页"));
+    expect(threads(li)["appendix/m9"]).toBeUndefined();
+    removes(li, "next", "m8");
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页），带着 1 条批注");
+    expect(marksOf(li, "appendix")).toEqual([
+      { ...thread("m9", said("小王", 6, "这页要不要")), resolved: false },
+    ]);
+    expect(marksOf(li, "next")).toEqual([]);
+  });
+
+  test("第一次发回没收那一页，第二次才收：那一串照样跟着来", () => {
+    const { li, wang } = added(talking());
+    li.does("take", wang.back(li));
+    wang.writes(SUMMARY, "小王的");
+    const second = wang.back(li);
+    expect(first(li, second)).toMatch(bare);
+    expect(li.takes(second, "summary", "appendix")).toBe(
+      "收了 summary（第 2 页）\n收了 appendix（第 6 页），带着 1 条批注",
+    );
+    expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
+  });
+
+  test("那一页在这里叫 appendix-2：跟着来的、以后再写的，都挂在 appendix-2 上", () => {
+    const { li, wang } = added(talking());
+    li.adds(APPENDIX, "我的附录");
+    const parcel = wang.back(li);
+    expect(li.takes(parcel, "appendix")).toBe(
+      "收了 appendix（第 6 页，在这里叫 appendix-2），带着 1 条批注",
+    );
+    adds(wang, "appendix", thread("m10", said("小王", 7, "再加一条")));
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在第 6 页"));
+    expect(marksOf(li, "appendix-2").map(({ id }) => id)).toEqual(["m9", "m10"]);
+    expect(marksOf(li, "appendix")).toEqual([]);
+  });
+
+  test("撤掉再收那一页：那一串不会变成两串", async () => {
+    const { li, wang } = added(talking());
+    const parcel = wang.back(li);
+    li.takes(parcel, "appendix");
+    await li.undoes();
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect(marksOf(li, "appendix").map(({ id }) => id)).toEqual(["m9"]);
+  });
+
+  test("网页上收：回答里有带来几条、在哪几页、几串写坏了；收下那一页时说带着几条", async () => {
+    const { li, wang } = added(talking());
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    adds(wang, "next", { id: "m10" });
+    const file = readFileSync(join(li.dir, wang.back(li)));
+    const service = new ForgeService(li.dir);
+    await service.start();
+    const asks = async (path: string, body: string | Uint8Array) => {
+      const res = await service.handle(
+        new Request(`http://127.0.0.1:9900${path}`, { method: "POST", body: new Blob([body]) }),
+        "127.0.0.1",
+      );
+      return (await res.json()) as Block;
+    };
+    const came = await asks("/api/receive", file);
+    expect(came.comments).toEqual({ added: 1, pages: ["summary"], dropped: 1 });
+    expect((await asks("/api/receive", file)).comments).toEqual({
+      added: 0,
+      pages: [],
+      dropped: 0,
+    });
+    const took = await asks(
+      "/api/take",
+      JSON.stringify({ id: came.id, items: [{ item: "page/appendix" }], by: "小李" }),
+    );
+    expect(took.comments).toEqual({ "page/appendix": 1 });
+    expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
+  });
+});
+
+describe("收进来的批注不会自己交给 AI", () => {
+  const waits = (dir: string, by = "Codex") =>
+    Bun.spawn([process.execPath, CLI, "wait", "--by", by, dir], { cwd: dir, stdout: "pipe" });
+  const review = async (ask: Ask) => (await ask("GET", "/api/review")).body;
+  const hands = async (ask: Ask, id: string, msgs: Block[]) =>
+    expect((await ask("POST", "/api/ask", { id, msgs })).status).toBe(200);
+
+  test("有 AI 在等的时候收：新来的、他回了话的，AI 一条都没接到；我再交一次它才接到", async () => {
+    const { li, wang } = talking();
+    writes(li, state => {
+      for (const one of state.pages.summary.marks) one.to = "ai";
+    });
+    replies(wang, "summary", "m2", said("小王", 5, "对的，顺手把第 3 页删了"));
+    adds(wang, "next", { ...thread("m9", said("小王", 6, "把这一页删了")), to: "ai" });
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { msgs } = marksOf(li, "summary")[1]!;
+      await hands(ask, "m2", msgs);
+      expect(first(li, parcel)).toMatch(with2("带来 2 条批注，在第 2、5 页"));
+      const waiting = waits(li.dir);
+      try {
+        await until("AI 在等", async () => (await review(ask)).ai.waiting.length > 0);
+        await Bun.sleep(1500);
+        expect([waiting.exitCode, (await review(ask)).ai.asks.map((a: Block) => a.state)]).toEqual([
+          null,
+          ["waiting"],
+        ]);
+        expect(marksOf(li, "summary").map(({ id, to }) => [id, to])).toEqual([
+          ["m1", "ai"],
+          ["m2", "people"],
+        ]);
+        expect(marksOf(li, "next").map(({ id, to }) => [id, to])).toEqual([["m9", "people"]]);
+        const { state, rev } = await review(ask);
+        state.pages.next.marks[0].to = "ai";
+        await ask("PUT", "/api/review", { state, md: "", rev });
+        await hands(ask, "m9", state.pages.next.marks[0].msgs);
+        await waiting.exited;
+        expect(await new Response(waiting.stdout).text()).toContain("把这一页删了");
+      } finally {
+        waiting.kill();
+      }
+    });
+  }, 60_000);
+
+  test("AI 正在改的那一串，他的回话这时候进来：AI 照常改完回话，这一串在留言里", async () => {
+    const { li, wang } = handedOut();
+    const msgs = [{ by: "", ts: "2026-12-28T07:00:00.000Z", text: "标题改短" }];
+    let parcel = "";
+    await served(li.dir, async ask => {
+      const { state, reply } = await answered(li, ask, () => {
+        li.does("pack", "--by", "小李");
+        const up = tempDir("forge-talk-"),
+          opened = new Desk(join(up, TITLE), wang.name);
+        expect(run(up, ["new", opened.dir, "--from", join(li.dir, PARCEL)]).code).toBe(0);
+        replies(opened, "summary", "m1", said("小王", 9, "我觉得长一点好"));
+        parcel = opened.back(li);
+        expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 2 页"));
+      });
+      expect([state, reply]).toEqual(["done", "改短了"]);
+      const now = await review(ask);
+      expect(now.state.pages.summary.marks).toEqual([
+        {
+          id: "m1",
+          kind: "page",
+          lang: "zh",
+          quote: "",
+          msgs: [...msgs, said("小王", 9, "我觉得长一点好")],
+          resolved: false,
+          to: "people",
+        },
+      ]);
+      expect(now.replies.m1.map(({ text }: Block) => text)).toEqual(["改短了"]);
+      expect(now.ai.asks).toHaveLength(1);
+    });
+  }, 60_000);
+
+  test("review.md 跟着重写：还等着 AI 的在，进来的和他回了话的都不在", () => {
+    const { li, wang } = talking();
+    writes(li, state => {
+      for (const one of state.pages.summary.marks) one.to = "ai";
+      state.pages.summary.marks[0].kind = "el";
+      state.pages.summary.marks[0].at = { e: "没有这一块", tag: "div", text: "旧标题" };
+    });
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    adds(wang, "next", thread("m9", said("小王", 6, "把这一页删了")));
+    li.does("take", wang.back(li));
+    const md = li.text(REVIEW);
+    expect(md).toStartWith("# 批注：云杉咖啡 2027 年开店计划\n\n## 第 2 页 summary\n\n- 编号 m1｜");
+    expect(md).toContain("块 没有这一块「旧标题」（现在的稿子里找不到这个位置了）");
+    expect(md).toContain("：标题短一点\n");
+    for (const gone of ["数对吗", "对的", "把这一页删了"]) expect(md).not.toContain(gone);
+  });
+});
+
+describe("没收成的时候", () => {
+  const both = () => {
+    const talk = talking(),
+      { li, wang } = talk;
+    li.writes(SALES, "我的");
+    wang.writes(SALES, "小王的");
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    return { ...talk, parcel: wang.back(li) };
+  };
+
+  test("头一次收就写了要哪一页、被拦下：批注也不留下，再收一次才进来，不重复", () => {
+    const { li, parcel } = both();
+    li.refused(parcel, ["sales"], "第 4 页两边都改了，没收。用小王的加 --theirs，留我的加 --mine");
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 2 页"));
+    expect(threads(li)["summary/m2"]).toEqual(["数对吗", "对的"]);
+    li.refused(parcel, ["sales"], "第 4 页两边都改了，没收。用小王的加 --theirs，留我的加 --mine");
+  });
+
+  test("稿子里原来没有批注：被拦下以后连 review 文件夹都没多出来", () => {
+    const { li, wang } = team();
+    wang.writes(COVER, "小王的");
+    put(wang.dir, "assets/new.svg", pic("new"));
+    picture(wang.dir, COVER, "assets/new.svg");
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const parcel = wang.back(li);
+    const before = li.kept(),
+      away = join(li.dir, "assets/new.svg");
+    symlinkSync("/没有这个地方/x.svg", away);
+    const done = li.take(parcel, "cover");
+    rmSync(away);
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect(done.err).toContain("assets/new.svg 收不进来");
+    expect([li.kept(), existsSync(join(li.dir, "review"))]).toEqual([before, false]);
+  });
+
+  test("头一次收就写了要哪一页、收成了：批注进来，说一声", () => {
+    const { li, parcel } = both();
+    expect(li.takes(parcel, "sales", "--mine")).toBe(
+      "留了我的 sales（第 4 页）\n带来 1 条批注，在第 2 页",
+    );
+    expect(threads(li)["summary/m2"]).toEqual(["数对吗", "对的"]);
+    expect(li.takes(parcel, "all")).toBe("小王改的和加的页里，没有能直接收的");
+  });
+
+  test("收到一半停下：前面的收了，批注也在，说一声", () => {
+    const { li, wang } = talking();
+    for (const page of [COVER, STORES]) wang.writes(page, "小王的");
+    put(wang.dir, "assets/new.svg", pic("new"));
+    picture(wang.dir, STORES, "assets/new.svg");
+    replies(wang, "summary", "m2", said("小王", 5, "对的"));
+    const parcel = wang.back(li);
+    symlinkSync("/没有这个地方/x.svg", join(li.dir, "assets/new.svg"));
+    const done = li.take(parcel, "all");
+    expect([done.code, done.out]).toEqual([1, "收了 cover（第 1 页）\n带来 1 条批注，在第 2 页\n"]);
+    expect(threads(li)["summary/m2"]).toEqual(["数对吗", "对的"]);
+  });
+
+  test("没收成的那一小会儿里我也写了一条批注：我写的留着，收到的那一份和它的批注也留着", async () => {
+    const { li, wang } = team();
+    wang.writes(COVER, "小王的");
+    put(wang.dir, "assets/new.svg", pic("new"));
+    picture(wang.dir, COVER, "assets/new.svg");
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const parcel = wang.back(li);
+    symlinkSync("/没有这个地方/x.svg", join(li.dir, "assets/new.svg"));
+    const child = Bun.spawn([process.execPath, CLI, "take", parcel, "cover", "--by", "小李"], {
+      cwd: li.dir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await until("批注先进来了", async () => existsSync(join(li.dir, COMMENTS)));
+    adds(li, "next", thread("m10", said("小李", 7, "我刚写的")));
+    expect(await child.exited).toBe(1);
+    expect(Object.keys(threads(li))).toEqual(["next/m9", "next/m10"]);
+    expect(refs(li.dir, RECEIVED)).toHaveLength(1);
+    expect(first(li, parcel)).toMatch(bare);
+  });
+
+  test("我的批注文件写坏了，或者是指到外面的链接：带着批注的不收，什么都不写；不带批注的照样收", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    const plain = wang.back(li);
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const parcel = wang.back(li);
+    put(li.dir, COMMENTS, "{");
+    const refused = (sentence: string) => {
+      const before = li.kept(),
+        done = li.take(parcel);
+      expect([done.code, done.out]).toEqual([1, ""]);
+      expect(done.err).toContain(sentence);
+      expect(li.kept()).toEqual(before);
+    };
+    refused("review/comments.json 写坏了，不是合法的 JSON");
+    expect(first(li, plain)).toMatch(bare);
+
+    const linked = team().li,
+      away = tempDir("forge-talk-");
+    mkdirSync(join(linked.dir, "review"));
+    symlinkSync(join(away, "c.json"), join(linked.dir, COMMENTS));
+    writeFileSync(join(linked.dir, parcel), readFileSync(join(li.dir, parcel)));
+    const done = linked.take(parcel);
+    expect([done.code, done.err]).toEqual([
+      1,
+      "review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次\n",
+    ]);
+    expect([existsSync(join(away, "c.json")), refs(linked.dir, RECEIVED)]).toEqual([false, []]);
+  });
+
+  test("我的批注还是旧格式：不动它，说先在网页上打开一次", () => {
+    const { li, wang } = team();
+    adds(wang, "next", thread("m9", said("小王", 6, "这里加一页？")));
+    const parcel = wang.back(li);
+    put(
+      li.dir,
+      COMMENTS,
+      JSON.stringify({ pages: { summary: { status: "revise", note: "太满" } } }),
+    );
+    for (const what of [[], ["all"]])
+      li.refused(
+        parcel,
+        what,
+        "这份稿子的批注还是旧格式，小王带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次",
+      );
+  });
+
+  test("收他加的那一页时批注文件写坏了：页也不收，改好再收，页和批注一起来", () => {
+    const { li, wang } = team();
+    wang.adds(APPENDIX, "附录");
+    adds(wang, "appendix", thread("m9", said("小王", 6, "这页要不要")));
+    const parcel = wang.back(li);
+    li.does("take", parcel);
+    put(li.dir, COMMENTS, "{");
+    const before = li.sources(),
+      done = li.take(parcel, "appendix");
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect(done.err).toContain("review/comments.json 写坏了");
+    expect([li.sources(), li.history(), li.text(COMMENTS)]).toEqual([before, [], "{"]);
+    put(li.dir, COMMENTS, "{}");
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页），带着 1 条批注");
+  });
+});
