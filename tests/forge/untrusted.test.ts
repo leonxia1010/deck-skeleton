@@ -57,4 +57,15 @@ describe("查一页自己的脚本时，脚本里的东西一样也不跑", () =
     expect([done.code, existsSync(ran)]).toEqual([1, false]);
     expect(done.err).toContain(`${JS} 里不能写 import、export`);
   });
+
+  test("脚本里写 require(…)：也算 import，build 停下", () => {
+    const dir = demo(at => {
+      mkdirSync(join(at, "assets", "web"), { recursive: true });
+      writeFileSync(join(at, JS), 'const fs = require("node:fs");\nfs.existsSync(".");\n');
+      rewrite(at, NEXT, raw => void (raw.web = { js: JS }));
+    });
+    const done = cli(dir, "build");
+    expect(done.code).toBe(1);
+    expect(done.err).toContain(`${JS} 里不能写 import、export`);
+  });
 });
