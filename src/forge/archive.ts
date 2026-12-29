@@ -22,6 +22,7 @@ import { linkedOut, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { shown, staysInside } from "./parcel.ts";
 import type { Files } from "./patch.ts";
 import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
@@ -157,6 +158,7 @@ export const keptApart = (root: string, path: string): boolean =>
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
 export const newest = (root: string) =>
   git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
+export const snapshot = (root: string, id: string): string => treeOf(root, onTheLine(root, id));
 export const lineOf = (root: string): ReadonlyMap<string, number> =>
   new Map(
     newest(root) === null
@@ -339,16 +341,14 @@ function filesTurned(root: string, now: string, moves: readonly Move[]): Record<
 
 export function differs(
   root: string,
-  id: string,
-): { id: string; ts: string; then: string[]; files: Record<string, string[]> } & Touched {
+  tree: string,
+): { then: string[]; files: Record<string, string[]> } & Touched {
   const now = treeNow(root),
-    moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
-  const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0]!,
+    moves = movesBetween(root, tree, now, "--find-renames=100%");
+  const { pages, ...rest } = touched(root, [{ was: tree, now, moves }])[0]!,
     files = filesTurned(root, now, moves);
   return {
-    id,
-    ts: keptOn(root, id),
-    then: pagesIn(root, id),
+    then: pagesIn(root, tree),
     files,
     pages: [...new Set([...pages, ...Object.keys(files)])],
     ...rest,
@@ -421,9 +421,12 @@ export function textsIn(root: string, tree: string): Record<string, string> {
   return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
 }
 
-export function layOut(root: string, id: string, into: string): void {
-  const files = filesIn(root, onTheLine(root, id)),
-    bytes = blobs(root, files.values());
+export function layOut(root: string, tree: string, into: string): void {
+  const files = filesIn(root, tree),
+    astray = [...files.keys()].find(path => !staysInside(path));
+  if (astray !== undefined)
+    throw new ArchiveError(`那一份里有不该有的路径（${shown(astray)}），没打开。换一份再试`);
+  const bytes = blobs(root, files.values());
   for (const [path, blob] of files) {
     mkdirSync(dirname(join(into, path)), { recursive: true });
     writeFileSync(join(into, path), bytes.get(blob)!);

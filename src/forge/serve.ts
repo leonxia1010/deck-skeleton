@@ -23,7 +23,7 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs } from "./archive.ts";
+import { differs, keptOn, snapshot } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -455,15 +455,24 @@ export class ForgeService {
       await this.rested();
       return await this.serial(async () => {
         if (path === "/api/archive/view")
-          return sealed(reply(200, await this.past.view(id), "text/html; charset=utf-8"));
-        if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
+          return sealed(
+            reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"),
+          );
+        if (path === "/api/archive/page")
+          return json(200, await this.past.page(snapshot(this.root, id), page));
         if (path === "/api/archive/compare") {
-          const found = differs(this.root, id);
-          return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
+          const tree = snapshot(this.root, id),
+            found = differs(this.root, tree);
+          return json(200, {
+            id,
+            ts: keptOn(this.root, id),
+            ...found,
+            notes: noteDiff(this.root, tree, found.pages),
+          });
         }
         if (path === "/api/archive/cuts") {
           const at = snapshotOf(this.root, id),
-            { config, langs } = await this.past.deck(at.id);
+            { config, langs } = await this.past.deck(snapshot(this.root, at.id));
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
         const unavailable = whyUnavailable(this.root);

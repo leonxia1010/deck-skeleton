@@ -104,7 +104,10 @@ describe("存档里的路径", () => {
         const said = `那一份里有不该有的路径（${path}），没打开。换一份再试`,
           no = [409, said],
           looks = await answers(deck, id),
-          { code, err } = spawn([process.execPath, CLI, "build", "--at", id, deck.dir], deck.dir);
+          { code, err } = spawn(
+            [process.execPath, CLI, "build", "--final", "--at", id, deck.dir],
+            deck.dir,
+          );
         expect(existsSync(out)).toBe(false);
         expect(looks).toMatchObject({ 看: no, 看一页: no, 退回: no, 退回一页: no });
         expect([code, err]).toEqual([1, `${said}\n`]);
