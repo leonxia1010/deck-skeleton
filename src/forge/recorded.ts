@@ -181,6 +181,50 @@ export const PLACES = {
   deck: ["整份稿子", "Whole deck"],
   variant: ["{name} 的方案 {n}", "{name}, variant {n}"],
 } as const satisfies Table;
+export const SPOTS = {
+  both: ["第 {names} 页和删掉的页", "slides {names} and deleted slides"],
+  pages: ["第 {names} 页", "slides {names}"],
+  gone: ["删掉的页", "deleted slides"],
+} as const satisfies Table;
+export const LANGS = {
+  zh: ["中文", "Chinese"],
+  en: ["英文", "English"],
+} as const satisfies Table;
+export const TOLD = {
+  tookWith: [
+    "拿了《{deck}》的第 {n} 页，放在第 {page} 页，带上了{parts}",
+    "Took slide {n} of “{deck}”, now slide {page}, with {parts}",
+  ],
+  took: [
+    "拿了《{deck}》的第 {n} 页，放在第 {page} 页",
+    "Took slide {n} of “{deck}”, now slide {page}",
+  ],
+  copied: ["{langs}是照{lang}抄的，还没翻", "{langs} is copied from {lang}, not translated yet"],
+  left: [
+    "版式里有 {n} 样是那份模板的原件，带不过来",
+    "Parts of the layout that stay with the other template: {n}",
+  ],
+  unseenSome: [
+    "有 {n} 处标了只给 {names} 看，这份稿子没有这个版本，哪个版本都看不到",
+    "Marked only for {names}, a version this deck does not have, so no version shows them: {n}",
+  ],
+  unseen: [
+    "标了只给 {names} 看，这份稿子没有这个版本，哪个版本都看不到",
+    "Marked only for {names}, a version this deck does not have, so no version shows it",
+  ],
+  sizes: [
+    "那份稿子的页面是 {from}，这一份是 {to}，大小不一样，拿不过来",
+    "Slides of that deck are {from}, slides of this one are {to}. Slides of another size cannot come over",
+  ],
+  commentsAt: ["收到{who}的 {n} 条批注，在{spots}", "Comments from {who}: {n}, on {spots}"],
+  comments: ["收到{who}的 {n} 条批注", "Comments from {who}: {n}"],
+  noComments: ["{who}发回的文件里没有新的批注", "Nothing new in the file from {who}"],
+  stray: [
+    "有 {n} 串批注写在那个网页上没有的页，没收进来",
+    "Threads left out, on slides that page does not have: {n}",
+  ],
+  torn: ["有 {n} 串批注写坏了，没收进来", "Broken threads left out: {n}"],
+} as const satisfies Table;
 export const NONE: Words = ["无", "None"];
 export const FOLLOW: Words = ["跟整份稿", "Same as the deck"];
 export const TRANSITIONS = {
@@ -257,6 +301,8 @@ const WHATS = [
   PLACED = phrases(PLACES),
   TOOK = phrases(TAKEN),
   PARTED = phrases(PARTS),
+  SPOTTED = phrases(SPOTS),
+  HEARD = phrases(TOLD),
   REPLACED = phrase(SAID.replaced);
 const ONE_OF: Readonly<Record<string, Names>> = {
   kind: names(CHART_KINDS),
@@ -289,6 +335,10 @@ function english(
     if (hole === "title") return called(TITLED, said);
     if (hole === "who") return called(names({ SOMEONE }), said);
     if (hole === "part") return english(PARTED, said);
+    if (hole === "parts") return each(said, part => english(PARTED, part) ?? part);
+    if (hole === "spots") return english(SPOTTED, said);
+    if (hole === "lang" || hole === "langs")
+      return each(said.trim(), name => called(names(LANGS), name));
     return hole === "was" || hole === "now" ? called(values, said.trim()) : said;
   };
   for (const one of known) {
@@ -305,4 +355,5 @@ export const whatInEnglish = (what: string, readers: Names): string =>
 export const labelInEnglish = (op: string, label: string): string =>
   english(op === "take" ? TOOK : LABELLED, label, SWAPPED[op]) ?? label;
 export const placeInEnglish = (place: string): string => english(PLACED, place) ?? place;
+export const toldInEnglish = (line: string): string => english(HEARD, line) ?? line;
 export const replacedIn = (what: string): Heard | null => heard(REPLACED, what);
