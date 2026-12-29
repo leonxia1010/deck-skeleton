@@ -77,7 +77,7 @@ export function greet(): void {
 
 export async function restoreMenu(at: HTMLElement, id: string): Promise<void> {
   if (blocked()) return;
-  await closeRename();
+  if ((await settled()) === false) return;
   const now = await diffWith(id);
   if (!now) return;
   const { name, index } = host.current(),
@@ -141,10 +141,10 @@ function act(
   button.title = title;
   button.onmousedown = e => e.preventDefault();
   button.onclick = () => {
-    const naming = closeRename() as Promise<void> | undefined;
-    if (!naming) return run(button);
-    const again = keepPlace(button);
-    void naming.then(() => (again() ?? button).click());
+    const named = settled();
+    if (!named) return run(button);
+    const again = unfolded(button);
+    void named.then(saved => saved && again()?.click());
   };
   return button;
 }
@@ -154,10 +154,11 @@ export const frameKept = (): void =>
   document.querySelectorAll<HTMLElement>("#rv .fe-kept").forEach(frame);
 const rowOf = (id: string) =>
   document.querySelector<HTMLElement>(`#rv .fe-kept[data-kept="${id}"]`);
-const toRename = (id: string) => rowOf(id)?.querySelector<HTMLElement>(".fe-rename")?.focus();
+const renamer = (id: string) => rowOf(id)?.querySelector<HTMLElement>(".fe-rename");
+const toRename = (id: string) => renamer(id)?.focus();
 export const toExport = (id: string): void =>
   rowOf(id)?.querySelector<HTMLElement>(".fe-export-kept")?.focus();
-async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
+async function call(kept: Kept, name: string, entered: boolean): Promise<boolean> {
   const { id, name: was = "" } = kept;
   const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
     code: 0,
@@ -168,11 +169,21 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
     await refetch();
     if (entered && rowOf(id)?.querySelector(".fe-called")!.textContent === was) rename(kept, name);
     else if (name) refused.set(id, name);
-    return;
+    return false;
   }
   if (!name) opened.add(id);
   say(name ? `记下了：「${body.name}」` : `拿掉了名字「${was}」`);
   await refetch();
+  return true;
+}
+function settled(): Promise<boolean> | undefined {
+  const typing = document.querySelector("#rv .fe-called input")?.closest<HTMLElement>(".fe-kept")
+      ?.dataset.kept,
+    saving = closeRename() as Promise<boolean> | undefined;
+  return saving?.then(saved => {
+    if (!saved && typing !== undefined) renamer(typing)?.click();
+    return saved;
+  });
 }
 function rename(kept: Kept, typed = refused.get(kept.id)): void {
   const { id, name = "" } = kept;
@@ -265,6 +276,17 @@ function keepPlace(button: Element): () => HTMLButtonElement | undefined {
   const { kept: id = "" } = button.closest<HTMLElement>(".fe-kept")!.dataset,
     nth = [...rowOf(id)!.querySelectorAll("button")].indexOf(button as HTMLButtonElement);
   return () => rowOf(id)?.querySelectorAll("button")[nth];
+}
+function unfolded(button: Element): () => HTMLButtonElement | undefined {
+  const { kept: id = "" } = button.closest<HTMLElement>(".fe-kept")!.dataset,
+    again = keepPlace(button);
+  return () => {
+    if (!again()) {
+      opened.add(id);
+      redrawSide();
+    }
+    return again();
+  };
 }
 export function keepFocus(list: HTMLElement): () => void {
   const at = document.activeElement;

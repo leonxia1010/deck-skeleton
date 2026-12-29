@@ -647,8 +647,12 @@ describe("导出一份存档：本地服务", () => {
     Service.use(async deck => {
       const { id } = await first(deck);
       await deck.post("/api/export", order({ at: id, withNotes: true }));
-      const made = await ended(deck);
-      expect(made.ours).toBe(`${made.name} 里带着讲稿，只给自己人。发给客户的用不带讲稿的对外版`);
+      const made = await ended(deck),
+        name = `${deck.dir.split("/").pop()}-${FIRST}-with-notes.pptx`;
+      expect([made.name, made.ours]).toEqual([
+        name,
+        `${name} 里带着讲稿，只给自己人。发给客户的用不带讲稿的对外版`,
+      ]);
     }, prepared));
 
   test("那一份有哪些版本和语言，问得到；没有的版本、语言、存档，都说清楚，不开始", () =>
