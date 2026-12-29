@@ -65,7 +65,7 @@ import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
-import { Past } from "./past.ts";
+import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
 import {
@@ -208,6 +208,7 @@ export class ForgeService {
   private readonly exporter = new Exporter();
   private readonly sending: Past;
   private readonly theirs: Past;
+  private readonly joined: Past;
   private readonly review: string;
   private readonly index: string;
 
@@ -217,7 +218,8 @@ export class ForgeService {
   ) {
     this.past = new Past(root);
     this.sending = new Past(root);
-    this.theirs = new Past(root, false);
+    this.theirs = new Past(root, nothing);
+    this.joined = new Past(root, fontsIn);
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
@@ -552,7 +554,7 @@ export class ForgeService {
       return this.told(() => this.serial(() => standingOf(this.root, id)));
     if (url.pathname === "/api/received/page")
       return sealed(
-        await this.told(() => this.serial(() => previewTheirs(this.root, this.theirs, id, item))),
+        await this.told(() => this.serial(() => previewTheirs(this.root, this.joined, id, item))),
       );
     try {
       return sealed(

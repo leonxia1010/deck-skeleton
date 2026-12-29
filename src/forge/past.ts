@@ -74,12 +74,17 @@ const pictures = ({ raw, pages }: Deck): Set<string> =>
       .map(([, path]) => path),
   );
 
-function lend(root: string, deck: Deck): string[] {
-  const fonts = deck.config.fonts.map(({ file }) => file),
+type Lending = (deck: Deck) => string[];
+export const fontsIn: Lending = deck => deck.config.fonts.map(({ file }) => file);
+export const nothing: Lending = () => [];
+const allIn: Lending = deck => [...fontsIn(deck), ...named(deck)];
+
+function lend(root: string, deck: Deck, lending: Lending): string[] {
+  const fonts = fontsIn(deck),
     fromHome = pictures(deck),
     isFile = (path: string) => existsSync(path) && statSync(path).isFile(),
     lent: string[] = [];
-  for (const path of new Set([...fonts, ...named(deck)])) {
+  for (const path of new Set(lending(deck))) {
     const outside = fromHome.has(path) ? expandUser(path) : path;
     if (isAbsolute(outside)) {
       if (isFile(outside)) lent.push(path);
@@ -103,7 +108,7 @@ export class Past {
 
   constructor(
     private readonly root: string,
-    private readonly lends = true,
+    private readonly lending = allIn,
   ) {}
 
   private async open(tree: string, unreadable = UNREADABLE): Promise<Held> {
@@ -119,7 +124,7 @@ export class Past {
         ...loadDeck(dir),
         home: this.root,
       }));
-      this.held = { tree, tmp, deck, lent: this.lends ? lend(this.root, deck) : [] };
+      this.held = { tree, tmp, deck, lent: lend(this.root, deck, this.lending) };
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw e;

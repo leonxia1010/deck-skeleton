@@ -32,8 +32,10 @@ import {
   wordOf,
 } from "./standing.ts";
 import { writtenSince } from "./threads.ts";
+import { faultsIn } from "./uses.ts";
 import { fileMark } from "./web/paint.ts";
-import { checkWeb, webSources } from "./webblock.ts";
+import { webSources } from "./webblock.ts";
+import { onDisk } from "./webfile.ts";
 
 export type Standing = {
   id: string;
@@ -252,9 +254,15 @@ export async function preview(
   const { tree, file } = await drawable(WONT, () =>
       planned(root, base, theirs, mine, row.item, counting, chain),
     ),
+    name = pageName(file),
     deck = await past.deck(tree, WONT);
-  await drawable(WONT, () => assemble(deck, null, undefined, checkWeb));
-  return apart(deck, tree, pageName(file), await past.page(tree, pageName(file)));
+  await drawable(WONT, () => {
+    const wrong = faultsIn(onDisk(deck.root), deck).filter(fault => fault.page === name);
+    if (wrong.length)
+      throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
+    return assemble(deck, null, undefined, () => []);
+  });
+  return apart(deck, tree, name, await past.page(tree, name));
 }
 
 function apart(

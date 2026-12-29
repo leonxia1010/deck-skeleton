@@ -1,5 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -562,6 +571,28 @@ describe("看他的一页、他的整份", () => {
     expect(body.text).toContain("小王的三件事");
     expect(body.text).not.toContain("小李的下一步");
     expect(await li.kept()).toEqual(before);
+  });
+
+  test("我这边用着 git 不收的网页块和字体：看他的一页照样能看，不会说收不了", async () => {
+    const { li, wang } = await team();
+    put(li.dir, ".gitignore", ".DS_Store\nassets/web/mine.html\nassets/own.ttf\n");
+    mkdirSync(join(li.dir, "assets"), { recursive: true });
+    copyFileSync("/System/Library/Fonts/Supplemental/Arial.ttf", join(li.dir, "assets/own.ttf"));
+    rewrite(li.dir, "deck.json", raw => {
+      raw.fonts = [{ family: "Own", file: "assets/own.ttf" }];
+    });
+    put(li.dir, "assets/web/mine.html", "<!doctype html><p>我的块</p>");
+    rewrite(li.dir, SALES, raw =>
+      raw.zh.blocks.push({ id: "box", html: "assets/web/mine.html", bbox: [0, 0, 90, 90] }),
+    );
+    wang.writes(SUMMARY, "小王的三件事");
+    const { id } = await li.receives(await wang.sendsBack()),
+      { status, body } = await drawn(li, id, "summary");
+    expect([status, body.error]).toEqual([200, undefined]);
+    expect(body.secs[0]).toContain("小王的三件事");
+    expect(body.fonts).toContain("font-family:'Own'");
+    await li.takes(id, [page("summary")]);
+    expect(li.title(SUMMARY)).toBe("小王的三件事");
   });
 
   test("他的稿子里写了一个文件，那边没有、我这边有：看的时候不把我的拿给它", async () => {
