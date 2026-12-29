@@ -15,12 +15,13 @@ import { ArchiveError } from "../deck/archive.ts";
 import { linkedOut } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
+import { expandUser } from "../pptx/blocks/image.ts";
 import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { folderOf } from "./stills.ts";
-import { filesUsed } from "./uses.ts";
+import { filesUsed, named as keyed } from "./uses.ts";
 import { checkWeb } from "./webblock.ts";
 import { onDisk } from "./webfile.ts";
 
@@ -65,13 +66,27 @@ const named = ({ root, raw, pages, config }: Deck): string[] => [
   ]),
 ];
 
+const pictures = ({ raw, pages }: Deck): Set<string> =>
+  new Set(
+    [raw, ...pages.map(page => page.raw)]
+      .flatMap(keyed)
+      .filter(([key]) => key === "image" || key === "bg_image")
+      .map(([, path]) => path),
+  );
+
 function lend(root: string, deck: Deck): string[] {
   const fonts = deck.config.fonts.map(({ file }) => file),
+    fromHome = pictures(deck),
+    isFile = (path: string) => existsSync(path) && statSync(path).isFile(),
     lent: string[] = [];
   for (const path of new Set([...fonts, ...named(deck)])) {
-    const [there, here] = [resolve(deck.root, path), resolve(root, path)];
-    if (isAbsolute(path) || existsSync(there) || !existsSync(here) || !statSync(here).isFile())
+    const outside = fromHome.has(path) ? expandUser(path) : path;
+    if (isAbsolute(outside)) {
+      if (isFile(outside)) lent.push(path);
       continue;
+    }
+    const [there, here] = [resolve(deck.root, path), resolve(root, path)];
+    if (existsSync(there) || !isFile(here)) continue;
     if (!fonts.includes(path) && !keptApart(root, path)) continue;
     mkdirSync(dirname(there), { recursive: true });
     if (linkedOut(root, path)) symlinkSync(realpathSync(here), there);

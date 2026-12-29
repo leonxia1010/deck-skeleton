@@ -42172,11 +42172,18 @@ var named6 = ({ root, raw, pages, config }) => [
     ...[config.pptx.template, config.favicon].filter(Boolean)
   ])
 ];
+var pictures = ({ raw, pages }) => new Set([raw, ...pages.map((page) => page.raw)].flatMap(named4).filter(([key]) => key === "image" || key === "bg_image").map(([, path]) => path));
 function lend(root, deck) {
-  const fonts = deck.config.fonts.map(({ file }) => file), lent = [];
+  const fonts = deck.config.fonts.map(({ file }) => file), fromHome = pictures(deck), isFile = (path) => existsSync25(path) && statSync13(path).isFile(), lent = [];
   for (const path of new Set([...fonts, ...named6(deck)])) {
+    const outside = fromHome.has(path) ? expandUser2(path) : path;
+    if (isAbsolute5(outside)) {
+      if (isFile(outside))
+        lent.push(path);
+      continue;
+    }
     const [there, here] = [resolve8(deck.root, path), resolve8(root, path)];
-    if (isAbsolute5(path) || existsSync25(there) || !existsSync25(here) || !statSync13(here).isFile())
+    if (existsSync25(there) || !isFile(here))
       continue;
     if (!fonts.includes(path) && !keptApart(root, path))
       continue;
