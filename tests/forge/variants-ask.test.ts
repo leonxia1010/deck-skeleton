@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -523,6 +524,78 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
           left,
           undoable: false,
         });
+      }),
+    LONG,
+  );
+
+  test.each<[string, (path: string) => void, string]>([
+    ["成了文件", path => writeFileSync(path, "x"), "是文件，不是目录"],
+    ["没了", () => {}, "不存在"],
+    ["成了断的链接", path => symlinkSync(`${path}-没有的`, path), "不存在"],
+    [
+      "没有权限读",
+      path => {
+        mkdirSync(path);
+        chmodSync(path, 0);
+      },
+      "没有权限读写",
+    ],
+  ])(
+    "做不了，pages 这个文件夹%s：照样收，说清它怎么了；不写 --failed 还是不收；放回去以后网页上还写着这一句没做成",
+    (_, hurt, why) =>
+      Service.use(async deck => {
+        await two(deck);
+        const ask = await taken(deck),
+          pages = join(deck.dir, "pages"),
+          away = join(tempDir("forge-away-"), "pages");
+        say(deck, SUMMARY, "AI 改的");
+        renameSync(pages, away);
+        hurt(pages);
+        expect(answer(deck, ask)).toMatchObject({ code: 1, told: [] });
+        expect(answer(deck, ask, "--failed")).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            LOST,
+            back("pages"),
+            `pages 现在读不出来：${why}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
+          ],
+        });
+        rmSync(pages, { recursive: true, force: true });
+        renameSync(away, pages);
+        expect(await card(deck)).toEqual({
+          state: "failed",
+          did: undefined,
+          left: ["pages"],
+          undoable: false,
+        });
+      }),
+    LONG,
+  );
+
+  test.each<[string, (path: string) => void, string]>([
+    ["成了文件", path => writeFileSync(path, "x"), "是文件，不是目录"],
+    ["成了断的链接", path => symlinkSync(`${path}-没有的`, path), "不存在"],
+  ])(
+    "review 这个文件夹%s：没处记，不收，说清是 review 怎么了；放回去再跑同一条就记上了",
+    (_, hurt, why) =>
+      Service.use(async deck => {
+        const ask = await taken(deck),
+          review = join(deck.dir, "review"),
+          away = join(tempDir("forge-away-"), "review");
+        renameSync(review, away);
+        hurt(review);
+        for (const more of [[], ["--failed"]])
+          expect(answer(deck, ask, ...more)).toEqual({
+            code: 1,
+            err: `还没回话：review 现在读不出来：${why}。交给 AI 的话和回话都记在这个文件夹里，先把它放回来再跑一次`,
+            told: [],
+          });
+        rmSync(review);
+        renameSync(away, review);
+        expect(answer(deck, ask, "--failed")).toMatchObject({ code: 0, err: "" });
+        expect((await card(deck)).state).toBe("failed");
       }),
     LONG,
   );
