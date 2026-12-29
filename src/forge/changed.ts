@@ -8,7 +8,7 @@ import { blobs, isPage, isText } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { sectionName } from "./sections.ts";
 import { filesUsed } from "./uses.ts";
-import { isRecord, pageOf } from "./variants.ts";
+import { pageOf, recordOf } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
 export type Listing = ReadonlyMap<string, string>;
@@ -69,12 +69,11 @@ function seatsIn(read: Read): Seat[] {
     });
 }
 
-const isPlain = (path: string, raw: Raw | null) => isRecord(path) && raw?.use === 1;
-
 function bodiesOf(read: Read, page: string): Json {
+  const record = recordOf(page);
   const own = [...read]
-    .filter(
-      ([path, raw]) => path.startsWith("pages/") && pageOf(path) === page && !isPlain(path, raw),
+    .filter(([path, raw]) =>
+      path === record ? raw?.use !== 1 : path.startsWith("pages/") && pageOf(path) === page,
     )
     .sort(([a], [b]) => byCodePoint(a, b));
   return own.map(([path, raw]) => {
