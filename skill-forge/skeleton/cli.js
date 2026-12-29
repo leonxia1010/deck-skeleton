@@ -38319,7 +38319,7 @@ class Exporter {
 }
 
 // src/forge/newdeck.ts
-import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync28, mkdirSync as mkdirSync14, readdirSync as readdirSync17, readFileSync as readFileSync35, rmdirSync, rmSync as rmSync12, statSync as statSync14, writeFileSync as writeFileSync24 } from "fs";
+import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync28, mkdirSync as mkdirSync15, readdirSync as readdirSync17, readFileSync as readFileSync35, rmdirSync, rmSync as rmSync12, statSync as statSync14, writeFileSync as writeFileSync24 } from "fs";
 import { basename as basename16, dirname as dirname9, join as join31, resolve as resolve9 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
@@ -38385,7 +38385,7 @@ function leavePagesOut(deck, ignores, cfg) {
 }
 
 // src/deck/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync27, readdirSync as readdirSync16, readFileSync as readFileSync33, realpathSync as realpathSync6, rmSync as rmSync11, statSync as statSync13, writeFileSync as writeFileSync22 } from "fs";
+import { cpSync as cpSync2, existsSync as existsSync27, mkdirSync as mkdirSync13, readdirSync as readdirSync16, readFileSync as readFileSync33, realpathSync as realpathSync6, rmSync as rmSync11, statSync as statSync13, writeFileSync as writeFileSync22 } from "fs";
 import { homedir as homedir5 } from "os";
 import { basename as basename15, dirname as dirname7, join as join29, resolve as resolve8 } from "path";
 var SKIP = new Set([".DS_Store"]);
@@ -38405,6 +38405,19 @@ function run(args, cwd) {
   if (done.exitCode !== 0)
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
+function askWhoCommits(deck) {
+  const made = mkdirSync13(deck, { recursive: true }) ?? join29(deck, ".git");
+  try {
+    run(["git", "init", "-q"], deck);
+    const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
+    if (!known)
+      throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
+  git config --global user.name "\u540D\u5B57"
+  git config --global user.email "\u90AE\u7BB1"`);
+  } finally {
+    rmSync11(made, { recursive: true, force: true });
+  }
+}
 function copySkeleton(skill, deck) {
   cpSync2(join29(skill, "skeleton"), join29(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename15(src)) });
   writeFileSync22(join29(deck, "skeleton", "VERSION"), versionOf(skill) + `
@@ -38418,7 +38431,7 @@ function hasSkeletonOf(skill, deck) {
 }
 
 // src/forge/importdeck.ts
-import { mkdirSync as mkdirSync13, readFileSync as readFileSync34, writeFileSync as writeFileSync23 } from "fs";
+import { mkdirSync as mkdirSync14, readFileSync as readFileSync34, writeFileSync as writeFileSync23 } from "fs";
 import { dirname as dirname8, join as join30 } from "path";
 
 // src/pptx/slide-chart.ts
@@ -39334,10 +39347,10 @@ function importSlides(root, { presentation, slides }, changedLayers, print = (li
   for (const slide of slides)
     for (const [key, image] of slide.images) {
       const file = join30(root, ...key.split("/"));
-      mkdirSync13(dirname8(file), { recursive: true });
+      mkdirSync14(dirname8(file), { recursive: true });
       writeFileSync23(file, image.bytes);
     }
-  mkdirSync13(join30(root, "pages"), { recursive: true });
+  mkdirSync14(join30(root, "pages"), { recursive: true });
   const names = pageNames(slides.map((slide) => slide.title)), sections = readSections(presentation), starts = startsIn(sections);
   writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf2(slide, layouts.get(slide.layout), lang, starts.get(k))) })));
   report3(slides, changedLayers, say, sections, starts.size);
@@ -39442,6 +39455,7 @@ async function create(skill, argv) {
     throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
+  askWhoCommits(deck);
   const title = values.title || basename16(deck);
   if (values.from !== undefined) {
     if (langs !== null && langs.length > 1)
@@ -39488,7 +39502,7 @@ async function started(skill, deck, what) {
 async function importDeck(skill, deck, title, lang, source, given, read, pictures) {
   const [width, height] = read.presentation.slideSize().map((size) => size / EMU_PER_PT);
   const shell = join31(deck, SHELL_DIR, basename16(source));
-  mkdirSync14(join31(deck, SHELL_DIR), { recursive: true });
+  mkdirSync15(join31(deck, SHELL_DIR), { recursive: true });
   copyFileSync2(source, shell);
   copySkeleton(skill, deck);
   writeFileSync24(join31(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
@@ -39526,11 +39540,11 @@ async function upgrade(skill, argv) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync34, mkdirSync as mkdirSync17, readdirSync as readdirSync20, readFileSync as readFileSync40, statSync as statSync17 } from "fs";
+import { existsSync as existsSync34, mkdirSync as mkdirSync18, readdirSync as readdirSync20, readFileSync as readFileSync40, statSync as statSync17 } from "fs";
 import { basename as basename20, join as join38, relative as relative4 } from "path";
 
 // src/forge/bring.ts
-import { closeSync, existsSync as existsSync29, mkdirSync as mkdirSync15, openSync, rmSync as rmSync13, statSync as statSync15, writeFileSync as writeFileSync25 } from "fs";
+import { closeSync, existsSync as existsSync29, mkdirSync as mkdirSync16, openSync, rmSync as rmSync13, statSync as statSync15, writeFileSync as writeFileSync25 } from "fs";
 import { basename as basename17, dirname as dirname10, extname as extname2, join as join32, posix as posix5 } from "path";
 var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 var PATIENCE = 1e4;
@@ -39691,7 +39705,7 @@ function store2(root, fresh) {
       const full = join32(root, path), folder = dirname10(full);
       if (!existsSync29(folder))
         made.unshift(firstNew(folder));
-      mkdirSync15(folder, { recursive: true });
+      mkdirSync16(folder, { recursive: true });
       const file = openSync(full, "wx");
       made.unshift(full);
       try {
@@ -39882,7 +39896,7 @@ function noteDiff(root, id, pages) {
 }
 
 // src/forge/past.ts
-import { copyFileSync as copyFileSync3, existsSync as existsSync32, mkdirSync as mkdirSync16, mkdtempSync as mkdtempSync3, readdirSync as readdirSync19, rmSync as rmSync15 } from "fs";
+import { copyFileSync as copyFileSync3, existsSync as existsSync32, mkdirSync as mkdirSync17, mkdtempSync as mkdtempSync3, readdirSync as readdirSync19, rmSync as rmSync15 } from "fs";
 import { tmpdir as tmpdir5 } from "os";
 import { dirname as dirname12, join as join36 } from "path";
 var HELD = /^deck-then-(\d+)-/;
@@ -39926,14 +39940,14 @@ class Past {
       sweep2();
     const tmp = mkdtempSync3(join36(tmpdir5(), `deck-then-${process.pid}-`)), dir = join36(tmp, "deck");
     try {
-      mkdirSync16(dir);
+      mkdirSync17(dir);
       layOut(this.root, id, dir);
       const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
       for (const { file } of deck.config.fonts) {
         const [there, here] = [join36(dir, file), join36(this.root, file)];
         if (existsSync32(there) || !existsSync32(here) || linkedOut(this.root, file))
           continue;
-        mkdirSync16(dirname12(there), { recursive: true });
+        mkdirSync17(dirname12(there), { recursive: true });
         copyFileSync3(here, there);
       }
       this.held = { id, tmp, deck };
@@ -40781,7 +40795,7 @@ class ForgeService {
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
       keepIn(this.root, ["review/comments.json", "review/review.md"]);
-      mkdirSync17(this.review, { recursive: true });
+      mkdirSync18(this.review, { recursive: true });
       write(join38(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
       write(join38(this.review, "review.md"), body.md);
