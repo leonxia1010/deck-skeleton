@@ -13223,7 +13223,7 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync36, readFileSync as readFileSync41, realpathSync as realpathSync7 } from "fs";
+import { existsSync as existsSync36, readFileSync as readFileSync42, realpathSync as realpathSync7 } from "fs";
 import { basename as basename21, dirname as dirname13, join as join40 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread, workerData as workerData2 } from "worker_threads";
@@ -20722,6 +20722,10 @@ function variantFiles(root, page) {
     return found && (page === undefined || found.page === page) ? [{ file: DIR + name, ...found }] : [];
   }).sort((a, b) => a.page < b.page ? -1 : a.page > b.page ? 1 : a.n - b.n).map((v) => v.file);
 }
+var pageless = ({ root, pages }) => variantFiles(root).flatMap((file) => {
+  const { page } = variantIn(file);
+  return pages.some((p) => p.name === page) ? [] : [`${file} \u662F\u300C${page}\u300D\u8FD9\u4E00\u9875\u7684\u65B9\u6848\uFF0C\u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\u3002\u4E0D\u8981\u4E86\u5C31\u5220\u6389\u8FD9\u4E2A\u6587\u4EF6`];
+});
 var asideOf = (path) => variantIn(path)?.page ?? RECORD.exec(path)?.[1];
 var recordFiles = (root) => listed2(root).filter(isRecord).map((name) => DIR + name);
 function groupOf(root, file, files = variantFiles(root, pageName(file))) {
@@ -41465,14 +41469,8 @@ function report2(deck, name, out, info, say) {
   if (ours)
     say(`\u6CE8\u610F\uFF0C${ours}`);
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
-  for (const w of [...info.warnings, ...chartProblems(deck)])
+  for (const w of [...info.warnings, ...chartProblems(deck), ...pageless(deck)])
     say("\u6CE8\u610F\uFF0C" + w);
-  const here = new Set(deck.pages.map((p) => p.name));
-  for (const file of variantFiles(deck.root)) {
-    const { page } = variantIn(file);
-    if (!here.has(page))
-      say(`\u6CE8\u610F\uFF0C${file} \u662F\u300C${page}\u300D\u8FD9\u4E00\u9875\u7684\u65B9\u6848\uFF0C\u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\u3002\u4E0D\u8981\u4E86\u5C31\u5220\u6389\u8FD9\u4E2A\u6587\u4EF6`);
-  }
   const changed = drift(deck), kept = keptLine(deck);
   if (changed)
     say("\u6CE8\u610F\uFF0C" + changed);
@@ -41762,7 +41760,8 @@ async function check(root, lang, say = (line) => console.log(line)) {
     ...changed ? [changed] : [],
     ...motionProblems(deck),
     ...chartProblems(deck, lang ? [lang] : deck.langs),
-    ...strayLinks(root)
+    ...strayLinks(root),
+    ...pageless(deck)
   ];
   try {
     const s = await openPage(chrome);
@@ -44517,7 +44516,7 @@ function variedIn(was, now, busy) {
     const [from, to, old, made] = [use(a, was), use(b, now), bodies(had, has), bodies(has, had)];
     return from !== to || !(a && b) && to !== 1 || Object.keys(old).length || Object.keys(made).length ? [{ page, from, to, old, new: made }] : [];
   });
-  return { variants, strays: [...unread, ...loose] };
+  return { variants, strays: [...new Set([...unread, ...loose])] };
 }
 function worked(root, before, now, since, finished, busy, by, kept = { of: () => {
   return;
@@ -45341,7 +45340,7 @@ function variant(root, verb, wanted, which, by, say) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync35 } from "fs";
+import { existsSync as existsSync35, readFileSync as readFileSync41 } from "fs";
 import { join as join39, relative as relative5 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
@@ -45493,10 +45492,22 @@ function changedLines(done) {
     return [];
   const did = didIn(done.patch), clip = (s) => oneLine2(s).length > 40 ? oneLine2(s).slice(0, 40) + "\u2026" : oneLine2(s);
   if (!did.length)
-    return ["\u8BB0\u4E0B\u6765\u4E86\uFF1A\u8FD9\u4E00\u53E5\u6CA1\u6709\u6539\u7A3F\u5B50"];
+    return done.left.length ? [] : ["\u8BB0\u4E0B\u6765\u4E86\uFF1A\u8FD9\u4E00\u53E5\u6CA1\u6709\u6539\u7A3F\u5B50"];
   return [
     "\u8BB0\u4E0B\u6765\u4E86\uFF0C\u8FD9\u4E00\u53E5\u6539\u4E86\uFF1A",
     ...did.map((d) => `  - ${[d.page === null ? null : d.page + (d.variant ? ` \u7684\u65B9\u6848 ${d.variant}` : ""), d.page === null && (d.layout === null ? DECK_FILE : `\u7248\u5F0F\u300C${d.layout}\u300D`), d.lang, d.block && `\u5757 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `\uFF1A\u300C${clip(d.old)}\u300D\u2192\u300C${clip(d.new)}\u300D` : ""}`)
+  ];
+}
+function leftLines(root, left) {
+  if (!left.length)
+    return [];
+  const broken = left.filter((file) => {
+    const path = join39(root, file);
+    return existsSync35(path) && !parsed(readFileSync41(path, "utf8"));
+  });
+  return [
+    `\u64A4\u9500\u8FD9\u4E00\u53E5\u65F6\u9000\u4E0D\u56DE ${left.join("\u3001")}\u3002\u7528\u6237\u8981\u9000\u56DE\uFF0C\u5C31\u7531\u4F60\u6539\u56DE\u53BB`,
+    ...broken.map((file) => `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A\u8981\u5199\u6210\u5408\u6CD5\u7684 JSON\uFF0C\u6700\u5916\u5C42\u662F {\u2026}\u3002\u73B0\u5728\u5C31\u6539\u597D\uFF0C\u4E0D\u7528\u518D\u56DE\u8BDD\u3002\u6539\u597D\u4EE5\u540E\uFF0C\u64A4\u9500\u8FD8\u662F\u9000\u4E0D\u56DE\u5B83`)
   ];
 }
 function reply2(root, id, said, by, failed, self2) {
@@ -45526,7 +45537,7 @@ function reply2(root, id, said, by, failed, self2) {
     ...workOf(root, turn)
   });
   writeReplies(root);
-  console.log(["\u56DE\u597D\u4E86\uFF0C\u65F6\u95F4\u4E5F\u5199\u597D\u4E86", ...changedLines(done)].join(`
+  console.log(["\u56DE\u597D\u4E86\uFF0C\u65F6\u95F4\u4E5F\u5199\u597D\u4E86", ...changedLines(done), ...leftLines(root, done.left)].join(`
 `));
   next(name);
 }
@@ -45618,7 +45629,7 @@ function version() {
   for (const dir of [import.meta.dir, dirname13(import.meta.dir)]) {
     const file = join40(dir, "VERSION");
     if (existsSync36(file))
-      return readFileSync41(file, "utf8").trim();
+      return readFileSync42(file, "utf8").trim();
   }
   return "dev";
 }
