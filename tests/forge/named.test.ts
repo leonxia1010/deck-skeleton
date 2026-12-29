@@ -236,7 +236,7 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
         ["", null],
         ["", null],
       ]) {
-        expect(await give(deck, { id, name })).toEqual({ status: 200, body: { id, name } });
+        expect((await give(deck, { id, name })).status).toBe(200);
         expect(await names(deck)).toEqual([null, seen]);
       }
       expect(files(deck.dir)).toEqual(before);
@@ -263,6 +263,62 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
       await give(deck, { id: then!.id, name: "" });
       expect((await give(deck, { id: now!.id, name: FIRST })).status).toBe(200);
       expect(await names(deck)).toEqual([FIRST, null]);
+    }));
+
+  const GONE = "这份存档的名字刚被拿掉了，名字没动。要起名就再点一次",
+    called = (name: string) => `这份存档刚被叫成「${name}」了，名字没换。要换就再改一次`;
+
+  test("网页说了那一行原来的名字，存档已经叫别的了：不换、不拿掉，说清现在叫什么；说对了才换", () =>
+    use(async deck => {
+      const [{ id }] = (await kept(deck)) as [Block];
+      expect(cli(deck.dir, "name", "命令起的", deck.dir).code).toBe(0);
+      for (const was of ["", "更早的名字"])
+        for (const name of ["网页接着起", ""])
+          expect(await said(deck, { id, name, was })).toEqual([409, called("命令起的")]);
+      expect(await names(deck)).toEqual(["命令起的"]);
+      expect((await give(deck, { id, name: "网页接着起", was: "命令起的" })).status).toBe(200);
+      expect(await names(deck)).toEqual(["网页接着起"]);
+      expect((await give(deck, { id, name: "", was: "网页接着起" })).status).toBe(200);
+      expect(await names(deck)).toEqual([null]);
+      expect(await said(deck, { id, name: "再改", was: "网页接着起" })).toEqual([409, GONE]);
+      expect(await names(deck)).toEqual([null]);
+      expect(await give(deck, { id, name: "再改", was: "" })).toEqual({
+        status: 200,
+        body: { id, name: "再改" },
+      });
+    }));
+
+  test("说错了原来的名字，可存档已经是想要的样子：不算错，什么都不动", () =>
+    use(async deck => {
+      const [{ id }] = (await kept(deck)) as [Block];
+      await give(deck, { id, name: FIRST });
+      for (const [name, seen] of [
+        [FIRST, FIRST],
+        ["", null],
+      ]) {
+        if (!name) await give(deck, { id, name });
+        expect(await give(deck, { id, name, was: "更早的名字" })).toEqual({
+          status: 200,
+          body: { id, name },
+        });
+        expect(await names(deck)).toEqual([seen]);
+      }
+    }));
+
+  test("没说原来的名字：照换，回话里带着换掉的那个；没换掉谁就不带", () =>
+    use(async deck => {
+      const [{ id }] = (await kept(deck)) as [Block];
+      for (const [name, more] of [
+        [FIRST, {}],
+        [FIRST, {}],
+        ["终稿", { replaced: FIRST }],
+        ["", { replaced: "终稿" }],
+        ["", {}],
+      ] as [string, object][])
+        expect(await give(deck, { id, name })).toEqual({
+          status: 200,
+          body: { id, name, ...more },
+        });
     }));
 
   test("名字记在不是存档的提交上：列表里不算，也不占着这个名字", () =>
@@ -316,6 +372,9 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
         { name: 1 },
         { name: FIRST, id: 1 },
         { name: FIRST, id: null },
+        { name: FIRST, id, was: 1 },
+        { name: FIRST, id, was: null },
+        { name: FIRST, was: [] },
       ])
         expect(await said(deck, body)).toEqual(ASK);
       const stray = git(deck.dir, "commit-tree", `${LINE}^{tree}`, "-m", "x");
@@ -558,7 +617,7 @@ describe("两边同时起名", () => {
     const [code, err] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
     return { ok: code === 0, name, said: err.trim() };
   };
-  const route = async (deck: Service, body: { name: string; id?: string }) => {
+  const route = async (deck: Service, body: { name: string; id?: string; was?: string }) => {
     const { status, body: got } = await give(deck, body);
     return { ok: status === 200, name: body.name, said: got.error ?? "" };
   };
@@ -606,25 +665,74 @@ describe("两边同时起名", () => {
       }
     }));
 
+  const meanwhile = (dir: string, id: string, mine: string, theirs: string) => {
+    const hooks = join(dir, ".git", "hooks"),
+      once = join(dir, ".git", "once");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(once, "");
+    writeFileSync(
+      join(hooks, "reference-transaction"),
+      `#!/bin/sh\nif [ "$1" = prepared ] && grep -q ${hex(mine)} && rm '${once}' 2>/dev/null; then git update-ref ${hex(theirs)} ${id}; fi\n`,
+      { mode: 0o755 },
+    );
+    return () => expect(existsSync(once)).toBe(false);
+  };
+
   test("正要记下时别处先给同一份起了名：自己的收回，说清已经叫什么，只留别处那个", () =>
     use(async deck => {
-      const [one] = await kept(deck),
-        hooks = join(deck.dir, ".git", "hooks"),
-        once = join(deck.dir, ".git", "once");
-      mkdirSync(hooks, { recursive: true });
-      writeFileSync(once, "");
-      writeFileSync(
-        join(hooks, "reference-transaction"),
-        `#!/bin/sh\nif [ "$1" = prepared ] && grep -q ${hex("甲")} && rm '${once}' 2>/dev/null; then git update-ref ${hex("乙")} ${one!.id}; fi\n`,
-        { mode: 0o755 },
-      );
+      const [{ id }] = (await kept(deck)) as [Block],
+        happened = meanwhile(deck.dir, id, "甲", "乙");
       const { ok, said } = await route(deck, { name: "甲" });
-      expect(existsSync(once)).toBe(false);
+      happened();
       expect([ok, said]).toEqual([false, expect.stringContaining("现在的样子已经叫「乙」了")]);
       expect(git(deck.dir, "for-each-ref", "--format=%(refname)", "refs/deck-named/")).toBe(
         hex("乙"),
       );
     }));
+
+  describe("命令给现在的样子起名，网页同时给同一份起名", () => {
+    test("一起来很多次：每次只有一边听到成了，存档叫的就是那一边的名字，另一边听到它叫什么", () =>
+      use(async deck => {
+        for (let round = 0; round < 8; round++) {
+          await another(deck, `第 ${round} 次`);
+          const [{ id }] = (await kept(deck)) as [Block],
+            byCommand = command(deck.dir, `命令 ${round}`);
+          await Bun.sleep(40 * round);
+          const all = [await route(deck, { id, name: `网页 ${round}`, was: "" }), await byCommand],
+            won = all.filter(({ ok }) => ok).map(({ name }) => name);
+          expect(won).toEqual([(await names(deck))[0]]);
+          for (const { ok, said } of all) if (!ok) expect(said).toContain(`叫「${won[0]}」了`);
+        }
+      }));
+
+    test("网页以为没有名字，正要记下时命令先起好了：网页的收回，说清现在叫什么", () =>
+      use(async deck => {
+        const [{ id }] = (await kept(deck)) as [Block],
+          happened = meanwhile(deck.dir, id, "网页的", "命令的");
+        expect(await said(deck, { id, name: "网页的", was: "" })).toEqual([
+          409,
+          "这份存档刚被叫成「命令的」了，名字没换。要换就再改一次",
+        ]);
+        happened();
+        expect(git(deck.dir, "for-each-ref", "--format=%(refname)", "refs/deck-named/")).toBe(
+          hex("命令的"),
+        );
+      }));
+
+    test("没说原来的名字，正要记下时命令先起好了：照换，回话里带着命令起的那个", () =>
+      use(async deck => {
+        const [{ id }] = (await kept(deck)) as [Block],
+          happened = meanwhile(deck.dir, id, "网页的", "命令的");
+        expect(await give(deck, { id, name: "网页的" })).toEqual({
+          status: 200,
+          body: { id, name: "网页的", replaced: "命令的" },
+        });
+        happened();
+        expect(git(deck.dir, "for-each-ref", "--format=%(refname)", "refs/deck-named/")).toBe(
+          hex("网页的"),
+        );
+      }));
+  });
 });
 
 test("起名和列名字不进用户的改动历史，撤销也不会撤到它", () =>
