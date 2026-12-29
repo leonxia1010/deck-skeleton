@@ -270,6 +270,10 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await mouse("mouseMoved", x + dx, y + dy);
     await mouse("mouseReleased", x + dx, y + dy);
   };
+  const doubled = (css: string) =>
+    run(
+      `void document.querySelector(${js(css)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))`,
+    );
   const tap = (key: string) =>
     run(
       `void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${js(key)}, bubbles: true, cancelable: true }))`,
@@ -310,7 +314,12 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await dragBy(line, 0, 40);
     await until("存进稿子", async () => "body-top" in setting("grid"));
     expect(await guide()).toBe(setting("grid")["body-top"]);
-    expect(await guide()).toBeGreaterThan(was);
+    const now = await guide();
+    expect(now).toBeGreaterThan(was);
+    await s.stop();
+    await doubled(line);
+    await says("没恢复原值：本地服务停了", toast);
+    expect(await guide()).toBe(now);
   });
 
   test("在母版里拖元素时服务停着：说没存上、服务停了，元素回到原处；服务起来再拖就存上", async () => {
@@ -330,6 +339,11 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await until("存进稿子", async () => name in setting("master"));
     expect(await place()).toEqual([setting("master")[name].x, setting("master")[name].y]);
     expect(await place()).not.toEqual(was);
+    const now = await place();
+    await s.stop();
+    await doubled(part);
+    await says("没恢复原值：本地服务停了", toast);
+    expect(await place()).toEqual(now);
   });
 
   test("直接打开的文件里拖出血线、拖母版：还是说只是预览、要用本地服务打开才能存，拖到哪停在哪", async () => {
