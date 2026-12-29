@@ -47,6 +47,7 @@ import {
   text,
   textOrNull,
 } from "./shape.ts";
+import { SAID, THREAD } from "./threads.ts";
 import { keyInHistory, placeOfKey } from "./variants.ts";
 import type { Finished, Kept, Records, Texts } from "./worked.ts";
 
@@ -57,18 +58,6 @@ const ALIVE_MS = 6000;
 const BUSY_MS = 30 * 60_000;
 export const BEAT_MS = 1500;
 
-const SAID = object({ by: text, ts: text, text });
-const PLACE = object({ e: text, text: maybe(text) });
-const THREAD = object({
-  id: text,
-  kind: text,
-  lang: text,
-  quote: maybe(text),
-  at: maybe(PLACE),
-  area: maybe(raw),
-  variant: maybe(number),
-  msgs: list(SAID),
-});
 const TO = object({ id: text, by: text });
 const ASK = object({ id: text, ts: text, page: textOrNull, thread: THREAD, to: maybe(TO) });
 const TAKE = object({ ask: text, by: textOrNull, ts: text, before: maybe(raw as Shape<Texts>) });

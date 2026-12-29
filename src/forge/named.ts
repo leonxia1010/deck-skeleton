@@ -58,7 +58,7 @@ function onLine(root: string, id: string): boolean {
   }
 }
 
-function minute(ts: string): string {
+export function minute(ts: string): string {
   const d = new Date(ts),
     two = (n: number) => String(n).padStart(2, "0"),
     year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}-`;
