@@ -31,6 +31,10 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     hands.run(
       `(() => { const u = window.DECK.current().el.querySelector('.b[data-id="title"] > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, ${JSON.stringify(words)}); window.DECK.ed.commit(); })()`,
     );
+  const asked = () =>
+    hands.run(
+      `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/mtime') && r.responseEnd)`,
+    );
   const drop = async () => {
     await hands.ui.command("save-discard");
     await hands.ui.command("save-discard");
@@ -96,11 +100,7 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       await hands.run(
         `window.DECK.show(window.DECK.list().findIndex(s => s.dataset.page === 'summary'))`,
       );
-      await until("页面问过一次稿子变没变", () =>
-        hands.run(
-          `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/mtime') && r.responseEnd)`,
-        ),
-      );
+      await until("页面问过一次稿子变没变", asked);
       await stop();
       await hands.ui.addComment("title", "标题短一点");
       await says("没存上：本地服务停了");
@@ -123,6 +123,17 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       await says("没存上：本地服务停了");
       await restart();
       await until("批注存进文件", async () => stored(dir, "标题短一点"));
+    }));
+
+  test("字体变了、那一次没拿到：下一次接着拿，不一直用旧字体", () =>
+    hands.withDeck(async () => {
+      await until("页面问过一次稿子变没变", asked);
+      await hands.run(
+        `(real => { let asked = 0; window.fetch = (path, how) => path === 'api/mtime' ? real(path, how).then(r => r.json()).then(j => Response.json({ ...j, fonts: 'new' })) : path !== 'api/fonts' ? real(path, how) : ++asked === 1 ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('.new{}')); })(window.fetch)`,
+      );
+      await until("换上新字体", () =>
+        hands.run(`(document.getElementById('live-fonts') || {}).textContent === '.new{}'`),
+      );
     }));
 });
 

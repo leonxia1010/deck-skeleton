@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../src/deck/chrome.ts";
 import {
@@ -76,6 +77,10 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       `(box => { box.value = ${js(text)}; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })(document.querySelector('#rv-card.open textarea'))`,
     );
   };
+  const asked = () =>
+    run(
+      `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/mtime') && r.responseEnd)`,
+    );
   const stored = (text: string) =>
     deck.has("review/comments.json") && deck.read("review/comments.json").includes(text);
 
@@ -201,6 +206,7 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await press("再点一次：把 text", "#sh-menu.open");
     await says("没退回：本地服务停了", tip);
     await again();
+    await pickGone();
     await mark();
     await press("再点一次：把 text", "#sh-menu.open");
     await until("放回来了", async () => deck.has(file));
@@ -226,11 +232,7 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
 
   test("批注没存上时服务重开、稿子也变了：先存上再重开页面，批注还在", async () => {
     await open();
-    await until("页面问过一次稿子变没变", () =>
-      run(
-        `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/mtime') && r.responseEnd)`,
-      ),
-    );
+    await until("页面问过一次稿子变没变", asked);
     await s.stop();
     await comment("这一页太满");
     await says("没存上：本地服务停了", toast);
@@ -249,5 +251,38 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await says("没存上：本地服务停了", toast);
     await again();
     await until("批注存进文件", async () => stored("这一页太满"));
+  });
+
+  test("服务没停、只是写不进文件：全部替换说的是真的原因，不说服务停了", async () => {
+    await open();
+    await history();
+    await run(
+      `(([find, to]) => { find.value = ${js(OLD_LINE)}; to.value = '改过的一条'; })(document.querySelectorAll('.ed-replace > input'))`,
+    );
+    await press("查一下会改到哪");
+    await until("查到一处", () => run(`${buttons("换掉这 1 处")}.length === 1`));
+    const pages = deck.path("pages"),
+      file = deck.path(deck.pageFile("text"));
+    chmodSync(file, 0o444);
+    chmodSync(pages, 0o555);
+    try {
+      await press("换掉这 1 处");
+      await until("说一句", async () => (await toast()) !== "");
+      expect(await toast()).toMatch(/02-text\.html/);
+    } finally {
+      chmodSync(pages, 0o755);
+      chmodSync(file, 0o644);
+    }
+  });
+
+  test("字体变了、那一次没拿到：下一次接着拿，不一直用旧字体", async () => {
+    await open();
+    await until("页面问过一次稿子变没变", asked);
+    await run(
+      `(real => { let asked = 0; window.fetch = (path, how) => path === 'api/mtime' ? real(path, how).then(r => r.json()).then(j => Response.json({ ...j, fonts: 'new' })) : path !== 'api/fonts' ? real(path, how) : ++asked === 1 ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('.new{}')); })(window.fetch)`,
+    );
+    await until("换上新字体", () =>
+      run(`(document.getElementById('live-fonts') || {}).textContent === '.new{}'`),
+    );
   });
 });
