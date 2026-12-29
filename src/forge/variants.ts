@@ -73,6 +73,8 @@ export function keyAt(file: string, uses: Uses): string {
 
 export const keyInHistory = (file: string): string => keyAt(file, () => 1);
 
+const SHAPE = '写成 {"use": 2}，2 是这一页现在用的是方案几';
+
 function useIn(text: string, file: string): number {
   let use: unknown;
   try {
@@ -81,7 +83,17 @@ function useIn(text: string, file: string): number {
     if (!(e instanceof SyntaxError)) throw e;
   }
   if (typeof use === "number" && Number.isInteger(use) && use > 0) return use;
-  throw new BrokenFile(`${file} 写坏了，要写成 {"use": 2}，2 是这一页现在用的是方案几`);
+  throw new BrokenFile(`${file} 写坏了，要${SHAPE}`);
+}
+
+function stored(path: string, file: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if (!(e instanceof Error && "code" in e)) throw e;
+    if (e.code === "ENOENT") return undefined;
+    throw new BrokenFile(`${file} 读不出来（${e.code}），要是一个能读的文件，${SHAPE}`);
+  }
 }
 
 export function usesIn(texts: Readonly<Record<string, string>>): Uses {
@@ -104,10 +116,11 @@ export function inUse(texts: Readonly<Record<string, string>>, page: string): nu
 export function usesNow(root: string): Uses {
   const known = new Map<string, number>();
   return page => {
-    const file = recordOf(page),
-      path = join(root, file);
-    if (!known.has(page))
-      known.set(page, existsSync(path) ? useIn(readFileSync(path, "utf8"), file) : 1);
+    if (!known.has(page)) {
+      const file = recordOf(page),
+        text = stored(join(root, file), file);
+      known.set(page, text === undefined ? 1 : useIn(text, file));
+    }
     return known.get(page)!;
   };
 }

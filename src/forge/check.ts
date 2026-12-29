@@ -105,8 +105,6 @@ export async function check(
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience)) byAudience.set(v.audience, vid);
   const script = readText(join(FRONT, "layout.js"));
-  const work = workDir("deck-check-");
-  const chrome = Chrome.within(work.path);
   const changed = drift(deck),
     kept = keptLine(deck),
     asked = new Map<string, Asked[]>();
@@ -118,6 +116,8 @@ export async function check(
     ...strayLinks(root),
     ...variantProblems(deck),
   ];
+  const work = workDir("deck-check-");
+  const chrome = Chrome.within(work.path);
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
