@@ -1,10 +1,12 @@
 import { ArchiveError, gitBytes, onTheLine, whyUnavailable } from "../deck/archive.ts";
 import { type Kept, keptOn, newest, timeline, treeNow, treeOf } from "./archive.ts";
+import type { Snapshot } from "./order.ts";
 
 const NAMES = "refs/deck-named/",
   LONGEST = 30,
   TRIES = 8,
-  NOT_DONE = "名字没记上，再试一次";
+  NOT_DONE = "名字没记上，再试一次",
+  WHOLE_ID = /^[0-9a-f]{40}$/;
 const PICTURE = String.raw`\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?`,
   JOINED = String.raw`${PICTURE}(?:[\u{E0020}-\u{E007E}]+\u{E007F}|(?:\u200D${PICTURE})*)`,
   UNSEEN = new RegExp(
@@ -191,4 +193,22 @@ export function listedNames(root: string): string[] {
   return listed(root).flatMap(({ id, ts, name }) =>
     name === undefined ? [] : [`${minute(ts)} 「${name}」 ${id}`],
   );
+}
+
+export function snapshotOf(root: string, said: string): Snapshot {
+  available(root);
+  const name = regular(said),
+    all = refsNow(root),
+    held = all.find(r => r.name === name && onLine(root, r.id));
+  if (!held && !WHOLE_ID.test(said)) {
+    const names = listedNames(root);
+    throw new ArchiveError(
+      names.length
+        ? `没有叫「${name}」的存档。起了名的有：\n${names.join("\n")}`
+        : `没有叫「${name}」的存档，这份稿子的存档都还没起名。也可以写存档的 id，要写全 40 位`,
+    );
+  }
+  const id = held?.id ?? onTheLine(root, said),
+    own = all.find(r => r.id === id)?.name;
+  return { id, ...(own !== undefined && { name: own }), when: keptMinute(root, id) };
 }

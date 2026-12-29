@@ -6,14 +6,28 @@ import { ForgeError } from "../pptx/schema.ts";
 import { web } from "./build.ts";
 import type { Deck, Json } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
-import { type Kind, KINDS, type Made, type Order, phrase, type Told } from "./order.ts";
+import {
+  type Kind,
+  KINDS,
+  type Made,
+  type Order,
+  phrase,
+  type Snapshot,
+  type Told,
+} from "./order.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
+import { requireCut } from "./sent.ts";
 
 type Ended =
   | { readonly state: "done"; readonly made: Made }
   | { readonly state: "failed"; readonly error: string };
-type Job = { readonly kind: Kind; readonly since: number; readonly end: Ended | null };
+type Job = {
+  readonly kind: Kind;
+  readonly at?: Snapshot;
+  readonly since: number;
+  readonly end: Ended | null;
+};
 type Task = { readonly deck: Deck; readonly order: Order };
 
 const ENTRY = import.meta.path.endsWith(".ts") ? join(import.meta.dir, "cli.ts") : import.meta.path;
@@ -22,15 +36,33 @@ const quiet = () => {};
 export const failure = (e: unknown): string | null =>
   e instanceof ForgeError ? `转 PPTX 出错：${e.message}` : plainMessage(e);
 
-export function orderIn(deck: Deck, body: Json): Order {
-  const { kind, version, lang, withNotes } = (
-    typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}
-  ) as Record<string, Json>;
+const fieldsOf = (body: Json) =>
+  (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Record<
+    string,
+    Json
+  >;
+
+export function askedAt(body: Json): string | undefined {
+  const { at } = fieldsOf(body);
+  if (at !== undefined && typeof at !== "string")
+    throw new BadRequest("at 要写存档的 id，不写就导出现在的样子");
+  return at;
+}
+
+export type Source = {
+  readonly deck: Deck;
+  readonly at?: Snapshot;
+  readonly notes?: readonly string[];
+};
+
+export function orderIn({ deck, at }: Source, body: Json): Order {
+  const { kind, version, lang, withNotes } = fieldsOf(body);
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind))
     throw new BadRequest(`kind 要是 ${Object.keys(KINDS).join("、")} 之一`);
   if (typeof version !== "string" || typeof lang !== "string" || typeof withNotes !== "boolean")
     throw new BadRequest("要写清 version、lang，withNotes 要写 true 或 false");
   if (kind === "pdf" && withNotes) throw new BadRequest("PDF 里不带讲稿");
+  if (at) requireCut({ deck, at }, version, lang);
   if (!deck.langs.includes(lang)) throw new BadRequest(`这份稿子没有 ${lang} 这种语言`);
   cutOf(deck, { vid: version });
   return { kind: kind as Kind, version, lang, withNotes };
@@ -57,6 +89,11 @@ export async function answerExport(): Promise<void> {
   parentPort!.postMessage(ended);
 }
 
+const noted = (end: Ended, notes: readonly string[]): Ended =>
+  end.state === "failed"
+    ? end
+    : { ...end, made: { ...end.made, warnings: [...notes, ...end.made.warnings] } };
+
 function aside(task: Task): Promise<Ended> {
   const worker = new Worker(ENTRY, { workerData: task });
   return new Promise<Ended>(resolve => {
@@ -74,23 +111,30 @@ function aside(task: Task): Promise<Ended> {
 export class Exporter {
   private job: Job | null = null;
 
-  start(deck: Deck, order: Order): Told {
+  requireIdle(): void {
     if (this.job?.end === null)
       throw new DeckError(`${phrase("正在导出", this.job.kind)}，好了再导出下一份`);
-    const job: Job = { kind: order.kind, since: Date.now(), end: null };
+  }
+
+  start({ deck, at, notes = [] }: Source, order: Order, done = quiet): Told {
+    this.requireIdle();
+    const job: Job = { kind: order.kind, ...(at && { at }), since: Date.now(), end: null };
     this.job = job;
-    void aside({ deck, order }).then(end => (this.job = { ...job, end }));
+    void aside({ deck, order }).then(end => {
+      done();
+      this.job = { ...job, end: noted(end, notes) };
+    });
     return this.now();
   }
 
   now(): Told {
     if (!this.job) return { state: "idle" };
-    const { kind, since, end } = this.job;
+    const { since, end, ...asked } = this.job;
     if (end === null)
-      return { state: "running", kind, seconds: Math.floor((Date.now() - since) / 1000) };
+      return { state: "running", ...asked, seconds: Math.floor((Date.now() - since) / 1000) };
     return end.state === "failed"
-      ? { ...end, kind }
-      : { ...end.made, state: end.state, kind, name: basename(end.made.file) };
+      ? { ...end, ...asked }
+      : { ...end.made, state: end.state, ...asked, name: basename(end.made.file) };
   }
 
   async reveal(): Promise<object> {

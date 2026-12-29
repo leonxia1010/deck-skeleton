@@ -5,7 +5,8 @@ import { icon } from "./icons.ts";
 type Kind = "new-page" | "shortcuts" | "clash" | "export";
 const veil = el("div");
 veil.id = "fe-modal";
-let shown: Kind | null = null;
+let shown: Kind | null = null,
+  after: (() => void) | undefined;
 
 export function modalOpen(): boolean {
   return shown !== null;
@@ -17,13 +18,18 @@ export function closeModal(): void {
   shown = null;
   veil.classList.remove("open");
   veil.replaceChildren();
+  const back = after;
+  after = undefined;
+  back?.();
 }
 export function openModal(
   kind: Kind,
   title: string,
   build: (body: HTMLElement, foot: HTMLElement) => void,
+  back?: () => void,
 ): void {
   shown = kind;
+  after = back;
   const box = el("div", "fe-box"),
     head = el("h3", "", title),
     body = el("div", `fe-${kind}`),

@@ -2,10 +2,11 @@ import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from ".
 import { redrawSide } from "./comments.ts";
 import { el, post, t, who } from "./dom.js";
 import { hold } from "./doc.js";
-import { blocked, refetch, when } from "./history.js";
+import { blocked, closeRename, refetch, when } from "./history.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { type Choice, openMenu } from "./menu.ts";
+import { keptExportMenu } from "./menus.ts";
 import { say } from "./notice.ts";
 import { naming, typeName } from "./pages.js";
 import { KEPT_AT_NAMING } from "../naming.ts";
@@ -76,6 +77,7 @@ export function greet(): void {
 
 export async function restoreMenu(at: HTMLElement, id: string): Promise<void> {
   if (blocked()) return;
+  await closeRename();
   const now = await diffWith(id);
   if (!now) return;
   const { name, index } = host.current(),
@@ -138,7 +140,12 @@ function act(
   if (menu) button.append(icon("caret"));
   button.title = title;
   button.onmousedown = e => e.preventDefault();
-  button.onclick = () => run(button);
+  button.onclick = () => {
+    const naming = closeRename() as Promise<void> | undefined;
+    if (!naming) return run(button);
+    const again = keepPlace(button);
+    void naming.then(() => (again() ?? button).click());
+  };
   return button;
 }
 const frame = (node: HTMLElement) =>
@@ -148,6 +155,8 @@ export const frameKept = (): void =>
 const rowOf = (id: string) =>
   document.querySelector<HTMLElement>(`#rv .fe-kept[data-kept="${id}"]`);
 const toRename = (id: string) => rowOf(id)?.querySelector<HTMLElement>(".fe-rename")?.focus();
+export const toExport = (id: string): void =>
+  rowOf(id)?.querySelector<HTMLElement>(".fe-export-kept")?.focus();
 async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
   const { id, name: was = "" } = kept;
   const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
@@ -163,7 +172,7 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
   }
   if (!name) opened.add(id);
   say(name ? `记下了：「${body.name}」` : `拿掉了名字「${was}」`);
-  redrawSide();
+  await refetch();
 }
 function rename(kept: Kept, typed = refused.get(kept.id)): void {
   const { id, name = "" } = kept;
@@ -177,8 +186,9 @@ function rename(kept: Kept, typed = refused.get(kept.id)): void {
     name,
     (now: string | null, keep: boolean, entered: boolean) => {
       label.textContent = name;
-      if (now !== null && (now || entered)) void call(kept, now, entered);
+      const called = now !== null && (now || entered) ? call(kept, now, entered) : undefined;
       if (entered || !keep) redrawSide();
+      return called;
     },
     () => toRename(id),
   );
@@ -204,6 +214,16 @@ function row(kept: Kept, bare = false): HTMLElement {
       t("对比", "Compare"),
       t("和现在换着看", "Flip between then and now"),
       () => void compareWith(id),
+    ),
+    act(
+      t("导出", "Export"),
+      t(
+        "把这一份转成 PPTX、PDF 或网页，现在的稿子不动",
+        "Export this snapshot, the deck stays as it is",
+      ),
+      at => keptExportMenu(at, id),
+      true,
+      "fe-export-kept",
     ),
     act(
       t("退回", "Restore"),
@@ -241,12 +261,16 @@ function row(kept: Kept, bare = false): HTMLElement {
   return node;
 }
 
+function keepPlace(button: Element): () => HTMLButtonElement | undefined {
+  const { kept: id = "" } = button.closest<HTMLElement>(".fe-kept")!.dataset,
+    nth = [...rowOf(id)!.querySelectorAll("button")].indexOf(button as HTMLButtonElement);
+  return () => rowOf(id)?.querySelectorAll("button")[nth];
+}
 export function keepFocus(list: HTMLElement): () => void {
-  const at = document.activeElement,
-    id = list.contains(at) ? at!.closest<HTMLElement>(".fe-kept")?.dataset.kept : undefined;
-  if (id === undefined) return () => {};
-  const nth = [...rowOf(id)!.querySelectorAll("button")].indexOf(at as HTMLButtonElement);
-  return () => rowOf(id)?.querySelectorAll("button")[nth]?.focus();
+  const at = document.activeElement;
+  if (!list.contains(at) || !at!.closest(".fe-kept")) return () => {};
+  const again = keepPlace(at!);
+  return () => again()?.focus();
 }
 
 export function keptRows(

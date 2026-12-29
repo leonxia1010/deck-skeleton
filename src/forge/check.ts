@@ -16,8 +16,7 @@ import { blanksIn } from "./kitfit.ts";
 import { linkProblems } from "./links.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
-import { chartProblems } from "./stands.ts";
-import { pageless } from "./variants.ts";
+import { chartProblems, variantProblems } from "./stands.ts";
 import { type Asked, fontLines, fontsAsked } from "./web/fonts.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
@@ -107,8 +106,6 @@ export async function check(
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience)) byAudience.set(v.audience, vid);
   const script = readText(join(FRONT, "layout.js"));
-  const work = workDir("deck-check-");
-  const chrome = Chrome.within(work.path);
   const changed = drift(deck),
     kept = keptLine(deck),
     asked = new Map<string, Asked[]>();
@@ -119,8 +116,10 @@ export async function check(
     ...chartProblems(deck, lang ? [lang] : deck.langs),
     ...linkProblems(deck, lang ? [lang] : deck.langs),
     ...strayLinks(root),
-    ...pageless(deck),
+    ...variantProblems(deck),
   ];
+  const work = workDir("deck-check-");
+  const chrome = Chrome.within(work.path);
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {

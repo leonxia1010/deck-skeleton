@@ -1,8 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
-import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, REPO, spawn, tempDir, until } from "../harness.ts";
 import { DECK, ownRepo, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -724,6 +733,149 @@ describe("页没了、方案文件还留着", () => {
         "注意，pages/gone~2.forge 是「gone」这一页的方案，这一页已经不在了。不要了就删掉这个文件",
       ]);
     },
+    60_000,
+  );
+});
+
+describe("写坏的方案文件", () => {
+  const USE = `${RECORD} 写坏了，要写成 {"use": 2}，2 是这一页现在用的是方案几`;
+  const deckWith = (files: Record<string, string>) => {
+    const dir = tempDir("forge-variants-");
+    copyDemo(dir);
+    writeFileSync(join(dir, SECOND), readFileSync(join(dir, STORES), "utf8"));
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+    return dir;
+  };
+  const beside = (out: string) =>
+    out.split("\n").filter(line => line.startsWith("注意，") && line.includes("stores~"));
+  const page = JSON.parse(readFileSync(join(deckWith({}), STORES), "utf8"));
+  const withPage = (touch: (raw: Record<string, any>) => void) => {
+    const raw = structuredClone(page);
+    touch(raw);
+    return JSON.stringify(raw);
+  };
+
+  test.each([
+    ["只写了一半", "{"],
+    ["数字写成了字", '{"use":"2"}'],
+    ["写的是 0", '{"use":0}'],
+    ["写的是小数", '{"use":1.5}'],
+    ["没写 use", "{}"],
+    ["最外层是列表", "[2]"],
+    ["是空的", ""],
+  ])(
+    "记着用哪个方案的文件%s：build 和 check 都点名它，说要写成什么样，check 算一处；文件照样出",
+    (_, text) => {
+      const dir = deckWith({ [RECORD]: text }),
+        [built, checked] = [forge(dir, "build"), forge(dir, "check")];
+      expect([built.code, beside(built.out)]).toEqual([0, [`注意，${USE}`]]);
+      expect([checked.code, beside(checked.out)]).toEqual([0, [`注意，${USE}`]]);
+      expect(checked.out).toContain("版面查完：1 处要看");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
+      expect(readFileSync(join(dir, RECORD), "utf8")).toBe(text);
+    },
+    60_000,
+  );
+
+  test.each([
+    ["不让读", "EACCES", (path: string) => chmodSync(path, 0)],
+    ["其实是个文件夹", "EISDIR", (path: string) => (rmSync(path), mkdirSync(path))],
+  ] as [string, string, (path: string) => void][])(
+    "记着用哪个方案的文件%s：build 和 check 都点名它，说系统报的是什么，都跑得完；文件照样出",
+    (_, code, spoil) => {
+      const dir = deckWith({ [RECORD]: '{"use":2}\n' });
+      spoil(join(dir, RECORD));
+      const said = [
+          `注意，${RECORD} 读不出来（${code}），要是一个能读的文件，写成 {"use": 2}，2 是这一页现在用的是方案几`,
+        ],
+        [built, checked] = [forge(dir, "build"), forge(dir, "check")];
+      expect([built.code, beside(built.out)]).toEqual([0, said]);
+      expect([checked.code, beside(checked.out)]).toEqual([0, said]);
+      expect(checked.out).toContain("版面查完：1 处要看");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
+    },
+    60_000,
+  );
+
+  test.each([
+    [
+      "少了最后的括号",
+      JSON.stringify(page).slice(0, -1),
+      "写坏了，不是合法的 JSON（JSON Parse error: Expected '}'）",
+    ],
+    ["是空的", "", "写坏了，不是合法的 JSON（JSON Parse error: Unexpected EOF）"],
+    ["最外层是列表", "[]", "最外层要是 {…}"],
+    [
+      "少一种语言",
+      withPage(raw => delete raw.en),
+      '缺 en：每种语言都要有 {"blocks": […]}，不想放的页写 "hidden": true',
+    ],
+    ["块没写成列表", withPage(raw => (raw.zh.blocks = {})), "的 zh.blocks 要写成块的列表 […]"],
+    [
+      "用的版式没有",
+      withPage(raw => (raw.layout = "没有的版式")),
+      "的 layout 写了「没有的版式」，deck.forge 的 layouts 里没有。有的是：（空）",
+    ],
+    [
+      "用的样式没有",
+      withPage(raw => (raw.zh.blocks[0].st = "@没有")),
+      "的 zh 里的块 title：没有叫 @没有 的样式。deck.forge 的 styles 里有：title、subtitle、body、label、figure、small",
+    ],
+  ])(
+    "没在用的方案%s：build 和 check 都点名它，说哪里不对，check 算一处；网页和 PPTX 照样出",
+    (_, text, why) => {
+      const dir = deckWith({ [SECOND]: text }),
+        [built, checked] = [forge(dir, "build"), forge(dir, "check")],
+        said = [`注意，${SECOND} ${why}`];
+      expect([built.code, beside(built.out)]).toEqual([0, said]);
+      expect([checked.code, beside(checked.out)]).toEqual([0, said]);
+      expect(checked.out).toContain("版面查完：1 处要看");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
+      expect(slide(dir, 3)).toContain("上半年先开 7 家");
+      expect(readFileSync(join(dir, SECOND), "utf8")).toBe(text);
+    },
+    60_000,
+  );
+
+  test("方案文件和记着用哪个的文件都好好的：build 和 check 都不提", () => {
+    const dir = deckWith({ [RECORD]: '{"use":3}\n' });
+    for (const command of ["build", "check"]) expect(beside(forge(dir, command).out)).toEqual([]);
+  }, 60_000);
+
+  test(
+    "有话等着、可是记着用哪个方案的文件写坏了：wait 说清先改好哪个文件，只说一次；改好就接上",
+    () =>
+      Service.use(async deck => {
+        await act(deck, "variant-add");
+        const msgs = [{ by: "", ts: "2026-01-01T09:00:00.000Z", text: "标题改短" }],
+          marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
+        await deck.call("PUT", "/api/review", {
+          state: { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } },
+          md: "# 批注\n",
+        });
+        await ok(deck.post("/api/ask", { id: "m1", msgs }));
+        writeFileSync(join(deck.dir, RECORD), "{");
+        const proc = Bun.spawn([process.execPath, CLI, "wait", "--by", "AI", deck.dir], {
+          cwd: deck.dir,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        let out = "";
+        const read = (async () => {
+          for await (const chunk of proc.stdout) out += new TextDecoder().decode(chunk);
+        })();
+        await until("wait 说有文件写坏了", async () => out.includes("写坏了"));
+        await Bun.sleep(1000);
+        rmSync(join(deck.dir, RECORD));
+        await read;
+        expect(await proc.exited).toBe(0);
+        const lines = out.split("\n");
+        expect(lines.filter(line => line.includes("写坏了"))).toEqual([
+          `有一句话在等，先把这个文件改好才接得了：${USE}`,
+        ]);
+        expect(out).toContain("新的一句话，编号");
+      }),
     60_000,
   );
 });

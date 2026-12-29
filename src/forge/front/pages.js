@@ -86,7 +86,7 @@ export function typeName(label, was, done, back) {
   naming = function (keep, entered) {
     var now = input.value.trim();
     naming = null;
-    done(keep && now !== seen ? now : null, keep, !!entered);
+    return done(keep && now !== seen ? now : null, keep, !!entered);
   };
   input.onkeydown = function (e) {
     e.stopPropagation();

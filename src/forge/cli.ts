@@ -16,10 +16,13 @@ import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { keptMinute, listedNames, nameNow } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { create, upgrade } from "./newdeck.ts";
+import { notNow } from "./order.ts";
 import { newPage, photoFor } from "./pages.ts";
+import { Past } from "./past.ts";
 import { pdf } from "./pdf.ts";
 import { Pictures } from "./pictures.ts";
 import { pptx } from "./pptx.ts";
+import { requireCut, sentFrom } from "./sent.ts";
 import { serve } from "./serve.ts";
 import { variant } from "./variant.ts";
 import { variantFiles } from "./variants.ts";
@@ -31,9 +34,10 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
   upgrade <稿子目录>
   build [--final | --version 版本] [--with-notes]
+  build --at 存档 (--final | --version 版本) [--with-notes]
   serve [--port 端口] [--lan]
-  pptx [--lang 语言] [--version 版本] [--with-notes] [-o 输出.pptx] [--asset-dir 目录]...
-  pdf [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
+  pptx [--at 存档] [--lang 语言] [--version 版本] [--with-notes] [-o 输出.pptx] [--asset-dir 目录]...
+  pdf [--at 存档] [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
@@ -48,12 +52,15 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
+--at 导出以前的一份存档，现在的稿子不动。写它的名字或 40 位的 id；名字里有空格用引号括起来，以 - 开头写成 --at=-名字
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
 build、serve、pptx、pdf、check、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const NOTES_OPTION = { "with-notes": { type: "boolean", default: false } } as const;
+const AT_OPTION = { at: { type: "string" } } as const;
+const ENDS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const NO_PRESENTER: Record<string, string> = {
   build: "没有 --presenter 了，要页面和对外版一样、带讲稿的网页，用 build --with-notes",
   pptx: "没有 --presenter 了，要页面和对外版一样、讲稿放在备注里的 PPT，用 pptx --with-notes",
@@ -101,6 +108,32 @@ function opened(positionals: string[]): Deck {
   requireImported(deck);
   stampIds(deck, print);
   return deck;
+}
+
+type State = { at?: string | undefined; version: string; lang?: string | undefined };
+
+async function exporting(
+  positionals: string[],
+  { at, version, lang }: State,
+  make: (deck: Deck) => Promise<unknown>,
+): Promise<void> {
+  if (at === undefined) return void (await make(opened(positionals)));
+  if (positionals.length && !isFolder(positionals.at(-1)!))
+    throw new UsageError(`${USAGE}\n存档的名字里有空格就用引号括起来`);
+  const root = deckRoot(positionals),
+    past = new Past(root),
+    leave = () => void setImmediate(() => process.exit(130));
+  ENDS.forEach(end => process.once(end, leave));
+  try {
+    const sent = await sentFrom(past, root, at);
+    requireCut(sent, version, lang);
+    print(notNow(sent.at));
+    for (const note of sent.notes) print(`注意，${note}`);
+    await make(sent.deck);
+  } finally {
+    past.close();
+    ENDS.forEach(end => process.off(end, leave));
+  }
 }
 
 function langsOf(deck: Deck, lang: string | undefined, output: string | undefined): string[] {
@@ -208,16 +241,21 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   else if (command === "build") {
     const { values, positionals } = args(rest, {
       version: { type: "string" },
+      ...AT_OPTION,
       ...NOTES_OPTION,
       final: { type: "boolean", default: false },
     });
+    if (values.at !== undefined && !values.final && !values.version)
+      throw new UsageError(
+        `${USAGE}\n拼存档要写明拼哪一种：--final 是对外版，--version 版本 是别的版本`,
+      );
     const withNotes = values["with-notes"]!,
       vid = values.version || (values.final || withNotes ? "external" : null);
     if (vid === null) await build(deckRoot(positionals));
-    else {
-      const deck = opened(positionals);
-      await web(deck, cutOf(deck, { vid, withNotes }), print);
-    }
+    else
+      await exporting(positionals, { at: values.at, version: vid }, deck =>
+        web(deck, cutOf(deck, { vid, withNotes }), print),
+      );
   } else if (command === "serve") {
     const { values, positionals } = args(rest, {
       port: { type: "string" },
@@ -230,37 +268,41 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "pptx") {
     const { values, positionals } = args(rest, {
       version: { type: "string" },
+      ...AT_OPTION,
       ...NOTES_OPTION,
       lang: { type: "string" },
       output: { type: "string", short: "o" },
       "asset-dir": { type: "string", multiple: true, default: [] },
     });
-    const deck = opened(positionals),
-      view = cutOf(deck, { vid: values.version || "external", withNotes: values["with-notes"]! });
-    await pptx(
-      deck,
-      view,
-      langsOf(deck, values.lang, values.output),
-      print,
-      values.output,
-      values["asset-dir"] as string[],
+    const version = values.version || "external";
+    await exporting(positionals, { at: values.at, version, lang: values.lang }, deck =>
+      pptx(
+        deck,
+        cutOf(deck, { vid: version, withNotes: values["with-notes"]! }),
+        langsOf(deck, values.lang, values.output),
+        print,
+        values.output,
+        values["asset-dir"] as string[],
+      ),
     );
   } else if (command === "pdf") {
     const { values, positionals } = args(rest, {
       version: { type: "string" },
+      ...AT_OPTION,
       lang: { type: "string" },
       output: { type: "string", short: "o" },
       keep: { type: "boolean", default: false },
     });
-    const deck = opened(positionals),
-      view = cutOf(deck, { vid: values.version || "external" });
-    await pdf(
-      deck,
-      view,
-      langsOf(deck, values.lang, values.output),
-      print,
-      values.output,
-      values.keep!,
+    const version = values.version || "external";
+    await exporting(positionals, { at: values.at, version, lang: values.lang }, deck =>
+      pdf(
+        deck,
+        cutOf(deck, { vid: version }),
+        langsOf(deck, values.lang, values.output),
+        print,
+        values.output,
+        values.keep!,
+      ),
     );
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });

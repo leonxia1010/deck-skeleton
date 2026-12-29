@@ -1,6 +1,11 @@
 .fe-export{width:min(340px,calc(100vw - 88px))}
 .fe-export>p{margin:0 0 6px}
 .fe-export .fe-check{margin-top:12px}
+.fe-export .fe-check[hidden]{display:none}
+.fe-export>.fe-from{margin-bottom:12px;overflow-wrap:anywhere}
+.fe-export>label.fe-fact{display:flex;align-items:center;margin:0 0 6px}
+.fe-fact>select{flex:1;min-width:0;height:31px;padding:0 9px;border:0;border-radius:9px;background:var(--fe-ctl);font:inherit;font-weight:500;color:inherit}
+.fe-fact>select:focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
 .fe-fact>span{display:inline-block;width:52px;color:var(--fe-dim)}
 .fe-fact>b{font-weight:500}
 .fe-export .fe-ours{margin:6px 0 0 29px}
