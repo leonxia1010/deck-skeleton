@@ -2,8 +2,8 @@ import { expect } from "bun:test";
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { type Done, spawn, tempDir } from "../harness.ts";
-import { deckIn, files, PARCEL, put, run, sources, TITLE } from "./parcels.ts";
+import { type Done, spawn, tempDir, until } from "../harness.ts";
+import { CLI, deckIn, files, PARCEL, put, run, sources, TITLE } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 export const COVER = "pages/01-cover.forge",
@@ -16,7 +16,7 @@ export const COVER = "pages/01-cover.forge",
 export const pic = (id: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" id="${id}"/>`;
 
-type Ask = (
+export type Ask = (
   method: string,
   path: string,
   body?: unknown,
@@ -164,3 +164,29 @@ export const team = (): Team => {
   if (!plain || !existsSync(plain.li.dir)) plain = handedOut();
   return { li: twin(plain.li), wang: twin(plain.wang), chen: twin(plain.chen) };
 };
+
+export async function answered(li: Desk, ask: Ask, during: () => void): Promise<Block> {
+  const msgs = [{ by: "", ts: "2026-12-28T07:00:00.000Z", text: "标题改短" }],
+    { rev } = (await ask("GET", "/api/review")).body,
+    marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
+  const state = { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } };
+  await ask("PUT", "/api/review", { state, md: "# 批注\n", rev });
+  const waits = Bun.spawn([process.execPath, CLI, "wait", "--by", "Codex", li.dir], {
+    cwd: li.dir,
+    stdout: "pipe",
+  });
+  try {
+    await until(
+      "AI 在等",
+      async () => (await ask("GET", "/api/review")).body.ai.waiting.length > 0,
+    );
+    expect((await ask("POST", "/api/ask", { id: "m1", msgs })).status).toBe(200);
+    await waits.exited;
+  } finally {
+    waits.kill();
+  }
+  during();
+  const { id } = (await ask("GET", "/api/review")).body.ai.asks[0];
+  li.does("reply", id, "改短了");
+  return (await ask("GET", "/api/review")).body.ai.asks[0];
+}

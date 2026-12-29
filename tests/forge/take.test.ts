@@ -11,8 +11,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
-import { cleanUp, type Done, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, type Done, spawn, tempDir } from "../harness.ts";
 import {
+  answered,
   copied,
   COVER,
   Desk,
@@ -627,38 +628,18 @@ describe("收几页，撤几页", () => {
     wang.adds("pages/06-appendix.forge", "附录");
     wang.drops(NEXT);
     const parcel = wang.back(li),
-      title = li.title(SUMMARY),
-      msgs = [{ by: "", ts: "2026-12-28T07:00:00.000Z", text: "标题改短" }];
+      title = li.title(SUMMARY);
     await served(li.dir, async ask => {
-      const { rev } = (await ask("GET", "/api/review")).body,
-        marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
-      const state = { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } };
-      await ask("PUT", "/api/review", { state, md: "# 批注\n", rev });
-      const waits = Bun.spawn([process.execPath, CLI, "wait", "--by", "Codex", li.dir], {
-        cwd: li.dir,
-        stdout: "pipe",
+      const { id, did, left } = await answered(li, ask, () => {
+        li.takes(parcel, "stores", "sales", "next", "appendix");
+        li.writes(SUMMARY, "AI 改的标题");
       });
-      try {
-        await until(
-          "AI 在等",
-          async () => (await ask("GET", "/api/review")).body.ai.waiting.length > 0,
-        );
-        expect((await ask("POST", "/api/ask", { id: "m1", msgs })).status).toBe(200);
-        await waits.exited;
-      } finally {
-        waits.kill();
-      }
-      li.takes(parcel, "stores", "sales", "next", "appendix");
-      li.writes(SUMMARY, "AI 改的标题");
-      const answered = (await ask("GET", "/api/review")).body.ai.asks[0].id as string;
-      li.does("reply", answered, "改短了");
-      const { did, left } = (await ask("GET", "/api/review")).body.ai.asks[0];
       expect([did.map((one: Block) => [one.what, one.page]), left]).toEqual([
         [["改字", "summary"]],
         [],
       ]);
       const all = li.sources();
-      expect((await ask("POST", "/api/undo", { ask: answered })).status).toBe(200);
+      expect((await ask("POST", "/api/undo", { ask: id })).status).toBe(200);
       expect(li.title(SUMMARY)).toBe(title);
       expect({ ...li.sources(), [SUMMARY]: "" }).toEqual({ ...all, [SUMMARY]: "" });
     });

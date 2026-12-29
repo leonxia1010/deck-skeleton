@@ -7,6 +7,7 @@ import { elsewhere, moved } from "./bring.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
 import { patchForge } from "./format.ts";
+import { idsWithin } from "./newblock.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
 import {
@@ -292,6 +293,31 @@ function bound(layer: Raw, own: Json | undefined, known: boolean, imported: bool
   return imported ? { from: null, ...rest } : rest;
 }
 
+function apart(layer: Json, taken: Set<string>): Json {
+  const own = new Set(idsWithin(layer)),
+    busy = new Set([...taken, ...own]),
+    to = new Map<string, string>();
+  for (const id of own) {
+    let free = id;
+    for (let n = 2; taken.has(id) && busy.has(free); n++) free = `${id}-${n}`;
+    to.set(id, free);
+    busy.add(free);
+    taken.add(free);
+  }
+  const renamed = (node: Json): Json =>
+    Array.isArray(node)
+      ? node.map(renamed)
+      : isRaw(node)
+        ? Object.fromEntries(
+            Object.entries(node).map(([key, v]) => [
+              key,
+              key === "id" && typeof v === "string" ? to.get(v)! : renamed(v),
+            ]),
+          )
+        : node;
+  return renamed(layer);
+}
+
 function redeck(
   draft: Draft,
   mine: Src,
@@ -304,14 +330,23 @@ function redeck(
   if (text === undefined || !deck || !items.length) return;
   const own = within(deck, "layouts"),
     old = base ? within(deckOf(base), "layouts") : {},
-    imported = (deck.imported ?? null) !== null;
-  const layouts = Object.fromEntries(
-    Object.entries(within(part, "layouts")).map(([name, layer]) => [
-      name,
-      isRaw(layer) ? bound(layer, own[name], Object.hasOwn(old, name), imported) : layer,
-    ]),
-  );
-  draft.texts.set(DECK_FILE, rewritten(text, deck, withParts(deck, { ...part, layouts }, items)));
+    imported = (deck.imported ?? null) !== null,
+    left = withParts(deck, {}, items),
+    taken = new Set(idsWithin([left.master ?? null, left.layouts ?? null]));
+  const next = {
+    ...part,
+    ...(part.master === undefined ? {} : { master: apart(part.master, taken) }),
+    layouts: Object.fromEntries(
+      Object.entries(within(part, "layouts")).map(([name, layer]) => [
+        name,
+        apart(
+          isRaw(layer) ? bound(layer, own[name], Object.hasOwn(old, name), imported) : layer,
+          taken,
+        ),
+      ]),
+    ),
+  };
+  draft.texts.set(DECK_FILE, rewritten(text, deck, withParts(deck, next, items)));
 }
 
 function sectioned(raw: Raw, section: string | null): Raw {

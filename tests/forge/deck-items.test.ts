@@ -2,8 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { labelInEnglish } from "../../src/forge/recorded.ts";
-import { cleanUp } from "../harness.ts";
+import { cleanUp, spawn } from "../harness.ts";
 import {
+  answered,
   COVER,
   type Desk,
   handedOut,
@@ -11,6 +12,7 @@ import {
   NEXT,
   pic,
   SALES,
+  served,
   STORES,
   SUMMARY,
   team,
@@ -164,6 +166,41 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     await undone(li, mine);
   });
 
+  test("他给版式改了名字：页带着新名字的版式进来，块的 id 让开我旧的那个；旧的没有页用了再收掉", () => {
+    const { li, wang } = handedOut(dir => {
+      rewrite(dir, "deck.forge", raw => void (raw.layouts = { 内页: layer(bar("in-bar")) }));
+      for (const page of [SUMMARY, SALES]) rewrite(dir, page, raw => void (raw.layout = "内页"));
+    });
+    const renames = (fill: string) => (raw: Block) =>
+      void (raw.layouts = { 新内页: layer(bar("in-bar", { fill }), bar("in-bar-2")) });
+    wang.deck(renames("#accent1"));
+    for (const page of [SUMMARY, SALES]) uses(wang, page, "新内页");
+    const first = wang.back(li);
+    expect(li.list(first)).toEqual([
+      "summary 第 2 页，小王改了",
+      "sales 第 4 页，小王改了",
+      "版式/内页 小王删了",
+    ]);
+    li.takes(first, "summary");
+    const ids = () => li.json("deck.forge").layouts.新内页.zh.map((one: Block) => one.id);
+    expect(ids()).toEqual(["in-bar-3", "in-bar-2"]);
+    expect(li.list(first)).toEqual([
+      "sales 第 4 页，小王改了",
+      "版式/内页 小王删了",
+      "summary ✓ 第 2 页，收了",
+    ]);
+    wang.deck(renames("#accent3"));
+    const second = wang.back(li);
+    li.takes(second, "版式/新内页");
+    expect([ids(), li.json("deck.forge").layouts.新内页.zh[0].fill]).toEqual([
+      ["in-bar-3", "in-bar-2"],
+      "#accent3",
+    ]);
+    li.takes(second, "sales", "版式/内页");
+    expect(Object.keys(li.json("deck.forge").layouts)).toEqual(["新内页"]);
+    li.does("build");
+  });
+
   test("我有这个版式和样式，小王也改了：用我的，说一句在清单里另外收；一起收了就不说", () => {
     const { li, wang } = handedOut(dir => {
       rewrite(dir, "deck.forge", raw => void (raw.layouts = { 标题页: layer(bar("t-bar")) }));
@@ -250,8 +287,13 @@ describe("整份稿子共用的，一样一样收", () => {
     }
     li.takes(parcel, ...items.map(([item]) => item));
     expect([li.json("deck.forge"), li.json("deck.json")]).toEqual([his, wang.json("deck.json")]);
+    const all = li.sources();
     for (const _ of items) await li.undoes();
     expect(li.sources()).toEqual(start);
+    await served(li.dir, async ask => {
+      for (const _ of items) expect((await ask("POST", "/api/redo")).status).toBe(200);
+    });
+    expect(li.sources()).toEqual(all);
   }, 120_000);
 
   test("主题两边都改了：不选就不收，什么都没写；选他的、留我的各自成立", async () => {
@@ -529,6 +571,21 @@ describe("页的顺序和分节", () => {
     expect(sections(li)).toEqual(["开场", "现状", "计划", null]);
   });
 
+  test("我有连着两节同一个名字：收他的顺序时两节还是两节；挪到节中间的那一页不再开一节", () => {
+    const { li, wang } = handedOut(dir => {
+      for (const page of [COVER, STORES, SALES])
+        rewrite(dir, page, raw => void (raw.section = page === SALES ? "计划" : "现状"));
+    });
+    moves(wang, "summary", "cover", "stores", "sales", "next");
+    marks(wang, "pages/01-summary.forge", "现状");
+    marks(wang, "pages/02-cover.forge", null);
+    const parcel = wang.back(li);
+    expect(li.list(parcel)).toEqual(["页的顺序 小王改了"]);
+    li.takes(parcel, "顺序");
+    expect(names(li)).toEqual(["summary", "cover", "stores", "sales", "next"]);
+    expect(sections(li)).toEqual(["现状", null, "现状", "计划", null]);
+  });
+
   test("顺序和分节都改了：一行，收了两样都来；页里别的字节不动", async () => {
     const { li, wang } = parted();
     moves(wang, "cover", "sales", "summary", "stores", "next");
@@ -563,7 +620,7 @@ describe("一次收几样，前一样动了后一样", () => {
       start = li.sources();
     expect(li.list(parcel)).toEqual(["x 小王加的「小王加的」", "页的顺序 小王改了"]);
     expect(li.takes(parcel, "x", "顺序").split("\n")).toEqual([
-      "收了 x（第 4 页）",
+      "收了 x（第 3 页）",
       "收了 页的顺序",
     ]);
     expect(names(li)).toEqual(["cover", "stores", "x", "summary", "sales", "next"]);
@@ -596,4 +653,53 @@ describe("一次收几样，前一样动了后一样", () => {
     expect(li.history().map(c => c.take.item)).toEqual(["page/summary"]);
     expect(li.list(parcel)).toEqual(["summary ✓ 第 2 页，收了"]);
   });
+
+  test("退回到收之前留的那一份：主题和顺序又列出来，能再收", async () => {
+    const { li, wang } = team();
+    wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+    moves(wang, "cover", "stores", "summary", "sales", "next");
+    const parcel = wang.back(li),
+      open = ["页的顺序 小王改了", "主题 小王改了"];
+    li.takes(parcel, "主题", "顺序");
+    expect(li.list(parcel)).toEqual(["页的顺序 ✓ 收了", "主题 ✓ 收了"]);
+    const [before] = spawn(["git", "log", "--format=%H %s", "refs/deck-archive/main"], li.dir)
+      .out.split("\n")
+      .find(said => said.endsWith("before-take"))!
+      .split(" ");
+    const { status } = await served(li.dir, ask =>
+      ask("POST", "/api/archive/restore", { id: before }),
+    );
+    expect(status).toBe(200);
+    expect(li.list(parcel)).toEqual(open);
+    li.takes(parcel, "主题", "顺序");
+    expect(names(li)).toEqual(["cover", "stores", "summary", "sales", "next"]);
+  });
+
+  test("AI 改一页的时候收了主题、顺序和设置：不算 AI 改的，撤销 AI 也不动它们", async () => {
+    const { li, wang } = team();
+    wang.deck(raw => {
+      raw.theme.colors.accent1 = "#112233";
+      raw.transition = "push";
+    });
+    put(wang.dir, "assets/icon.svg", pic("his"));
+    wang.config(raw => void (raw.favicon = "assets/icon.svg"));
+    moves(wang, "cover", "stores", "summary", "sales", "next");
+    const parcel = wang.back(li),
+      title = li.title(SUMMARY),
+      landed = "pages/03-summary.forge";
+    await served(li.dir, async ask => {
+      const { id, did, left } = await answered(li, ask, () => {
+        li.takes(parcel, "主题", "顺序", "设置");
+        li.writes(landed, "AI 改的标题");
+      });
+      expect([did.map((one: Block) => [one.what, one.page]), left]).toEqual([
+        [["改字", "summary"]],
+        [],
+      ]);
+      const all = li.sources();
+      expect((await ask("POST", "/api/undo", { ask: id })).status).toBe(200);
+      expect(li.title(landed)).toBe(title);
+      expect({ ...li.sources(), [landed]: "" }).toEqual({ ...all, [landed]: "" });
+    });
+  }, 60_000);
 });
