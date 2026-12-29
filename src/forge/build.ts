@@ -34,7 +34,7 @@ import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems } from "./stands.ts";
-import { align, variantFiles, variantIn } from "./variants.ts";
+import { align, pageless, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
@@ -582,14 +582,13 @@ function report(
     "页号：" +
       info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "),
   );
-  for (const w of [...info.warnings, ...chartProblems(deck), ...linkProblems(deck)])
+  for (const w of [
+    ...info.warnings,
+    ...chartProblems(deck),
+    ...linkProblems(deck),
+    ...pageless(deck),
+  ])
     say("注意，" + w);
-  const here = new Set(deck.pages.map(p => p.name));
-  for (const file of variantFiles(deck.root)) {
-    const { page } = variantIn(file)!;
-    if (!here.has(page))
-      say(`注意，${file} 是「${page}」这一页的方案，这一页已经不在了。不要了就删掉这个文件`);
-  }
   const changed = drift(deck),
     kept = keptLine(deck);
   if (changed) say("注意，" + changed);
@@ -637,7 +636,7 @@ async function put(
   say: (line: string) => void,
 ): Promise<Info> {
   const [out, info] = await assemble(deck, view),
-    tmp = join(deck.root, `.${name}.tmp`);
+    tmp = join(deck.root, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, out);
   renameSync(tmp, join(deck.root, name));
   report(deck, name, out, info, say);

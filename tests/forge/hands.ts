@@ -117,7 +117,12 @@ export class Hands {
   }
 
   async withDeck(
-    body: (dir: string, base: string, restart: () => Promise<void>) => Promise<void>,
+    body: (
+      dir: string,
+      base: string,
+      restart: () => Promise<void>,
+      stop: () => Promise<void>,
+    ) => Promise<void>,
     prep: (dir: string) => void = () => {},
   ): Promise<void> {
     const dir = tempDir("forge-hands-");
@@ -133,15 +138,16 @@ export class Hands {
       });
     };
     let server = await serve(0);
-    const base = `http://127.0.0.1:${server.port}/`,
+    const port = server.port!,
+      base = `http://127.0.0.1:${port}/`,
+      stop = () => server.stop(true),
       restart = async () => {
-        const { port } = server;
-        await server.stop(true);
-        server = await serve(port!);
+        await stop();
+        server = await serve(port);
       };
     try {
       await this.load(base);
-      await body(dir, base, restart);
+      await body(dir, base, restart, stop);
     } finally {
       await until("放弃改动", () =>
         this.run(`(window.DECK.ed.discard(), true)`).catch(() => false),

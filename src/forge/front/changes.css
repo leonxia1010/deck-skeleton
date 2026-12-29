@@ -4,6 +4,13 @@ body.sh #rv .fe-who{background:#fff}
 #rv .fe-who input{height:31px;padding:0 12px;border:0;border-radius:9px;background:var(--rv-on);color:var(--rv-ink);font-size:14px}
 body.sh #rv .fe-who input{background:var(--fe-ctl)}
 #rv .fe-who input:focus{box-shadow:0 0 0 2px var(--fe-blue)}
+#rv .fe-name-now{width:auto;height:31px;margin:0 0 8px;padding:0 12px;border:0;border-radius:9px;background:var(--rv-on);color:var(--rv-ink);font-size:14px}
+body.sh #rv .fe-name-now{background:var(--fe-ctl)}
+#rv .fe-name-now:focus{box-shadow:0 0 0 2px var(--fe-blue)}
+#rv .fe-only{align-self:flex-start;height:26px;margin:0 0 8px;padding:0 9px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--rv-line);font-size:13px;line-height:26px;color:var(--rv-ink)}
+#rv .fe-only:hover{background:var(--rv-on)}
+#rv .fe-only.on{background:#e8effa;box-shadow:inset 0 0 0 1px var(--fe-blue);color:var(--fe-deep)}
+#rv :is(.fe-name-now,.fe-only)[hidden]{display:none}
 #rv .fe-changes{margin:0 -5px}
 #rv .fe-change{padding:11px 7px 11px 11px;border-radius:11px;margin-bottom:4px;cursor:pointer}
 #rv .fe-change:hover{background:rgba(127,127,127,.07)}
@@ -26,7 +33,7 @@ body.sh #rv .fe-who input{background:var(--fe-ctl)}
 #rv .fe-older{padding:8px 11px;font-size:13px;color:var(--rv-dim)}
 #rv .fe-older:hover{color:var(--rv-ink)}
 #rv .fe-nothing{padding:56px 0;text-align:center;color:var(--rv-dim);font-size:14px}
-#rv :is(.fe-back,.fe-older):focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
+#rv :is(.fe-back,.fe-older,.fe-only):focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
 
 #fe :is(#fe-find,#fe-goto){grid-area:room;justify-self:end;align-self:start;z-index:1;display:none;box-sizing:border-box;width:330px;margin:10px 10px 0 0;padding:14px;border-radius:14px;background:#fff;box-shadow:var(--fe-lift);font:var(--fe-font);color:var(--fe-ink)}
 #fe :is(#fe-find,#fe-goto).open{display:block}
@@ -34,7 +41,7 @@ body.sh #rv .fe-who input{background:var(--fe-ctl)}
 .fe-line{display:flex;align-items:center;gap:4px;margin-bottom:7px}
 :is(#fe-find,#fe-goto) input[type=text]{flex:1;min-width:0;height:31px;box-sizing:border-box;padding:0 12px;border:0;border-radius:9px;outline:none;background:var(--fe-ctl);color:inherit;font:inherit;-webkit-user-select:text;user-select:text}
 :is(#fe-find,#fe-goto) input[type=text]:focus{box-shadow:0 0 0 2px var(--fe-blue)}
-:is(#fe-find,#fe-goto) input::placeholder,#rv .fe-who input::placeholder{color:#6e6e6e}
+:is(#fe-find,#fe-goto) input::placeholder,#rv :is(.fe-who input,.fe-name-now)::placeholder{color:#6e6e6e}
 :is(#fe-find,#fe-goto) .fe-square{height:30px;width:30px}
 :is(#fe-find,#fe-goto) label{display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer}
 :is(#fe-find,#fe-goto) input[type=checkbox]{appearance:none;flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:0;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1.5px #c4c4c4;cursor:pointer}

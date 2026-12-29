@@ -19,19 +19,37 @@ import {
   settle,
   unsaved,
 } from "./doc.js";
-import { keptRows, startOver } from "./kept.ts";
+import { keepFocus, keptRows, startOver } from "./kept.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
+import { takeHeld } from "./outside.ts";
+import { naming } from "./pages.js";
 import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
-import { go, inMaster, showAt } from "./ui.ts";
+import { go, inMaster, keep, remembered, showAt } from "./ui.ts";
 import * as host from "./host.ts";
 
-var PER_PAGE = 200;
-var last = null,
+var PER_PAGE = 200,
+  DRAFT = "deck-forge-name:" + location.pathname;
+var list = el("div", "fe-changes"),
+  namer = nameField(),
+  only = el("button", "fe-only");
+var signer = null,
+  seat = "",
+  last = null,
   archives = null,
   opened = {},
-  shown = PER_PAGE;
+  shown = PER_PAGE,
+  picky = false;
+only.type = "button";
+only.onmousedown = function (e) {
+  e.preventDefault();
+};
+only.onclick = function () {
+  closeRename();
+  picky = !picky;
+  draw();
+};
 
 export function blocked() {
   commit();
@@ -313,7 +331,28 @@ function entriesOf(j) {
     });
   return entries;
 }
-function draw(list) {
+function closeRename() {
+  if (naming && list.querySelector("input")) naming(true);
+}
+function draw() {
+  if (list.querySelector("input")) return;
+  var timeline = (archives && archives.timeline) || [],
+    some = timeline.some(function (k) {
+      return k.name !== undefined;
+    }),
+    refocus = keepFocus(list);
+  if (!some) picky = false;
+  signer.firstChild.data = t("你的名字", "Your name");
+  signer.lastChild.setAttribute("aria-label", signer.firstChild.data);
+  signer.lastChild.placeholder = t("写在改动和批注里", "Shown on changes and comments");
+  signer.lastChild.title = t("记在这台电脑的浏览器里", "Kept in this browser");
+  namer.hidden = !archives || !archives.timeline || !!archives.unavailable;
+  namer.placeholder = t("给现在的样子起个名字", "Name the deck as it is now");
+  namer.setAttribute("aria-label", namer.placeholder);
+  only.hidden = !some;
+  only.textContent = t("只看起了名的", "Named only");
+  only.classList.toggle("on", picky);
+  only.setAttribute("aria-pressed", picky);
   list.innerHTML = "";
   [last && last.error, archives && (archives.error || archives.unavailable)]
     .filter(Boolean)
@@ -321,7 +360,7 @@ function draw(list) {
       list.appendChild(el("p", "rv-hint", said));
     });
   var j = last && !last.error ? last : { changes: [] };
-  var entries = entriesOf(j).map(function (group) {
+  var entries = (picky ? [] : entriesOf(j)).map(function (group) {
     return {
       ts: group[0].ts,
       node: function () {
@@ -329,10 +368,8 @@ function draw(list) {
       },
     };
   });
-  if (archives && archives.timeline)
-    entries = keptRows(archives, function () {
-      draw(list);
-    })
+  if (timeline.length)
+    entries = keptRows(archives, draw, picky)
       .map(function (x) {
         return {
           ts: x.ts,
@@ -350,6 +387,7 @@ function draw(list) {
   entries.slice(0, shown).forEach(function (x) {
     list.appendChild(x.node());
   });
+  refocus();
   if (entries.length <= shown) return;
   var older = el(
     "button",
@@ -358,40 +396,49 @@ function draw(list) {
   );
   older.onclick = function () {
     shown += PER_PAGE;
-    draw(list);
+    draw();
   };
   list.appendChild(older);
 }
 export function history(into) {
-  into.innerHTML = "";
   if (!served || !local) {
+    into.innerHTML = "";
     into.appendChild(el("p", "rv-hint", why()));
     return;
   }
   into.classList.add("fe-history");
-  into.appendChild(signature());
-  var list = el("div", "fe-changes");
-  into.appendChild(list);
-  if (last) draw(list);
-  Promise.all(["api/changes", "api/archives"].map(get))
+  var now = host.current(),
+    place = now.name + " " + now.lang;
+  if (list.parentNode !== into || place !== seat) closeRename();
+  seat = place;
+  if (list.parentNode !== into) {
+    signer = signature();
+    into.innerHTML = "";
+    [signer, namer, only, list].forEach(function (n) {
+      into.appendChild(n);
+    });
+  }
+  draw();
+  void refetch();
+}
+export function refetch() {
+  return Promise.all(["api/changes", "api/archives"].map(get))
     .then(function (res) {
-      var now = res.map(function (x) {
+      var got = res.map(function (x) {
         return x.code === 200 ? x.body : { error: x.body.error };
       });
-      if (!list.isConnected || same([last, archives], now)) return;
-      last = now[0];
-      archives = now[1];
-      draw(list);
+      if (!list.isConnected || same([last, archives], got)) return;
+      last = got[0];
+      archives = got[1];
+      draw();
     })
     .catch(function () {});
 }
 function signature() {
-  var row = el("label", "fe-who", t("你的名字", "Your name")),
+  var row = el("label", "fe-who"),
     input = el("input");
   input.value = who();
   input.maxLength = 40;
-  input.placeholder = t("写在改动和批注里", "Shown on changes and comments");
-  input.title = t("记在这台电脑的浏览器里", "Kept in this browser");
   input.onchange = function () {
     try {
       localStorage.setItem(NAME, input.value.trim());
@@ -401,6 +448,61 @@ function signature() {
     e.stopPropagation();
     if (e.key === "Enter" || e.key === "Escape") input.blur();
   };
-  row.appendChild(input);
+  row.append("", input);
   return row;
+}
+function nameField() {
+  var input = el("input", "fe-name-now");
+  input.value = remembered(DRAFT) || "";
+  input.oninput = function () {
+    keep(DRAFT, input.value || null);
+  };
+  input.onkeydown = function (e) {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") nameNow(input);
+  };
+  return input;
+}
+function nameNow(input) {
+  if (blocked() || sending) return;
+  takeHeld()
+    .then(function (outside) {
+      if (outside === "taken")
+        return say(
+          t(
+            "外面刚改过这份稿，先看一眼，再按一次回车",
+            "The deck just changed outside. Take a look, then press Enter again",
+          ),
+        );
+      if (outside === "stuck")
+        return say(
+          t(
+            "外面改过这份稿，页面还没换上：先把写到一半的批注发出去或删掉，再按一次回车",
+            "The deck changed outside and the page is waiting: send or clear your unfinished comment, then press Enter again",
+          ),
+        );
+      return giveName(input);
+    })
+    .catch(function () {
+      hold(false);
+      say(t("没记下，本地服务停了", "Not named: the local server stopped"));
+    });
+}
+function giveName(input) {
+  var typed = input.value;
+  hold(true);
+  return post("api/archive/name", { name: typed }).then(function (res) {
+    hold(false);
+    if (res.code !== 200) {
+      say(res.body.error);
+      return;
+    }
+    if (input.value === typed) {
+      input.value = "";
+      keep(DRAFT, null);
+    }
+    say(t("记下了：「" + res.body.name + "」", "Named “" + res.body.name + "”"));
+    redrawSide();
+  });
 }

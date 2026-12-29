@@ -35,7 +35,18 @@ import {
   showResolvedToo,
   threadOpen,
 } from "./comments.ts";
-import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
+import {
+  act,
+  askAgain,
+  canRedo,
+  canUndo,
+  discard,
+  opFor,
+  rawOf,
+  redo,
+  undo,
+  unsaved,
+} from "./doc.js";
 import { exporting, openExport } from "./export.ts";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
@@ -272,9 +283,10 @@ const oneWeb = () => {
 };
 const movable = (count: number) => () => picked().length >= count && !picked().some(isKeep);
 
-const dropChanges = () => {
+const dropChanges = async () => {
+  if (!(await askAgain())) return say("没放弃，本地服务停了。改的还在页面上");
   const count = unsaved();
-  discard();
+  void discard();
   say(`放弃了 ${count} 处改动`);
 };
 

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
@@ -22,7 +22,7 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, pageIn, walk } from "./edit.ts";
+import { bookNow, pageIn, parsed, walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { type Group, groupsNow, keyOf } from "./variants.ts";
@@ -226,12 +226,27 @@ function changedLines(done: Done): string[] {
   if (!done.patch) return [];
   const did = didIn(done.patch),
     clip = (s: string) => (oneLine(s).length > 40 ? oneLine(s).slice(0, 40) + "…" : oneLine(s));
-  if (!did.length) return ["记下来了：这一句没有改稿子"];
+  if (!did.length) return done.left.length ? [] : ["记下来了：这一句没有改稿子"];
   return [
     "记下来了，这一句改了：",
     ...did.map(
       d =>
         `  - ${[d.page === null ? null : d.page + (d.variant ? ` 的方案 ${d.variant}` : ""), d.page === null && (d.layout === null ? DECK_FILE : `版式「${d.layout}」`), d.lang, d.block && `块 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `：「${clip(d.old)}」→「${clip(d.new)}」` : ""}`,
+    ),
+  ];
+}
+
+function leftLines(root: string, left: readonly string[]): string[] {
+  if (!left.length) return [];
+  const broken = left.filter(file => {
+    const path = join(root, file);
+    return existsSync(path) && !parsed(readFileSync(path, "utf8"));
+  });
+  return [
+    `撤销这一句时退不回 ${left.join("、")}。用户要退回，就由你改回去`,
+    ...broken.map(
+      file =>
+        `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
     ),
   ];
 }
@@ -270,7 +285,9 @@ export function reply(
     ...workOf(root, turn),
   });
   writeReplies(root);
-  console.log(["回好了，时间也写好了", ...changedLines(done)].join("\n"));
+  console.log(
+    ["回好了，时间也写好了", ...changedLines(done), ...leftLines(root, done.left)].join("\n"),
+  );
   next(name);
 }
 

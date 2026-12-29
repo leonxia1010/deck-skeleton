@@ -77,24 +77,25 @@ export function rename(row) {
     if (now !== null) act([{ file: DECK_FILE, layout: was, op: "rename", value: now }]);
   });
 }
-export function typeName(label, was, done) {
+export function typeName(label, was, done, back) {
   var input = el("input");
   input.value = was;
   var seen = input.value;
   label.textContent = "";
   label.appendChild(input);
-  naming = function (keep) {
+  naming = function (keep, entered) {
     var now = input.value.trim();
     naming = null;
-    done(keep && now !== seen ? now : null, keep);
+    done(keep && now !== seen ? now : null, keep, !!entered);
   };
   input.onkeydown = function (e) {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key !== "Enter" && e.key !== "Escape") return;
     e.preventDefault();
-    naming(e.key === "Enter");
-    left.focus();
+    naming(e.key === "Enter", e.key === "Enter");
+    if (back) back();
+    else left.focus();
   };
   input.onblur = function () {
     if (naming) naming(true);
@@ -637,8 +638,9 @@ export function deletePages() {
       return isNewPage(nameIn(f));
     })
   ) {
-    askAgain().then(function () {
-      if (mustKeep) say(mustKeep);
+    void askAgain().then(function (answered) {
+      if (!answered) say("没删：本地服务停了");
+      else if (mustKeep) say(mustKeep);
       else deleteChosen();
     });
     return;

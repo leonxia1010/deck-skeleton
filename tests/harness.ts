@@ -249,8 +249,15 @@ export class Deck {
     return out;
   }
 
-  async serve(options: { lan?: boolean; env?: Record<string, string> } = {}): Promise<Server> {
-    const server = await Server.start(this, options.lan ?? false, options.env ?? {});
+  async serve(
+    options: { lan?: boolean; env?: Record<string, string>; port?: number } = {},
+  ): Promise<Server> {
+    const server = await Server.start(
+      this,
+      options.lan ?? false,
+      options.env ?? {},
+      options.port ?? (await freePort()),
+    );
     this.servers.push(server);
     return server;
   }
@@ -282,8 +289,12 @@ export class Server {
     private readonly logFile: string,
   ) {}
 
-  static async start(deck: Deck, lan: boolean, env: Record<string, string>): Promise<Server> {
-    const port = await freePort();
+  static async start(
+    deck: Deck,
+    lan: boolean,
+    env: Record<string, string>,
+    port: number,
+  ): Promise<Server> {
     const logFile = join(deck.tmp, `serve-${port}.log`);
     const fd = openSync(logFile, "a");
     const proc = Bun.spawn(
