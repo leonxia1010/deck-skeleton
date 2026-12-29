@@ -34,7 +34,7 @@ forge 版另外有：
 
 - Claude Code。技能是给它用的；不用它也可以自己跑下面的命令。
 - [Bun](https://bun.com) 1.4.5 或更新。所有命令都用它跑。
-- git。没有它不能新建稿子：每份稿子自己是一个 git 仓库，存档也记在里面。头一回用 git，先设好名字和邮箱（`git config --global user.name "名字"` 和 `git config --global user.email "邮箱"`），不然新建到最后一步会失败。
+- git。没有它不能新建稿子：每份稿子自己是一个 git 仓库，存档也记在里面。头一回用 git，先设好名字和邮箱（`git config --global user.name "名字"` 和 `git config --global user.email "邮箱"`），不然 `new` 在建任何东西之前就停下，并把这两条命令打印出来。
 - Chrome，Chromium 和 Edge 也行。查版面、转 PDF 要用；HTML 版转 PPTX 也要用；forge 版的页面里嵌了网页块（一小块能动的网页，比如能点的图表）、又没配静止图时，用它截一张。
 - LibreOffice，可以不装。从 v0.26.0 起，forge 版导入 PPT 时用它把搬进来的版式和原模板对照，并把 EMF、WMF 这两种老格式的图片转成 PNG。没装就跳过这两步，输出里会说。
 

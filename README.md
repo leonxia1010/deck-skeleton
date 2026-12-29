@@ -36,7 +36,7 @@ Only the forge edition lets you:
 
 - Claude Code. The skills are made for it. You can also run the commands below yourself without it.
 - [Bun](https://bun.com) 1.4.5 or newer. Every command runs on it.
-- git. Without it you cannot create a deck: each deck is its own git repository, and the snapshots are stored there too. If you have never used git before, set your name and email first (`git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`), or creating a deck fails at its last step.
+- git. Without it you cannot create a deck: each deck is its own git repository, and the snapshots are stored there too. If you have never used git before, set your name and email first (`git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`). Otherwise `new` stops before it creates anything and prints these two commands.
 - Chrome. Chromium and Edge work too. It is needed for the layout check and for PDF export. The HTML edition also needs it for PPTX export. The forge edition also uses it when a web block (a small live web page inside a slide, such as an interactive chart) has no still picture: Chrome takes one.
 - LibreOffice, optional. From v0.26.0 on, the forge edition uses it when importing a PowerPoint file, to compare the imported layouts with the original template and to convert EMF and WMF pictures (two legacy formats) to PNG. Without it those two steps are skipped and the output says so.
 
