@@ -5,7 +5,11 @@ import { isBuiltPage, type Config } from "./config.ts";
 import { textAt } from "./read.ts";
 
 export const DECK_IGNORES = ["/*.html", "!/master.html"];
-export const FORGE_IGNORES = ["/*.html"];
+export const FORGE_IGNORES = ["/*.html", "/*.deck"];
+const LEFT_OUT: readonly [RegExp, string][] = [
+  [/\.html$/, "拼好的网页"],
+  [/\.deck$/, "打包出来的 .deck 文件"],
+];
 const PACKING = [
   "-c",
   "pack.threads=1",
@@ -38,7 +42,10 @@ function ignorePages(deck: string, ignores: readonly string[]): void {
       "",
     ),
   );
-  console.log(`稿子的 .gitignore 里加了 ${missing.join(" 和 ")}，拼好的网页以后不记进 git`);
+  const left = LEFT_OUT.filter(([kind]) => missing.some(line => kind.test(line))).map(
+    ([, what]) => what,
+  );
+  console.log(`稿子的 .gitignore 里加了 ${missing.join(" 和 ")}，${left.join("和")}以后不记进 git`);
 }
 
 function untrackPages(deck: string, ignores: readonly string[], cfg: Config): void {

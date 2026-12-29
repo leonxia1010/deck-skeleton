@@ -59,6 +59,14 @@ const direct = (row: Row, scripts = false) =>
   row.wont === null &&
   (scripts || !row.scripts.length);
 
+function sampled(open: readonly Row[]): string {
+  const plain = open.filter(row => row.how !== "dropped" && !row.scripts.length);
+  return (plain.length ? plain : open)
+    .slice(0, SAMPLES)
+    .map(row => quoted(typedOf(row)))
+    .join(" ");
+}
+
 const titled = ({ title }: Pick<Standing, "title">) => `《${title}》`;
 const refusal = ({ rows }: Pick<Standing, "rows">) =>
   rows.find(row => row.wont !== null)?.wont ?? null;
@@ -78,8 +86,7 @@ function offers(
   for (const row of [...open, ...rows.filter(row => !isOpen(row))]) say(lineOf(row));
   if (!rows.length) return say("没有能拿的，每一页都和这份稿子里的一样");
   if (!open.length) return say("都拿过了");
-  const some = open.slice(0, SAMPLES).map(row => quoted(typedOf(row)));
-  say(`拿哪几页：take ${quoted(file)} ${some.join(" ")} --after 页名 --by 名字`);
+  say(`拿哪几页：take ${quoted(file)} ${sampled(open)} --after 页名 --by 名字`);
 }
 
 function headOf({ by, ts, whole }: Standing): string {
@@ -108,13 +115,26 @@ function shows(
 }
 
 function hints(file: string, { rows, by }: Standing, say: (line: string) => void): void {
-  const single = rows.filter(row => row.state === "open" && row.wont === null).slice(0, SAMPLES),
+  const single = rows.filter(row => row.state === "open" && row.wont === null),
     name = quoted(file);
-  if (single.length)
-    say(`收哪几样：take ${name} ${single.map(row => quoted(typedOf(row))).join(" ")} --by 名字`);
+  if (single.length) say(`收哪几样：take ${name} ${sampled(single)} --by 名字`);
   if (rows.some(row => direct(row))) say(`${by}改的和加的页全收：take ${name} ${EVERY} --by 名字`);
   if (rows.some(row => row.state === "both"))
     say(`两边都改了的，写明用谁的：--theirs 用${by}的，--mine 留我的`);
+}
+
+function leftOpen(
+  file: string,
+  { rows, whole }: Standing,
+  landed: readonly Change[],
+  say: (line: string) => void,
+): void {
+  const done = new Set(landed.map(({ take }) => take!.item)),
+    left = rows.filter(row => row.state !== "settled" && !done.has(row.item)).map(typedOf);
+  if (left.length)
+    say(
+      `还有 ${left.length} ${whole ? "页没拿" : "样没定"}：${left.join("、")}。看清单：take ${quoted(file)}`,
+    );
 }
 
 function told(root: string, { file, take: taken }: Change, comments = 0): string {
@@ -269,6 +289,7 @@ async function answered(
     for (const line of [...lines, ...brings(root, comments), ...unheard, ...tornIn(comments)])
       say(line);
     if (took?.stopped) throw new DeckError(stopLine(took));
+    if (what[0] === EVERY) leftOpen(file, received, took?.changes ?? [], say);
   } catch (e) {
     if (!landed) back();
     throw e;

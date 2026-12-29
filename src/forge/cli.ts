@@ -70,7 +70,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --at 导出以前的一份存档，现在的稿子不动。写它的名字或完整的 id；名字里有空格用引号括起来，以 - 开头写成 --at=-名字
---with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
+--with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人；和 --review 一起写，对方就看得到讲稿
 take 在稿子目录里跑，后面不能写稿子目录
 build、serve、pptx、pdf、check、pack、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
