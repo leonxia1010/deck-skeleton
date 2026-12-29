@@ -1124,6 +1124,14 @@ const COMMANDS = {
     grey: exporting,
     run: () => void openExport("web"),
   },
+  "export-review": {
+    name: ["导出能写批注的网页", "Export a page to comment on"],
+    tip: "对方只要有浏览器，就能在上面写批注，再发回来",
+    scope: "edit",
+    when: onPages,
+    grey: exporting,
+    run: () => void openExport("review"),
+  },
   "export-deck": {
     name: ["打包给同事", "Pack for a colleague"],
     scope: "edit",
