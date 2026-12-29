@@ -1,4 +1,5 @@
 import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from "./compare.ts";
+import { redrawSide } from "./comments.ts";
 import { el, post, who } from "./dom.js";
 import { hold } from "./doc.js";
 import { blocked, when } from "./history.js";
@@ -6,7 +7,10 @@ import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { type Choice, openMenu } from "./menu.ts";
 import { say } from "./notice.ts";
+import { naming, typeName } from "./pages.js";
+import { KEPT_AT_NAMING } from "../naming.ts";
 import { stayed } from "../stayed.ts";
+import { commit } from "./text.js";
 import { revealSide } from "./ui.ts";
 
 type Kept = {
@@ -14,6 +18,7 @@ type Kept = {
   readonly ts: string;
   readonly kept_at: string;
   readonly first: boolean;
+  readonly name?: string;
   readonly pages: readonly string[];
   readonly other: readonly string[];
   readonly reordered: boolean;
@@ -27,6 +32,7 @@ const KEPT_AT: Readonly<Record<string, string>> = {
   "page-save": "页面上保存时留的",
   "before-restore": "退回之前留的",
   "after-restore": "退回之后留的",
+  [KEPT_AT_NAMING]: "起名时留的",
 };
 const opened = new Set<string>();
 
@@ -100,8 +106,9 @@ function act(
   title: string,
   run: (at: HTMLElement) => void,
   menu = false,
+  look = "",
 ): HTMLElement {
-  const button = el("button", "fe-back", text) as HTMLButtonElement;
+  const button = el("button", `fe-back ${look}`, text) as HTMLButtonElement;
   if (menu) button.append(icon("caret"));
   button.title = title;
   button.onmousedown = e => e.preventDefault();
@@ -112,49 +119,107 @@ const frame = (node: HTMLElement) =>
   void node.classList.toggle("on", node.dataset.kept === comparing()?.id);
 export const frameKept = (): void =>
   document.querySelectorAll<HTMLElement>("#rv .fe-kept").forEach(frame);
-function row(kept: Kept): HTMLElement {
-  const { id, ts, kept_at } = kept,
+const rowOf = (id: string) =>
+  document.querySelector<HTMLElement>(`#rv .fe-kept[data-kept="${id}"]`);
+const toRename = (id: string) => rowOf(id)?.querySelector<HTMLElement>(".fe-rename")?.focus();
+async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
+  const { code, body } = await post("api/archive/name", { id: kept.id, name }).catch(() => ({
+    code: 0,
+    body: { error: "名字没记上，本地服务停了" },
+  }));
+  if (code !== 200) {
+    say(body.error);
+    if (entered) rename(kept, name);
+    return;
+  }
+  if (!name) opened.add(kept.id);
+  say(name ? `记下了：「${body.name}」` : `拿掉了名字「${kept.name}」`);
+  redrawSide();
+}
+function rename(kept: Kept, typed?: string): void {
+  const { id, name = "" } = kept;
+  commit();
+  (naming as ((keep: boolean) => void) | null)?.(true);
+  const label = rowOf(id)?.querySelector<HTMLElement>(".fe-called");
+  if (!label) return;
+  typeName(
+    label,
+    name,
+    (now: string | null, keep: boolean, entered: boolean) => {
+      label.textContent = name;
+      if (now !== null && (now || entered)) void call(kept, now, entered);
+      if (entered || !keep) redrawSide();
+    },
+    () => toRename(id),
+  );
+  const input = label.querySelector("input")!;
+  input.dataset.was = name;
+  if (typed !== undefined) input.value = typed;
+}
+function row(kept: Kept, bare = false): HTMLElement {
+  const { id, ts, kept_at, name } = kept,
     node = el("div", "fe-kept"),
     top = el("div", "fe-by"),
+    acts = el("div", "fe-kept-acts"),
     foot = el("div", "fe-at");
   node.dataset.kept = id;
   frame(node);
-  top.append(
-    el("b", "", "存档"),
-    el("span", "", when(ts)),
+  acts.append(
     act("看", "看那时的整份稿子，开在新标签页里", () => lookWhole(id)),
     act("对比", "和现在换着看", () => void compareWith(id)),
     act("退回", "整份退回，或只退一页", at => void restoreMenu(at, id), true),
+    name === undefined
+      ? act("起名", "给这一份起个名字", () => rename(kept), false, "fe-rename")
+      : act("改名", "换个名字；清空再按回车，就拿掉名字", () => rename(kept), false, "fe-rename"),
   );
+  top.append(el("b", "", "存档"), el("span", "", when(ts)), acts);
   foot.append(el("span", "", KEPT_AT[kept_at] ?? kept_at));
-  node.append(top, el("div", "fe-words", told(kept)), foot);
+  node.append(
+    el("div", "fe-called", name ?? ""),
+    top,
+    ...(bare ? [] : [el("div", "fe-words", told(kept))]),
+    foot,
+  );
   return node;
+}
+
+export function keepFocus(list: HTMLElement): () => void {
+  const at = document.activeElement,
+    id = list.contains(at) ? at!.closest<HTMLElement>(".fe-kept")?.dataset.kept : undefined;
+  if (id === undefined) return () => {};
+  const nth = [...rowOf(id)!.querySelectorAll("button")].indexOf(at as HTMLButtonElement);
+  return () => rowOf(id)?.querySelectorAll("button")[nth]?.focus();
 }
 
 export function keptRows(
   { timeline }: Archives,
   redraw: () => void,
+  onlyNamed: boolean,
 ): { ts: string; node: HTMLElement }[] {
   const groups: Kept[][] = [];
+  let last: Kept[] | undefined;
   for (const kept of timeline) {
-    const last = groups.at(-1);
-    if (last && Date.parse(last[0]!.ts) - Date.parse(kept.ts) <= TOGETHER) last.push(kept);
-    else groups.push([kept]);
+    if (kept.name !== undefined) groups.push([kept]);
+    else if (onlyNamed) continue;
+    else if (last && Date.parse(last[0]!.ts) - Date.parse(kept.ts) <= TOGETHER) last.push(kept);
+    else groups.push((last = [kept]));
   }
-  return groups.map(([newest, ...rest]) => {
-    const node = row(newest!);
+  return groups.map(group => {
+    const [newest, ...rest] = group,
+      node = row(newest!, onlyNamed);
     if (!rest.length) return { ts: newest!.ts, node };
-    const key = rest.at(-1)!.id,
-      open = opened.has(key),
+    const open = group.some(({ id }) => opened.has(id)),
       more = el("button", "fe-older", open ? "收起" : `这十分钟里还有 ${rest.length} 份`);
     more.onclick = () => {
-      if (!opened.delete(key)) opened.add(key);
+      for (const { id } of group)
+        if (open) opened.delete(id);
+        else opened.add(id);
       redraw();
     };
     node.append(more);
     if (open) {
       const kids = el("div", "fe-kids");
-      kids.append(...rest.map(row));
+      kids.append(...rest.map(kept => row(kept)));
       node.append(kids);
     }
     return { ts: newest!.ts, node };

@@ -66,7 +66,9 @@ let behind = false,
   asking = false,
   kept = false,
   reopening = false,
-  painted: Pick<Seen, "files" | "web"> | null = null;
+  painted: Pick<Seen, "files" | "web"> | null = null,
+  asked: Promise<void> = Promise.resolve(),
+  comeBack = () => {};
 const clashes = new Map<string, Clash>();
 let tale = {
   changed: new Set<string>(),
@@ -92,12 +94,20 @@ function stateOf({ file, rev }: Page, now: State): State {
 const settled = ([file, { rev }]: [string, Clash]) => !editsOn(file).length || revOf(file) !== rev;
 
 export function catchUp(news: boolean, reopen: () => void, hurried = false): void {
+  comeBack = reopen;
   behind ||= news || [...clashes].some(settled);
   const waits = ACTS[stateNow(hurried)] === "wait";
   if (reopening && !waits && !unfinished()) return reopen();
   if (behind && !asking && !sending && !reading && !waiting && (news || !kept || !waits))
-    void ask(reopen, hurried).finally(() => tell(reopen));
+    asked = ask(reopen, hurried).finally(() => tell(reopen));
   tell(reopen);
+}
+export async function takeHeld(): Promise<"none" | "taken" | "stuck"> {
+  if (!kept) return "none";
+  if (!resting()) return "stuck";
+  catchUp(false, comeBack, true);
+  await asked;
+  return "taken";
 }
 async function ask(reopen: () => void, hurried: boolean): Promise<void> {
   const at = nextPaint();

@@ -1,0 +1,434 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome } from "../../src/deck/chrome.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { Desk, Tab } from "./desk.ts";
+import { ownRepo } from "./service.ts";
+import { midReload } from "./ui.ts";
+
+const CLI = join(REPO, "src", "forge", "cli.ts"),
+  FIRST = "给客户的第一版",
+  LINE = "refs/deck-archive/main",
+  NOW = "#rv .fe-name-now",
+  ROW = "#rv .fe-changes > .fe-kept",
+  js = JSON.stringify;
+
+const git = (dir: string, args: string[], minutesAgo = 0) => {
+  const date = new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    done = spawn(["git", "-c", "user.name=a", "-c", "user.email=a@b", ...args], dir, {
+      ...process.env,
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+    });
+  expect([done.code, done.err]).toEqual([0, ""]);
+  return done.out.trim();
+};
+const builds = (dir: string, minutesAgo: number) =>
+  expect(
+    spawn([process.execPath, CLI, "build", dir], dir, {
+      ...process.env,
+      GIT_COMMITTER_DATE: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    }).code,
+  ).toBe(0);
+
+describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）", () => {
+  const browser = process.env.CHROME;
+  let chrome: Chrome, tab: Tab;
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-named-chrome-"));
+    tab = await Tab.open(chrome);
+    process.env.CHROME = join(REPO, "tests", "fake-browser.ts");
+  });
+  afterAll(async () => {
+    if (browser === undefined) delete process.env.CHROME;
+    else process.env.CHROME = browser;
+    await chrome?.close();
+    cleanUp();
+  });
+
+  const opensHistory = async () => {
+    await tab.ui.openPanel("history");
+    await until("历史里有存档", async () => (await rows()).length > 0);
+  };
+  const withDeck = (
+    body: (desk: Desk) => Promise<void>,
+    prepare: (dir: string) => void = ownRepo,
+  ) =>
+    Desk.use(async desk => {
+      await tab.visit(desk.url);
+      try {
+        await opensHistory();
+        await body(desk);
+      } finally {
+        await tab.run(
+          `(window.DECK.ed.discard(), Object.keys(sessionStorage).filter(k => k.startsWith('deck-forge-name:')).forEach(k => sessionStorage.removeItem(k)))`,
+        );
+      }
+    }, prepare);
+  const older = (dir: string) => {
+    ownRepo(dir);
+    builds(dir, 60);
+    for (const [k, minutesAgo] of [33, 31, 30].entries()) {
+      const file = join(dir, "deck.json");
+      writeFileSync(
+        file,
+        js({ ...JSON.parse(spawn(["cat", file], dir).out), title: `第 ${k} 次` }),
+      );
+      builds(dir, minutesAgo);
+    }
+  };
+
+  const rows = () =>
+    tab.run(
+      `[...document.querySelectorAll(${js(ROW)})].map(n => [n.querySelector('.fe-called').innerText, n.querySelector(':scope > .fe-at').textContent])`,
+    ) as Promise<[string, string][]>;
+  const names = async () => (await rows()).map(([name]) => name);
+  const lines = (css: string) =>
+    tab.run(`[...document.querySelectorAll(${js(css)})].map(n => n.innerText)`) as Promise<
+      string[]
+    >;
+  const typed = () => tab.run(`document.querySelector(${js(NOW)}).value`) as Promise<string>;
+  const click = (row: number, label: string) =>
+    tab.run(
+      `[...[...document.querySelectorAll(${js(ROW)})].at(${row}).querySelectorAll('.fe-back')].find(n => n.textContent === ${js(label)}).click()`,
+    );
+  const insert = (text: string) =>
+    chrome.call("Input.insertText", { text }, tab["session"]) as Promise<unknown>;
+  const enter = () => tab.press("Enter");
+  const writes = async (text: string) => {
+    await tab.run(`(n => (n.focus(), n.select()))(document.querySelector(${js(NOW)}))`);
+    await insert(text);
+  };
+  const says = (text: string) =>
+    until(`说了「${text}」`, async () =>
+      ((await tab.ui.shownToast().catch(midReload)) || "").includes(text),
+    );
+  const picks = () => tab.run(`document.querySelector('#rv .fe-only').click()`);
+  const listed = async (desk: Desk): Promise<{ id: string; name?: string; kept_at: string }[]> =>
+    (await (await fetch(`${desk.url}api/archives`)).json()).timeline;
+  const named = async (desk: Desk) => (await listed(desk)).map(k => k.name ?? "");
+
+  test("在输入框里写名字按回车：说记下了，那一份排在最上面、名字在上面，输入框空了", () =>
+    withDeck(async desk => {
+      await writes(FIRST);
+      await enter();
+      await says(`记下了：「${FIRST}」`);
+      await until("名字在列表里", async () => (await names())[0] === FIRST);
+      expect([await rows(), await typed(), await named(desk)]).toEqual([
+        [[FIRST, "拼装时留的"]],
+        "",
+        [FIRST],
+      ]);
+    }));
+
+  test("输入法还在选字时按回车：不起名，字还在", () =>
+    withDeck(async desk => {
+      await writes("gei ke hu");
+      await tab.run(
+        `document.querySelector(${js(NOW)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))`,
+      );
+      await Bun.sleep(500);
+      expect([await typed(), await named(desk)]).toEqual(["gei ke hu", [""]]);
+      await enter();
+      await says("记下了：「gei ke hu」");
+    }));
+
+  test("有没保存的改动：先说保存，写的名字留着；点保存以后直接再按一次回车就起上了，里面有刚存的字", () =>
+    withDeck(async desk => {
+      await tab.retype("summary", "title", "刚改的标题");
+      await writes(FIRST);
+      await enter();
+      await says("有 1 处没保存，先保存或放弃");
+      expect([await typed(), await named(desk)]).toEqual([FIRST, [""]]);
+      const way = (await tab.run(
+        `(({ left, top, width, height }) => [left + width / 2, top + height / 2])(document.querySelector('#toast .fe-way').getBoundingClientRect())`,
+      )) as [number, number];
+      for (const type of ["mousePressed", "mouseReleased"])
+        await chrome.call(
+          "Input.dispatchMouseEvent",
+          { type, x: way[0], y: way[1], button: "left", clickCount: 1 },
+          tab["session"],
+        );
+      await tab.saved();
+      expect(await typed()).toBe(FIRST);
+      await enter();
+      await says(`记下了：「${FIRST}」`);
+      const [one] = await listed(desk);
+      expect(one!.name).toBe(FIRST);
+      expect(git(desk.dir, ["show", `${one!.id}:pages/02-summary.forge`])).toContain("刚改的标题");
+    }));
+
+  test("名字被占了：说清是哪一份，写的字还在；翻页、换面板、刷新以后也还在", () =>
+    withDeck(async desk => {
+      await desk.post("archive/name", { name: FIRST });
+      desk.outsideWords("summary", "title", "别处改的");
+      await until("页面换上了", async () => (await tab.words("summary", "title")) === "别处改的");
+      await writes(FIRST);
+      await enter();
+      await says(`已经有一份叫「${FIRST}」的存档了`);
+      expect(await typed()).toBe(FIRST);
+      await tab.go("sales");
+      expect(await typed()).toBe(FIRST);
+      await tab.ui.openPanel("format");
+      await opensHistory();
+      expect(await typed()).toBe(FIRST);
+      await tab.visit(desk.url);
+      await opensHistory();
+      expect(await typed()).toBe(FIRST);
+    }));
+
+  test("外面改了、页面还没换上时按回车：先换上，不起名；看过再按一次才起，起在换上的那一份", () =>
+    withDeck(async desk => {
+      await writes(FIRST);
+      desk.outsideWords("summary", "title", "AI 改的标题");
+      await until("说外面改过", async () =>
+        ((await tab.ui.masterBanner()) ?? "").includes("外面改过这份稿，等你停手就更新"),
+      );
+      await enter();
+      await says("外面刚改过这份稿，先看一眼，再按一次回车");
+      expect([await tab.words("summary", "title"), await typed()]).toEqual(["AI 改的标题", FIRST]);
+      expect((await named(desk)).filter(Boolean)).toEqual([]);
+      await enter();
+      await says(`记下了：「${FIRST}」`);
+      const [one] = await listed(desk);
+      expect(git(desk.dir, ["show", `${one!.id}:pages/02-summary.forge`])).toContain("AI 改的标题");
+      expect(one!.name).toBe(FIRST);
+    }));
+
+  test("外面改了、画布上还有写到一半的批注：说先处理批注，不起名；关掉批注再按就先换上", () =>
+    withDeck(async desk => {
+      await tab.go("summary");
+      await tab.pick("title");
+      await tab.key("c");
+      await insert("写到一半");
+      desk.outsideWords("summary", "title", "AI 改的标题");
+      await Bun.sleep(2500);
+      expect(await tab.words("summary", "title")).not.toBe("AI 改的标题");
+      await writes(FIRST);
+      await enter();
+      await says("先把写到一半的批注发出去或删掉");
+      expect((await named(desk)).filter(Boolean)).toEqual([]);
+      await tab.run(
+        `(n => { n.value = ''; n.dispatchEvent(new Event('input')); })(document.querySelector('.fe-cbox textarea'))`,
+      );
+      await enter();
+      await says("外面刚改过这份稿，先看一眼，再按一次回车");
+      expect(await tab.words("summary", "title")).toBe("AI 改的标题");
+    }));
+
+  test("给以前的一份起名、改名：回车记下，焦点回到那一份的按钮上，这时按退格不删页", () =>
+    withDeck(async desk => {
+      const pages = desk.pages();
+      await click(-1, "起名");
+      await insert(FIRST);
+      await enter();
+      await says(`记下了：「${FIRST}」`);
+      await until("名字在列表里", async () => (await names()).at(-1) === FIRST);
+      await click(-1, "改名");
+      await insert("终稿");
+      await enter();
+      await until("换成新名字", async () => (await names()).at(-1) === "终稿");
+      expect(await tab.run(`document.activeElement.textContent`)).toBe("改名");
+      await tab.key("Backspace");
+      expect([await tab.unsaved(), await tab.ui.thumbCount()]).toEqual([0, pages.length]);
+      expect((await named(desk)).at(-1)).toBe("终稿");
+    }, older));
+
+  test("改名时：按 Esc 不改；点别处就记下；清空了点别处不变，清空了按回车才拿掉名字", () =>
+    withDeck(async desk => {
+      const empties = () => tab.run(`document.execCommand('delete')`),
+        leaves = () => tab.run(`document.querySelector(${js(NOW)}).focus()`);
+      await desk.post("archive/name", { id: (await listed(desk)).at(-1)!.id, name: FIRST });
+      await tab.go("sales");
+      await until("名字在列表里", async () => (await names()).at(-1) === FIRST);
+      await click(-1, "改名");
+      await insert("不要了");
+      await tab.press("Escape");
+      expect((await names()).at(-1)).toBe(FIRST);
+      await click(-1, "改名");
+      await empties();
+      await leaves();
+      await Bun.sleep(400);
+      expect([(await names()).at(-1), (await named(desk)).at(-1)]).toEqual([FIRST, FIRST]);
+      await click(-1, "改名");
+      await insert("终稿");
+      await leaves();
+      await until("记下了", async () => (await names()).at(-1) === "终稿");
+      await click(-1, "改名");
+      await empties();
+      await enter();
+      await says("拿掉了名字「终稿」");
+      await until("没有名字了", async () => !(await names()).join(""));
+      expect((await named(desk)).join("")).toBe("");
+    }, older));
+
+  test("改名撞上别的名字：说清是哪一份，写的字还在框里，能接着改", () =>
+    withDeck(async desk => {
+      await desk.post("archive/name", { name: FIRST });
+      await click(-1, "起名");
+      await insert(FIRST);
+      await enter();
+      await says(`已经有一份叫「${FIRST}」的存档了`);
+      await until("框又开着", () => tab.run(`document.activeElement.value === ${js(FIRST)}`));
+      await insert("，改过");
+      await enter();
+      await says(`记下了：「${FIRST}，改过」`);
+      expect((await named(desk)).at(-1)).toBe(`${FIRST}，改过`);
+    }, older));
+
+  test("改名改到一半翻页、换到别的面板：不会卡住，回来还能接着起名，左边的页照样能删", () =>
+    withDeck(async () => {
+      await click(-1, "起名");
+      await insert("一半");
+      await tab.go("sales");
+      expect(await tab.run(`document.activeElement.value`)).toBe("一半");
+      await tab.ui.openPanel("format");
+      await tab.ui.pressThumb(2);
+      await tab.key("Backspace");
+      expect(await tab.unsaved()).toBe(1);
+      await tab.run(`window.DECK.ed.discard()`);
+      await opensHistory();
+      expect(await tab.run(`document.querySelectorAll('#rv .fe-changes input').length`)).toBe(0);
+      expect((await names()).length).toBeGreaterThan(1);
+    }, older));
+
+  test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
+    withDeck(async desk => {
+      const only = () =>
+        tab.run(
+          `(n => [!n.hidden, n.getAttribute('aria-pressed') === 'true'])(document.querySelector('#rv .fe-only'))`,
+        );
+      await desk.post("edit", {
+        file: "pages/02-summary.forge",
+        rev: (await (await fetch(`${desk.url}api/edit`)).json()).revs["pages/02-summary.forge"],
+        lang: "zh",
+        op: "text",
+        id: "title",
+        value: "页面上改的",
+      });
+      expect(await only()).toEqual([false, false]);
+      const old = (await listed(desk)).at(-1)!;
+      await desk.post("archive/name", { id: old.id, name: FIRST });
+      await desk.post("archive/name", { name: "现在" });
+      await tab.go("sales");
+      await until("两个名字都在", async () => (await names()).filter(Boolean).length === 2);
+      expect((await lines("#rv .fe-change")).length).toBe(1);
+      expect(await only()).toEqual([true, false]);
+      await picks();
+      expect(await names()).toEqual(["现在", FIRST]);
+      expect([await lines("#rv .fe-change"), await lines("#rv .fe-words")]).toEqual([[], []]);
+      await click(0, "改名");
+      await tab.run(`document.execCommand('delete')`);
+      await enter();
+      await until("只剩一份", async () => (await names()).length === 1);
+      expect(await only()).toEqual([true, true]);
+      await click(0, "改名");
+      await tab.run(`document.execCommand('delete')`);
+      await enter();
+      await until("都回来了", async () => (await lines("#rv .fe-change")).length === 1);
+      expect(await only()).toEqual([false, false]);
+      expect(await lines("#rv .fe-nothing")).toEqual([]);
+    }, older));
+
+  test("十分钟里的几份，中间那份起了名：自己占一行，别的还折在一起，数里不算它", () =>
+    withDeck(async desk => {
+      const [, middle] = await listed(desk);
+      expect(await lines("#rv .fe-older")).toEqual(["这十分钟里还有 2 份"]);
+      await desk.post("archive/name", { id: middle!.id, name: FIRST });
+      await tab.go("sales");
+      await until("名字在列表里", async () => (await names()).includes(FIRST));
+      expect([await names(), await lines("#rv .fe-older")]).toEqual([
+        ["", FIRST, ""],
+        ["这十分钟里还有 1 份"],
+      ]);
+    }, older));
+
+  test("起了名的那份再旧也找得到：前面有 230 份，只看起了名的就只有它", () =>
+    withDeck(
+      async desk => {
+        await desk.post("archive/name", { id: (await listed(desk)).at(-1)!.id, name: FIRST });
+        await tab.go("sales");
+        await until("能只看起了名的", () =>
+          tab.run(`!document.querySelector('#rv .fe-only').hidden`),
+        );
+        expect(await names()).not.toContain(FIRST);
+        await picks();
+        expect(await names()).toEqual([FIRST]);
+      },
+      dir => {
+        ownRepo(dir);
+        builds(dir, 60 * 24 * 5);
+        let last = git(dir, ["rev-parse", LINE]);
+        const trees = [`${last}^{tree}`, `${last}:pages`].map(t => git(dir, ["rev-parse", t]));
+        for (let k = 0; k < 230; k++)
+          last = git(
+            dir,
+            ["commit-tree", trees[k % 2]!, "-p", last, "-m", "build"],
+            (230 - k) * 20,
+          );
+        git(dir, ["update-ref", LINE, last]);
+      },
+    ));
+
+  test("名字里是标签也只当字显示", () =>
+    withDeck(async desk => {
+      const name = `<img src=x onerror=alert(1)>"`;
+      await writes(name);
+      await enter();
+      await until("名字在列表里", async () => (await names())[0] === name);
+      expect(await tab.run(`document.querySelectorAll('#rv .fe-kept img').length`)).toBe(0);
+      expect(await named(desk)).toEqual([name]);
+    }));
+
+  test("留不了存档的稿子：没有起名的地方", () =>
+    Desk.use(async desk => {
+      await tab.visit(desk.url);
+      await tab.ui.openPanel("history");
+      await until("说了原因", async () => (await lines("#rv .rv-hint")).join().includes("git"));
+      expect(
+        await tab.run(
+          `[${js(NOW)}, '#rv .fe-only'].map(css => document.querySelector(css).getBoundingClientRect().height)`,
+        ),
+      ).toEqual([0, 0]);
+    }));
+
+  test.each([1440, 1180])(
+    "窗口宽 %d：三十个字的名字看得全，按钮都在行里，谁也不压谁；改名的框占满一行",
+    width =>
+      withDeck(async desk => {
+        const long = "一二三四五六七八九十".repeat(3),
+          size = (to: number) =>
+            chrome.call(
+              "Emulation.setDeviceMetricsOverride",
+              { width: to, height: 900, deviceScaleFactor: 1, mobile: false },
+              tab["session"],
+            );
+        await size(width);
+        try {
+          await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: long });
+          await tab.go("sales");
+          await until("名字在列表里", async () => (await names())[0] === long);
+          await tab.run(
+            `document.querySelectorAll('#rv .fe-kept .fe-by > span').forEach(n => (n.textContent = '2025-12-28 14:20'))`,
+          );
+          const faults =
+            await tab.run(`[...document.querySelectorAll('#rv .fe-kept')].flatMap(row => {
+            const box = row.getBoundingClientRect(), parts = [...row.querySelectorAll('.fe-called:not(:empty), .fe-by > b, .fe-by > span, .fe-back, .fe-words, .fe-at')].map(n => [n.textContent, n.getBoundingClientRect(), n]);
+            const out = parts.filter(([, b, n]) => b.left < box.left || b.right > box.right || b.bottom > box.bottom || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline').map(([t]) => t + ' 出了格');
+            const over = parts.flatMap(([a, p], k) => parts.slice(k + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + ' 压着 ' + b));
+            return [...out, ...over];
+          })`);
+          expect(faults).toEqual([]);
+          await click(0, "改名");
+          const [field, row] = await tab.run(
+            `(i => [i, i.closest('.fe-kept')].map(n => n.getBoundingClientRect().width))(document.activeElement)`,
+          );
+          expect(field).toBeGreaterThan(row - 24);
+          await tab.press("Escape");
+        } finally {
+          await size(1440);
+        }
+      }, older),
+  );
+});
