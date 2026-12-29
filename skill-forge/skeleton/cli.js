@@ -44327,7 +44327,7 @@ import {
   writeFileSync as writeFileSync23
 } from "fs";
 import { basename as basename19, dirname as dirname12, extname as extname2, join as join33, posix as posix6 } from "path";
-var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost\.?|\[::1\])(:\d+)?$/i;
 var PATIENCE = 1e4;
 var MEGABYTE = 1024 * 1024;
 var MOST = 100;
