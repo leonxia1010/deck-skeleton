@@ -613,4 +613,29 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
         }
       }, older),
   );
+
+  test("窗口宽 1180，折在里面的行：五个按钮排在同一行", () =>
+    withDeck(async () => {
+      const size = (width: number) =>
+        chrome.call(
+          "Emulation.setDeviceMetricsOverride",
+          { width, height: 900, deviceScaleFactor: 1, mobile: false },
+          tab["session"],
+        );
+      await size(1180);
+      try {
+        await tab.run(`document.querySelector('#rv .fe-older').click()`);
+        await until("展开了", async () => (await lines("#rv .fe-kids .fe-kept")).length === 2);
+        expect(
+          await tab.run(
+            `(document.querySelectorAll('#rv .fe-kept .fe-by > span').forEach(n => (n.textContent = '2025-12-28 14:20')), [...document.querySelectorAll('#rv .fe-kids .fe-kept')].map(row => (tops => [tops.length, new Set(tops).size])([...row.querySelectorAll('.fe-back')].map(b => b.getBoundingClientRect().top))))`,
+          ),
+        ).toEqual([
+          [5, 1],
+          [5, 1],
+        ]);
+      } finally {
+        await size(1440);
+      }
+    }, older));
 });

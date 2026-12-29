@@ -17,6 +17,13 @@ const forge = (dir: string, ...args: string[]) => {
   const done = spawn([process.execPath, CLI, ...args], dir);
   expect([args, done.code, done.err]).toEqual([args, 0, ""]);
 };
+const builds = (dir: string, minutesAgo: number) =>
+  expect(
+    spawn([process.execPath, CLI, "build"], dir, {
+      ...process.env,
+      GIT_COMMITTER_DATE: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    }).code,
+  ).toBe(0);
 const retitle = (dir: string, text: string) =>
   rewrite(
     dir,
@@ -28,6 +35,13 @@ const twoKept = (dir: string) => {
   forge(dir, "name", FIRST);
   retitle(dir, "后来的");
   forge(dir, "name", "第二版");
+  retitle(dir, "现在的");
+};
+const threeUnnamed = (dir: string) => {
+  ownRepo(dir);
+  builds(dir, 12);
+  retitle(dir, "后来的");
+  builds(dir, 8);
   retitle(dir, "现在的");
 };
 
@@ -46,7 +60,7 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
       await tab.visit(desk.url);
       try {
         await tab.ui.openPanel("history");
-        await until("历史里有存档", async () => (await names()).includes(FIRST));
+        await until("历史里有存档", async () => (await names()).length > 0);
         await body(desk);
       } finally {
         await tab.run(
@@ -60,6 +74,10 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
     tab.run(
       `[...document.querySelectorAll(${js(ROW)})].map(n => n.querySelector('.fe-called')?.innerText ?? '')`,
     ) as Promise<string[]>;
+  const nth = (row: number, label: string) =>
+    `[...document.querySelectorAll(${js(ROW)})[${row}].querySelectorAll('.fe-back')].find(n => n.textContent === ${js(label)})`;
+  const kept = async (desk: Desk): Promise<{ id: string; name?: string }[]> =>
+    (await (await fetch(`${desk.url}api/archives`)).json()).timeline;
   const at = (name: string, label: string) =>
     `[...[...document.querySelectorAll(${js(ROW)})].find(n => (n.querySelector('.fe-called')?.innerText ?? '') === ${js(name)})?.querySelectorAll('.fe-back') ?? []].find(n => n.textContent === ${js(label)})`;
   const mouse = async (node: string) => {
@@ -300,6 +318,65 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
         await until("记下了", async () => (await names()).includes("改到一半"));
         await until("菜单开了", () => DOES.退回());
       }));
+    const typing = () =>
+      tab.run(
+        `(n => n && [n.value, n === document.activeElement, [...document.querySelectorAll(${js(ROW)})].indexOf(n.closest('.fe-kept'))])(document.querySelector('#rv .fe-changes input'))`,
+      ) as Promise<[string, boolean, number] | null>;
+    const refusedThenOpen = async (desk: Desk) => {
+      await until("说了为什么", async () =>
+        ((await tab.ui.shownToast()) || "").includes("已经有一份叫「第二版」的存档了"),
+      );
+      await until("框又开了", async () => (await typing())?.[0] === "第二版");
+      await Bun.sleep(400);
+      expect([await typing(), (await kept(desk)).map(k => k.name ?? "").toSorted()]).toEqual([
+        ["第二版", true, 2],
+        ["", FIRST, "第二版"].toSorted(),
+      ]);
+    };
+    test.each(["对比", "导出", "退回"] as const)(
+      "名字被拒了再点「%s」：说了为什么，框又开着、写的字还在里面，这个按钮这一次不动",
+      label =>
+        withDeck(async desk => {
+          await renames("第二版");
+          await mouse(at("第二版", label));
+          await refusedThenOpen(desk);
+          expect([await DOES[label](), await menu()]).toEqual([false, []]);
+          await tab.press("Escape");
+          expect([await open(), (await names()).toSorted()]).toEqual([
+            0,
+            ["", FIRST, "第二版"].toSorted(),
+          ]);
+        }),
+    );
+    test("名字被拒了再点对比那一条上的「退回」：也一样，菜单不开", () =>
+      withDeck(async desk => {
+        await mouse(at("第二版", "对比"));
+        await until("在对比", () => DOES.对比());
+        await renames("第二版");
+        await mouse(
+          `[...document.querySelectorAll('button')].find(n => n.textContent === '退回' && !n.closest('.fe-kept'))`,
+        );
+        await refusedThenOpen(desk);
+        expect(await menu()).toEqual([]);
+        await tab.press("Escape");
+      }));
+    test("起的名字让点的那一行折进了别的行：那一组自己展开，菜单开在这个按钮旁边", () =>
+      withDeck(async desk => {
+        const oldest = (await kept(desk)).at(-1)!.id;
+        expect(await names()).toEqual(["", ""]);
+        await mouse(nth(0, "起名"));
+        await until("框开了", () => tab.run(`!!document.querySelector('#rv .fe-changes input')`));
+        await chrome.call("Input.insertText", { text: "改到一半" }, tab["session"]);
+        await mouse(nth(1, "导出"));
+        await until("记下了", async () => (await names()).includes("改到一半"));
+        await until("菜单开了", () => DOES.导出());
+        expect(
+          await tab.run(
+            `((b, m) => b ? [Math.min(Math.abs(m.top - b.bottom), Math.abs(m.bottom - b.top)) < 12, m.left < b.right && b.left < m.right] : '这一行没画出来')(document.querySelector('#rv .fe-kept[data-kept="${oldest}"] .fe-export-kept')?.getBoundingClientRect(), document.querySelector('#fe-pop.open').getBoundingClientRect())`,
+          ),
+        ).toEqual([true, true]);
+        await tab.press("Escape");
+      }, threeUnnamed));
     test("清空了再点「导出」：名字不变，菜单照开", () =>
       withDeck(async () => {
         await renames("");

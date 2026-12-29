@@ -3,8 +3,8 @@
 #rv .fe-kept .fe-by{flex-wrap:wrap;height:auto;min-height:26px}
 #rv .fe-kept .fe-by b{flex:none}
 #rv .fe-kept .fe-by>span{flex:1 0 auto}
-#rv .fe-kept-acts{display:flex;flex-wrap:wrap;gap:6px}
-#rv .fe-kept .fe-back{display:flex;align-items:center;gap:2px;margin-left:0;background:#fff}
+#rv .fe-kept-acts{display:flex;flex-wrap:wrap;gap:4px}
+#rv .fe-kept .fe-back{display:flex;align-items:center;gap:2px;margin-left:0;padding:0 6px;background:#fff}
 #rv .fe-kept .fe-back:is(:hover,.open){background:var(--rv-on)}
 #rv .fe-called{margin-bottom:4px;font-size:14px;line-height:20px;font-weight:600;overflow-wrap:anywhere}
 #rv .fe-called:empty{display:none}
