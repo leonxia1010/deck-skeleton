@@ -175,8 +175,8 @@ function why() {
     );
   if (!local)
     return t(
-      "只能在开着本地服务的那台电脑上改。这里能看、能提意见",
-      "Editing only works on the computer that runs the local server. Here you can view and comment",
+      "要改，在开着本地服务的那台电脑上用 127.0.0.1 或 localhost 打开。这里能看、能提意见",
+      "To edit, open this page as 127.0.0.1 or localhost on the computer that runs the local server. Here you can view and comment",
     );
   return "";
 }

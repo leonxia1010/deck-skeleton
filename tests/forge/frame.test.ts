@@ -499,7 +499,9 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
           "show-fullscreen",
           "view-shortcuts",
         ]);
-        expect(await ui.warning()).toBe("只有开服务的那台电脑能改，这里能看、能批注");
+        expect(await ui.warning()).toBe(
+          "要改，在开服务的那台电脑上用 127.0.0.1 或 localhost 打开。这里能看、能批注",
+        );
         await key("ArrowRight");
         expect(await here()).toBe("summary");
         await key("Escape");
