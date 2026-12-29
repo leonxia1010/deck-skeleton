@@ -9,23 +9,5 @@
   "rules": {
     "typescript/no-floating-promises": "error"
   },
-  "ignorePatterns": ["skill/skeleton/cli.js", "skill-forge/skeleton/**"],
-  "overrides": [
-    {
-      "files": [
-        "skill/skeleton/edit.js",
-        "skill/skeleton/review.js",
-        "skill/skeleton/shell.js",
-        "src/forge/front/commands.ts",
-        "src/forge/front/doc.js",
-        "src/forge/front/live.js",
-        "src/forge/front/pages.js",
-        "src/forge/front/threads.js",
-        "src/forge/web/shell.ts"
-      ],
-      "rules": {
-        "typescript/no-floating-promises": "off"
-      }
-    }
-  ]
+  "ignorePatterns": ["skill/skeleton/cli.js", "skill-forge/skeleton/**"]
 }
