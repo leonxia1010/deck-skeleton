@@ -2546,6 +2546,22 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
     LONG,
   );
 
+  test(
+    "AI 加了一块，用户把它删了，AI 又加回来：照样回得了话，撤销以后这块没了",
+    () =>
+      Service.use(async deck => {
+        const ask = await taken(deck),
+          before = JSON.parse(deck.text(STORES));
+        adds(deck);
+        await change(deck, "note", "delete", {});
+        adds(deck);
+        expect(reply(deck, ask)).toEqual(["stores zh 块 note 加上：「」→「AI 加的」"]);
+        await undoAsk(deck, ask);
+        expect(JSON.parse(deck.text(STORES))).toEqual(before);
+      }, deckWith),
+    LONG,
+  );
+
   for (const [what, user] of [
     ["把粘出来的那一块删了", deck => change(deck, "t1", "delete", {}, NEXT)],
     ["改了粘出来的字", deck => change(deck, "t1", "text", { value: "用户自己写的" }, NEXT)],
