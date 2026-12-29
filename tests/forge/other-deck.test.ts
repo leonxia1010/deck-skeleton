@@ -448,7 +448,10 @@ describe("用命令拿", () => {
       ["pricing"],
       `这一页带着一段程序（${JS}），收进来会在你的电脑上跑。信得过再加 --with-scripts`,
     );
-    li.takes(file, "all");
+    expect(li.takes(file, "all").split("\n")).toEqual([
+      `拿了《${OTHER}》的第 7 页，放在第 6 页`,
+      `还有 1 页没拿：pricing。看清单：take ${file}`,
+    ]);
     expect(li.pages().slice(5)).toEqual(["06-costs.forge"]);
     li.takes(file, "pricing", "--with-scripts");
     expect(li.text(JS)).toBe("page.title = 1;\n");

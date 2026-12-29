@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { builtConfig, cleanUp, type Done, REPO, spawn, tempDir } from "../harness.ts";
 import { Desk } from "./desks.ts";
@@ -152,10 +152,12 @@ function stage() {
 describe("「几个人一起做」里写的命令照着跑，打印的和写的一样", () => {
   type Ran = Shown & { done: Done; moved: boolean };
   let ran: Ran[] = [],
-    up = "";
+    up = "",
+    home = "";
   beforeAll(() => {
     const { up: at, li, places, meanwhile } = stage();
     up = at;
+    home = li.dir;
     const happened = new Set<string>(),
       happen = (what: string) => {
         if (!happened.has(what)) meanwhile[what]?.();
@@ -186,6 +188,11 @@ describe("「几个人一起做」里写的命令照着跑，打印的和写的�
     expect(refused.length).toBe(2);
   });
 
+  test("打包出来的、收到的 .deck 文件都在稿子目录里，不出现在它的 git status 里", () => {
+    expect(readdirSync(home).filter(name => name.endsWith(".deck")).length).toBeGreaterThan(2);
+    expect(spawn(["git", "status", "--porcelain", "--", "*.deck"], home).out).toBe("");
+  });
+
   test("技能正文里的命令都在这一串里，先后也一样", () => {
     const said = commandsIn(chapter()),
       all = ran.map(({ command }) => command);
@@ -201,6 +208,9 @@ test("用法说明和技能里写的，命令和参数一样多", () => {
       [...new Set(lines.flatMap(line => line.match(/(?<=[\s[（])--?[a-z][a-z-]*/g) ?? []))].sort();
   const calls = [...told.matchAll(/`([^`\n]+)`|^ *(bun .+)$/gm)].map(([, code, line]) =>
     (code ?? line!).replace(/^bun \S*cli\.js /, ""),
+  );
+  expect(usage.find(line => line.includes("本机另一份稿子的目录"))).toContain(
+    "[<页…> [--after 页]]",
   );
   for (const kind of [/^pack\b/, /^take\b/, /^build --review\b/, /^new .*\.deck/]) {
     const listed = usage.map(line => line.trim()).filter(line => kind.test(line));
