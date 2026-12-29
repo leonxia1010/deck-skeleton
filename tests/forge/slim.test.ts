@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { copyDemo, spawn, tempDir } from "../harness.ts";
 import { exportDeck, FORGE_CLI, importDeck, type Raw } from "../roundtrip.ts";
@@ -253,6 +262,37 @@ describe("稿子里那份模板文件只留转 PPTX 用得到的", () => {
     expect(cli(dir, "import-template", "模板.pptx", dir).out).toContain("这次的模板和上次一样");
     expect(cli(dir, "import-template", "模板.pptx", dir, "--replace").code).toBe(0);
     expect(kept(dir, "模板.pptx").equals(template)).toBe(true);
+  });
+
+  test("slim-template --replace 写不了模板文件：说是哪个文件、为什么，稿子和模板都不动，不留临时文件", () => {
+    const dir = tempDir("slim-"),
+      folder = join(dir, "模板"),
+      file = join(folder, "模板.pptx");
+    copyDemo(dir);
+    mkdirSync(folder);
+    writeFileSync(
+      file,
+      editTemplate(SOURCE, {
+        "ppt/presentation.xml": text =>
+          text.replace(/(<p:sldSz )cx="\d+" cy="\d+"/, '$1cx="12192000" cy="6858000"'),
+      }),
+    );
+    expect(cli(dir, "import-template", "模板/模板.pptx", dir).code).toBe(0);
+    const before = [readFileSync(file, "base64"), readFileSync(join(dir, "deck.forge"), "utf8")];
+    chmodSync(folder, 0o555);
+    try {
+      expect(cli(dir, "slim-template", dir, "--replace")).toMatchObject({
+        code: 1,
+        err: `写不了 ${realpathSync(file)}：没有写权限。把这个文件和它所在的文件夹改成可以写，再试一次\n`,
+      });
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    expect([readFileSync(file, "base64"), readFileSync(join(dir, "deck.forge"), "utf8")]).toEqual(
+      before,
+    );
+    expect(readdirSync(folder)).toEqual(["模板.pptx"]);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
   });
 
   test("模板文件在稿子目录外面：导入和 slim-template 都不改它", () => {
