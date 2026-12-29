@@ -109,6 +109,9 @@ const isSource = (path: string) =>
   /^pages\/[^/]+\.forge$/.test(path) ||
   (isPage(path) && isRecord(path));
 
+export const staysInside = (path: string): boolean =>
+  path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
+
 export function sourcePath(path: string): boolean {
   if (
     !isSource(path) ||
@@ -118,7 +121,7 @@ export function sourcePath(path: string): boolean {
     /[\\\p{Cc}]/u.test(path)
   )
     return false;
-  return path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
+  return staysInside(path);
 }
 
 function twinIn(paths: readonly string[]): string | undefined {

@@ -1,5 +1,6 @@
 import { exportName, outputName } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
+import { snapshot } from "./archive.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { requireImported } from "./import.ts";
@@ -46,7 +47,7 @@ function filedApart(deck: Deck, at: Snapshot): Deck {
 
 export async function sentFrom(past: Past, root: string, said: string): Promise<Sent> {
   const at = snapshotOf(root, said),
-    { deck, lent } = await past.laid(at.id);
+    { deck, lent } = await past.laid(snapshot(root, at.id));
   await drawable("那一份用现在的骨架拼不出来", () => requireImported(deck));
   return {
     at,

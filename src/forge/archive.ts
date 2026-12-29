@@ -22,6 +22,7 @@ import { linkedOut, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { shown, staysInside } from "./parcel.ts";
 import type { Files } from "./patch.ts";
 import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
@@ -51,9 +52,9 @@ export const isPage = (path: string) => isForge(path) && variantIn(path) === nul
 export const isAside = (path: string) =>
   (isForge(path) && !isPage(path)) || (path.startsWith("pages/") && isRecord(path));
 
-function fed(root: string, args: string[], stdin: string, index?: string): Buffer {
+function fed(root: string, args: string[], stdin: string | Buffer, index?: string): Buffer {
   const r = Bun.spawnSync(["git", "-C", root, ...args], {
-    stdin: Buffer.from(stdin),
+    stdin: typeof stdin === "string" ? Buffer.from(stdin) : stdin,
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, ...(index ? { GIT_INDEX_FILE: index } : {}) },
@@ -61,6 +62,23 @@ function fed(root: string, args: string[], stdin: string, index?: string): Buffe
   if (r.exitCode !== 0)
     throw new ArchiveError(`git ${args.join(" ")} 失败：${r.stderr.toString().trim()}`);
   return r.stdout;
+}
+
+const blobId = (bytes: Uint8Array) =>
+  createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+
+export function putBlobs(root: string, contents: readonly Uint8Array[]): string[] {
+  const stream = contents.flatMap(bytes => [
+    Buffer.from(`blob\ndata ${bytes.length}\n`),
+    bytes,
+    Buffer.from("\n"),
+  ]);
+  fed(
+    root,
+    ["fast-import", "--quiet", "--done"],
+    Buffer.concat([...stream, Buffer.from("done\n")]),
+  );
+  return contents.map(blobId);
 }
 
 const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path);
@@ -91,23 +109,16 @@ function idsOf(root: string, paths: readonly string[]): [path: string, id: strin
   return files.map(f => [f.path, hashed.get(f.at)!.id]);
 }
 
-export function treeNow(root: string): string {
-  const why = whyUnavailable(root);
-  if (why) throw new ArchiveError(why);
+export function treeFrom(
+  root: string,
+  files: readonly (readonly [path: string, id: string])[],
+): string {
   const index = join(
     git(root, ["rev-parse", "--absolute-git-dir"])!,
     `deck-archive.${process.pid}.index`,
   );
   rmSync(index, { force: true });
   try {
-    const files = idsOf(
-      root,
-      parts(
-        gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], {
-          index,
-        })!.toString(),
-      ).filter(path => isText(path) || !linkedOut(root, path)),
-    );
     fed(
       root,
       ["update-index", "-z", "--index-info"],
@@ -120,16 +131,42 @@ export function treeNow(root: string): string {
   }
 }
 
+const loose = (root: string, paths: readonly string[]) =>
+  parts(
+    gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...paths], {
+      index: "deck-archive.none",
+    })!.toString(),
+  );
+
+export function treeNow(root: string): string {
+  const why = whyUnavailable(root);
+  if (why) throw new ArchiveError(why);
+  return treeFrom(
+    root,
+    idsOf(
+      root,
+      loose(root, SOURCES).filter(path => isText(path) || !linkedOut(root, path)),
+    ),
+  );
+}
+
 export const keptApart = (root: string, path: string): boolean =>
   !SOURCES.includes(posix.normalize(path).split("/")[0]!) ||
   linkedOut(root, path) ||
-  !gitBytes(root, ["ls-files", "-o", "--exclude-standard", "--", `:(literal)${path}`], {
-    index: "deck-archive.none",
-  })!.length;
+  !loose(root, [`:(literal)${path}`]).length;
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
 export const newest = (root: string) =>
   git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
+export const snapshot = (root: string, id: string): string => treeOf(root, onTheLine(root, id));
+export const lineOf = (root: string): ReadonlyMap<string, number> =>
+  new Map(
+    newest(root) === null
+      ? []
+      : git(root, ["rev-list", "--reverse", LINE])!
+          .split("\n")
+          .map((id, place) => [id, place]),
+  );
 
 export function keep(
   root: string,
@@ -304,16 +341,14 @@ function filesTurned(root: string, now: string, moves: readonly Move[]): Record<
 
 export function differs(
   root: string,
-  id: string,
-): { id: string; ts: string; then: string[]; files: Record<string, string[]> } & Touched {
+  tree: string,
+): { then: string[]; files: Record<string, string[]> } & Touched {
   const now = treeNow(root),
-    moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
-  const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0]!,
+    moves = movesBetween(root, tree, now, "--find-renames=100%");
+  const { pages, ...rest } = touched(root, [{ was: tree, now, moves }])[0]!,
     files = filesTurned(root, now, moves);
   return {
-    id,
-    ts: keptOn(root, id),
-    then: pagesIn(root, id),
+    then: pagesIn(root, tree),
     files,
     pages: [...new Set([...pages, ...Object.keys(files)])],
     ...rest,
@@ -386,9 +421,12 @@ export function textsIn(root: string, tree: string): Record<string, string> {
   return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
 }
 
-export function layOut(root: string, id: string, into: string): void {
-  const files = filesIn(root, onTheLine(root, id)),
-    bytes = blobs(root, files.values());
+export function layOut(root: string, tree: string, into: string): void {
+  const files = filesIn(root, tree),
+    astray = [...files.keys()].find(path => !staysInside(path));
+  if (astray !== undefined)
+    throw new ArchiveError(`那一份里有不该有的路径（${shown(astray)}），没打开。换一份再试`);
+  const bytes = blobs(root, files.values());
   for (const [path, blob] of files) {
     mkdirSync(dirname(join(into, path)), { recursive: true });
     writeFileSync(join(into, path), bytes.get(blob)!);
@@ -409,8 +447,7 @@ export function movedOn(root: string, files: Files): string | undefined {
     const at = join(root, path),
       known = hashed.get(at);
     if (known && known.stamp === stampOf(at)) return known.id;
-    const bytes = readFileSync(at);
-    return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+    return blobId(readFileSync(at));
   };
   return files.find(({ path, old }) => idOf(path) !== old)?.path;
 }

@@ -3700,12 +3700,14 @@ function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): D
   return { ...done(change.file, rev, change, history), ...wrote };
 }
 
-export function recordRestore(
+export function recordTurn(
   root: string,
   shown: Shown,
   by: string,
   file: string,
-  restore: NonNullable<Change["restore"]>,
+  op: Recorded,
+  what: string,
+  more: Pick<Change, "restore">,
   moves: Record<string, string>,
 ): Done {
   const history = readHistory(root);
@@ -3714,13 +3716,13 @@ export function recordRestore(
     id: changeId(),
     ts: stamp(),
     by,
-    op: "restore",
+    op,
     file,
     lang: "",
     block: PAGE,
     steps: [],
-    what: restore.page === undefined ? "整份退回" : "退回一页",
-    restore,
+    what,
+    ...more,
   };
   history.applied.push(change);
   history.undone = [];
