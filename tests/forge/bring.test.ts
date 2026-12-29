@@ -229,6 +229,11 @@ describe("从另一份稿子带文件过来", () => {
         expect((await from.call("GET", `/api/lend?file=${encodeURIComponent(file)}`)).status).toBe(
           400,
         );
+      const dotted = await to.post(
+        "/api/bring",
+        ask(from.base.replace("127.0.0.1", "localhost."), { image: "assets/a/pic.svg", bbox: BOX }),
+      );
+      expect([dotted.status, dotted.body.files]).toEqual([200, ["assets/a/pic.svg"]]);
     }));
 
   test("这边的 assets/ 里有链接指到稿子外面：不顺着它往外写，说清是哪一处，这边一个文件也不多", () => {
