@@ -517,6 +517,29 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
     LONG,
   );
 
+  test.each<[string, string, unknown, string[]]>([
+    ["做不了，页面里新加的块没写 id", STORES, { tbox: "新", bbox: [1, 1, 90, 20] }, ["--failed"]],
+    ["做不了，页面里有一块写成了一串字", STORES, "新", ["--failed"]],
+    ["没在用的方案里有一块写成了一串字", SECOND, "新", []],
+    ["没在用的方案里有一块写成了 null", SECOND, null, []],
+  ])(
+    "%s：照样收，批注照样打得开，撤销退得回",
+    (_, file, block, more) =>
+      Service.use(async deck => {
+        await two(deck);
+        const before = inside(deck),
+          ask = await taken(deck);
+        say(deck, SUMMARY, "AI 改的");
+        deck.outside(file, raw => raw.zh.blocks.push(block));
+        const { code, err } = answer(deck, ask, ...more);
+        expect([code, err]).toEqual([0, ""]);
+        expect(await card(deck)).toMatchObject({ left: [], undoable: true });
+        await undoAsk(deck, ask);
+        expect(inside(deck)).toEqual(before);
+      }),
+    LONG,
+  );
+
   test(
     "没有先用 wait 接就回话：说改了什么没记下来",
     () =>
