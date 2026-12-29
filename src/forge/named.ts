@@ -13,7 +13,8 @@ const PICTURE = String.raw`\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}
   );
 
 type Ref = { ref: string; id: string; name: string };
-export type Given = { id: string; name: string };
+export type Given = { id: string; name: string; replaced?: string };
+type Believed = { was: string; refusal: (called: string) => string };
 export type Listed = Kept & { name?: string };
 
 function regular(said: string): string {
@@ -77,12 +78,7 @@ const moved = (root: string, commands: string[]): boolean =>
   }).exitCode === 0;
 const drop = ({ ref, id }: Ref) => `delete ${ref} ${id}`;
 
-function settle(
-  root: string,
-  id: string,
-  name: string,
-  already?: (called: string) => string,
-): void {
+function settle(root: string, id: string, name: string, believed?: Believed): string {
   let wrote = false;
   for (let tries = 0; tries < TRIES; tries++) {
     Bun.sleepSync(Math.random() * 20 * tries);
@@ -90,15 +86,16 @@ function settle(
       here = all.filter(r => r.id === id),
       mine = here.find(r => r.name === name),
       others = here.filter(r => r !== mine),
-      held = all.find(r => r.name === name && r !== mine);
-    if (((mine || !name) && !others.length) || (wrote && !mine)) return;
-    if (already && others.length) {
-      if (wrote && mine) {
-        wrote = !moved(root, [drop(mine)]);
-        continue;
-      }
-      if (here[0] !== mine) throw new ArchiveError(already(here[0]!.name));
+      held = all.find(r => r.name === name && r !== mine),
+      called = here[0]?.name ?? "";
+    if ((mine || !name) && !others.length) return "";
+    if (wrote && !mine && !(believed && called)) return "";
+    if (believed && wrote && mine) {
+      wrote = !moved(root, [drop(mine)]);
+      continue;
     }
+    if (believed && called !== believed.was && called !== name)
+      throw new ArchiveError(believed.refusal(called));
     if (held && onLine(root, held.id)) throw taken(root, held);
     const ref = refOf(name),
       put = mine
@@ -106,7 +103,9 @@ function settle(
         : held
           ? `update ${ref} ${id} ${held.id}`
           : `create ${ref} ${id}`;
-    wrote = moved(root, [...(name ? [put] : []), ...others.map(drop)]);
+    const done = moved(root, [...(name ? [put] : []), ...others.map(drop)]);
+    if (done && others.length) return others[0]!.name;
+    wrote = done;
   }
   throw new ArchiveError(NOT_DONE);
 }
@@ -126,11 +125,17 @@ function available(root: string): void {
   if (why) throw new ArchiveError(why);
 }
 
-export function nameKept(root: string, id: string, said: string): Given {
+const changed = (called: string) =>
+  called
+    ? `这份存档刚被叫成「${called}」了，名字没换。要换就再改一次`
+    : "这份存档的名字刚被拿掉了，名字没动。要起名就再点一次";
+
+export function nameKept(root: string, id: string, said: string, was?: string): Given {
   available(root);
-  const name = fitting(said);
-  plainly(() => settle(root, onTheLine(root, id), name));
-  return { id, name };
+  const name = fitting(said),
+    believed = was === undefined ? undefined : { was, refusal: changed },
+    replaced = plainly(() => settle(root, onTheLine(root, id), name, believed));
+  return { id, name, ...(replaced && { replaced }) };
 }
 
 function present(root: string): string | null {
@@ -161,12 +166,10 @@ export async function nameNow(
   const id = present(root);
   if (id === null) throw new ArchiveError("没记下：这一份存档没留上，再试一次");
   plainly(() =>
-    settle(
-      root,
-      id,
-      name,
-      called => `现在的样子已经叫「${called}」了，稿子没再改过。要换名字，${rename}`,
-    ),
+    settle(root, id, name, {
+      was: "",
+      refusal: called => `现在的样子已经叫「${called}」了，稿子没再改过。要换名字，${rename}`,
+    }),
   );
   return { id, name };
 }

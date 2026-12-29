@@ -463,10 +463,14 @@ export class ForgeService {
   }
 
   private async called(body: ForgeJson): Promise<object> {
-    const { name, id } = isObj(body as Json) ? (body as Raw) : ({} as Raw);
-    if (typeof name !== "string" || (id !== undefined && typeof id !== "string"))
+    const { name, id, was } = isObj(body as Json) ? (body as Raw) : ({} as Raw);
+    if (
+      typeof name !== "string" ||
+      (id !== undefined && typeof id !== "string") ||
+      (was !== undefined && typeof was !== "string")
+    )
       throw new BadRequest("要写 name：这份存档的名字");
-    if (id !== undefined) return nameKept(this.root, id, name);
+    if (id !== undefined) return nameKept(this.root, id, name, was);
     await this.catchUp();
     return nameNow(
       this.root,
