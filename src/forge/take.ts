@@ -2,7 +2,7 @@ import { KEPT_BEFORE_TAKE } from "../deck/archive.ts";
 import { BadRequest, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
-import { lineOf, newest, treeNow } from "./archive.ts";
+import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { type Deck, DECK_FILE, type Json } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
@@ -41,6 +41,7 @@ import {
   type Taken,
   wordOf,
 } from "./standing.ts";
+import { onPages } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
 import { fileMark } from "./web/paint.ts";
 import { webSources } from "./webblock.ts";
@@ -231,22 +232,33 @@ export const laterSaid = (
     ? null
     : `${by}后来又发过一份（${minute(received(root, newer).header.ts)}），这一份里有的那一份都有`;
 
-function namesHere({ base, theirs, mine, counting }: Case): (page: string) => string | null {
+const among = (seats: ReturnType<typeof seatsOf>, name: string) =>
+  seats.find(seat => alike(seat.name, name));
+
+function namesHere({ base, theirs, mine, counting }: Case): {
+  seated: (page: string) => string | undefined;
+  nameOf: (page: string) => string | null;
+} {
   const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
     at = mapped(was, own, counting),
-    among = (seats: typeof own, name: string) => seats.find(seat => alike(seat.name, name));
-  return page => {
-    const landed = lastTaken(pageItem(page), counting),
-      name = at(page)?.name ?? (landed ? pageName(landed.file) : among(was, page)?.name);
-    if (name !== undefined) return name;
-    if (among(his, page) || !sourcePath(`pages/${page}.forge`)) return null;
-    return landingName({
-      own: page,
-      inBase: false,
-      here: own.map(seat => seat.name),
-      used: [],
-      earlier: [],
-    });
+    seated = (page: string) => {
+      const landed = lastTaken(pageItem(page), counting);
+      return at(page)?.name ?? (landed ? pageName(landed.file) : among(was, page)?.name);
+    };
+  return {
+    seated,
+    nameOf: page => {
+      const name = seated(page);
+      if (name !== undefined) return name;
+      if (among(his, page) || !sourcePath(`pages/${page}.forge`)) return null;
+      return landingName({
+        own: page,
+        inBase: false,
+        here: own.map(seat => seat.name),
+        used: [],
+        earlier: [],
+      });
+    },
   };
 }
 
@@ -259,12 +271,14 @@ const talkOf = ({ held, start }: Case) => ({
 function heard(root: string, now: Case, all: readonly Held[]): Gathered {
   if (!now.start) return NOTHING;
   const { known, ...talk } = talkOf(now),
-    sent = all.filter(({ id }) => now.held.header.after.includes(id));
-  return gather(root, {
-    ...talk,
-    known: [...known, ...sent.map(({ comments }) => comments)],
-    nameOf: namesHere(now),
-  });
+    { seated, nameOf } = namesHere(now),
+    told = all
+      .filter(({ id }) => now.held.header.after.includes(id))
+      .map(({ tree, comments }) => {
+        const had = seatsOf({ texts: textsIn(root, tree) });
+        return onPages(comments, page => seated(page) !== undefined || !among(had, page));
+      });
+  return gather(root, { ...talk, known: [...known, ...told], nameOf });
 }
 
 export const receive = (root: string, file: Uint8Array): Received => arrive(root, file).received;
@@ -513,7 +527,9 @@ export async function take(
     still(treeNow(root) === seen.tree, "收", voice.again);
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
     const waits =
-        now.start !== null && isPageItem(row.item) && namesHere(now)(nameIn(row.item)) === null,
+        now.start !== null &&
+        isPageItem(row.item) &&
+        namesHere(now).nameOf(nameIn(row.item)) === null,
       files = [...ready.files, ...(waits ? REVIEW_FILES.map(path => ({ path })) : [])];
     const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
