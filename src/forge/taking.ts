@@ -3,11 +3,12 @@ import { KEPT_AFTER_TAKE } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
+import { mustBeDeck } from "./deck.ts";
 import { type Change, Shown } from "./edit.ts";
 import { drop } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
-import { packOf } from "./pack.ts";
+import { packOf, writtenIn } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
@@ -206,6 +207,7 @@ export async function taking(
   wanted: Wanted,
   say: (line: string) => void,
 ): Promise<void> {
+  mustBeDeck(root);
   if (file === undefined) {
     const all = waiting(root);
     for (const standing of all) shows(standing, say);
@@ -219,9 +221,13 @@ export async function taking(
     throw new DeckError(
       "这就是这份稿子自己，没有别的稿子的页可拿。要多一页一样的，在网页上复制那一页",
     );
-  const came = arrive(root, folder ? packOf(file) : readFileSync(file));
+  const came = arrive(root, folder ? packOf(file) : readFileSync(file)),
+    written = folder && !came.received.whole ? writtenIn(file) : 0,
+    unheard = written
+      ? [`那一份里新写了 ${written} 条批注，读目录不带批注。要带过来，让对方打包发回，再收那个文件`]
+      : [];
   try {
-    await answered(root, file, what, wanted, came, !folder, say);
+    await answered(root, file, what, wanted, came, !folder, unheard, say);
   } finally {
     if (folder && came.received.fresh) drop(root, came.received.id);
   }
@@ -234,6 +240,7 @@ async function answered(
   wanted: Wanted,
   { received, back }: ReturnType<typeof arrive>,
   packed: boolean,
+  unheard: readonly string[],
   say: (line: string) => void,
 ): Promise<void> {
   const { id, by, whole, comments } = received;
@@ -241,7 +248,7 @@ async function answered(
     const later = laterSaid(root, received);
     if (later) return say(later);
     if (whole) return offers(file, received, packed, say);
-    shows(received, say, brings(root, comments), torn(comments));
+    shows(received, say, [...brings(root, comments), ...unheard], torn(comments));
     return hints(file, received, say);
   }
   let landed = 0;
@@ -258,7 +265,8 @@ async function answered(
           ...took.told,
         ]
       : [whole ? `${titled(received)}里没有能直接拿的页` : `${by}改的和加的页里，没有能直接收的`];
-    for (const line of [...lines, ...brings(root, comments), ...torn(comments)]) say(line);
+    for (const line of [...lines, ...brings(root, comments), ...unheard, ...torn(comments)])
+      say(line);
     if (took?.stopped) throw new DeckError(stopLine(took));
   } catch (e) {
     if (!landed) back();

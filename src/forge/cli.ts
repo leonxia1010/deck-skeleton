@@ -344,9 +344,11 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       wrong = (why: string) => new UsageError(`${USAGE}\n${why}`);
     if (values.theirs && values.mine) throw wrong("--theirs 用对方的，--mine 留我的，只能写一个");
     if (file !== undefined && !/\.deck$/i.test(file) && !isFolder(file))
-      throw wrong(
-        "take 后面先写同事发回的文件，或本机另一份稿子的目录，如 take 开店计划-小王改的.deck summary",
-      );
+      throw /[\\/]/.test(file)
+        ? new DeckError(`找不到 ${file}。take 后面写同事发回的 .deck 文件，或本机另一份稿子的目录`)
+        : wrong(
+            "take 后面先写同事发回的文件，或本机另一份稿子的目录，如 take 开店计划-小王改的.deck summary",
+          );
     if (values.after !== undefined && !what.length)
       throw wrong("--after 要写明是哪几页，如 take 文件.deck pricing --after summary");
     if (sided && !what.length)

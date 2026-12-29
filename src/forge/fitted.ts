@@ -36,12 +36,17 @@ const stylesIn = (node: Json): string[] =>
         )
       : [];
 
-export function needsOf(deck: Raw, parts: readonly Raw[]): Item[] {
-  const layouts = parts
+export function needsOf(
+  deck: Raw,
+  parts: readonly Raw[],
+  wanted: (item: Item) => boolean = () => true,
+): Item[] {
+  const comes = (item: Item) => holds(deck, item) && wanted(item),
+    layouts = parts
       .flatMap(({ layout }) => (typeof layout === "string" ? [layout] : []))
-      .filter(name => holds(deck, `${LAYOUT}${name}`)),
+      .filter(name => comes(`${LAYOUT}${name}`)),
     styles = stylesIn([...parts, ...layouts.map(name => within(deck, "layouts")[name]!)]).filter(
-      name => holds(deck, `${STYLE}${name}`),
+      name => comes(`${STYLE}${name}`),
     );
   return [
     ...new Set([
@@ -163,7 +168,7 @@ export function fitTo(
   to: Raw,
   stay: ReadonlySet<string> = new Set(),
 ): Fitted {
-  const came = needsOf(from, pages).filter(item => !holds(to, item)),
+  const came = needsOf(from, pages, item => !holds(to, item)),
     taken = new Set(idsWithin([to.master ?? null, to.layouts ?? null])),
     layers = layersFor(from, to, came, taken, idsWithin([...pages])),
     whole = translated(pages, from, to);

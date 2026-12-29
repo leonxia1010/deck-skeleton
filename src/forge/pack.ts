@@ -315,7 +315,7 @@ export function packOf(root: string): Parcel {
             ...startOf(origin),
           },
           tree: Object.fromEntries(files.map(({ path, id }) => [path, id])),
-          comments: origin ? commentsOf(root) : null,
+          comments: null,
         },
         new Map(files.map(({ id, bytes }) => [id, bytes])),
       ),
@@ -326,6 +326,16 @@ export function packOf(root: string): Parcel {
     throw new DeckError(
       `${root} 现在读不了，没拿：${why.replaceAll(/再打包(一次)?/g, "再拿一次")}`,
     );
+  }
+}
+
+export function writtenIn(root: string): number {
+  try {
+    const origin = originOf(root);
+    return origin ? writtenSince(commentsOf(root), origin.comments) : 0;
+  } catch (e) {
+    if (plainMessage(e) === null) throw e;
+    return 0;
   }
 }
 

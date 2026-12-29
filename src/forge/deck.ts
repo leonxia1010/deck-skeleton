@@ -341,6 +341,11 @@ export function configOf(root: string, langs: string[], raw: Raw = ownConfig(roo
   });
 }
 
+export function mustBeDeck(root: string): void {
+  if (!existsSync(join(root, DECK_FILE)))
+    fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
+}
+
 export function loadDeck(
   root: string,
   importing = false,
@@ -348,8 +353,7 @@ export function loadDeck(
   files: readonly string[] = pageFiles(root),
   fresh: () => string = idMaker(root, () => given.values()),
 ): Deck {
-  if (!existsSync(join(root, DECK_FILE)))
-    fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
+  mustBeDeck(root);
   const raw = given.get(DECK_FILE) ?? readJson(root, DECK_FILE);
   if (raw.schema !== SCHEMA) fail(`${DECK_FILE} 的 schema 要写 "${SCHEMA}"`);
   const langs = langsIn(raw.langs);
