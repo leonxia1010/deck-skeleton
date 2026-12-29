@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Manifest, readParcel } from "../../src/forge/parcel.ts";
 import { builtConfig, cleanUp, spawn, tempDir, until } from "../harness.ts";
@@ -679,7 +679,29 @@ describe("把写好的批注收进来", () => {
   });
 });
 
-test("比上限还大的批注文件：不读进来", () => {
-  const big = new Uint8Array(2 ** 30 + 1);
-  expect(() => readParcel(big)).toThrow("这个文件里的东西太多，没打开");
+describe("批注加起来超过 32 MB", () => {
+  const MOST = 2 ** 25,
+    TOO_MANY = "这个文件带的批注太多，没打开。批注最多 32 MB，让对方删掉用不着的，再发一次";
+  function fileOf(li: Desk, mark: Mark, bytes: number): string {
+    const holding = (text: string) => sent(li, mark, stateOf({ summary: [thread("m1", 1, text)] }));
+    const empty = statSync(join(li.dir, holding(""))).size;
+    return holding("a".repeat(bytes - empty));
+  }
+
+  test("正好 32 MB 的批注文件读得进来；多一个字节，命令和网页都不收，什么都没写", async () => {
+    const li = mine(),
+      mark = exported(li),
+      fits = readFileSync(join(li.dir, fileOf(li, mark, MOST)));
+    expect(readParcel(fits).manifest.header.by).toBe("王总");
+    const file = fileOf(li, mark, MOST + 1);
+    li.refused(file, [], TOO_MANY);
+    await served(li.dir, async ask => {
+      const before = li.kept();
+      expect(await ask("POST", "/api/receive", readFileSync(join(li.dir, file)))).toEqual({
+        status: 409,
+        body: { error: TOO_MANY },
+      });
+      expect(li.kept()).toEqual(before);
+    });
+  });
 });
