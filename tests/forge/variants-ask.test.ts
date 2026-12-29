@@ -562,6 +562,7 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
             `pages 现在读不出来：${why}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
           ],
         });
+        if (existsSync(pages)) chmodSync(pages, 0o755);
         rmSync(pages, { recursive: true, force: true });
         renameSync(away, pages);
         expect(await card(deck)).toEqual({
