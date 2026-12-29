@@ -66,6 +66,14 @@ export type ReviewGiven = {
   everyone?: boolean;
 };
 export type Joined = { state: ReviewState; added: number; pages: string[]; dropped: number };
+type Seat = {
+  page: string | null;
+  threads: Json[];
+  k: number;
+  rank: number;
+  said: Set<string> | null;
+  news: Json[];
+};
 
 const BY_AI = "AI",
   LAST = "9",
@@ -188,6 +196,12 @@ function idFrom(id: string, first: string): string {
   return `${id}-${(sum >>> 0).toString(36)}`;
 }
 
+function filed<T>(shelf: Map<string, T[]>, id: string, one: T): void {
+  const row = shelf.get(id);
+  if (row) row.push(one);
+  else shelf.set(id, [one]);
+}
+
 const withNews = (msgs: readonly Json[], news: readonly Json[]): Json[] => {
   const [first, ...rest] = msgs;
   return [first!, ...[...rest, ...news].sort(inTime)];
@@ -205,25 +219,51 @@ export function joined(
       [null, [...listIn(mine.all)]],
       ...pagesIn(mine).map(([name, page]): [string, Json[]] => [name, [...marksIn(page)]]),
     ]),
-    touched = new Set<string>();
+    touched = new Set<string>(),
+    told = new Map<string, Raw[]>(),
+    heardOf = new Map<string, Set<string> | null>(),
+    seats = new Map<string, Seat[]>(),
+    ranks = new Map([...now.keys()].map((page, rank) => [page, rank]));
   let added = 0,
     dropped = 0;
 
+  for (const thread of known.flatMap(threadsIn))
+    if (typeof thread.id === "string") filed(told, thread.id, thread);
+  const seated = (page: string | null, threads: Json[], k: number): void => {
+    const thread = threads[k];
+    if (raw.fits(thread) && typeof thread.id === "string")
+      filed(seats, thread.id, {
+        page,
+        threads,
+        k,
+        rank: ranks.get(page)!,
+        said: null,
+        news: [],
+      });
+  };
+  for (const [page, threads] of now) threads.forEach((_, k) => seated(page, threads, k));
+
   const heard = (id: string, first: string): Set<string> | null => {
-    const same = known
-      .flatMap(threadsIn)
-      .filter(thread => thread.id === id && opening(thread) === first);
-    return same.length
-      ? new Set(same.flatMap(thread => listIn(thread.msgs).map(one => wordsOf(cleaned(one)))))
-      : null;
-  };
-  const seatOf = (fits: (thread: Raw) => boolean) => {
-    for (const [page, threads] of now) {
-      const k = threads.findIndex(thread => raw.fits(thread) && fits(thread));
-      if (k >= 0) return { page, threads, k, thread: threads[k] as Raw };
+    const key = `${id}\n${first}`;
+    if (!heardOf.has(key)) {
+      const same = (told.get(id) ?? []).filter(thread => opening(thread) === first);
+      heardOf.set(
+        key,
+        same.length
+          ? new Set(same.flatMap(thread => listIn(thread.msgs).map(one => wordsOf(cleaned(one)))))
+          : null,
+      );
     }
-    return null;
+    return heardOf.get(key)!;
   };
+  const seatOf = (
+    ids: readonly string[],
+    fits: (thread: Raw) => boolean = () => true,
+  ): Seat | undefined =>
+    ids
+      .flatMap(id => seats.get(id) ?? [])
+      .filter(({ threads, k }) => fits(threads[k] as Raw))
+      .sort((a, b) => a.rank - b.rank || a.k - b.k)[0];
   const join = (thread: Coming, page: string | null): void => {
     const first = wordsOf(thread.msgs[0]),
       before = heard(thread.id, first),
@@ -234,32 +274,31 @@ export function joined(
     if (!news.length) return;
     const own = idFrom(thread.id, first),
       openings = [first, wordsOf({ ...thread.msgs[0]!, by: thread.msgs[0]!.by || by })],
-      here = seatOf(
-        one => (one.id === thread.id || one.id === own) && openings.includes(opening(one)),
-      );
+      here = seatOf([thread.id, own], one => openings.includes(opening(one)));
     if (here) {
-      const had = new Set(listIn(here.thread.msgs).map(one => wordsOf(cleaned(one)))),
-        more = news.filter(message => !had.has(wordsOf(message)));
-      if (!more.length) return;
-      here.threads[here.k] = {
-        ...here.thread,
-        msgs: withNews(listIn(here.thread.msgs), more),
-        resolved: false,
-        to: "people",
-      };
+      const said = (here.said ??= new Set(
+          listIn((here.threads[here.k] as Raw).msgs).map(one => wordsOf(cleaned(one))),
+        )),
+        more = news.filter(message => !said.has(wordsOf(message)));
+      for (const message of more) {
+        said.add(wordsOf(cleaned(message)));
+        here.news.push(message);
+      }
       added += more.length;
-      if (here.page !== null) touched.add(here.page);
+      if (more.length && here.page !== null) touched.add(here.page);
       return;
     }
     const threads = now.get(page) ?? [];
     threads.push({
       ...thread,
-      id: seatOf(({ id }) => id === thread.id) ? own : thread.id,
+      id: seatOf([thread.id]) ? own : thread.id,
       msgs: thread.msgs.map(signed),
       resolved: false,
       to: "people",
     } as Raw);
     now.set(page, threads);
+    if (!ranks.has(page)) ranks.set(page, ranks.size);
+    seated(page, threads, threads.length - 1);
     added += before ? news.length : 1;
     if (page !== null) touched.add(page);
   };
@@ -276,6 +315,17 @@ export function joined(
       else if (page === null || to !== null) join(clean, to);
     }
   }
+
+  for (const { threads, k, news } of [...seats.values()].flat())
+    if (news.length) {
+      const kept = threads[k] as Raw;
+      threads[k] = {
+        ...kept,
+        msgs: withNews(listIn(kept.msgs), news),
+        resolved: false,
+        to: "people",
+      };
+    }
 
   const { pages } = mine;
   return {
