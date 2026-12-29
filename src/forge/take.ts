@@ -4,9 +4,8 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
-import { type Deck, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { effectsOf } from "./effects.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
@@ -46,8 +45,6 @@ import {
 } from "./standing.ts";
 import { onPages } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
-import { fileMark } from "./web/paint.ts";
-import { webSources } from "./webblock.ts";
 import { onDisk } from "./webfile.ts";
 
 export type Standing = {
@@ -488,39 +485,7 @@ export async function preview(
       () => [],
     );
   });
-  return apart(deck, tree, name, await past.page(tree, name));
-}
-
-function apart(
-  deck: Deck,
-  tree: string,
-  name: string,
-  { secs, look, fonts }: Omit<Preview, "web">,
-): Preview {
-  const effects = effectsOf(deck.pages.find(page => page.name === name)!),
-    still = effects
-      .filter(([key]) => key === "js")
-      .reduce(
-        (all, [key, path]) => all.map(sec => sec.replace(` ${fileMark(key, path)}`, "")),
-        secs,
-      ),
-    sources = Object.entries(webSources(deck, still.join("")));
-  const own = (path: string) => `${tree}/${path}`;
-  return {
-    secs: still.map(sec =>
-      sources.reduce(
-        (html, [path]) =>
-          ["web", "css"].reduce(
-            (now, key) => now.replaceAll(fileMark(key, path), () => fileMark(key, own(path))),
-            html,
-          ),
-        sec,
-      ),
-    ),
-    look,
-    fonts,
-    web: Object.fromEntries(sources.map(([path, source]) => [own(path), source])),
-  };
+  return past.apart(tree, name);
 }
 
 export function checked(
