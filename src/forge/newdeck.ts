@@ -20,6 +20,7 @@ import {
   copySkeleton,
   hasSkeletonOf,
   knowsWhoCommits,
+  makeRepo,
   resolved,
   run,
   SKIP,
@@ -174,7 +175,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
 
 function ownGit(deck: string): void {
   writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
-  run(["git", "init", "-q", "--object-format=sha1"], deck);
+  makeRepo(deck);
 }
 
 function committed(skill: string, deck: string, what: string): void {

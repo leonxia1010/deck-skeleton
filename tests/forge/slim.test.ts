@@ -295,6 +295,45 @@ describe("稿子里那份模板文件只留转 PPTX 用得到的", () => {
     expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
   });
 
+  test("slim-template --replace 查的时候能写、写到一半写不下去：稿子和模板都不动，之后照样能去掉", () => {
+    const dir = tempDir("slim-"),
+      file = join(dir, "模板.pptx"),
+      now = () => [readFileSync(file, "base64"), readFileSync(join(dir, "deck.forge"), "utf8")];
+    copyDemo(dir);
+    writeFileSync(
+      file,
+      editTemplate(SOURCE, {
+        "ppt/presentation.xml": text =>
+          text.replace(/(<p:sldSz )cx="\d+" cy="\d+"/, '$1cx="12192000" cy="6858000"'),
+      }),
+    );
+    expect(cli(dir, "import-template", "模板.pptx", dir).code).toBe(0);
+    const before = now(),
+      done = spawn(
+        [
+          "/bin/sh",
+          "-c",
+          'ulimit -f 30; exec "$@"',
+          "sh",
+          process.execPath,
+          FORGE_CLI,
+          "slim-template",
+          dir,
+          "--replace",
+        ],
+        dir,
+      );
+    expect([done.code, done.err]).toEqual([
+      1,
+      expect.stringContaining(`写不了 ${realpathSync(file)}：`),
+    ]);
+    expect([now(), readdirSync(dir).filter(name => name.endsWith(".tmp"))]).toEqual([before, []]);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
+    expect(cli(dir, "slim-template", dir, "--replace").code).toBe(0);
+    expect(now()[0]).not.toBe(before[0]);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
+  });
+
   test("模板文件在稿子目录外面：导入和 slim-template 都不改它", () => {
     const away = join(tempDir("slim-"), "模板.pptx"),
       dir = tempDir("slim-"),

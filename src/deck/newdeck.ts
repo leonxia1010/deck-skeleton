@@ -56,8 +56,8 @@ export function versionOf(skill: string): string {
   return existsSync(file) ? strip(readFileSync(file, "utf8")) : "dev";
 }
 
-export function run(args: string[], cwd: string): void {
-  const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
+export function run(args: string[], cwd: string, env = process.env): void {
+  const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
   if (done.exitCode !== 0) throw new DeckError(`${args.join(" ")} 失败，退出码 ${done.exitCode}`);
 }
 
@@ -66,10 +66,13 @@ export const knowsWhoCommits = (deck: string): boolean =>
     who => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0,
   );
 
+export const makeRepo = (deck: string): void =>
+  run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
+
 export function askWhoCommits(deck: string): void {
   const made = mkdirSync(deck, { recursive: true }) ?? join(deck, ".git");
   try {
-    run(["git", "init", "-q"], deck);
+    makeRepo(deck);
     if (!knowsWhoCommits(deck))
       throw new DeckError(
         'git 还不知道你的名字和邮箱，新稿子的第一次提交做不成，所以没有建。先跑下面两条，把引号里的换成你自己的，再新建一次：\n  git config --global user.name "名字"\n  git config --global user.email "邮箱"',
@@ -144,7 +147,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   cfg.langs = langs;
   writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
   writeFileSync(join(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
-  run(["git", "init", "-q"], deck);
+  makeRepo(deck);
   await build(deck, []);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，带示范页`], deck);

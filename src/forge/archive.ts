@@ -64,8 +64,8 @@ export function fed(root: string, args: string[], stdin: string | Buffer, index?
   return r.stdout;
 }
 
-const blobId = (bytes: Uint8Array) =>
-  createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+const blobId = (bytes: Uint8Array, format: "sha1" | "sha256" = "sha1") =>
+  createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 
 export function putBlobs(root: string, contents: readonly Uint8Array[]): string[] {
   const stream = contents.flatMap(bytes => [
@@ -78,7 +78,7 @@ export function putBlobs(root: string, contents: readonly Uint8Array[]): string[
     ["fast-import", "--quiet", "--done"],
     Buffer.concat([...stream, Buffer.from("done\n")]),
   );
-  return contents.map(blobId);
+  return contents.map(bytes => blobId(bytes));
 }
 
 const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path);
@@ -442,14 +442,14 @@ const there = (root: string, path: string) =>
     .every((name, k, all) => listed(join(root, ...all.slice(0, k))).includes(name));
 
 export function movedOn(root: string, files: Files): string | undefined {
-  const idOf = (path: string) => {
+  const idOf = (path: string, old: string | null) => {
     if (!there(root, path)) return null;
     const at = join(root, path),
       known = hashed.get(at);
     if (known && known.stamp === stampOf(at)) return known.id;
-    return blobId(readFileSync(at));
+    return blobId(readFileSync(at), old?.length === 64 ? "sha256" : "sha1");
   };
-  return files.find(({ path, old }) => idOf(path) !== old)?.path;
+  return files.find(({ path, old }) => idOf(path, old) !== old)?.path;
 }
 
 function openDir(root: string, dir: string): void {

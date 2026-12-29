@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { gitBytes, whyUnavailable } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
+import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
@@ -33,7 +34,7 @@ export function ownRepo(root: string, doing: Doing): void {
       `${doing}要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），${again}`,
     );
   const top = gitBytes(root, ["rev-parse", "--show-toplevel"], { tolerate: [128] });
-  if (top === null) gitBytes(root, ["init", "-q", "--object-format=sha1"]);
+  if (top === null) makeRepo(root);
   else if (realpathSync(top.toString().replace(/\n$/, "")) !== realpathSync(root))
     throw new DeckError(
       `稿子文件夹放在另一个 git 仓库里面，${wont}。把稿子文件夹挪到那个仓库外面${again}`,
