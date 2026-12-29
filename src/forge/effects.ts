@@ -55,8 +55,8 @@ function cssFault(text: string): string | null {
 
 function jsFault(text: string): string | null {
   try {
-    const { imports, exports } = new Bun.Transpiler({ loader: "js" }).scan(text);
-    if (imports.length || exports.length)
+    const js = new Bun.Transpiler({ loader: "js" });
+    if (js.scanImports(text).length || js.scan(text).exports.length)
       return "里不能写 import、export，整个文件就是翻到这一页时跑的那一段";
     new Function(...EFFECT_GIVEN, text);
     return null;
