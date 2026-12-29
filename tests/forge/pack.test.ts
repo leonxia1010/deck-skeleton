@@ -239,6 +239,20 @@ describe("把稿子打包给同事", () => {
     expect(done.out.trim().split("\n").at(-1)).toStartWith("打包好了：");
   });
 
+  test("写不出文件：不记成打过包，也不留临时文件", () => {
+    const dir = deck(),
+      up = tempDir("forge-out-"),
+      block = join(up, "挡路的");
+    writeFileSync(block, "不是文件夹\n");
+    const done = run(dir, ["pack", "--by", "小李", "-o", join(block, "给小王.deck")]);
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect([refs(dir), readdirSync(up), readFileSync(block, "utf8")]).toEqual([
+      [],
+      ["挡路的"],
+      "不是文件夹\n",
+    ]);
+  });
+
   test("批注没有 AI 回过话：照样原样带上", () => {
     const state = {
       v: 2,

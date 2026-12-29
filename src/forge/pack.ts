@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -281,11 +282,15 @@ export async function pack(
     file = output === undefined ? join(root, own) : resolve(output);
   if (output === undefined) keepIn(root, [own]);
   else outTo(root, output);
-  hold(root, "given", read);
-  if (origin) put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, parcel);
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, parcel);
+    hold(root, "given", read);
+    if (origin) put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
   const pages = deck.pages.length,
     done = `打包好了：${output ?? own}，`,
     size = sizeText(parcel.length);
