@@ -13223,7 +13223,7 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync36, readFileSync as readFileSync42, realpathSync as realpathSync7 } from "fs";
+import { existsSync as existsSync36, readFileSync as readFileSync42, realpathSync as realpathSync7, statSync as statSync18 } from "fs";
 import { basename as basename21, dirname as dirname13, join as join40 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread, workerData as workerData2 } from "worker_threads";
@@ -41515,7 +41515,7 @@ function archiving(say, job) {
   }
 }
 async function put3(deck, view, name, say) {
-  const [out, info] = await assemble2(deck, view), tmp = join23(deck.root, `.${name}.tmp`);
+  const [out, info] = await assemble2(deck, view), tmp = join23(deck.root, `.${name}.${process.pid}.tmp`);
   writeFileSync18(tmp, out);
   renameSync12(tmp, join23(deck.root, name));
   report2(deck, name, out, info, say);
@@ -42005,6 +42005,147 @@ class Exporter {
     return { name };
   }
 }
+
+// src/forge/named.ts
+var NAMES = "refs/deck-named/";
+var LONGEST = 30;
+var TRIES = 8;
+var NOT_DONE = "\u540D\u5B57\u6CA1\u8BB0\u4E0A\uFF0C\u518D\u8BD5\u4E00\u6B21";
+var PICTURE2 = String.raw`\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?`;
+var JOINED = String.raw`${PICTURE2}(?:[\u{E0020}-\u{E007E}]+\u{E007F}|(?:\u200D${PICTURE2})*)`;
+var UNSEEN = new RegExp(String.raw`(${JOINED})|(?![\p{White_Space}\p{Variation_Selector}])[\p{Cc}\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB]`, "gu");
+function regular(said) {
+  const name = said.toWellFormed().replace(UNSEEN, "$1").replace(/\p{White_Space}+/gu, " ").trim().normalize("NFC");
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) ? name : "";
+}
+function fitting(said) {
+  const name = regular(said);
+  if ([...name].length > LONGEST)
+    throw new ArchiveError(`\u540D\u5B57\u592A\u957F\u4E86\uFF0C${LONGEST} \u4E2A\u5B57\u4EE5\u5185`);
+  return name;
+}
+var refOf2 = (name) => NAMES + Buffer.from(name).toString("hex");
+function refsNow(root) {
+  const lines = gitBytes(root, ["for-each-ref", "--format=%(refname) %(objectname)", NAMES]).toString().split(`
+`).filter(Boolean);
+  return lines.flatMap((line) => {
+    const [ref, id] = line.split(" "), name = Buffer.from(ref.slice(NAMES.length), "hex").toString();
+    return refOf2(regular(name)) === ref ? [{ ref, id, name }] : [];
+  });
+}
+function onLine(root, id) {
+  try {
+    return onTheLine(root, id) === id;
+  } catch (e) {
+    if (!(e instanceof ArchiveError))
+      throw e;
+    return false;
+  }
+}
+function minute(ts) {
+  const d = new Date(ts), two = (n) => String(n).padStart(2, "0"), year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}-`;
+  return `${year}${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+var keptMinute = (root, id) => minute(keptOn(root, id));
+var taken = (root, { id, name }) => new ArchiveError(`\u5DF2\u7ECF\u6709\u4E00\u4EFD\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\u4E86\uFF0C\u662F ${keptMinute(root, id)} \u90A3\u4EFD\u3002\u6362\u4E2A\u540D\u5B57\uFF0C\u6216\u8005\u5148\u628A\u90A3\u4EFD\u7684\u540D\u5B57\u62FF\u6389`);
+var moved2 = (root, commands) => Bun.spawnSync(["git", "-C", root, "update-ref", "--stdin"], {
+  env: process.env,
+  stdin: Buffer.from(commands.join(`
+`) + `
+`),
+  stdout: "ignore",
+  stderr: "ignore"
+}).exitCode === 0;
+var drop = ({ ref, id }) => `delete ${ref} ${id}`;
+function settle2(root, id, name, believed) {
+  let wrote = false;
+  for (let tries = 0;tries < TRIES; tries++) {
+    Bun.sleepSync(Math.random() * 20 * tries);
+    const all = refsNow(root), here = all.filter((r) => r.id === id), mine = here.find((r) => r.name === name), others = here.filter((r) => r !== mine), held = all.find((r) => r.name === name && r !== mine), called = here[0]?.name ?? "";
+    if ((mine || !name) && !others.length)
+      return "";
+    if (wrote && !mine && !(believed && called))
+      return "";
+    if (believed && wrote && mine) {
+      wrote = !moved2(root, [drop(mine)]);
+      continue;
+    }
+    if (believed && called !== believed.was && called !== name)
+      throw new ArchiveError(believed.refusal(called));
+    if (held && onLine(root, held.id))
+      throw taken(root, held);
+    const ref = refOf2(name), put = mine ? `verify ${ref} ${id}` : held ? `update ${ref} ${id} ${held.id}` : `create ${ref} ${id}`;
+    const done = moved2(root, [...name ? [put] : [], ...others.map(drop)]);
+    if (done && others.length)
+      return others[0].name;
+    wrote = done;
+  }
+  throw new ArchiveError(NOT_DONE);
+}
+function plainly(job) {
+  try {
+    return job();
+  } catch (e) {
+    throw e instanceof ArchiveError && e.message.startsWith("git ") ? new ArchiveError(NOT_DONE) : e;
+  }
+}
+function available(root) {
+  const why = whyUnavailable(root);
+  if (why)
+    throw new ArchiveError(why);
+}
+var changed = (called) => called ? `\u8FD9\u4EFD\u5B58\u6863\u521A\u88AB\u53EB\u6210\u300C${called}\u300D\u4E86\uFF0C\u540D\u5B57\u6CA1\u6362\u3002\u8981\u6362\u5C31\u518D\u6539\u4E00\u6B21` : "\u8FD9\u4EFD\u5B58\u6863\u7684\u540D\u5B57\u521A\u88AB\u62FF\u6389\u4E86\uFF0C\u540D\u5B57\u6CA1\u52A8\u3002\u8981\u8D77\u540D\u5C31\u518D\u70B9\u4E00\u6B21";
+function nameKept(root, id, said, was) {
+  available(root);
+  const name = fitting(said), believed = was === undefined ? undefined : { was, refusal: changed }, replaced = plainly(() => settle2(root, onTheLine(root, id), name, believed));
+  return { id, name, ...replaced && { replaced } };
+}
+function present(root) {
+  try {
+    const id = newest2(root);
+    return id !== null && treeOf(root, id) === treeNow(root) ? id : null;
+  } catch (e) {
+    if (!(e instanceof ArchiveError))
+      throw e;
+    return null;
+  }
+}
+async function nameNow(root, said, build, rename) {
+  available(root);
+  const name = fitting(said);
+  if (!name)
+    throw new ArchiveError("\u540D\u5B57\u662F\u7A7A\u7684\uFF0C\u5199\u51E0\u4E2A\u5B57");
+  plainly(() => {
+    const held = refsNow(root).find((r) => r.name === name);
+    if (held && held.id !== newest2(root) && onLine(root, held.id))
+      throw taken(root, held);
+  });
+  const broken = await build();
+  if (broken !== null)
+    throw new ArchiveError(`\u6CA1\u8BB0\u4E0B\uFF1A\u7A3F\u5B50\u73B0\u5728\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u6539\u597D\u518D\u8D77\u540D\u3002${broken}`);
+  const id = present(root);
+  if (id === null)
+    throw new ArchiveError("\u6CA1\u8BB0\u4E0B\uFF1A\u8FD9\u4E00\u4EFD\u5B58\u6863\u6CA1\u7559\u4E0A\uFF0C\u518D\u8BD5\u4E00\u6B21");
+  plainly(() => settle2(root, id, name, {
+    was: "",
+    refusal: (called) => `\u73B0\u5728\u7684\u6837\u5B50\u5DF2\u7ECF\u53EB\u300C${called}\u300D\u4E86\uFF0C\u7A3F\u5B50\u6CA1\u518D\u6539\u8FC7\u3002\u8981\u6362\u540D\u5B57\uFF0C${rename}`
+  }));
+  return { id, name };
+}
+function listed7(root) {
+  const names = new Map(refsNow(root).reverse().map(({ id, name }) => [id, name]));
+  return timeline2(root).map((kept) => {
+    const name = names.get(kept.id);
+    return name === undefined ? kept : { ...kept, name };
+  });
+}
+function listedNames(root) {
+  available(root);
+  return listed7(root).flatMap(({ id, ts, name }) => name === undefined ? [] : [`${minute(ts)} \u300C${name}\u300D ${id}`]);
+}
+
+// src/forge/naming.ts
+var KEPT_AT_NAMING = "named";
 
 // src/forge/newdeck.ts
 import {
@@ -42586,7 +42727,7 @@ function paired(before, now, origins) {
   const alone = (side) => [...new Set(side.map(originOf))].filter((origin) => !met.has(origin));
   return { blocks, left: alone(before), fresh: alone(now) };
 }
-function moved2(root, drawn, say) {
+function moved3(root, drawn, say) {
   const plans = plansOf(entrances(root, drawn, say), drawn, say);
   const used = [
     ...new Set([...plans.values()].flatMap(({ first, count }) => Array.from({ length: count }, (_, k) => first + k)))
@@ -43045,7 +43186,7 @@ function readSlide(presentation, part, where, themeFor, names) {
     blocks: read(element, scope, reader)
   }));
   lose(reader, where, [...unread([root], PAGE), ...unseen2(root)]);
-  const blocks = moved2(root, drawn, say), transition = transitionIn(root, say);
+  const blocks = moved3(root, drawn, say), transition = transitionIn(root, say);
   return {
     layout,
     hidden: root.getAttribute("show") === "0",
@@ -43714,15 +43855,15 @@ function store2(root, fresh) {
     throw e;
   }
 }
-var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [
+var moved4 = (node, to) => Array.isArray(node) ? node.map((x) => moved4(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [
   key,
-  FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)
+  FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved4(v, to)
 ])) : node;
 function unload(root, { blocks, loads }) {
   try {
     const { at, fresh, used } = place3(root, loads);
     store2(root, fresh);
-    return { blocks: moved3(blocks, at), made: fresh.map(({ path }) => path), used };
+    return { blocks: moved4(blocks, at), made: fresh.map(({ path }) => path), used };
   } catch (e) {
     if (e instanceof DeckError || !(e instanceof Error && ("code" in e)))
       throw e;
@@ -44103,7 +44244,7 @@ function turnVariant2(book, { op, file, variants }, forward, alone) {
   reseat(book, page, now);
 }
 var swapsOf = (patch, back) => ((back ? inverse(patch) : patch).files ?? []).filter((f) => isText(f.path));
-var listed7 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
+var listed8 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
 function laidOver(root, texts, files) {
   const given = new Set(files.map((f) => f.path));
   return {
@@ -44297,7 +44438,7 @@ function unrestored(root, deck, { id, patch }, forward) {
   const moved = new Set(paths.filter(isPage).map(pageName)), was = laidOver(root, Object.fromEntries(Object.entries(now).filter(([path]) => !isPage(path) || !moved.has(pageName(path)))), swapsOf(patch, true));
   const then = forward ? was : now;
   patched(book, forward ? inverse(patch) : patch, undefined, usesIn(then));
-  laid(book, then, new Set([was, now].flatMap((texts) => keysOf(texts, paths))), files.some(listed7) ? orderIn2(then) : pagesOn(book).map((doc) => doc.file));
+  laid(book, then, new Set([was, now].flatMap((texts) => keysOf(texts, paths))), files.some(listed8) ? orderIn2(then) : pagesOn(book).map((doc) => doc.file));
   deck.texts = laidOver(root, deck.texts, files);
 }
 function copiedPage({ body, of, variants }, alone) {
@@ -44397,7 +44538,7 @@ function byUser(root, was, now, since, theirs, snapshotOf, then) {
       continue;
     const { change, rest } = takeOut(left, left.findIndex((x) => x.id === c.id));
     left = rest;
-    const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed7) === true;
+    const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed8) === true;
     undone.push({
       ts: since,
       lists,
@@ -44776,7 +44917,8 @@ var WRITES = [
   "/api/asset",
   "/api/bring",
   "/api/ask",
-  "/api/archive/restore"
+  "/api/archive/restore",
+  "/api/archive/name"
 ];
 var EXPORTS = ["/api/export", "/api/export/reveal"];
 var ARCHIVED = [
@@ -45088,13 +45230,22 @@ class ForgeService {
           return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
         }
         const unavailable = whyUnavailable(this.root);
-        return json(200, { unavailable, timeline: unavailable ? [] : timeline2(this.root) });
+        return json(200, { unavailable, timeline: unavailable ? [] : listed7(this.root) });
       });
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
       return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json(409, { error: e.message });
     }
+  }
+  async called(body) {
+    const { name, id, was } = isObj(body) ? body : {};
+    if (typeof name !== "string" || id !== undefined && typeof id !== "string" || was !== undefined && typeof was !== "string")
+      throw new BadRequest("\u8981\u5199 name\uFF1A\u8FD9\u4EFD\u5B58\u6863\u7684\u540D\u5B57");
+    if (id !== undefined)
+      return nameKept(this.root, id, name, was);
+    await this.catchUp();
+    return nameNow(this.root, name, async () => await this.rebuildNow(KEPT_AT_NAMING) === null ? null : this.error, "\u5728\u90A3\u4E00\u4EFD\u4E0A\u70B9\u300C\u6539\u540D\u300D");
   }
   page(file) {
     const { rev, raw } = pageState(this.root, file, this.shown);
@@ -45212,6 +45363,8 @@ class ForgeService {
       return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
     if (req.method === "POST" && path === "/api/archive/restore")
       return this.onceRebuilt(req, async (body) => this.rewound(await restore2(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
+    if (req.method === "POST" && path === "/api/archive/name")
+      return this.changeSource(req, (body) => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
       return this.onceRebuilt(req, (body) => {
         const done = replaceAll2(this.root, body, this.shown);
@@ -45526,7 +45679,7 @@ function reply2(root, id, said, by, failed, self2) {
   }
   const { ask } = found, name = by ?? found.take?.by ?? "AI";
   if (!failed)
-    settle2(root);
+    settle3(root);
   if (!found.take)
     take2(root, ask.id, name);
   const turn = found.take ? found : { ...found, take: { ask: ask.id, by: name, ts: ask.ts } };
@@ -45541,7 +45694,7 @@ function reply2(root, id, said, by, failed, self2) {
 `));
   next(name);
 }
-function settle2(root) {
+function settle3(root) {
   try {
     stampIds(loadDeck(root), (line) => console.log(line));
   } catch (e) {
@@ -45591,11 +45744,14 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   variant add <\u9875> [--from \u65B9\u6848\u51E0]   \u7167\u6B63\u5728\u7528\u7684\uFF08\u6216\u5199\u660E\u7684\u90A3\u4E00\u4E2A\uFF09\u52A0\u4E00\u4E2A\u65B9\u6848\uFF0C\u6253\u5370\u65B0\u6587\u4EF6\u7684\u8DEF\u5F84
   variant use <\u9875> <\u65B9\u6848\u51E0>          \u6362\u6210\u7528\u8FD9\u4E2A\u65B9\u6848
   variant delete <\u9875> <\u65B9\u6848\u51E0>       \u5220\u6389\u4E00\u4E2A\u6CA1\u5728\u7528\u7684\u65B9\u6848
+  name <\u540D\u5B57>                       \u7ED9\u73B0\u5728\u7684\u6837\u5B50\u8D77\u4E2A\u540D\u5B57\uFF0C\u5728\u7F51\u9875\u7684\u6539\u52A8\u5386\u53F2\u91CC\u627E\u5F97\u5230
+  name -- <\u540D\u5B57>                    \u540D\u5B57\u4EE5 - \u5F00\u5934\u65F6\u8FD9\u6837\u5199
+  name --list                       \u5217\u51FA\u8D77\u4E86\u540D\u7684\u5B58\u6863\uFF1A\u65F6\u95F4\u3001\u540D\u5B57\u3001id
   fmt
   wait --by \u540D\u5B57                    \u7B49\u7F51\u9875\u4E0A\u4EA4\u7ED9 AI \u7684\u4E0B\u4E00\u53E5\u8BDD\uFF0C\u6765\u4E86\u5C31\u6253\u5370\u51FA\u6765
   reply <\u7F16\u53F7> '\u600E\u4E48\u6539\u7684' [--by \u540D\u5B57] [--failed]
 --with-notes \u7ED9\u4E0D\u5E26\u8BB2\u7A3F\u7684\u7248\u672C\u52A0\u4E0A\u8BB2\u7A3F\uFF0C\u4E0D\u5199 --version \u5C31\u662F\u5BF9\u5916\u7248\u3002\u6587\u4EF6\u540D\u52A0 -with-notes\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA
-build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001slim-template\u3001kit\u3001variant\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
+build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001slim-template\u3001kit\u3001variant\u3001name\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
 var print = (line) => console.log(line);
 var NOTES_OPTION = { "with-notes": { type: "boolean", default: false } };
 var NO_PRESENTER = {
@@ -45682,6 +45838,46 @@ function kit(argv) {
   if (photo)
     console.error(`\u5360\u4F4D\u7684\u56FE\u5B58\u6210\u4E86 ${photo}\uFF0C\u7B49\u7740\u6362\u6210\u81EA\u5DF1\u7684\u56FE`);
 }
+var isFolder = (path) => existsSync36(path) && statSync18(path).isDirectory();
+var parserSaid = (e) => e instanceof TypeError && ("code" in e) && String(e.code).startsWith("ERR_PARSE_ARGS");
+function nameArgs(argv) {
+  try {
+    return args(argv, { list: { type: "boolean", default: false } });
+  } catch (e) {
+    if (!parserSaid(e))
+      throw e;
+    throw new UsageError(`${USAGE}
+\u540D\u5B57\u4EE5 - \u5F00\u5934\u65F6\uFF0C\u5728\u524D\u9762\u52A0\u4E0A --\uFF1Aname -- -final`);
+  }
+}
+async function name(argv) {
+  const { values, positionals } = nameArgs(argv);
+  if (values.list) {
+    const lines = listedNames(deckRoot(positionals));
+    return print(lines.length ? lines.join(`
+`) : "\u8FD8\u6CA1\u6709\u8D77\u8FC7\u540D\u5B57\u7684\u5B58\u6863");
+  }
+  const [said, folder, ...more] = positionals;
+  if (said === undefined || folder === undefined && existsSync36(join40(said, DECK_FILE)))
+    throw new UsageError(USAGE);
+  if (more.length || folder !== undefined && !isFolder(folder))
+    throw new UsageError(`${USAGE}
+\u540D\u5B57\u91CC\u6709\u7A7A\u683C\u5C31\u7528\u5F15\u53F7\u62EC\u8D77\u6765`);
+  const root = deckRoot(folder === undefined ? [] : [folder]);
+  const quietly = async () => {
+    try {
+      await build(root, () => {}, KEPT_AT_NAMING);
+      return null;
+    } catch (e) {
+      const said = failure(e);
+      if (said === null)
+        throw e;
+      return said;
+    }
+  };
+  const done = await nameNow(root, said, quietly, "\u5728\u7F51\u9875\u7684\u6539\u52A8\u5386\u53F2\u91CC\u70B9\u300C\u6539\u540D\u300D");
+  print(`\u8BB0\u4E0B\u4E86\uFF1A\u300C${done.name}\u300D\uFF0C\u662F ${keptMinute(root, done.id)} \u7684\u5B58\u6863\uFF0Cid \u662F ${done.id}`);
+}
 async function run2(command, rest) {
   if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter"))
     throw new UsageError(NO_PRESENTER[command]);
@@ -45760,7 +45956,9 @@ import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template
       throw new UsageError(`${USAGE}
 variant ${verb === "list" ? "" : `${verb} `}\u8981\u5199${takes === 2 ? "\u54EA\u4E00\u9875\u548C\u65B9\u6848\u51E0\uFF0C\u5982 variant " + verb + " 3 2" : "\u54EA\u4E00\u9875\uFF0C\u5982 variant 3 \u6216 variant add 3"}`);
     variant(deckRoot(given.slice(takes)), verb, given[0], verb === "add" ? values.from : given[1], values.by ?? "", print);
-  } else if (command === "fmt")
+  } else if (command === "name")
+    await name(rest);
+  else if (command === "fmt")
     fmt(rest);
   else if (command === "wait") {
     const { values, positionals } = args(rest, { by: { type: "string" } });
@@ -45790,7 +45988,7 @@ async function main2(argv) {
   try {
     return await run2(command, rest);
   } catch (e) {
-    if (e instanceof TypeError && "code" in e && String(e.code).startsWith("ERR_PARSE_ARGS")) {
+    if (parserSaid(e)) {
       console.error(`${USAGE}
 ${e.message}`);
       return 2;
