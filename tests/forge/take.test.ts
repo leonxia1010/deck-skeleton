@@ -13,7 +13,19 @@ import { basename, join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, type Done, spawn, tempDir, until } from "../harness.ts";
-import { CLI, deckIn, files, PARCEL, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
+import {
+  CLI,
+  deckIn,
+  type Env,
+  files,
+  PARCEL,
+  picture,
+  put,
+  refs,
+  run,
+  sources,
+  TITLE,
+} from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -834,4 +846,162 @@ describe("收几页，撤几页", () => {
       expect(li.kept()).toEqual(before);
     }
   });
+});
+
+describe("清单和提示", () => {
+  test("两边都改了的那一句提示写的是对方的名字", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    wang.writes(SALES, "小王的销售额");
+    li.writes(SALES, "我的销售额");
+    const parcel = wang.back(li),
+      said = li.does("take", parcel).out.split("\n");
+    expect(said.filter(line => line && !line.startsWith("  ")).slice(1)).toEqual([
+      `收哪几样：take ${parcel} summary --by 名字`,
+      `小王改的和加的页全收：take ${parcel} all --by 名字`,
+      "两边都改了的，写明用谁的：--theirs 用小王的，--mine 留我的",
+    ]);
+  });
+
+  test("对方的页标题里有换行和终端控制符：清单里不多出一行，控制符不原样打出来", async () => {
+    const { li, wang } = team();
+    wang.adds("pages/06-appendix.forge", "附录」\n  sales  第 4 页，\u001b[31m小王改了");
+    const parcel = wang.back(li),
+      shown = String.raw`小王加的「附录」\x0a  sales  第 4 页，\x1b[31m小王改了」`;
+    expect(li.does("take", parcel).out).not.toContain("\u001b");
+    expect(li.list(parcel)).toEqual([`appendix ${shown.replace(/\s+/g, " ")}`]);
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect(await li.labels()).toEqual([shown]);
+  });
+
+  test("改动历史写坏了：看和收都停下，收到的那一份不留下", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    const parcel = wang.back(li);
+    put(li.dir, "review/changes.json", "{");
+    const before = li.kept();
+    for (const what of [[], ["summary"]]) {
+      const done = li.take(parcel, ...what);
+      expect([done.code, done.out], what.join(" ")).toEqual([1, ""]);
+      expect(done.err, what.join(" ")).toContain("review/changes.json");
+      expect(li.kept(), what.join(" ")).toEqual(before);
+    }
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+  });
+});
+
+describe("命令开始看稿子以后我又改了", () => {
+  const MINE = "我刚改的销售额",
+    HIS = "小王的销售额",
+    STALE = "第 4 页刚又改过，没收。看一眼现在的，再收一次",
+    MOVED = "稿子在这期间改过了，没收。再跑一次，就从现在的样子收";
+
+  function counting(): string {
+    const bin = tempDir("forge-take-git-");
+    writeFileSync(
+      join(bin, "git"),
+      [
+        "#!/bin/sh",
+        'case " $* " in',
+        '  *" ls-files "*" -o "*)',
+        '    n=$(($(cat "$LOOKS" 2>/dev/null || echo 0) + 1))',
+        '    echo "$n" > "$LOOKS"',
+        '    if [ "$n" = "$EDIT_AT" ]; then cp "$EDIT_FROM" "$EDIT_TO"; fi',
+        "    ;;",
+        "esac",
+        'exec "$REAL_GIT" "$@"',
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    return bin;
+  }
+
+  async function ran(dir: string, args: string[], env: Env): Promise<Done> {
+    const child = Bun.spawn([process.execPath, CLI, ...args], {
+      cwd: dir,
+      env: { ...process.env, ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { code, out, err };
+  }
+
+  async function editedAtEveryLook(li: Desk, parcel: string, what: string[]) {
+    const bin = counting(),
+      git = Bun.which("git")!,
+      mine = join(tempDir("forge-take-"), "sales.forge"),
+      draft = twin(li);
+    draft.writes(SALES, MINE);
+    copyFileSync(join(draft.dir, SALES), mine);
+    const go = async (at: number) => {
+      const desk = twin(li),
+        looks = join(tempDir("forge-take-"), "looks"),
+        before = desk.kept();
+      const done = await ran(desk.dir, ["take", parcel, ...what, "--theirs", "--by", "小李"], {
+        PATH: `${bin}:${process.env.PATH}`,
+        REAL_GIT: git,
+        LOOKS: looks,
+        EDIT_AT: String(at),
+        EDIT_FROM: mine,
+        EDIT_TO: join(desk.dir, SALES),
+      });
+      return { at, done, desk, before, looks: Number(readFileSync(looks, "utf8")) };
+    };
+    const clean = await go(0);
+    expect([clean.done.code, clean.done.err, clean.desk.title(SALES)]).toEqual([0, "", HIS]);
+    return Promise.all(Array.from({ length: clean.looks - 1 }, (_, k) => go(k + 2)));
+  }
+
+  test("只收一页：改在哪一刻，我的改动都不会被换掉；没赶上的不收，什么都不写", async () => {
+    const { li, wang } = team();
+    wang.writes(SALES, HIS);
+    const parcel = wang.back(li);
+    li.list(parcel);
+    const said = new Set<string>();
+    for (const { at, done, desk, before } of await editedAtEveryLook(li, parcel, ["sales"])) {
+      const when = `命令第 ${at} 次看稿子之前改的`;
+      expect(desk.title(SALES), when).toBe(MINE);
+      if (done.code === 0) {
+        expect(done.out, when).toBe("收了 sales（第 4 页）\n");
+        continue;
+      }
+      expect([done.code, done.out], when).toEqual([1, ""]);
+      said.add(done.err.trimEnd());
+      const after = desk.kept();
+      expect({ ...after.files, [SALES]: "" }, when).toEqual({ ...before.files, [SALES]: "" });
+      expect(after.refs, when).toBe(before.refs);
+    }
+    expect([...said].sort()).toEqual([MOVED, STALE].sort());
+  }, 120_000);
+
+  test("一次收两页，收到一半改了后面那一页：前一页收了，这一页不收，我的改动还在", async () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的摘要");
+    wang.writes(SALES, HIS);
+    const parcel = wang.back(li),
+      title = li.title(SUMMARY);
+    li.list(parcel);
+    const said = new Set<string>();
+    for (const { at, done, desk } of await editedAtEveryLook(li, parcel, ["summary", "sales"])) {
+      const when = `命令第 ${at} 次看稿子之前改的`,
+        took = desk.history().map(c => c.take.item);
+      expect(desk.title(SALES), when).toBe(MINE);
+      if (done.code === 0) {
+        expect(took, when).toEqual(["page/summary", "page/sales"]);
+        continue;
+      }
+      said.add(done.err.trimEnd());
+      expect([done.code, took], when).toEqual([1, took.length ? ["page/summary"] : []]);
+      expect(desk.title(SUMMARY), when).toBe(took.length ? "小王的摘要" : title);
+    }
+    expect([...said].sort()).toEqual(
+      [STALE, `收了 1 页。${STALE}`, `收了 1 页。第 4 页收不了：${MOVED}`].sort(),
+    );
+  }, 120_000);
 });
