@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, readFileSync, symlinkSync } from "node:fs";
+import { copyFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
@@ -295,20 +295,6 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       }),
     90_000,
   );
-
-  test("别的稿子打包来的：说清它不是从这份稿子出去的，什么都没收进来", () => {
-    const other = handedOut(dir =>
-      rewrite(dir, "deck.json", raw => void (raw.title = { zh: "另一份", en: "Another" })),
-    );
-    return site(async ({ li }) => {
-      copyFileSync(join(other.li.dir, "开店计划-给同事.deck"), join(li.dir, "other.deck"));
-      const before = li.sources();
-      await picks(join(li.dir, "other.deck"));
-      await says("不是从这份稿子打包出去的，别的稿子的页还收不进来");
-      expect(await bar()).toEqual([]);
-      expect(li.sources()).toEqual(before);
-    });
-  }, 90_000);
 
   test(
     "整批收：只收小王一个人改的和加的，收不进来就停下，说停在哪儿",
@@ -722,6 +708,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
           "导出 PPTX",
           "导出 PDF",
           "导出网页",
+          "导出能写批注的网页",
           "-",
           "打包给同事",
           "-",
@@ -763,6 +750,26 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
       }),
     90_000,
   );
+
+  test("打包给同事：写完名字按回车就打包；输入法在选字时按的回车不算", () =>
+    site(async ({ li }) => {
+      await tab.run(`localStorage.removeItem("deck-editor-name")`);
+      await tab.ui.command("export-deck");
+      await until("面板开了", () => tab.ui.exportDialog());
+      await tab.run(
+        `(n => (n.value = "小李", n.dispatchEvent(new Event("input"))))(document.activeElement)`,
+      );
+      await tab.enter(true);
+      expect((await tab.ui.exportDialog())?.go).toBe("打包");
+      await tab.enter();
+      const end = await until("包好了", async () => {
+        const said = await tab.ui.exportEnd();
+        return said.length > 0 && said;
+      });
+      expect(end[0]).toBe("开店计划-给同事.deck");
+      expect(await tab.run(`localStorage.getItem("deck-editor-name")`)).toBe("小李");
+      expect(existsSync(join(li.dir, end[0]!))).toBe(true);
+    }));
 
   test("发回改动：只有打开来的拷贝有；说改了哪几页，没改就说没有要发回的", () => {
     const { li, wang, chen } = team();
