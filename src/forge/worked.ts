@@ -542,6 +542,21 @@ function unrestored(root: string, deck: Deck, { id, patch }: Restored, forward: 
   deck.texts = laidOver(root, deck.texts, files);
 }
 
+function filesTaken(root: string, deck: Deck, { take }: Change, forward: boolean): void {
+  const files = take ? swapsOf(take.patch, !forward) : [];
+  if (!files.length) return;
+  const { book, texts } = deck,
+    paths = files.map(f => f.path),
+    then = laidOver(root, texts, files);
+  laid(
+    book,
+    then,
+    new Set([texts, then].flatMap(side => keysOf(side, paths))),
+    files.some(listed) ? orderIn(then) : pagesOn(book).map(doc => doc.file),
+  );
+  deck.texts = then;
+}
+
 function copiedPage(
   { body, of, variants }: NonNullable<Change["pages"]>,
   alone?: Book,
@@ -635,7 +650,8 @@ function forced(book: Book, c: Change, forward: boolean): void {
   }
 }
 
-const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;
+const listsPages = (c: Change) =>
+  (c.pages ?? patchIn(c)?.pages) !== undefined || c.take?.patch.files?.some(listed) === true;
 
 function lending(c: Change, shown: Step[], trails: Trails): Effect["lend"] {
   const { rename, sheet, pages, variants } = c;
@@ -697,8 +713,11 @@ function byUser(
     undone.push({
       ts: since,
       lists,
-      run: (deck, forward) =>
-        restore ? unrestored(root, deck, restore, forward) : replay(deck.book, change, !forward),
+      run: (deck, forward) => {
+        if (restore) return unrestored(root, deck, restore, forward);
+        replay(deck.book, change, !forward);
+        filesTaken(root, deck, change, !forward);
+      },
       force: ({ book }) => forced(book, change, false),
     });
   }
@@ -716,8 +735,10 @@ function byUser(
         {
           ts,
           lists: listsPages(c),
-          run: ({ book }, forward, alone) =>
-            replay(book, forward ? own : change, forward, trails(c.id), alone),
+          run: (deck, forward, alone) => {
+            replay(deck.book, forward ? own : change, forward, trails(c.id), alone);
+            filesTaken(root, deck, change, forward);
+          },
           force: ({ book }) => forced(book, own, true),
           over: reaches(c),
           lend: lending(own, shown, trails(c.id)),

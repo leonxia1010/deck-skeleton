@@ -12,8 +12,8 @@ import {
 import { basename, join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, type Done, spawn, tempDir } from "../harness.ts";
-import { deckIn, files, PARCEL, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
+import { cleanUp, type Done, spawn, tempDir, until } from "../harness.ts";
+import { CLI, deckIn, files, PARCEL, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -768,6 +768,53 @@ describe("收几页，撤几页", () => {
     li.takes("挪走.deck", "summary");
     expect(li.does("take").out).toBe("没有等着收的\n");
   });
+
+  test("AI 改一页的时候收了几页：不算 AI 改的，撤销 AI 也不动它们", async () => {
+    const { li, wang } = team();
+    wang.does("variant", "add", "sales");
+    wang.does("variant", "use", "sales", "2");
+    wang.writes(SALES, "小王的方案 2");
+    put(wang.dir, "assets/new.svg", pic("new"));
+    picture(wang.dir, STORES, "assets/new.svg");
+    wang.adds("pages/06-appendix.forge", "附录");
+    wang.drops(NEXT);
+    const parcel = wang.back(li),
+      title = li.title(SUMMARY),
+      msgs = [{ by: "", ts: "2026-12-28T07:00:00.000Z", text: "标题改短" }];
+    await served(li.dir, async ask => {
+      const { rev } = (await ask("GET", "/api/review")).body,
+        marks = [{ id: "m1", kind: "page", lang: "zh", quote: "", msgs }];
+      const state = { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } };
+      await ask("PUT", "/api/review", { state, md: "# 批注\n", rev });
+      const waits = Bun.spawn([process.execPath, CLI, "wait", "--by", "Codex", li.dir], {
+        cwd: li.dir,
+        stdout: "pipe",
+      });
+      try {
+        await until(
+          "AI 在等",
+          async () => (await ask("GET", "/api/review")).body.ai.waiting.length > 0,
+        );
+        expect((await ask("POST", "/api/ask", { id: "m1", msgs })).status).toBe(200);
+        await waits.exited;
+      } finally {
+        waits.kill();
+      }
+      li.takes(parcel, "stores", "sales", "next", "appendix");
+      li.writes(SUMMARY, "AI 改的标题");
+      const answered = (await ask("GET", "/api/review")).body.ai.asks[0].id as string;
+      li.does("reply", answered, "改短了");
+      const { did, left } = (await ask("GET", "/api/review")).body.ai.asks[0];
+      expect([did.map((one: Block) => [one.what, one.page]), left]).toEqual([
+        [["改字", "summary"]],
+        [],
+      ]);
+      const all = li.sources();
+      expect((await ask("POST", "/api/undo", { ask: answered })).status).toBe(200);
+      expect(li.title(SUMMARY)).toBe(title);
+      expect({ ...li.sources(), [SUMMARY]: "" }).toEqual({ ...all, [SUMMARY]: "" });
+    });
+  }, 60_000);
 
   test("写错了：用法和一句说明，退出码 2", () => {
     const { li, wang } = team();
