@@ -271,7 +271,7 @@ function spotOf(c) {
   return spot;
 }
 function oneRow(c, j) {
-  var there = here(c) && c.op !== "restore",
+  var there = here(c) && c.op !== "restore" && c.op !== "take",
     empty = t("（空）", "(empty)"),
     body = c.label
       ? words([

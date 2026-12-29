@@ -4,6 +4,7 @@ import { brought, landingName, mixed } from "../../src/forge/merge.ts";
 import {
   countingIn,
   type Item,
+  landsIn,
   marksIn,
   replacedBy,
   rowsOf,
@@ -365,6 +366,49 @@ describe("一样东西现在算什么：没有、他改了、两边都改了、�
       "quote-2",
     ],
     ["名字只差大小写也算同一个", name("Quote", false, ["quote"], ["quote"], []), "Quote-2"],
+  ]);
+});
+
+describe("他加的页落在哪一节", () => {
+  const places = (said: string) =>
+    said.split(" ").map((one): [string, string | null] => {
+      const [name, section = null] = one.split("/") as [string, string?];
+      return [name, section];
+    });
+  const written = (said: string) => {
+    const all = places(said);
+    return all.map(([name, section], k): [string, string | null] => [
+      name,
+      section === (all[k - 1]?.[1] ?? null) ? null : section,
+    ]);
+  };
+  const lands = (his: string, mine: string, page: string) => {
+    const { after, keys } = landsIn(places(his), places(mine), page),
+      at = after === null ? 0 : places(mine).findIndex(([name]) => name === after) + 1;
+    let now: string | null = null;
+    return written(mine)
+      .toSpliced(at, 0, [page, null])
+      .map(([name, key]) => {
+        now = (keys.has(name) ? keys.get(name)! : key) ?? now;
+        return now === null ? name : `${name}/${now}`;
+      })
+      .join(" ");
+  };
+  const B = "A/S1 B/S1 C/S1";
+  table("只要不改我任何一页的节，就进他给的那一节", [
+    ["新的一节在最后", lands(`${B} X/附录 Y/附录`, B, "X"), `${B} X/附录`],
+    ["同一节的第二页", lands(`${B} X/附录 Y/附录`, `${B} X/附录`, "Y"), `${B} X/附录 Y/附录`],
+    ["倒过来先收后一页", lands(`${B} X/附录 Y/附录`, `${B} Y/附录`, "X"), `${B} X/附录 Y/附录`],
+    [
+      "落在我一节的中间",
+      lands("A/S1 X/附录 B/S1 C/S1", `${B} D/S1`, "X"),
+      "A/S1 X/S1 B/S1 C/S1 D/S1",
+    ],
+    ["加在第二节的开头", lands("A/S1 X/S2 B/S2", "A/S1 B/S2", "X"), "A/S1 X/S2 B/S2"],
+    ["夹在两节中间的新一节", lands("A/S1 X/附录 B/S2", "A/S1 B/S2", "X"), "A/S1 X/附录 B/S2"],
+    ["他没分节，我后来分了", lands("A X B C", "A/S1 B/S1 C/S2", "X"), "A/S1 X/S1 B/S1 C/S2"],
+    ["他分了节，我没分，新页在最前", lands("X/前言 A/正文 B/正文", "A B", "X"), "X A B"],
+    ["加在第一节之前，不进任何一节", lands("X A/S1 B/S1", "A/S1 B/S1", "X"), "X A/S1 B/S1"],
   ]);
 });
 

@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   copyFileSync,
-  cpSync,
   existsSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -299,7 +297,7 @@ describe("加的页", () => {
 
   test("落在他那边前一页的后面；开了新的一节，节名跟着来", () => {
     const { li, wang } = team();
-    wang.adds("pages/02-1-between.forge", "插在中间");
+    wang.adds("pages/02-z-between.forge", "插在中间");
     wang.adds("pages/06-appendix.forge", "附录", { section: "附录" });
     const parcel = wang.back(li);
     li.writes(NEXT, "我改的");
@@ -307,7 +305,7 @@ describe("加的页", () => {
     expect(li.pages().map(name => name.replace(/^\d+-/, ""))).toEqual([
       "cover.forge",
       "summary.forge",
-      "1-between.forge",
+      "z-between.forge",
       "stores.forge",
       "sales.forge",
       "next.forge",
@@ -353,7 +351,6 @@ describe("删掉的页", () => {
       rewrite(dir, SUMMARY, raw => void (raw.section = "现状"));
     });
     wang.drops(SUMMARY);
-    rewrite(wang.dir, STORES, raw => void (raw.section = "现状"));
     li.takes(wang.back(li), "summary");
     expect(li.json("pages/02-stores.forge").section).toBe("现状");
   });
@@ -381,6 +378,7 @@ describe("删掉的页", () => {
     wang.adds("pages/02-other.forge", "别的一页");
     wang.drops(COVER);
     li.refused(wang.back(li), ["cover"], "至少要留一页，最后一页不能删");
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
   });
 });
 

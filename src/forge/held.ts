@@ -26,15 +26,16 @@ export const hasGit = (): boolean =>
   Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" })
     .exitCode === 0;
 
-export function ownRepo(root: string, doing: Doing): void {
+export function ownRepo(root: string, doing: Doing, make = true): void {
   const { wont, again } = CANNOT[doing];
   if (!hasGit())
     throw new DeckError(
       `${doing}要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），${again}`,
     );
   const top = gitBytes(root, ["rev-parse", "--show-toplevel"], { tolerate: [128] });
-  if (top === null) gitBytes(root, ["init", "-q", "--object-format=sha1"]);
-  else if (realpathSync(top.toString().replace(/\n$/, "")) !== realpathSync(root))
+  if (top === null) {
+    if (make) gitBytes(root, ["init", "-q", "--object-format=sha1"]);
+  } else if (realpathSync(top.toString().replace(/\n$/, "")) !== realpathSync(root))
     throw new DeckError(
       `稿子文件夹放在另一个 git 仓库里面，${wont}。把稿子文件夹挪到那个仓库外面${again}`,
     );

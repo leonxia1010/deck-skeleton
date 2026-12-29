@@ -1,0 +1,322 @@
+import { KEPT_BEFORE_TAKE } from "../deck/archive.ts";
+import { BadRequest, DeckError, plainMessage } from "../deck/error.ts";
+import { pageName } from "../deck/names.ts";
+import { Conflict } from "../deck/pages.ts";
+import { lineOf, newest, treeNow } from "./archive.ts";
+import { skeletonVersion } from "./build.ts";
+import { DECK_FILE, type Json } from "./deck.ts";
+import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
+import { allHeld, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
+import { keepMoment, moment } from "./kept.ts";
+import { type Chain, planned, srcIn, srcNow } from "./merge.ts";
+import { minute } from "./named.ts";
+import { signed } from "./pack.ts";
+import { newerThan, readParcel, shown as plain } from "./parcel.ts";
+import type { Past } from "./past.ts";
+import { CHANGED, recorded } from "./recorded.ts";
+import { landTree, still } from "./restore.ts";
+import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
+import {
+  countingIn,
+  type Decision,
+  isPageItem,
+  type Item,
+  marksIn,
+  pageItem,
+  replacedBy,
+  type Row,
+  rowsOf,
+  type Src,
+  type Taken,
+  wordOf,
+} from "./standing.ts";
+import { writtenSince } from "./threads.ts";
+
+export type Standing = {
+  id: string;
+  by: string;
+  ts: string;
+  title: string;
+  whole: boolean;
+  newer: string | null;
+  written: number;
+  rows: Row[];
+};
+export type Stopped = { item: Item; why: string; untouched: Item[] };
+export type Took = {
+  changes: Change[];
+  rows: Row[];
+  told: string[];
+  stopped: Stopped | null;
+};
+export type Asked = { side?: Taken["side"] | undefined; scripts?: boolean | undefined };
+export type Voice = {
+  settled: (row: Row) => string;
+  both: (row: Row, by: string) => string;
+  wont: (row: Row, why: string) => string;
+  scripts: (paths: string) => string;
+};
+type Case = {
+  held: Held;
+  base: Src | null;
+  theirs: Src;
+  chain: Chain;
+  counting: Decision[];
+  mine: Src;
+  rows: Row[];
+};
+
+const ASKED = object({
+  id: text,
+  items: list(object({ item: text, seen: maybe(textOrNull) })),
+  side: maybe(oneOf(["theirs", "mine"])),
+  scripts: maybe(oneOf([true, false])),
+  by: maybe(text),
+});
+const CARRIED = (scripts: string) =>
+  `这一页带着一段程序（${scripts}），收进来会在你的电脑上跑。信得过`;
+
+export const placeOf = ({ item, page, number, title }: Row): string =>
+  !isPageItem(item)
+    ? wordOf(item)
+    : page === null && title !== null
+      ? `「${title}」`
+      : `第 ${number} 页`;
+
+const ON_PAGE: Voice = {
+  settled: row => `${placeOf(row)}已经定过了。要改主意，先撤掉那一条`,
+  both: row => `${placeOf(row)}两边都改了，没收。写明用谁的再收`,
+  wont: (row, why) => `${placeOf(row)}收不了：${why}`,
+  scripts: paths => `${CARRIED(paths)}再点一次`,
+};
+export const BY_COMMAND: Voice = {
+  settled: row =>
+    `${wordOf(row.item)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
+  both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
+  wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
+  scripts: paths => `${CARRIED(paths)}再加 --with-scripts`,
+};
+
+const chainOf = ({ id, header }: Held) => [...header.after, id];
+
+export function countingFor(root: string, parcel: Held): Decision[] {
+  return countingIn(readHistory(root).applied, lineOf(root), chainOf(parcel));
+}
+
+function caseOf(
+  root: string,
+  held: Held,
+  tree: string,
+  known?: Pick<Case, "base" | "theirs" | "chain">,
+): Case {
+  const start = known || held.header.base === null ? null : heldAny(root, held.header.base),
+    read = new Map<string, Uint8Array>(),
+    { base, theirs } = known ?? {
+      base: start && srcIn(root, start.tree, read),
+      theirs: srcIn(root, held.tree, read),
+    };
+  const { applied, undone } = readHistory(root),
+    counting = countingFor(root, held),
+    mine = srcNow(root, tree);
+  return {
+    held,
+    base,
+    theirs,
+    chain: known?.chain ?? { ids: chainOf(held), told: [...applied, ...undone] },
+    counting,
+    mine,
+    rows: rowsOf(base, theirs, mine, counting, signed(held.header.by)),
+  };
+}
+
+function received(root: string, id: string): Held {
+  const held = heldIn(root, "received", id);
+  if (!held) throw new Conflict("收到的这一份已经不在这份稿子里了。把文件再收一次");
+  return held;
+}
+
+function standing(root: string, held: Held, all: readonly Held[]): Standing {
+  const { id, header, comments } = held,
+    newer = replacedBy(id, all),
+    start = header.base === null ? null : heldAny(root, header.base);
+  return {
+    id,
+    by: signed(header.by),
+    ts: header.ts,
+    title: plain(header.title),
+    whole: start === null,
+    newer: newer?.id ?? null,
+    written: newer ? 0 : writtenSince(comments, start?.comments ?? null),
+    rows: newer ? [] : caseOf(root, held, treeNow(root)).rows,
+  };
+}
+
+export function standingOf(root: string, id: string): Standing {
+  ownRepo(root, "收稿", false);
+  return standing(root, received(root, id), allHeld(root, "received"));
+}
+
+export const isOpen = ({ state }: Row): boolean => state !== "settled";
+
+export function waiting(root: string): Standing[] {
+  ownRepo(root, "收稿", false);
+  const all = allHeld(root, "received");
+  return all
+    .filter(({ id, header }) => header.base !== null && !replacedBy(id, all))
+    .map(held => standing(root, held, all))
+    .filter(({ whole, rows }) => !whole && rows.some(isOpen))
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+}
+
+export const laterSaid = (
+  root: string,
+  { by, newer }: Pick<Standing, "by" | "newer">,
+): string | null =>
+  newer === null
+    ? null
+    : `${by}后来又发过一份（${minute(received(root, newer).header.ts)}），这一份里有的那一份都有`;
+
+export function receive(root: string, file: Uint8Array): Standing & { fresh: boolean } {
+  ownRepo(root, "收稿", false);
+  const parcel = readParcel(file),
+    { kind, skeleton, base, baseBy } = parcel.manifest.header,
+    here = skeletonVersion(root),
+    giver = plain(baseBy);
+  if (newerThan(skeleton, here))
+    throw new DeckError(
+      `这个文件是用骨架 ${skeleton} 做的，这份稿子是 ${here}，会读错。先把骨架升级，再收一次`,
+    );
+  if (kind === "comments") throw new DeckError("这个文件里只有批注，这一版还收不进来");
+  if (kind === "changes" && (base === null || !heldAny(root, base)))
+    throw new DeckError(
+      giver
+        ? `这份改动是接着${giver}打包的那一份改的，这份稿子没见过那一份，对不上。让${giver}把他那份打包发给你，先收那一份，再收这一份`
+        : "这份改动是接着另一份稿子改的，对不上。让对方用「打包给同事」发整份",
+    );
+  ownRepo(root, "收稿");
+  const fresh = heldIn(root, "received", parcel.id) === null;
+  return { ...standingOf(root, hold(root, "received", parcel).id), fresh };
+}
+
+export function checked(
+  row: Row | undefined,
+  { side, scripts }: Asked,
+  by: string,
+  voice: Voice,
+): Row {
+  if (!row) throw new Conflict("这一样现在两边一样，没有要收的。重新看一眼现在的");
+  if (row.state === "settled") throw new Conflict(voice.settled(row));
+  if (row.state === "both" && side === undefined) throw new Conflict(voice.both(row, by));
+  if (side === "mine") return row;
+  if (row.wont !== null) throw new Conflict(voice.wont(row, row.wont));
+  if (row.scripts.length && !scripts) throw new Conflict(voice.scripts(row.scripts.join("、")));
+  return row;
+}
+
+const decided = ({ held, theirs }: Case, row: Row) => ({
+  from: held.id,
+  by: plain(held.header.by),
+  item: row.item,
+  how: row.how,
+  ...(row.number === null ? {} : { number: row.number }),
+  ...(row.title === null ? {} : { title: row.title }),
+  theirs: marksIn(theirs).get(row.item) ?? null,
+});
+const EMPTY = { touches: [], cuts: [] };
+
+function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): Change {
+  const file = Object.keys(now.mine.texts).find(
+    path =>
+      row.page !== null &&
+      path !== DECK_FILE &&
+      path.endsWith(".forge") &&
+      pageName(path) === row.page,
+  );
+  return allOrNothing(
+    root,
+    shown,
+    [],
+    () =>
+      recordTurn(
+        root,
+        shown,
+        by,
+        file ?? DECK_FILE,
+        "take",
+        recorded(CHANGED.take),
+        { take: { ...decided(now, row), side: "mine", kept: newest(root), patch: EMPTY } },
+        {},
+      ).change!,
+  );
+}
+
+export async function take(root: string, past: Past, asked: Json, shown: Shown): Promise<Took> {
+  const fault = ASKED.fault(asked);
+  if (fault || !ASKED.fits(asked)) throw new BadRequest(`收哪几样${fault?.at}${fault?.says}`);
+  ownRepo(root, "收稿", false);
+  const { id, side, by = "" } = asked,
+    held = received(root, id),
+    newer = replacedBy(id, allHeld(root, "received")),
+    later = laterSaid(root, { by: signed(held.header.by), newer: newer?.id ?? null });
+  if (later) throw new Conflict(later);
+  let now = caseOf(root, held, treeNow(root));
+  const rowOf = (item: string) => now.rows.find(row => row.item === item);
+  const rows = [...new Map(asked.items.map(one => [one.item, one])).values()].map(
+    ({ item, seen }) => {
+      const row = checked(rowOf(item), asked, signed(held.header.by), ON_PAGE);
+      if (seen !== undefined && seen !== row.seen)
+        throw new Conflict(`${placeOf(row)}刚又改过，没收。看一眼现在的再点`);
+      return row;
+    },
+  );
+  const changes: Change[] = [],
+    told: string[] = [];
+  let kept: string | null | undefined,
+    stopped: Stopped | null = null;
+  const land = async ({ item }: Row): Promise<Change> => {
+    const seen = moment(root);
+    now = caseOf(root, held, seen.tree, now);
+    const row = checked(rowOf(item), asked, signed(held.header.by), ON_PAGE);
+    if (side === "mine") return keepMine(root, now, row, shown, by);
+    const plan = planned(root, now.base, now.theirs, now.mine, row.item, now.counting, now.chain),
+      ready = await landTree(root, past, seen.tree, plan.tree, "收");
+    still(treeNow(root) === seen.tree, "收");
+    kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
+    const change = allOrNothing(root, shown, ready.files, () => {
+      const { moves, patch } = ready.land(),
+        after = marksIn(srcNow(root, treeNow(root)));
+      return recordTurn(
+        root,
+        shown,
+        by,
+        plan.file,
+        "take",
+        recorded(CHANGED.take),
+        {
+          take: {
+            ...decided(now, row),
+            side: "theirs",
+            mine: after.get(pageItem(pageName(plan.file))) ?? null,
+            kept: kept!,
+            ...plan.more,
+            patch,
+          },
+        },
+        moves,
+      ).change!;
+    });
+    told.push(...plan.told);
+    return change;
+  };
+  for (const [k, row] of rows.entries()) {
+    try {
+      changes.push(await land(row));
+    } catch (e) {
+      const why = plainMessage(e);
+      if (why === null || rows.length === 1) throw e;
+      stopped = { item: row.item, why, untouched: rows.slice(k + 1).map(({ item }) => item) };
+      break;
+    }
+  }
+  return { changes, rows: standingOf(root, id).rows, told, stopped };
+}

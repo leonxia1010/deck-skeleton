@@ -55,7 +55,7 @@ export function srcNow(root: string, tree: string): Src {
   return { texts: textsIn(root, tree), files: filesIn(root, tree), shelf: onDisk(root) };
 }
 
-export function srcIn(root: string, tree: string): Src {
+export function srcIn(root: string, tree: string, known = new Map<string, Uint8Array>()): Src {
   const files = filesIn(root, tree),
     idOf = idsIn({ files });
   const shelf: Shelf = {
@@ -63,7 +63,8 @@ export function srcIn(root: string, tree: string): Src {
     has: path => idOf(path) !== null,
     read: path => {
       const id = idOf(path);
-      return id === null ? new Uint8Array() : blobs(root, [id]).get(id)!;
+      if (id !== null && !known.has(id)) known.set(id, blobs(root, [id]).get(id)!);
+      return id === null ? new Uint8Array() : known.get(id)!;
     },
     stamp: path => idOf(path) ?? "",
     strays: () => false,

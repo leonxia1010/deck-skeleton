@@ -11,10 +11,12 @@ import {
   isPage,
   isText,
   keptOn,
+  noLinks,
   snapshot,
   swapFiles,
   textsIn,
   treeNow,
+  type Verb,
 } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
@@ -41,7 +43,6 @@ import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
-export type Verb = "退" | "收";
 export type Ready = { files: Files; land: () => Landed };
 export type Landed = { file: string; moves: Record<string, string>; patch: Patch; left?: string[] };
 
@@ -164,7 +165,7 @@ function putBack(
   verb: Verb,
 ): Landed {
   const patch = { ...patchOf(root, before, after, files), ...turned(root, before, after, files) };
-  still(swapFiles(root, files) === undefined, verb);
+  still(swapFiles(root, files, verb) === undefined, verb);
   return { file, moves: movedPages(pagesOf(before), pagesOf(after)), patch };
 }
 
@@ -180,6 +181,7 @@ export async function landTree(
   await drawable(stand, () => assemble(deck, null, undefined, checkWeb));
   const [before, after] = [textsIn(root, was), textsIn(root, tree)];
   const files = between(root, was, tree);
+  noLinks(root, files, verb);
   return { files, land: () => putBack(root, before, after, files, DECK_FILE, verb) };
 }
 

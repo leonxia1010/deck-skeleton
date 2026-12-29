@@ -442,7 +442,8 @@ export class ForgeService {
     done: T,
     keptAt = KEPT_AT_PAGE_SAVE,
   ): Promise<object> {
-    if (!("change" in done) || done.change?.op !== "restore") return this.written(done);
+    if (!("change" in done) || !["restore", "take"].includes(done.change?.op ?? ""))
+      return this.written(done);
     await this.rebuildNow(keptAt);
     return { ...done, reload: true };
   }
