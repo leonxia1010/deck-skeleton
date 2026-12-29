@@ -343,6 +343,14 @@ describe("导出一份存档：命令行", () => {
     );
   });
 
+  test("一份都没起名时用名字找：说都还没起名，可以写 id", () => {
+    const dir = bare();
+    ok(dir, ["build"]);
+    expect(refused(dir, ["pptx", "--at", FIRST])).toBe(
+      `没有叫「${FIRST}」的存档，这份稿子的存档都还没起名。也可以写存档的 id，要写全 40 位`,
+    );
+  });
+
   test("现在的骨架读不了的存档、没有存档的稿子：说清楚", () => {
     const dir = bare();
     rewrite(dir, "deck.forge", raw => void (raw.schema = "deck.v9"));

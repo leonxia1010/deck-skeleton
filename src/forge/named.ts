@@ -205,7 +205,7 @@ export function snapshotOf(root: string, said: string): Snapshot {
     throw new ArchiveError(
       names.length
         ? `没有叫「${name}」的存档。起了名的有：\n${names.join("\n")}`
-        : `没有叫「${name}」的存档，还没有起过名字的存档。用 id 指也行，要写全 40 位`,
+        : `没有叫「${name}」的存档，这份稿子的存档都还没起名。也可以写存档的 id，要写全 40 位`,
     );
   }
   const id = held?.id ?? onTheLine(root, said),
