@@ -6,7 +6,7 @@ import { cleanUp, spawn } from "../harness.ts";
 import {
   answered,
   COVER,
-  type Desk,
+  Desk,
   handedOut,
   LOGO,
   NEXT,
@@ -295,6 +295,53 @@ describe("整份稿子共用的，一样一样收", () => {
     });
     expect(li.sources()).toEqual(all);
   }, 120_000);
+
+  test("有一页就叫「主题」，还有一页叫 all：清单里写成 页/主题、页/all，光写 主题 是整份稿子的主题；哪一页都能写成 页/页名", () => {
+    const [TOPIC, EVERY] = ["pages/06-主题.forge", "pages/07-all.forge"] as const,
+      { li, wang } = handedOut(dir => {
+        const desk = new Desk(dir, "小李");
+        desk.adds(TOPIC, "讲主题的那一页");
+        desk.adds(EVERY, "全部");
+      });
+    const summary = li.title(SUMMARY);
+    wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+    wang.writes(SUMMARY, "小王的三件事");
+    wang.writes(TOPIC, "小王改的主题页");
+    wang.writes(EVERY, "小王改的全部");
+    const parcel = wang.back(li),
+      now = () => [
+        li.json("deck.forge").theme.colors.accent1,
+        li.title(SUMMARY),
+        li.title(TOPIC),
+        li.title(EVERY),
+      ];
+    expect(li.list(parcel)).toEqual([
+      "summary 第 2 页，小王改了",
+      "页/主题 第 6 页，小王改了",
+      "页/all 第 7 页，小王改了",
+      "主题 小王改了",
+    ]);
+    expect(li.does("take", parcel).out).toContain(
+      `收哪几样：take ${parcel} summary 页/主题 页/all --by 名字\n`,
+    );
+    expect(li.takes(parcel, "主题")).toBe("收了 主题");
+    expect(now()).toEqual(["#112233", summary, "讲主题的那一页", "全部"]);
+    expect(li.takes(parcel, "页/all")).toBe("收了 all（第 7 页）");
+    expect(now()).toEqual(["#112233", summary, "讲主题的那一页", "小王改的全部"]);
+    expect(li.takes(parcel, "页/主题")).toBe("收了 主题（第 6 页）");
+    expect(li.takes(parcel, "页/summary")).toBe("收了 summary（第 2 页）");
+    expect(now()).toEqual(["#112233", "小王的三件事", "小王改的主题页", "小王改的全部"]);
+    li.refused(
+      parcel,
+      ["页/主题"],
+      "页/主题 已经定过了（收了）。要改主意，先在「改动历史」里撤掉那一条",
+    );
+    li.refused(
+      parcel,
+      ["没有的"],
+      "小王发回的里没有 没有的 这一样要收的。能写的有：summary、页/主题、页/all、主题",
+    );
+  });
 
   test("主题两边都改了：不选就不收，什么都没写；选他的、留我的各自成立", async () => {
     const { li, wang } = team();
