@@ -293,11 +293,25 @@ export function changedHere(): Element[] {
     .flatMap(did => el.querySelector(`.b[data-id="${CSS.escape(did.block)}"]`) ?? []);
 }
 
-function message({ by, ts, text }: Shown): HTMLElement {
+const AT_ONCE = 10_000;
+const reach = new Map<string, number>();
+function lengthy(tag: string, look: string, said: string, text: string): HTMLElement[] {
+  const upTo = reach.get(said) ?? AT_ONCE;
+  if (text.length <= upTo) return [el(tag, look, text)];
+  const start = text.slice(0, upTo).replace(/[\uD800-\uDBFF]$/, "");
+  return [
+    el(tag, look, `${start}…`),
+    action(t("看后面的", "Show more"), () => {
+      reach.set(said, upTo + AT_ONCE);
+      drawComments();
+    }),
+  ];
+}
+function message({ by, ts, text }: Shown, thread: Thread): HTMLElement {
   const row = el("div", "fe-reply"),
     top = el("p", "fe-who-said");
   top.append(el("b", "", by || t("没署名", "No name")), el("span", "", ago(ts)));
-  row.append(top, el("p", "fe-said-text", text));
+  row.append(top, ...lengthy("p", "fe-said-text", `${thread.id} ${ts}`, text));
   return row;
 }
 const aboutAll = () => t("对整份稿子说一句", "About the whole deck"),
@@ -407,7 +421,8 @@ function card({ thread, page }: Row): HTMLElement {
   const row = el("div", ["fe-cc", open && "on", done && "fe-done"].filter(Boolean).join(" ")),
     main = el("button", "fe-cc-main") as HTMLButtonElement,
     top = el("span", "fe-cc-top"),
-    asks = asksOf(thread);
+    asks = asksOf(thread),
+    [words, ...further] = lengthy("span", "fe-cc-text", thread.id, first?.text ?? "");
   row.dataset.thread = thread.id;
   main.type = "button";
   top.append(
@@ -435,10 +450,10 @@ function card({ thread, page }: Row): HTMLElement {
           ? ` [${thread.lang}]`
           : ""),
     ),
-    el("span", "fe-cc-text", first?.text ?? ""),
+    words!,
   );
   main.onclick = () => (open ? closeThread() : openThread(thread.id));
-  row.append(main);
+  row.append(main, ...further);
   if (isLost(thread, page))
     row.append(
       said(
@@ -455,7 +470,7 @@ function card({ thread, page }: Row): HTMLElement {
     rest.forEach(one => {
       const ask = answers(one),
         latest = !!ask && !!turn && "ask" in turn && turn.ask.id === ask.id;
-      row.append(message(one));
+      row.append(message(one, thread));
       if (latest) row.append(statusOf(turn));
       if (ask?.state === "done") row.append(...outcome(ask));
       stated ||= latest;

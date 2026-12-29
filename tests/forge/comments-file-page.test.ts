@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { builtConfig, cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import type { Tab } from "./desk.ts";
 import { Desk } from "./desks.ts";
-import { deck, GIVEN, refs, TITLE } from "./parcels.ts";
+import { deck, GIVEN, put, refs, TITLE } from "./parcels.ts";
 import { receiving } from "./receiving.ts";
 import type { Block } from "./service.ts";
 import { midReload } from "./ui.ts";
@@ -229,6 +229,46 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
     await tab.ui.openPanel("comments");
     await tab.run(`document.querySelector('.fe-tab[data-tab=people]')?.click()`);
   };
+  test("很长的一条：先写开头，点「看后面的」接着往下写，点到底就没有这个钮了；回复也一样", () => {
+    const li = new Desk(deck(), "小李"),
+      long = (name: string) => `${name}开头${"字".repeat(15_000)}${name}结尾`,
+      first = said("m1", 1, long("批注"));
+    (first.msgs as Block[]).push({
+      by: "小李",
+      ts: "2026-12-29T02:09:00.000Z",
+      text: long("回复"),
+    });
+    put(
+      li.dir,
+      "review/comments.json",
+      js({ v: 2, deck: "", all: [], choices: {}, pages: { cover: { marks: [first] } } }),
+    );
+    return site(
+      async () => {
+        await toPeople();
+        const texts = () =>
+          tab.run(
+            `[...document.querySelectorAll('#rv .fe-cc-text, #rv .fe-said-text')].map(n => [n.textContent.slice(0, 4), n.textContent.slice(-4), n.textContent.length])`,
+          ) as Promise<[string, string, number][]>;
+        const more = () =>
+          tab.run(
+            `(n => (n[0]?.click(), n.length))([...document.querySelectorAll('#rv button')].filter(n => n.textContent === '看后面的'))`,
+          ) as Promise<number>;
+        await until("留言列出来", async () => (await texts()).length === 1);
+        const [[start, end, size]] = (await texts()) as [[string, string, number]];
+        expect([start, end, size < 15_000]).toEqual(["批注开头", "字字字…", true]);
+        await tab.run(`document.querySelector('#rv .fe-cc-main').click()`);
+        await until("回复也列出来", async () => (await texts()).length === 2);
+        expect([await more(), await more(), await more()]).toEqual([2, 1, 0]);
+        expect(await texts()).toEqual([
+          ["批注开头", "批注结尾", long("批注").length],
+          ["回复开头", "回复结尾", long("回复").length],
+        ]);
+      },
+      { li, wang: li, chen: li },
+    );
+  }, 60_000);
+
   const LOST = "这个浏览器存不下批注，关掉页面就没了。写完马上复制出来";
   const writes = (text: string) =>
     tab.run(
