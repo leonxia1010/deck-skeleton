@@ -127,6 +127,10 @@ describe.skipIf(!hasChrome())("别的稿子的页，在页面上看了再拿（�
         await presses("撤掉");
         await says("撤掉了 1 处");
         await shows(BAR, "2 页", "[那份的] 我的", "拿这一页");
+        expect(await on(), "撤掉以后回到拿之前停的那一页，再拿还放在原处").toBe("stores");
+        expect(await tab.run(`document.querySelector('#fe-banner .fe-main').title`)).toBe(
+          "放在第 3 页后面，能撤",
+        );
         expect(li.sources()).toEqual(before);
       }),
     90_000,
