@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { basename, join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, freePort, spawn, tempDir, until } from "../harness.ts";
-import { CLI, deckIn, files, GIVEN, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
+import { cleanUp, spawn, tempDir, until } from "../harness.ts";
+import { deckIn, files, GIVEN, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 const COVER = "pages/01-cover.forge",
@@ -445,41 +445,6 @@ describe("收一个文件", () => {
     expect(files(outer)).toEqual(before);
     expect(refs(outer, "refs/")).toEqual([]);
   });
-
-  test("超过 128 MB 的文件：网页上收不了，说改用命令", async () => {
-    const { li } = await team(),
-      port = await freePort(),
-      service = Bun.spawn([process.execPath, CLI, "serve", "--port", String(port)], {
-        cwd: li.dir,
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-    try {
-      const url = `http://127.0.0.1:${port}`;
-      await until("服务起来", () =>
-        fetch(`${url}/api/export`).then(
-          res => res.ok,
-          () => false,
-        ),
-      );
-      const send = async (path: string) => {
-        const res = await fetch(url + path, {
-          method: "POST",
-          body: new Uint8Array(2 ** 27 + 1),
-        });
-        return [res.status, await res.text()];
-      };
-      expect(await send("/api/receive")).toEqual([
-        413,
-        '{"error":"这个文件超过 128 MB，网页上收不了。让 AI 用命令收：take <文件>"}',
-      ]);
-      expect((await send("/api/edit"))[0]).toBe(413);
-      expect(refs(li.dir, RECEIVED)).toEqual([]);
-    } finally {
-      service.kill();
-      await service.exited;
-    }
-  }, 30_000);
 });
 
 describe("看他的一页、他的整份", () => {

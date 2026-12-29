@@ -64,6 +64,7 @@ import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
+import { receive, standingOf } from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -85,6 +86,7 @@ const WRITES = [
   "/api/ask",
   "/api/archive/restore",
   "/api/archive/name",
+  "/api/receive",
 ];
 const EXPORTS = ["/api/export", "/api/export/reveal"];
 const ARCHIVED = [
@@ -94,6 +96,7 @@ const ARCHIVED = [
   "/api/archive/compare",
   "/api/archive/cuts",
 ];
+const RECEIVED = ["/api/received"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -390,8 +393,12 @@ export class ForgeService {
       if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     }
+    return this.told(() => job(body));
+  }
+
+  private async told(job: () => object | Promise<object>): Promise<Response> {
     try {
-      return json(200, (await job(body)) as Obj);
+      return json(200, (await job()) as Obj);
     } catch (e) {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
@@ -485,6 +492,11 @@ export class ForgeService {
         ? reply(409, e.message, "text/plain; charset=utf-8")
         : json(409, { error: e.message });
     }
+  }
+
+  private received(url: URL): Promise<Response> {
+    const id = url.searchParams.get("id") ?? "";
+    return this.told(() => this.serial(() => standingOf(this.root, id)));
   }
 
   private async called(body: ForgeJson): Promise<object> {
@@ -663,6 +675,10 @@ export class ForgeService {
       return this.onceRebuilt(req, async body =>
         this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
       );
+    if (req.method === "POST" && path === "/api/receive") {
+      const file = new Uint8Array(await req.arrayBuffer());
+      return this.told(() => this.serial(() => receive(this.root, file)));
+    }
     if (req.method === "POST" && path === "/api/archive/name")
       return this.changeSource(req, body => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
@@ -716,6 +732,8 @@ export class ForgeService {
       return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path))
       return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
+    if (RECEIVED.includes(path))
+      return local ? this.received(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
