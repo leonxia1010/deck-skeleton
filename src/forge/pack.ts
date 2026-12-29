@@ -212,6 +212,15 @@ export function changedSince(root: string, origin: Origin): string {
   );
 }
 
+const notCopy = () =>
+  new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
+
+export function changedHere(root: string): string {
+  const origin = originOf(root);
+  if (!origin) throw notCopy();
+  return changedSince(root, origin);
+}
+
 function toSendBack(root: string, origin: Origin, files: Map<string, string>, comments: Json) {
   const news = newsSince(root, origin, files, comments),
     told = byName(news);
@@ -236,8 +245,7 @@ export async function pack(
     return loaded;
   });
   const origin = originOf(root);
-  if (back && !origin)
-    throw new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
+  if (back && !origin) throw notCopy();
   const sender = by.replace(/\s+/g, " ").trim(),
     stem = outputName(root, deck.config, "external").slice(0, -".html".length),
     own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,

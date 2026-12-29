@@ -1,9 +1,10 @@
-export const KINDS = { pptx: "PPTX", pdf: "PDF", web: "网页" } as const;
+export const PARCELS = { deck: "整份稿子", changes: "改动" } as const;
+export const KINDS = { pptx: "PPTX", pdf: "PDF", web: "网页", ...PARCELS } as const;
 export type Kind = keyof typeof KINDS;
 export const phrase = (before: string, kind: Kind, after = "") =>
-  kind === "web"
-    ? [before, KINDS.web, after].join("")
-    : [before, KINDS[kind], after].filter(Boolean).join(" ");
+  kind === "pptx" || kind === "pdf"
+    ? [before, KINDS[kind], after].filter(Boolean).join(" ")
+    : [before, KINDS[kind], after].join("");
 export type Snapshot = { readonly id: string; readonly name?: string; readonly when: string };
 export const called = ({ name, when }: Snapshot): string =>
   name === undefined ? `${when} 的存档` : `存档「${name}」（${when}）`;
@@ -15,10 +16,12 @@ export type Order = {
   readonly lang: string;
   readonly withNotes: boolean;
 };
+export type Packing = { readonly kind: keyof typeof PARCELS; readonly by: string };
 export type Made = {
   readonly file: string;
   readonly ours: string | null;
   readonly warnings: readonly string[];
+  readonly told?: string;
 };
 type Asked = { readonly kind: Kind; readonly at?: Snapshot };
 export type Told =

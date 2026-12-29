@@ -52,7 +52,7 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
-import { askedAt, Exporter, orderIn } from "./export.ts";
+import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { allHeld, drop } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
@@ -62,6 +62,8 @@ import { Lent } from "./lent.ts";
 import { listed, nameKept, nameNow, snapshotOf } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
+import type { Packing } from "./order.ts";
+import { changedHere, originOf, signed } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
@@ -100,7 +102,7 @@ const WRITES = [
   "/api/take",
   "/api/received/drop",
 ];
-const EXPORTS = ["/api/export", "/api/export/reveal"];
+const EXPORTS = ["/api/export", "/api/export/reveal", "/api/export/changes"];
 const ARCHIVED = [
   "/api/archives",
   "/api/archive/view",
@@ -629,7 +631,19 @@ export class ForgeService {
     });
   }
 
+  private async packs(packing: Packing): Promise<object> {
+    this.exporter.requireIdle();
+    await this.fresh();
+    return new Promise((started, failed) => {
+      this.serial(
+        () => new Promise<void>(over => started(this.exporter.pack(this.root, packing, over))),
+      ).catch(failed);
+    });
+  }
+
   private async export(body: ForgeJson): Promise<object> {
+    const packing = packingIn(body);
+    if (packing) return this.packs(packing);
     const at = askedAt(body);
     if (at !== undefined) return this.exportAt(at, body);
     await this.fresh();
@@ -638,6 +652,16 @@ export class ForgeService {
       requireImported(deck);
       return this.exporter.start({ deck }, orderIn({ deck }, body));
     });
+  }
+
+  private copyOf(): object | null {
+    try {
+      const origin = originOf(this.root);
+      return origin && { by: signed(origin.by), ts: origin.ts };
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return null;
+    }
   }
 
   private kit(name: string | null): object {
@@ -781,6 +805,7 @@ export class ForgeService {
         ...editState(this.root, this.shown),
         local,
         mustKeep: local ? whyNotDelete(this.root) : "",
+        copy: local ? this.copyOf() : null,
       }));
     if (path === "/api/webs") {
       if (!near)
@@ -793,6 +818,8 @@ export class ForgeService {
         : json(404, { error: `找不到 ${file}` });
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
+    if (path === "/api/export/changes")
+      return this.told(() => this.serial(() => ({ told: changedHere(this.root) })));
     if (path === "/api/kit")
       return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend")

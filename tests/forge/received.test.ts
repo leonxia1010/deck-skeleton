@@ -830,10 +830,7 @@ describe("在网页上打包", () => {
         /^打包好了：开店计划-给同事\.deck，5 页，\d+ KB。里面有讲稿、对内的页和批注，只给自己人$/,
       ),
     });
-    expect(told.warnings).toEqual([
-      expect.stringMatching(/^注意，.*没有\.svg/),
-      expect.stringMatching(/^注意，.*没有\.svg/),
-    ]);
+    expect(told.warnings).toEqual([expect.stringMatching(/^注意，画 zh 网页时：.*没有\.svg/)]);
     expect(readParcel(readFileSync(told.file)).manifest.header).toMatchObject({
       kind: "deck",
       by: "小李",
@@ -888,21 +885,18 @@ describe("在网页上打包", () => {
       was = li.title(SUMMARY);
     const started = await li.ok("POST", "/api/export", { kind: "deck", by: "小李" });
     expect(started).toMatchObject({ state: "running", kind: "deck" });
-    const { status, body } = await li.asks("POST", "/api/export", { kind: "deck", by: "小李" }),
-      edited = await li.ok("POST", "/api/edit", {
-        file: SUMMARY,
-        rev: revs[SUMMARY],
-        lang: "zh",
-        op: "text",
-        block: "title",
-        old: was,
-        new: "打包时改的",
-      });
-    expect([edited.file, status, body.error ?? body.state]).toEqual([SUMMARY, 200, "running"]);
-    const told = await until("打包完", async () => {
-      const now = await li.gets("/api/export");
-      return now.state !== "running" && now;
+    const again = await li.asks("POST", "/api/export", { kind: "changes", by: "小李" });
+    expect([again.status, again.body.error]).toEqual([409, "正在导出整份稿子，好了再导出下一份"]);
+    const edited = await li.ok("POST", "/api/edit", {
+      file: SUMMARY,
+      rev: revs[SUMMARY],
+      lang: "zh",
+      op: "text",
+      id: "title",
+      value: "打包时改的",
     });
+    const told = await li.gets("/api/export");
+    expect([edited.file, told.state], "改动存上的时候已经打包完了").toEqual([SUMMARY, "done"]);
     const { manifest, bytes } = readParcel(readFileSync(told.file));
     expect(Buffer.from(bytes.get(manifest.tree[SUMMARY]!)!).toString()).toContain(was);
     expect(li.title(SUMMARY)).toBe("打包时改的");
