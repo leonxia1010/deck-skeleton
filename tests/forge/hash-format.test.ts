@@ -375,3 +375,29 @@ describe.each(FORMATS)("稿子的 git 仓库用 $format", format => {
       ]),
     ));
 });
+
+test("稿子目录还不是 git 仓库：按地址要哪一份存档，都说为什么留不了，不把 git 的原话甩出来", () =>
+  Service.use(async deck => {
+    const why = "稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了",
+      out: unknown[] = [];
+    for (const id of ["abc", "0".repeat(40), "0".repeat(64)]) {
+      const view = await fetch(`${deck.base}/api/archive/view?id=${id}`),
+        page = await deck.call("GET", `/api/archive/page?id=${id}&page=summary`),
+        restore = await deck.post("/api/archive/restore", { id }),
+        asked = cli(deck.dir, "pptx", "--lang", "zh", "--at", id);
+      out.push([
+        [view.status, await view.text()],
+        [page.status, page.body.error],
+        [restore.status, restore.body.error],
+        [asked.code, asked.err.trim()],
+      ]);
+    }
+    expect(out).toEqual(
+      Array.from({ length: 3 }, () => [
+        [NO, why],
+        [NO, why],
+        [NO, why],
+        [1, why],
+      ]),
+    );
+  }));
