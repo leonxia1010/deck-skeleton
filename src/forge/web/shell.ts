@@ -60,8 +60,8 @@ function forgeShell(): void {
     document.readyState === "loading"
       ? new Promise(done => document.addEventListener("DOMContentLoaded", done))
       : Promise.resolve();
-  parsed.then(lay);
-  Promise.all([parsed, document.fonts.ready]).then(() => {
+  void parsed.then(lay);
+  void Promise.all([parsed, document.fonts.ready]).then(() => {
     if (document.fonts.size) lay();
     D.hush("load", false);
   });

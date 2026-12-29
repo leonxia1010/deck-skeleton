@@ -1950,7 +1950,7 @@ export var stored = [],
 var calm = [];
 function answered() {
   if (!--waiting)
-    Promise.resolve().then(function () {
+    void Promise.resolve().then(function () {
       while (calm.length && !waiting) calm.shift()();
       settleComing();
     });
@@ -1982,8 +1982,11 @@ export function askAgain() {
   return get("api/edit").then(
     function (res) {
       if (res.code === 200) mustKeep = res.body.mustKeep;
+      return true;
     },
-    function () {},
+    function () {
+      return false;
+    },
   );
 }
 export function isNewPage(name) {
