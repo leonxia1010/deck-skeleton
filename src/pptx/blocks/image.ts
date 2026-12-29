@@ -216,7 +216,7 @@ function suffix(path: string): string {
   return dot > 0 && dot < name.length - 1 ? name.slice(dot) : "";
 }
 
-function expandUser(text: string): string {
+export function expandUser(text: string): string {
   return text === "~" || text.startsWith("~/") ? homedir() + text.slice(1) : text;
 }
 

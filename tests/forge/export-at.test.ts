@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import {
   cleanUp,
@@ -462,6 +462,28 @@ describe("存档里没有的东西", () => {
     expect(said.filter(line => line.includes("not found"))).toEqual([]);
     ok(long, ["pptx", "--lang", "zh", "-o", join(dir, "长路.pptx")]);
     expect(parts(join(dir, `稿子-${FIRST}.pptx`))).toEqual(parts(join(dir, "长路.pptx")));
+  });
+
+  test("图写成绝对路径或 ~ 开头、指到稿子外面：用的是现在的，也说出是哪几个", () => {
+    const dir = bare(),
+      home = tempDir("forge-at-home-"),
+      odd = [join(dirname(dir), "外面.png"), "~/家里.png"];
+    copyFileSync(OLD_PIC, odd[0]!);
+    copyFileSync(OLD_PIC, join(home, "家里.png"));
+    rewrite(dir, SUMMARY, raw => {
+      for (const lang of ["zh", "en"])
+        raw[lang].blocks.push(
+          ...odd.map((image, k) => ({ id: `odd${k}`, image, bbox: [10 + 220 * k, 10, 200, 66] })),
+        );
+    });
+    ok(dir, ["name", FIRST], { HOME: home });
+    retitle(dir, "现在的");
+    const said = ok(dir, ["pptx", "--at", FIRST, "--lang", "zh"], { HOME: home });
+    expect(said[1]).toBe(`注意，存档里没有 ${odd.join("、")}，用的是现在的`);
+    expect(said.filter(line => line.includes("not found"))).toEqual([]);
+    expect(Object.values(parts(join(dir, `稿子-${FIRST}.pptx`)))).toContain(
+      Bun.hash(readFileSync(OLD_PIC)).toString(),
+    );
   });
 
   test("那时缺的图现在补上了：导出的还是那时缺图的样子，说出是哪张", () => {
