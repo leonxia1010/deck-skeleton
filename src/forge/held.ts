@@ -133,7 +133,7 @@ export function hold(root: string, pile: Pile, parcel: Parcel): Held {
   return { id, header: manifest.header, tree, comments: manifest.comments };
 }
 
-export function drop(root: string, id: string): void {
-  if (refsIn(root, "received").some(ref => ref.id === id))
-    gitBytes(root, ["update-ref", "-d", REFS.received + id]);
+export function drop(root: string, id: string, pile: Pile = "received"): void {
+  if (refsIn(root, pile).some(ref => ref.id === id))
+    gitBytes(root, ["update-ref", "-d", REFS[pile] + id]);
 }

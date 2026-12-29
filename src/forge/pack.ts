@@ -21,7 +21,7 @@ import { repliesNow } from "./asks.ts";
 import { assemble, skeletonVersion, stampIds } from "./build.ts";
 import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
-import { hold, ownRepo } from "./held.ts";
+import { drop, hold, ownRepo } from "./held.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
   ID,
@@ -282,14 +282,20 @@ export async function pack(
     file = output === undefined ? join(root, own) : resolve(output);
   if (output === undefined) keepIn(root, [own]);
   else outTo(root, output);
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.tmp`,
+    undo = [() => rmSync(tmp, { force: true })];
   try {
     writeFileSync(tmp, parcel);
     hold(root, "given", read);
-    if (origin) put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
+    undo.push(() => drop(root, read.id, "given"));
+    if (origin) {
+      put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
+      undo.push(() => put(root, FROM, origin));
+    }
     renameSync(tmp, file);
-  } finally {
-    rmSync(tmp, { force: true });
+  } catch (e) {
+    for (const back of undo.reverse()) back();
+    throw e;
   }
   const pages = deck.pages.length,
     done = `打包好了：${output ?? own}，`,

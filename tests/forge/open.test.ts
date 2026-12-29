@@ -676,6 +676,16 @@ describe("只把改动发回去", () => {
     });
   });
 
+  test("发回的文件写不出来：不算发过，下一份不把它列在前面", () => {
+    const dir = opened(plain),
+      folder = join(tempDir("forge-out-"), "是个文件夹.deck");
+    mkdirSync(folder);
+    retitled(dir, SUMMARY, "小王改的三件事");
+    expect(back(dir, "-o", folder).code).toBe(1);
+    expect([origin(dir).sent, refs(dir), readdirSync(folder)]).toEqual([[], [], []]);
+    expect(sent(dir, "改了 summary").manifest.header.after).toEqual([]);
+  });
+
   test("说出每一样改了的：整份稿子的东西用「收稿」认的那几个名字", () => {
     const parcel = gives(at => {
       rewrite(at, DECK, raw => {

@@ -243,15 +243,20 @@ describe("把稿子打包给同事", () => {
   test("写不出文件：不记成打过包，也不留临时文件", () => {
     const dir = deck(),
       up = tempDir("forge-out-"),
-      block = join(up, "挡路的");
+      block = join(up, "挡路的"),
+      folder = join(up, "是个文件夹.deck");
     writeFileSync(block, "不是文件夹\n");
-    const done = run(dir, ["pack", "--by", "小李", "-o", join(block, "给小王.deck")]);
-    expect([done.code, done.out]).toEqual([1, ""]);
-    expect([refs(dir), readdirSync(up), readFileSync(block, "utf8")]).toEqual([
-      [],
-      ["挡路的"],
-      "不是文件夹\n",
-    ]);
+    mkdirSync(folder);
+    for (const output of [join(block, "给小王.deck"), folder]) {
+      const done = run(dir, ["pack", "--by", "小李", "-o", output]);
+      expect([done.code, done.out]).toEqual([1, ""]);
+      expect([refs(dir), readdirSync(up).sort(), readdirSync(folder)]).toEqual([
+        [],
+        ["挡路的", "是个文件夹.deck"],
+        [],
+      ]);
+    }
+    expect(readFileSync(block, "utf8")).toBe("不是文件夹\n");
   });
 
   test("稿子的仓库是 SHA-256 格式的：说清为什么打不了包、怎么办，照着办就能打包", () => {
