@@ -34,6 +34,14 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       `(t => t.classList.contains('open') ? t.textContent : '')(document.getElementById('toast'))`,
     );
   const tip = (): Promise<string> => run(`document.querySelector('.sh-tip').textContent`);
+  const listens = () =>
+    run(
+      `void (window.said = [], new MutationObserver(() => (t => t.classList.contains('open') && window.said.push(t.textContent))(document.getElementById('toast'))).observe(document.getElementById('toast'), { attributes: true, childList: true, characterData: true, subtree: true }))`,
+    );
+  const said = (what: string) =>
+    until(`页面说过「${what}」`, async () =>
+      ((await run(`window.said`)) as string[]).includes(what),
+    );
   const says = async (what: string, where: () => Promise<string>) => {
     const said = new Set<string>();
     await until(`说「${what}」`, async () => {
@@ -311,8 +319,10 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await says("没存上：本地服务停了。线回到原来的位置了", toast);
     expect(await guide()).toBe(was);
     await again();
+    await listens();
     await dragBy(line, 0, 40);
     await until("存进稿子", async () => "body-top" in setting("grid"));
+    await said(`内容区上沿 ${setting("grid")["body-top"]}，已存进稿子`);
     expect(await guide()).toBe(setting("grid")["body-top"]);
     const now = await guide();
     expect(now).toBeGreaterThan(was);
@@ -335,8 +345,10 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     await says("没存上：本地服务停了。元素回到原来的位置了", toast);
     expect(await place()).toEqual(was);
     await again();
+    await listens();
     await dragBy(part, 60, 0);
     await until("存进稿子", async () => name in setting("master"));
+    await said(`${name} 的位置已存进稿子`);
     expect(await place()).toEqual([setting("master")[name].x, setting("master")[name].y]);
     expect(await place()).not.toEqual(was);
     const now = await place();
