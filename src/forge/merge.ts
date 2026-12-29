@@ -18,9 +18,11 @@ import {
   type Item,
   landsIn,
   lastTaken,
+  listsIn,
   mapped,
   markedIn,
   nameIn,
+  onlyIn,
   type Place,
   placesOf,
   rawIn,
@@ -41,7 +43,7 @@ export type Planned = {
   file: string;
   told: string[];
   came: Item[];
-  more: Pick<Decision, "files" | "variants" | "placed">;
+  more: Pick<Decision, "files" | "variants" | "placed" | "order">;
 };
 type Draft = {
   list: string[];
@@ -429,6 +431,57 @@ function partPlanned(
   };
 }
 
+export function reordered(theirs: readonly Place[], mine: readonly Place[]): Place[] {
+  const common = new Set(onlyIn(mine, theirs).map(([name]) => name)),
+    behind = new Map<string | null, Place[]>([[null, []]]);
+  let at: string | null = null,
+    now: string | null = null;
+  for (const [k, [name, section]] of mine.entries())
+    if (common.has(name)) behind.set((at = name), []);
+    else behind.get(at)!.push([name, section === (mine[k - 1]?.[1] ?? null) ? null : section]);
+  return [
+    ...behind.get(null)!,
+    ...onlyIn(theirs, mine).flatMap(place => [place, ...behind.get(place[0])!]),
+  ].map(([name, section]) => [name, (now = section ?? now)]);
+}
+
+function orderPlanned(
+  root: string,
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  counting: readonly Decision[],
+): Planned {
+  const own = seatsOf(mine),
+    draft = draftOf(own),
+    lists = listsIn(base, theirs, mine, counting),
+    next = reordered(lists.theirs, lists.mine),
+    seats = new Map(own.map(seat => [seat.name, seat])),
+    keys = new Map(markedIn(own).map(({ file, section }) => [file, section])),
+    twice = new Set(
+      lists.mine.flatMap(([name, section], k) =>
+        section !== null && section === lists.mine[k - 1]?.[1] ? [name] : [],
+      ),
+    );
+  draft.list = next.map(([name]) => seats.get(name)!.file);
+  for (const [k, [name, section]] of next.entries()) {
+    const seat = seats.get(name)!,
+      had = keys.get(seat.file)!,
+      joins = section === (next[k - 1]?.[1] ?? null),
+      key = joins && !(twice.has(name) && had === section) ? null : section;
+    if (key !== had) rekey(draft, mine, seat, key);
+  }
+  return {
+    ...settled(root, mine, draft),
+    file: DECK_FILE,
+    told: [],
+    came: [],
+    more: {
+      order: { theirs: onlyIn(lists.theirs, lists.mine), mine: onlyIn(next, lists.theirs) },
+    },
+  };
+}
+
 const draftOf = (own: readonly Seat[]): Draft => ({
   list: own.map(seat => seat.file),
   texts: new Map(),
@@ -445,6 +498,7 @@ export function planned(
   counting: readonly Decision[],
   chain: Chain,
 ): Planned {
+  if (item === "order") return orderPlanned(root, base, theirs, mine, counting);
   if (!isPageItem(item)) return partPlanned(root, base, theirs, mine, item, counting);
   const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
     name = nameIn(item),

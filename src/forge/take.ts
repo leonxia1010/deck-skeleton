@@ -22,7 +22,10 @@ import {
   isPageItem,
   type Item,
   type Marks,
+  listsIn,
   marksIn,
+  nameOf,
+  onlyIn,
   pageItem,
   replacedBy,
   type Row,
@@ -81,7 +84,7 @@ const CARRIED = (scripts: string) =>
 
 export const placeOf = ({ item, page, number, title }: Row): string =>
   !isPageItem(item)
-    ? wordOf(item)
+    ? nameOf({ item, title })
     : page === null && title !== null
       ? `「${title}」`
       : `第 ${number} 页`;
@@ -96,7 +99,7 @@ const ON_PAGE: Voice = {
 };
 export const BY_COMMAND: Voice = {
   settled: row =>
-    `${wordOf(row.item)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
+    `${nameOf(row)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
   both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
   scripts: paths => `${CARRIED(paths)}再加 --with-scripts`,
@@ -237,6 +240,11 @@ const decided = ({ held, theirs }: Case, row: Row) => ({
 });
 const EMPTY = { touches: [], cuts: [] };
 
+function orderKept({ base, theirs, mine, counting }: Case): Pick<Taken, "order"> {
+  const lists = listsIn(base, theirs, mine, counting);
+  return { order: { theirs: onlyIn(lists.theirs, lists.mine) } };
+}
+
 function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): Change {
   const file = Object.keys(now.mine.texts).find(
     path =>
@@ -257,7 +265,15 @@ function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): 
         file ?? DECK_FILE,
         "take",
         recorded(CHANGED.take),
-        { take: { ...decided(now, row), side: "mine", kept: newest(root), patch: EMPTY } },
+        {
+          take: {
+            ...decided(now, row),
+            side: "mine",
+            kept: newest(root),
+            ...(row.item === "order" ? orderKept(now) : {}),
+            patch: EMPTY,
+          },
+        },
         {},
       ).change!,
   );

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
@@ -6,6 +7,7 @@ import { isPage } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
 import { shown } from "./parcel.ts";
+import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
 import { filesUsed } from "./uses.ts";
 import { inUse, variantIn } from "./variants.ts";
@@ -25,7 +27,8 @@ export type Item =
 export type Marks = ReadonlyMap<Item, string>;
 export type Taken = NonNullable<Change["take"]>;
 export type Decision = Taken & { file: string; alone: boolean };
-export type Place = readonly [page: string, section: string | null];
+export type Place = [page: string, section: string | null];
+export type Lists = { base: Place[]; theirs: Place[]; mine: Place[] };
 export type Row = {
   item: Item;
   state: "open" | "both" | "settled";
@@ -86,6 +89,9 @@ export function wordOf(item: string): string {
   const [kind] = item.split("/") as [string];
   return kind === item ? (PARTS[item] ?? item) : `${PARTS[kind] ?? kind}/${shown(nameIn(item))}`;
 }
+
+export const nameOf = ({ item, title }: Pick<Row, "item" | "title">): string =>
+  (item === "order" ? title : null) ?? wordOf(item);
 
 const sorted = (node: Json): Json =>
   Array.isArray(node)
@@ -215,6 +221,7 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
   const mark = markOf(src);
   return new Map<Item, string>([
     ...seats.map((seat): [Item, string] => [pageItem(seat.name), mark(bodiesIn(seat))]),
+    ["order", digest(placesOf(seats))],
     ...partsIn(src.texts).map(([item, node, more]): [Item, string] => [item, mark(node, more)]),
   ]);
 }
@@ -295,6 +302,78 @@ export function mapped(
   return name => {
     const landed = lastTaken(pageItem(name), counting);
     return seatOf(mine, landed ? pageName(landed.file) : (seatOf(base, name)?.name ?? null));
+  };
+}
+
+function listsFrom(
+  was: readonly Seat[],
+  his: readonly Seat[],
+  own: readonly Seat[],
+  counting: readonly Decision[],
+): Lists {
+  const at = mapped(was, own, counting),
+    renamed = (seats: readonly Seat[]) =>
+      placesOf(seats).flatMap(([page, section]): Place[] => {
+        const here = at(page);
+        return here ? [[here.name, section]] : [];
+      });
+  return { base: renamed(was), theirs: renamed(his), mine: placesOf(own) };
+}
+
+export const listsIn = (
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  counting: readonly Decision[],
+): Lists => listsFrom(base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine), counting);
+
+export function onlyIn(places: readonly Place[], others: readonly Place[]): Place[] {
+  const names = new Set(others.map(([name]) => name));
+  return places.filter(([name]) => names.has(name));
+}
+
+function behind(places: readonly Place[], after: string | null, place: Place): Place[] {
+  const rest = places.filter(([name]) => name !== place[0]);
+  return rest.toSpliced(rest.findIndex(([name]) => name === after) + 1, 0, place);
+}
+
+function orderTold(
+  { base, theirs, mine }: Lists,
+  counting: readonly Decision[],
+): (Told & { title: string }) | null {
+  const last = counting.findLast(one => one.item === "order"),
+    [his, own] = counting.reduce<[readonly Place[], readonly Place[]]>(
+      ([his, own], { item, how, side, file, placed, order }) =>
+        item === "order" && order
+          ? [order.theirs, order.mine ?? own]
+          : isPageItem(item) && how === "added" && side === "theirs" && placed
+            ? [
+                behind(his, placed.after, [pageName(file), placed.theirs]),
+                behind(own, placed.after, [pageName(file), placed.mine]),
+              ]
+            : [his, own],
+      [base, base],
+    );
+  const [there, here] = [onlyIn(theirs, mine), onlyIn(mine, theirs)],
+    unmoved = (now: readonly Place[], then: readonly Place[]) =>
+      isDeepStrictEqual(onlyIn(now, then), onlyIn(then, now));
+  if (unmoved(there, onlyIn(his, here)))
+    return last
+      ? {
+          state: "settled",
+          how: "changed",
+          side: last.side,
+          title: last.title ?? recorded(SAID.order),
+        }
+      : null;
+  if (isDeepStrictEqual(there, here)) return null;
+  const sections = new Map(here),
+    parted = there.some(([name, section]) => sections.get(name) !== section),
+    moved = there.some(([name], k) => here[k]![0] !== name);
+  return {
+    state: unmoved(here, onlyIn(own, there)) ? "open" : "both",
+    how: "changed",
+    title: recorded(moved ? (parted ? SAID.orderAndSections : SAID.order) : SAID.sections),
   };
 }
 
@@ -421,9 +500,24 @@ export function rowsOf(
   const parts = [...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)].filter(
     (item, k, all) => base && !isPageItem(item) && item !== "order" && all.indexOf(item) === k,
   );
+  const order = base && orderTold(listsFrom(was, his, own, counting), counting);
   return [
     ...pages.filter(row => !gone(row)),
     ...pages.filter(gone).sort((x, y) => (x.number ?? 0) - (y.number ?? 0)),
+    ...(order
+      ? [
+          {
+            item: "order" as const,
+            ...order,
+            page: null,
+            number: null,
+            label: partLabel(order, by),
+            seen: m.get("order")!,
+            scripts: [],
+            wont: null,
+          },
+        ]
+      : []),
     ...parts.flatMap((item): Row[] => {
       const [old, now, seen] = [b, t, m].map(marks => marks.get(item) ?? null) as [
           string | null,

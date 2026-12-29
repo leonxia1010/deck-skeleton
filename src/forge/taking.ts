@@ -9,7 +9,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
-import { isPageItem, nameIn, type Row, type Taken, wordOf } from "./standing.ts";
+import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
 import {
   BY_COMMAND,
   checked,
@@ -38,7 +38,7 @@ const quoted = (word: string) =>
   /^[\p{L}\p{N}_./~-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 
 const lineOf = (row: Row) => {
-  const word = wordOf(row.item);
+  const word = nameOf(row);
   return `  ${word}${" ".repeat(Math.max(COLUMN - widthOf(word), 1))}${isOpen(row) ? "" : "✓ "}${row.label}`;
 };
 const direct = (row: Row, scripts = false) =>
@@ -66,17 +66,16 @@ function hints(file: string, { rows, by }: Standing, say: (line: string) => void
   const single = rows.filter(row => row.state === "open" && row.wont === null).slice(0, SAMPLES),
     name = quoted(file);
   if (single.length)
-    say(
-      `收哪几样：take ${name} ${single.map(row => quoted(wordOf(row.item))).join(" ")} --by 名字`,
-    );
+    say(`收哪几样：take ${name} ${single.map(row => quoted(nameOf(row))).join(" ")} --by 名字`);
   if (rows.some(row => direct(row))) say(`${by}改的和加的页全收：take ${name} all --by 名字`);
   if (rows.some(row => row.state === "both"))
     say(`两边都改了的，写明用谁的：--theirs 用${by}的，--mine 留我的`);
 }
 
 function told(root: string, { file, take: taken }: Change): string {
-  const { item, how, side, number } = taken!,
-    word = wordOf(item);
+  const { how, side, number, title = null } = taken!,
+    item = taken!.item as Item,
+    word = nameOf({ item, title });
   if (!isPageItem(item)) return `${side === "mine" ? "没收" : "收了"} ${word}`;
   if (side === "mine")
     return file.startsWith("pages/") ? `留了我的 ${word}（第 ${number} 页）` : `没收 ${word}`;
@@ -107,9 +106,9 @@ function chosen(
     later = laterSaid(root, standing);
   if (later) throw new DeckError(later);
   if (what[0] === "all") return rows.filter(row => direct(row, scripts));
-  const able = rows.map(row => wordOf(row.item)).join("、");
+  const able = rows.map(nameOf).join("、");
   return what.map(word => {
-    const row = rows.find(one => wordOf(one.item) === word);
+    const row = rows.find(one => [wordOf(one.item), nameOf(one)].includes(word));
     if (row) return checked(row, { side, scripts }, by, BY_COMMAND);
     throw new DeckError(
       `${by}发回的里没有 ${word} 这一样要收的${able ? `。能写的有：${able}` : ""}`,
