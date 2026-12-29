@@ -12,6 +12,7 @@ import { remarked } from "./sections.ts";
 import {
   alike,
   type Decision,
+  iconsIn,
   idsIn,
   isPageItem,
   type Item,
@@ -187,8 +188,6 @@ function loadsIn(src: Src, raws: readonly Raw[]): Load[] {
 }
 
 function usedBy({ texts, shelf }: Src, apart: ReadonlySet<string>, more: readonly Raw[]): string[] {
-  const config = rawIn(texts[CONFIG_FILE]) ?? {},
-    { favicon, pptx } = config;
   return [
     ...[
       ...Object.keys(texts)
@@ -196,7 +195,7 @@ function usedBy({ texts, shelf }: Src, apart: ReadonlySet<string>, more: readonl
         .map(file => rawIn(texts[file]) ?? {}),
       ...more,
     ].flatMap(raw => filesUsed(shelf, raw)),
-    ...[favicon, isRaw(pptx) ? pptx.template : undefined].filter(path => typeof path === "string"),
+    ...(apart.has(CONFIG_FILE) ? [] : iconsIn(rawIn(texts[CONFIG_FILE]))),
   ];
 }
 
@@ -377,6 +376,66 @@ function stillStands(root: string, { texts }: Src, draft: Draft): void {
   );
 }
 
+const priorOf = (last: Decision | undefined): Prior =>
+  new Map((last?.files ?? []).map(({ theirs, mine, blob }) => [theirs, { mine, blob }]));
+
+function repointed(config: Raw, to: ReadonlyMap<string, string>): Raw {
+  const next = moved(config, to) as Raw,
+    { favicon, pptx } = next;
+  if (typeof favicon === "string") next.favicon = to.get(favicon) ?? favicon;
+  if (isRaw(pptx) && typeof pptx.template === "string")
+    pptx.template = to.get(pptx.template) ?? pptx.template;
+  return next;
+}
+
+function partPlanned(
+  root: string,
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  item: Item,
+  counting: readonly Decision[],
+): Planned {
+  const draft = draftOf(seatsOf(mine)),
+    [deck, own] = [theirs, mine].map(deckOf) as [Raw, Raw],
+    setting = item === "settings",
+    config = setting ? rawIn(theirs.texts[CONFIG_FILE]) : null,
+    lacks = needsOf(deck, [withPart({}, deck, item)]).filter(one => !holds(own, one)),
+    items = [item, ...lacks],
+    part = withParts({}, deck, items);
+  const { files, at, all } = brought(
+    loadsIn(theirs, [part, config ?? {}, ...iconsIn(config).map(file => ({ file }))]),
+    mine,
+    new Set(
+      usedBy(mine, new Set([DECK_FILE, ...(setting ? [CONFIG_FILE] : [])]), [
+        withPart(own, {}, item),
+      ]),
+    ),
+    priorOf(lastTaken(item, counting)),
+    base?.files ?? new Map(),
+  );
+  draft.files = files;
+  redeck(draft, mine, base, moved(part, at) as Raw, items);
+  const text = mine.texts[CONFIG_FILE],
+    raw = rawIn(text);
+  if (config && text !== undefined && raw)
+    draft.texts.set(CONFIG_FILE, rewritten(text, raw, repointed(config, at)));
+  return {
+    ...settled(root, mine, draft),
+    file: DECK_FILE,
+    told: [],
+    came: lacks,
+    more: { files: all },
+  };
+}
+
+const draftOf = (own: readonly Seat[]): Draft => ({
+  list: own.map(seat => seat.file),
+  texts: new Map(),
+  files: new Map(),
+  gone: new Set(),
+});
+
 export function planned(
   root: string,
   base: Src | null,
@@ -386,6 +445,7 @@ export function planned(
   counting: readonly Decision[],
   chain: Chain,
 ): Planned {
+  if (!isPageItem(item)) return partPlanned(root, base, theirs, mine, item, counting);
   const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
     name = nameIn(item),
     at = mapped(was, own, counting),
@@ -393,12 +453,7 @@ export function planned(
     there = his.find(seat => alike(seat.name, name)),
     old = was.find(seat => alike(seat.name, name)),
     last = lastTaken(item, counting);
-  const draft: Draft = {
-    list: own.map(seat => seat.file),
-    texts: new Map(),
-    files: new Map(),
-    gone: new Set(),
-  };
+  const draft = draftOf(own);
   if (!there) {
     draft.list = draft.list.filter(file => file !== here!.file);
     for (const file of [...bodiesOf(mine, here!.name, here, true).files, recordOf(here!.name)])
@@ -472,9 +527,7 @@ export function planned(
         stays.map(body => body.raw),
       ),
     ),
-    new Map(
-      (last?.files ?? []).map(({ theirs: path, mine: own, blob }) => [path, { mine: own, blob }]),
-    ),
+    priorOf(last),
     base?.files ?? new Map(),
   );
   for (const path of [...had.files, recordOf(landing)]) draft.gone.add(path);

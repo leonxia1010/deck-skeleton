@@ -4082,7 +4082,7 @@ function tookIn({ item, how, side, by, number, title }: NonNullable<Change["take
     [kind, name = ""] = /^([^/]*)(?:\/(.*))?$/s.exec(item)!.slice(1) as [string, string?];
   if (kind !== "page") {
     const known = Object.hasOwn(PARTS, kind) ? PARTS[kind as keyof typeof PARTS] : null,
-      part = known ? recorded(known, { name }) : item;
+      part = known ? recorded(known, { name: title ?? name }) : item;
     return side === "mine" ? recorded(TOOK.keptPart, { part }) : recorded(TOOK.part, { who, part });
   }
   const called = title ?? name,

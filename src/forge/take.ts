@@ -337,7 +337,8 @@ export async function take(
           take: {
             ...decided(now, row),
             side: "theirs",
-            mine: after.get(pageItem(pageName(plan.file))) ?? null,
+            mine:
+              after.get(isPageItem(row.item) ? pageItem(pageName(plan.file)) : row.item) ?? null,
             kept: kept!,
             ...(plan.came.length
               ? {

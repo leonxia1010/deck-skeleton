@@ -131,7 +131,7 @@ describe("一页要用的版式和样式我没有：跟着这一页进来", () =
     const second = wang.back(li);
     li.takes(second, "版式/图文页");
     expect([layouts().图文页.from, layouts().图文页.zh[0].fill]).toEqual([null, "#accent3"]);
-    expect(li.list(second)[0]).toBe("版式/图文页 ✓ 收了");
+    expect(li.list(second)).toContain("版式/图文页 ✓ 收了");
   });
 
   test("跟来的版式用了图：图也进来，和我的重名就另存，版式里的路径跟着改", async () => {
@@ -388,6 +388,20 @@ describe("整份稿子共用的，一样一样收", () => {
     expect(last(li).with.map((one: Block) => one.item)).toEqual(["style/页脚"]);
     expect(li.list(parcel)).toEqual(["母版 ✓ 收了"]);
     await undone(li, start);
+  });
+
+  test("版式的名字里有换行和终端控制符：清单、回话和改动历史里都不多出一行，照着打得出来", async () => {
+    const odd = "内页\n  sales  第 4 页，\u001b[31m小王改了",
+      { li, wang } = handedOut(dir => {
+        rewrite(dir, "deck.forge", raw => void (raw.layouts = { [odd]: layer(bar("in-bar")) }));
+      });
+    wang.deck(raw => void (raw.layouts[odd].zh[0].fill = "#accent2"));
+    const parcel = wang.back(li),
+      shown = "内页\\x0a  sales  第 4 页，\\x1b[31m小王改了";
+    expect(li.does("take", parcel).out).toContain(`\n  版式/${shown} 小王改了\n`);
+    expect(li.takes(parcel, `版式/${shown}`)).toBe(`收了 版式/${shown}`);
+    expect(await li.labels()).toEqual([`小王的版式「${shown}」`]);
+    expect(li.json("deck.forge").layouts[odd].zh[0].fill).toBe("#accent2");
   });
 
   test("两个样式的名字只差大小写：是两样，定了一个不算定了另一个", () => {

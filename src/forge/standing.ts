@@ -66,7 +66,6 @@ type Face = (seat: Seat | undefined) => string | null;
 type Told = Pick<Row, "state" | "how" | "side">;
 
 const PAGE = "page/";
-const DECK_WIDE = "整份稿子共用的设置还收不进来";
 const PARTS: Readonly<Record<string, string>> = {
   order: "顺序",
   theme: "主题",
@@ -181,6 +180,11 @@ const bodiesIn = ({ raw, use, asides }: Seat): Json => [
   [...asides].sort(([a], [b]) => a - b).map(([n, { raw: aside }]) => [n, unplaced(aside)]),
 ];
 
+export const iconsIn = (config: Raw | null): string[] =>
+  [config?.favicon, isRaw(config?.pptx) ? config.pptx.template : null].filter(
+    (path): path is string => typeof path === "string" && inAssets(path),
+  );
+
 function partsIn(texts: Texts): [Item, Json, string[]?][] {
   const {
       theme = null,
@@ -191,8 +195,7 @@ function partsIn(texts: Texts): [Item, Json, string[]?][] {
       layouts = null,
       ...rest
     } = rawIn(texts[DECK_FILE]) ?? {},
-    config = rawIn(texts[CONFIG_FILE]),
-    { favicon = null, pptx = null } = config ?? {};
+    config = rawIn(texts[CONFIG_FILE]);
   const each = (kind: "layout" | "style", all: Json) =>
     Object.entries(isRaw(all) ? all : {}).map(([name, one]): [Item, Json] => [
       `${kind}/${name}`,
@@ -204,13 +207,7 @@ function partsIn(texts: Texts): [Item, Json, string[]?][] {
     ...(guides === null ? [] : [["guides", guides] as [Item, Json]]),
     ...each("layout", layouts),
     ...each("style", styles),
-    [
-      "settings",
-      [config, rest],
-      [favicon, isRaw(pptx) ? (pptx.template ?? null) : null].filter(
-        (path): path is string => typeof path === "string" && inAssets(path),
-      ),
-    ],
+    ["settings", [config, rest], iconsIn(config)],
   ];
 }
 
@@ -283,7 +280,7 @@ function readingOf(base: string | null, own: readonly Decision[]): Read {
 }
 
 const about = (item: string, counting: readonly Decision[]) =>
-  counting.filter(one => alike(one.item, item));
+  counting.filter(one => (isPageItem(item) ? alike(one.item, item) : one.item === item));
 const seatOf = (seats: readonly Seat[], name: string | null) =>
   name === null ? undefined : seats.find(seat => alike(seat.name, name));
 
@@ -443,10 +440,10 @@ export function rowsOf(
               page: null,
               number: null,
               label: partLabel(told, by),
-              title: null,
+              title: item.includes("/") ? shown(nameIn(item)) : null,
               seen,
               scripts: [],
-              wont: DECK_WIDE,
+              wont: null,
             },
           ]
         : [];
