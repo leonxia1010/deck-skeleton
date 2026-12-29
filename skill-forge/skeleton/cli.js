@@ -22160,8 +22160,8 @@ function cssFault(text) {
 }
 function jsFault(text) {
   try {
-    const { imports, exports } = new Bun.Transpiler({ loader: "js" }).scan(text);
-    if (imports.length || exports.length)
+    const js = new Bun.Transpiler({ loader: "js" });
+    if (js.scanImports(text).length || js.scan(text).exports.length)
       return "\u91CC\u4E0D\u80FD\u5199 import\u3001export\uFF0C\u6574\u4E2A\u6587\u4EF6\u5C31\u662F\u7FFB\u5230\u8FD9\u4E00\u9875\u65F6\u8DD1\u7684\u90A3\u4E00\u6BB5";
     new Function(...EFFECT_GIVEN, text);
     return null;
