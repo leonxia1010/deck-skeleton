@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { gitBytes } from "../deck/archive.ts";
 import { inAssets, keepIn, linkedOut, linkLine, outTo, readIn } from "../deck/assets.ts";
@@ -8,6 +8,7 @@ import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { dump, type Json as Loose } from "../deck/json.ts";
 import { SKIP } from "../deck/newdeck.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
+import { textAt } from "../deck/read.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { blobs, filesIn, isText, textsIn, treeNow } from "./archive.ts";
 import { repliesNow } from "./asks.ts";
@@ -72,7 +73,7 @@ function originIn(words: string): Origin | null {
 export function originOf(root: string): Origin | null {
   if (!existsSync(join(root, FROM))) return null;
   readIn(root, FROM);
-  const origin = originIn(readFileSync(join(root, FROM), "utf8"));
+  const origin = originIn(textAt(join(root, FROM)));
   if (origin) return origin;
   throw new BrokenFile(`${FROM} 写坏了，看不出这份稿子是从哪一份来的。删掉它，再用 pack 发整份`);
 }
