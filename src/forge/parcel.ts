@@ -92,8 +92,9 @@ const huge = () =>
     `这个文件里的东西太多，没打开。最多 ${MOST_FILES} 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次`,
   );
 
-const sha1 = (...parts: (string | Uint8Array)[]) =>
+export const sha1 = (...parts: (string | Uint8Array)[]) =>
   parts.reduce((hash, part) => hash.update(part), createHash("sha1")).digest("hex");
+export const blobId = (content: Uint8Array): string => sha1(`blob ${content.length}\0`, content);
 const tooMuch = (sizes: readonly number[]) =>
   sizes.length > MOST_FILES || sizes.reduce((sum, size) => sum + size, 0) > MOST_BYTES;
 const sizesIn = (tree: Manifest["tree"], bytes: Parcel["bytes"]) =>
@@ -341,8 +342,7 @@ function unzipped(zip: Buffer): { listing: Uint8Array; bytes: Map<string, Uint8A
   if (tooMuch(contents.map(e => e.size)) || tooMuch([listing?.size ?? 0])) throw huge();
   if (!listing) throw broken();
   const bytes = new Map(contents.map(e => [e.name.slice(FILES.length), unpacked(zip, e)]));
-  for (const [blob, content] of bytes)
-    if (sha1(`blob ${content.length}\0`, content) !== blob) throw broken();
+  for (const [blob, content] of bytes) if (blobId(content) !== blob) throw broken();
   return { listing: unpacked(zip, listing), bytes };
 }
 

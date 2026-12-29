@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { gitBytes } from "../deck/archive.ts";
 import { inAssets, keepIn, linkedOut, linkLine, outTo, readIn } from "../deck/assets.ts";
 import { outputName } from "../deck/config.ts";
@@ -15,22 +16,27 @@ import { repliesNow } from "./asks.ts";
 import { assemble, skeletonVersion, stampIds } from "./build.ts";
 import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
+import { formatForge } from "./format.ts";
 import { drop, hold, ownRepo } from "./held.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
+  blobId,
   ID,
   LISTED_FILES,
   type Manifest,
   type Parcel,
   readParcel,
+  sha1,
   shown,
   strange,
   unfit,
   writeParcel,
 } from "./parcel.ts";
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
+import { rawIn } from "./standing.ts";
 import { arrived, carried, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
+import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
@@ -233,6 +239,96 @@ function toSendBack(root: string, origin: Origin, files: Map<string, string>, co
   );
 }
 
+const titleOf = ({ config, langs }: Deck) => config.title.get(langs[0]!)!;
+const startOf = (origin: Origin | null) => ({
+  base: origin?.base ?? null,
+  baseBy: origin?.by ?? "",
+  after: origin?.sent ?? [],
+});
+
+function steadyIds(texts: Texts): () => string {
+  const all = JSON.stringify(texts);
+  let made = 0;
+  return () => {
+    let id: string;
+    do id = `b${sha1(`${made++} ${all}`).slice(0, 8)}`;
+    while (all.includes(id));
+    return id;
+  };
+}
+
+function readyTexts(root: string): { deck: Deck; texts: Texts } {
+  const files = textsOnDisk(root);
+  for (const file of files) readIn(root, file);
+  const texts = Object.fromEntries(files.map(file => [file, textAt(join(root, file))])),
+    given = new Map(
+      files.flatMap(file => {
+        const raw = rawIn(texts[file]);
+        return raw ? [[file, raw] as const] : [];
+      }),
+    ),
+    fresh = steadyIds(texts),
+    deck = loadDeck(root, false, given, undefined, fresh);
+  for (const file of files.filter(file => variantIn(file) && given.has(file)))
+    loadDeck(root, true, given, [basename(file)], fresh);
+  return {
+    deck,
+    texts: Object.fromEntries(
+      files.map(file => {
+        const [text, raw] = [texts[file]!, given.get(file)];
+        return [file, raw && !isDeepStrictEqual(raw, JSON.parse(text)) ? formatForge(raw) : text];
+      }),
+    ),
+  };
+}
+
+export function packOf(root: string): Parcel {
+  if (!existsSync(join(root, DECK_FILE)))
+    throw new DeckError(`${root} 里没有 ${DECK_FILE}，不是 forge 版的稿子，没有页可拿`);
+  try {
+    const { deck, texts } = readyTexts(root);
+    refuse(unfit(texts).map(({ why }) => why));
+    const used = [...new Set(filesNamed(deck, texts))],
+      shelf = onDisk(root);
+    refuse(
+      used
+        .filter(path => shelf.strays(path))
+        .map(path => `${linkLine(root, path)}，带不过去。把文件本身放进 assets/ 再打包`),
+    );
+    const files = [
+        ...Object.entries(texts).map(([path, text]) => [path, Buffer.from(text)] as const),
+        ...used.map(path => [path, shelf.read(path)] as const),
+      ].map(([path, bytes]) => ({ path, bytes, id: blobId(bytes) })),
+      origin = originOf(root);
+    return readParcel(
+      writeParcel(
+        {
+          header: {
+            v: 1,
+            kind: "deck",
+            ts: new Date(
+              Math.max(...files.map(({ path }) => statSync(join(root, path)).mtimeMs)),
+            ).toISOString(),
+            by: "",
+            title: titleOf(deck),
+            skeleton: skeletonVersion(root),
+            ...startOf(origin),
+          },
+          tree: Object.fromEntries(files.map(({ path, id }) => [path, id])),
+          comments: origin ? commentsOf(root) : null,
+        },
+        new Map(files.map(({ id, bytes }) => [id, bytes])),
+      ),
+    );
+  } catch (e) {
+    const why = plainMessage(e);
+    if (why === null) throw e;
+    throw new DeckError(
+      `${root} 现在读不了，没拿：${why.replaceAll(/再打包(一次)?/g, "再拿一次")}`,
+    );
+  }
+}
+
 const inName = (by: string) => by.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-") || NOBODY;
 
 export async function pack(
@@ -269,11 +365,9 @@ export async function pack(
       kind: back ? "changes" : "deck",
       ts: new Date().toISOString(),
       by: sender,
-      title: deck.config.title.get(deck.langs[0]!)!,
+      title: titleOf(deck),
       skeleton: skeletonVersion(root),
-      base: origin?.base ?? null,
-      baseBy: origin?.by ?? "",
-      after: origin?.sent ?? [],
+      ...startOf(origin),
     },
     tree: Object.fromEntries(files),
     comments,

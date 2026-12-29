@@ -346,6 +346,7 @@ export function loadDeck(
   importing = false,
   given: ReadonlyMap<string, Raw> = new Map(),
   files: readonly string[] = pageFiles(root),
+  fresh: () => string = idMaker(root, () => given.values()),
 ): Deck {
   if (!existsSync(join(root, DECK_FILE)))
     fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
@@ -378,8 +379,7 @@ export function loadDeck(
       return [name, layerOf(value as Raw, `${DECK_FILE} 的 layouts.${name}`, langs, name)];
     }),
   );
-  const stamped: string[] = [],
-    fresh = idMaker(root, () => given.values());
+  const stamped: string[] = [];
   if (
     stamp(
       [...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])],
