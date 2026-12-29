@@ -38,6 +38,10 @@ export function ownRepo(root: string, doing: Doing): void {
     throw new DeckError(
       `稿子文件夹放在另一个 git 仓库里面，${wont}。把稿子文件夹挪到那个仓库外面${again}`,
     );
+  else if (gitBytes(root, ["rev-parse", "--show-object-format"])!.toString().trim() === "sha256")
+    throw new DeckError(
+      `这份稿子的 git 仓库是 SHA-256 格式的，${wont}：两份稿子要靠编号认出同一份内容，只认 SHA-1 格式。把稿子文件夹里的 .git 挪到别处${again}，会新建一个 SHA-1 的仓库；以前的存档留在挪走的 .git 里，这份稿子里不再有`,
+    );
 }
 
 function refsIn(root: string, pile: Pile): Ref[] {

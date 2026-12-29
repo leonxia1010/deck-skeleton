@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -251,6 +252,17 @@ describe("把稿子打包给同事", () => {
       ["挡路的"],
       "不是文件夹\n",
     ]);
+  });
+
+  test("稿子的仓库是 SHA-256 格式的：说清为什么打不了包、怎么办，照着办就能打包", () => {
+    const dir = deck(at => void spawn(["git", "init", "-q", "--object-format=sha256"], at));
+    refused(
+      dir,
+      "这份稿子的 git 仓库是 SHA-256 格式的，打不了包：两份稿子要靠编号认出同一份内容，只认 SHA-1 格式。把稿子文件夹里的 .git 挪到别处再打包，会新建一个 SHA-1 的仓库；以前的存档留在挪走的 .git 里，这份稿子里不再有",
+    );
+    renameSync(join(dir, ".git"), join(tempDir("forge-moved-"), "git"));
+    expect(packed(dir, [], { GIT_DEFAULT_HASH: "sha256" }).manifest.header.kind).toBe("deck");
+    expect(spawn(["git", "rev-parse", "--show-object-format"], dir).out.trim()).toBe("sha1");
   });
 
   test("批注没有 AI 回过话：照样原样带上", () => {
