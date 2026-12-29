@@ -880,7 +880,7 @@ function variedIn(
       ? [{ page, from, to, old, new: made }]
       : [];
   });
-  return { variants, strays: [...unread, ...loose] };
+  return { variants, strays: [...new Set([...unread, ...loose])] };
 }
 
 export function worked(

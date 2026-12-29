@@ -16,6 +16,7 @@ import { blanksIn } from "./kitfit.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
 import { chartProblems } from "./stands.ts";
+import { pageless } from "./variants.ts";
 import { type Asked, fontLines, fontsAsked } from "./web/fonts.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
@@ -116,6 +117,7 @@ export async function check(
     ...motionProblems(deck),
     ...chartProblems(deck, lang ? [lang] : deck.langs),
     ...strayLinks(root),
+    ...pageless(deck),
   ];
   try {
     const s = await openPage(chrome);

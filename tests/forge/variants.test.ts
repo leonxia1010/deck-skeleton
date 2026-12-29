@@ -16,6 +16,7 @@ const forge = (dir: string, ...args: string[]) =>
   spawn([process.execPath, CLI, ...args], dir, {
     ...process.env,
     CHROME: join(REPO, "tests", "fake-browser.ts"),
+    EVALUATES: "[]",
   });
 const inside = (dir: string) =>
   Object.fromEntries(
@@ -709,16 +710,20 @@ describe("页没了、方案文件还留着", () => {
       expect((await deck.call("GET", "/api/edit")).body.variants).toEqual({});
     }));
 
-  test("build 点名这个没有页的方案文件；页还在的方案不点名", () => {
-    const dir = tempDir("forge-variants-");
-    copyDemo(dir);
-    writeFileSync(join(dir, "pages/gone~2.forge"), readFileSync(join(dir, STORES), "utf8"));
-    writeFileSync(join(dir, SECOND), readFileSync(join(dir, STORES), "utf8"));
-    const said = forge(dir, "build")
-      .out.split("\n")
-      .filter(line => line.includes("这一页的方案"));
-    expect(said).toEqual([
-      "注意，pages/gone~2.forge 是「gone」这一页的方案，这一页已经不在了。不要了就删掉这个文件",
-    ]);
-  }, 60_000);
+  test.each(["build", "check"])(
+    "%s 点名这个没有页的方案文件；页还在的方案不点名",
+    command => {
+      const dir = tempDir("forge-variants-");
+      copyDemo(dir);
+      writeFileSync(join(dir, "pages/gone~2.forge"), readFileSync(join(dir, STORES), "utf8"));
+      writeFileSync(join(dir, SECOND), readFileSync(join(dir, STORES), "utf8"));
+      const said = forge(dir, command)
+        .out.split("\n")
+        .filter(line => line.includes("这一页的方案"));
+      expect(said).toEqual([
+        "注意，pages/gone~2.forge 是「gone」这一页的方案，这一页已经不在了。不要了就删掉这个文件",
+      ]);
+    },
+    60_000,
+  );
 });
