@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread, workerData } from "node:worker_threads";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
+import { textAt } from "../deck/read.ts";
 import { build, stampIds, web } from "./build.ts";
 import { check } from "./check.ts";
 import { type Deck, DECK_FILE, deckFiles, loadDeck, save } from "./deck.ts";
@@ -97,7 +98,7 @@ function deckRoot(positionals: string[]): string {
 function version(): string {
   for (const dir of [import.meta.dir, dirname(import.meta.dir)]) {
     const file = join(dir, "VERSION");
-    if (existsSync(file)) return readFileSync(file, "utf8").trim();
+    if (existsSync(file)) return textAt(file).trim();
   }
   return "dev";
 }

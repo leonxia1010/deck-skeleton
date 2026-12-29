@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   rmdirSync,
   rmSync,
   statSync,
@@ -24,6 +23,7 @@ import {
   SKIP,
   versionOf,
 } from "../deck/newdeck.ts";
+import { textAt } from "../deck/read.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
@@ -46,7 +46,7 @@ const SHELL_DIR = "assets/tpl";
 const UPGRADE_USAGE = "用法：bun <技能目录>/skeleton/cli.js upgrade <稿子目录>";
 
 function readJson(path: string): Raw {
-  return JSON.parse(readFileSync(path, "utf8")) as Raw;
+  return JSON.parse(textAt(path)) as Raw;
 }
 
 function keepLangs(deck: string, langs: string[]): void {
@@ -217,7 +217,7 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
     throw new DeckError(
       "skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString(),
     );
-  const old = readFileSync(join(skel, "VERSION"), "utf8").trim();
+  const old = textAt(join(skel, "VERSION")).trim();
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   const built = await build(deck);

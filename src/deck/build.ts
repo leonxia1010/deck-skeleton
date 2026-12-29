@@ -788,7 +788,7 @@ function report(
   const langs = cfg.langs;
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
   say(
-    `已拼好 ${name}：${shown.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"))}`,
+    `已拼好 ${name}：${shown.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${strip(textAt(join(root, "skeleton", "VERSION")))}`,
   );
   const listing = info.versions;
   if (info.view === null) {

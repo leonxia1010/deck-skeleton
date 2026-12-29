@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ArchiveError, gitBytes, whyUnavailable } from "./archive.ts";
 import { isBuiltPage, type Config } from "./config.ts";
+import { textAt } from "./read.ts";
 
 export const DECK_IGNORES = ["/*.html", "!/master.html"];
 export const FORGE_IGNORES = ["/*.html"];
@@ -28,7 +29,7 @@ function missingFrom(text: string, ignores: readonly string[]): readonly string[
 
 function ignorePages(deck: string, ignores: readonly string[]): void {
   const path = join(deck, ".gitignore"),
-    text = existsSync(path) ? readFileSync(path, "utf8") : "",
+    text = existsSync(path) ? textAt(path) : "",
     missing = missingFrom(text, ignores);
   if (!missing.length) return;
   writeFileSync(

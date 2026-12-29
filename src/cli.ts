@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
@@ -6,6 +6,7 @@ import { main as check } from "./deck/check.ts";
 import { DeckError, plainMessage, UsageError } from "./deck/error.ts";
 import { answerSubsets, subsetInHelper } from "./deck/fonts.ts";
 import { create, upgrade } from "./deck/newdeck.ts";
+import { textAt } from "./deck/read.ts";
 import { serve } from "./deck/serve.ts";
 import { main as pdf } from "./deck/topdf.ts";
 import { main as tokens } from "./deck/tokens.ts";
@@ -17,7 +18,7 @@ const MIN_BUN = "1.4.5";
 function version(): string {
   for (const dir of [import.meta.dir, dirname(import.meta.dir)]) {
     const file = join(dir, "VERSION");
-    if (existsSync(file)) return readFileSync(file, "utf8").trim();
+    if (existsSync(file)) return textAt(file).trim();
   }
   return "dev";
 }

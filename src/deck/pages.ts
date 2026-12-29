@@ -17,6 +17,7 @@ import { byCodePoint, DIGIT } from "./chars.ts";
 import { BadRequest, Conflict, DeckError } from "./error.ts";
 import { isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
+import { textAt } from "./read.ts";
 
 export { Conflict };
 
@@ -79,7 +80,7 @@ export function filesNow(root: string): string[] {
 }
 
 function read(root: string, fileName: string): string {
-  return readFileSync(join(root, "pages", fileName), "utf8");
+  return textAt(join(root, "pages", fileName));
 }
 
 export function head(text: string): string {
@@ -331,7 +332,7 @@ export function commentNames(root: string): string[] {
   const f = join(root, "review", "comments.json");
   let state: Json = {};
   try {
-    if (existsSync(f)) state = parse(readFileSync(f, "utf8"));
+    if (existsSync(f)) state = parse(textAt(f));
   } catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
     return [];

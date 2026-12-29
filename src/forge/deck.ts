@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
@@ -551,7 +551,7 @@ export function save(deck: Deck, files: readonly string[]): string[] {
     const text = formatForge(
       file === DECK_FILE ? deck.raw : deck.pages.find(p => `pages/${p.file}` === file)!.raw,
     );
-    if (readFileSync(path, "utf8") === text) return false;
+    if (textAt(path) === text) return false;
     writeFileSync(path, text);
     return true;
   });
