@@ -43,6 +43,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   variant use <页> <方案几>          换成用这个方案
   variant delete <页> <方案几>       删掉一个没在用的方案
   name <名字>                       给现在的样子起个名字，在网页的改动历史里找得到
+  name -- <名字>                    名字以 - 开头时这样写
   name --list                       列出起了名的存档：时间、名字、id
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
@@ -160,8 +161,20 @@ function kit(argv: string[]): void {
 
 const isFolder = (path: string) => existsSync(path) && statSync(path).isDirectory();
 
+const parserSaid = (e: unknown): e is TypeError =>
+  e instanceof TypeError && "code" in e && String(e.code).startsWith("ERR_PARSE_ARGS");
+
+function nameArgs(argv: string[]) {
+  try {
+    return args(argv, { list: { type: "boolean", default: false } });
+  } catch (e) {
+    if (!parserSaid(e)) throw e;
+    throw new UsageError(`${USAGE}\n名字以 - 开头时，在前面加上 --：name -- -final`);
+  }
+}
+
 async function name(argv: string[]): Promise<void> {
-  const { values, positionals } = args(argv, { list: { type: "boolean", default: false } });
+  const { values, positionals } = nameArgs(argv);
   if (values.list) {
     const lines = listedNames(deckRoot(positionals));
     return print(lines.length ? lines.join("\n") : "还没有起过名字的存档");
@@ -316,7 +329,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     return await run(command, rest);
   } catch (e) {
-    if (e instanceof TypeError && "code" in e && String(e.code).startsWith("ERR_PARSE_ARGS")) {
+    if (parserSaid(e)) {
       console.error(`${USAGE}\n${e.message}`);
       return 2;
     }
