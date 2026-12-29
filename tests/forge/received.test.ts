@@ -523,31 +523,28 @@ describe("看他的一页、他的整份", () => {
   test("没有画面可看的：他删的页、不是页的、没有这一样的、收不进来的，都说为什么，什么都不写", async () => {
     const { li, wang } = await team();
     rmSync(join(wang.dir, STORES));
-    rewrite(wang.dir, SUMMARY, raw => {
-      raw.layout = "新版式";
-    });
     rewrite(wang.dir, "deck.forge", raw => {
-      raw.layouts = { ...raw.layouts, 新版式: { zh: [], en: [] } };
       raw.theme.colors.accent1 = "#112233";
     });
+    const elsewhere = deckIn(tempDir("forge-received-"), dir =>
+      rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").tbox = "别处的三件事")),
+    );
+    expect(run(elsewhere, ["pack", "--by", "小赵"]).code).toBe(0);
     const { id } = await li.receives(await wang.sendsBack()),
+      other = await li.receives(readFileSync(join(elsewhere, `${TITLE}-给同事.deck`))),
       before = await li.kept();
-    for (const [item, sentence] of [
-      [page("stores"), "小王删了这一页，没有可看的"],
-      ["theme", "主题不是一页，没有可看的"],
-      [page("sales"), SAME],
-      [page("没有这一页"), SAME],
-      [page("summary"), /^收不了：.*新版式/],
+    for (const [from, item, sentence] of [
+      [id, page("stores"), "小王删了这一页，没有可看的"],
+      [id, "theme", "主题不是一页，没有可看的"],
+      [id, page("sales"), SAME],
+      [id, page("没有这一页"), SAME],
+      [other.id, page("summary"), "收不了：它不是从这份稿子打包出去的，别的稿子的页还收不进来"],
     ] as const) {
       const { status, body } = await li.asks(
         "GET",
-        `/api/received/page?id=${id}&item=${encodeURIComponent(item)}`,
+        `/api/received/page?id=${from}&item=${encodeURIComponent(item)}`,
       );
-      expect([item, status, body.error]).toEqual([
-        item,
-        409,
-        typeof sentence === "string" ? sentence : expect.stringMatching(sentence),
-      ]);
+      expect([item, status, body.error]).toEqual([item, 409, sentence]);
     }
     for (const path of ["page?item=page%2Fsales&", "view?", "?"].map(p =>
       `/api/received/${p}id=${NOWHERE}`.replace("/?", "?"),
