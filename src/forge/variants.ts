@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { DIGIT } from "../deck/chars.ts";
 import { BrokenFile } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
-import type { Raw } from "./deck.ts";
+import type { Deck, Raw } from "./deck.ts";
 
 export type Uses = (page: string) => number;
 export type Variant = { n: number; file: string };
@@ -125,6 +125,14 @@ export function variantFiles(root: string, page?: string): string[] {
     .sort((a, b) => (a.page < b.page ? -1 : a.page > b.page ? 1 : a.n - b.n))
     .map(v => v.file);
 }
+
+export const pageless = ({ root, pages }: Pick<Deck, "root" | "pages">): string[] =>
+  variantFiles(root).flatMap(file => {
+    const { page } = variantIn(file)!;
+    return pages.some(p => p.name === page)
+      ? []
+      : [`${file} 是「${page}」这一页的方案，这一页已经不在了。不要了就删掉这个文件`];
+  });
 
 export const asideOf = (path: string): string | undefined =>
   variantIn(path)?.page ?? RECORD.exec(path)?.[1];
