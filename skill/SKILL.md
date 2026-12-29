@@ -42,7 +42,7 @@ bun skeleton/cli.js pptx --version internal
 # 转 PDF：参数和 pptx 一样，每页是 PPT 宽屏大小，字能选能搜，链接点得开。PDF 里没有讲稿
 bun skeleton/cli.js pdf
 
-# 把稿子的骨架换成本技能当前的版本（只换 skeleton/）。先停掉这份稿子在跑的本地服务，升级完用 bun skeleton/cli.js serve 重开
+# 把稿子的骨架换成本技能当前的版本（换掉 skeleton/，页面、图和设置不动）。先停掉这份稿子在跑的本地服务，升级完用 bun skeleton/cli.js serve 重开
 bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ```
 
@@ -54,12 +54,13 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 - 页面写在 `pages/`，版式写在 `theme.css`，颜色、字体、字号写在 `tokens.css`（变量名固定，见页面写法约定的「配色、字体、字号」；`theme.css` 和页面只引用这些变量），图片和字体放 `assets/`，设置在 `deck.json`。
 - 新稿子自带六页示范页。看懂写法后，写自己的页面前把示范页、`theme.css` 里的示范样式、`assets/mark.svg` 都删掉，并改掉 `deck.json` 的 `favicon`。`theme.css` 里的 `.cover .mark`、`.num`、`.cap`、`.src` 和图表容器的样式留着，`.cover .mark` 换成自己的 logo 文件。
-- `deck.json` 的 `output` 是交付版的文件名，带 `.html`；留空就用目录名。`index.html` 和交付版都提交进稿子的 git。
+- `deck.json` 的 `output` 是交付版的文件名，带 `.html`；留空就用目录名。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。
 - 拼装输出里的「注意」和报错要处理完再交。
 - 写完或改完一页的字、位置以后跑 `bun skeleton/cli.js check`，报出来的叠住、超出、字比框大要改完再交。双语稿两种语言都会查。报「没写位置」的是老写法的页面，用户要在页面上单独拖那一块时，照页面写法约定的「内容区里的块」给它写上位置。
 - 稿子目录是独立的 git 仓库。试大改动之前先提交，不行就还原。
+- 拼好的网页（`index.html` 和交付版）不进稿子的 git，`.gitignore` 里写了 `/*.html`；文件照样在稿子目录里。想看以前的样子，让用户在「历史」里点一份存档；要某一次提交的网页，把那次提交克隆到同名的目录里，用它自己的 `skeleton/cli.js` 重拼，拼出来和那时一样。不要在稿子目录里切到以前的提交：从升级前的提交切回来，拼好的网页就从目录里没了，跑 `build` 和 `build --final` 才重新有。老稿子跑一次 `upgrade` 也会改成这样，并把 git 历史压紧一次，不删任何东西。升级前已经在 git 里的、自己写的 `.html` 照旧记着，只有名字以交付版的名字加 `-` 开头的会被当成拼出来的：升级时点它的名，不再记。新放进根目录的 `.html` git 看不见。这两种要记，都在 `.gitignore` 末尾加一行 `!/文件名`。
 - 放映快捷键在页面上按 `?` 看。
 - 每页都有的东西（每页一行字、留存稿的 logo 落款）写进 `master.html`，不要在每页重复写，也不要用伪元素。写法见页面写法约定的「母版」一节。
 - logo 默认只放封面左上和结束页，内页不放；比稿不放客户 logo，客户名写成字。按场景怎么放，见页面写法约定的「logo」一节。

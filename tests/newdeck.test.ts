@@ -51,7 +51,7 @@ describe("新建", () => {
     expect(builtConfig(readFileSync(join(dir, "index.html"), "utf8")).langs).toEqual([ZH, EN]);
     expect(git(dir, "log", "--format=%s")).toBe(`建稿：骨架 ${SKILL_VERSION}，带示范页\n`);
     expect(git(dir, "status", "--porcelain")).toBe("");
-    expect(git(dir, "ls-files")).toContain("index.html\n");
+    expect(git(dir, "ls-files")).not.toContain("index.html\n");
   });
 
   test("不给标题用目录名，不给语言只有中文", () => {

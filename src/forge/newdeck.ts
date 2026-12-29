@@ -2,7 +2,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DeckError, UsageError } from "../deck/error.ts";
-import { copySkeleton, resolved, run, SKIP, versionOf } from "../deck/newdeck.ts";
+import { FORGE_IGNORES, leavePagesOut, newIgnoreFile } from "../deck/history.ts";
+import { copySkeleton, hasSkeletonOf, resolved, run, SKIP, versionOf } from "../deck/newdeck.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
@@ -86,7 +87,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
 }
 
 async function started(skill: string, deck: string, what: string): Promise<void> {
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
+  writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
   run(["git", "init", "-q"], deck);
   await build(deck);
   run(["git", "add", "-A"], deck);
@@ -117,10 +118,11 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   if (!existsSync(join(skel, "VERSION")) || !existsSync(join(deck, DECK_FILE))) throw new DeckError(`这不是用 forge 版骨架建的稿子（没有 skeleton/VERSION 或 ${DECK_FILE}）：${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
-  if (status.stdout.toString().trim()) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
+  if (status.stdout.toString().trim() && !hasSkeletonOf(skill, deck)) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
   const old = readFileSync(join(skel, "VERSION"), "utf8").trim();
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
-  await build(deck);
+  const built = await build(deck);
+  leavePagesOut(deck, FORGE_IGNORES, built.deck.config);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }

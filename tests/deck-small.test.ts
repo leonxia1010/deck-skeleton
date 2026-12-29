@@ -21,9 +21,9 @@ describe("命令行", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("新稿子的 .gitignore 只忽略 .DS_Store", async () => {
+  test("新稿子的 .gitignore 忽略 .DS_Store 和拼好的网页，不忽略 master.html", async () => {
     await using deck = newDeck();
-    expect(deck.read(".gitignore")).toBe(".DS_Store\n");
+    expect(deck.read(".gitignore")).toBe(".DS_Store\n/*.html\n!/master.html\n");
   });
 });
 

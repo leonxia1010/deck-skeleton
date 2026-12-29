@@ -1,10 +1,12 @@
-import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { strip } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import { main as build } from "./build.ts";
+import { readConfig } from "./config.ts";
 import { DeckError } from "./error.ts";
+import { DECK_IGNORES, leavePagesOut, newIgnoreFile } from "./history.ts";
 import { dump, isObj, parse } from "./json.ts";
 
 const NEW_HELP = `usage: new [-h] [--title TITLE] [--langs LANGS] deck
@@ -53,6 +55,14 @@ export function copySkeleton(skill: string, deck: string): void {
   writeFileSync(join(deck, "skeleton", "VERSION"), versionOf(skill) + "\n");
 }
 
+export function hasSkeletonOf(skill: string, deck: string): boolean {
+  const from = join(skill, "skeleton"), to = join(deck, "skeleton");
+  const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(f => !SKIP.has(basename(f)) && statSync(join(dir, f)).isFile()).sort();
+  const ours = files(from);
+  return versionOf(skill) === versionOf(to) && files(to).filter(f => f !== "VERSION").join("\0") === ours.join("\0")
+    && ours.every(f => readFileSync(join(from, f)).equals(readFileSync(join(to, f))));
+}
+
 export async function create(skill: string, argv: string[]): Promise<void> {
   const a = parseArgs(NEW_HELP, [{ long: "--title", takes: true }, { long: "--langs", takes: true }], argv, "deck");
   if (a === null) return console.log(NEW_HELP);
@@ -70,7 +80,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   cfg.title = title || basename(deck);
   cfg.langs = langs;
   writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
+  writeFileSync(join(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
   run(["git", "init", "-q"], deck);
   await build(deck, []);
   run(["git", "add", "-A"], deck);
@@ -86,10 +96,11 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   if (!existsSync(join(skel, "VERSION"))) throw new DeckError(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
-  if (strip(status.stdout.toString())) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
+  if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck)) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
   const old = strip(readFileSync(join(skel, "VERSION"), "utf8"));
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, []);
+  leavePagesOut(deck, DECK_IGNORES, readConfig(deck));
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }
