@@ -4,8 +4,20 @@ import { inAssets } from "../deck/assets.ts";
 import { pageName } from "../deck/names.ts";
 import { blobs, filesIn, putBlobs, textsIn, treeFrom } from "./archive.ts";
 import { elsewhere, moved } from "./bring.ts";
-import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { versionList } from "./audience.ts";
+import { CONFIG_FILE, configOf, DECK_FILE, isRaw, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
+import {
+  apart,
+  fitTo,
+  groupOf,
+  holds,
+  langsIn,
+  layersFor,
+  needsOf,
+  unseenHere,
+  within,
+} from "./fitted.ts";
 import { patchForge } from "./format.ts";
 import { idsWithin } from "./newblock.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
@@ -17,6 +29,7 @@ import {
   idsIn,
   isPageItem,
   type Item,
+  type Landing,
   landsIn,
   lastTaken,
   listsIn,
@@ -39,10 +52,12 @@ export type Load = { entry: string; files: readonly (readonly [path: string, id:
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;
 type Brought = NonNullable<Decision["files"]>;
 export type Chain = { ids: readonly string[]; told: readonly Change[] };
+export type Spot = { after?: string | undefined };
 export type Planned = {
   tree: string;
   file: string;
   told: string[];
+  fitted: string[];
   came: Item[];
   more: Pick<Decision, "files" | "variants" | "placed" | "order">;
 };
@@ -203,14 +218,6 @@ function usedBy({ texts, shelf }: Src, apart: ReadonlySet<string>, more: readonl
 }
 
 const deckOf = ({ texts }: Pick<Src, "texts">): Raw => rawIn(texts[DECK_FILE]) ?? {};
-const groupOf = (item: Item) =>
-  item.startsWith("layout/") ? "layouts" : item.startsWith("style/") ? "styles" : null;
-const within = (deck: Raw, group: string): Raw => {
-  const all = deck[group];
-  return isRaw(all) ? all : {};
-};
-const holds = (deck: Raw, item: Item): boolean =>
-  Object.hasOwn(within(deck, groupOf(item)!), nameIn(item));
 
 function given(to: Raw, from: Raw, owns: (key: string) => boolean): Raw {
   return Object.fromEntries([
@@ -242,36 +249,6 @@ export function withPart(to: Raw, from: Raw, item: Item): Raw {
 const withParts = (to: Raw, from: Raw, items: readonly Item[]): Raw =>
   items.reduce((raw, item) => withPart(raw, from, item), to);
 
-const stylesIn = (node: Json): string[] =>
-  Array.isArray(node)
-    ? node.flatMap(stylesIn)
-    : isRaw(node)
-      ? Object.entries(node).flatMap(([key, v]) =>
-          key === "st" && typeof v === "string"
-            ? v
-                .split(",")
-                .map(word => word.trim())
-                .filter(word => word.startsWith("@"))
-                .map(word => word.slice(1).trim())
-            : stylesIn(v),
-        )
-      : [];
-
-export function needsOf(deck: Raw, parts: readonly Raw[]): Item[] {
-  const layouts = parts
-      .flatMap(({ layout }) => (typeof layout === "string" ? [layout] : []))
-      .filter(name => holds(deck, `layout/${name}`)),
-    styles = stylesIn([...parts, ...layouts.map(name => within(deck, "layouts")[name]!)]).filter(
-      name => holds(deck, `style/${name}`),
-    );
-  return [
-    ...new Set([
-      ...layouts.map((name): Item => `layout/${name}`),
-      ...styles.map((name): Item => `style/${name}`),
-    ]),
-  ];
-}
-
 export function usedIn(src: Src, item: Item): Item[] {
   const deck = deckOf(src),
     seat = seatsOf(src).find(one => isPageItem(item) && alike(one.name, nameIn(item)));
@@ -283,70 +260,20 @@ export function usedIn(src: Src, item: Item): Item[] {
   );
 }
 
-function bound(layer: Raw, own: Json | undefined, known: boolean, imported: boolean): Raw {
-  if (isRaw(own))
-    return own.from === undefined || layer.from !== undefined
-      ? layer
-      : { from: own.from, ...layer };
-  if (known) return layer;
-  const { from: _, ...rest } = layer;
-  return imported ? { from: null, ...rest } : rest;
-}
-
-function apart(layer: Json, taken: Set<string>): Json {
-  const own = new Set(idsWithin(layer)),
-    busy = new Set([...taken, ...own]),
-    to = new Map<string, string>();
-  for (const id of own) {
-    let free = id;
-    for (let n = 2; taken.has(id) && busy.has(free); n++) free = `${id}-${n}`;
-    to.set(id, free);
-    busy.add(free);
-    taken.add(free);
-  }
-  const renamed = (node: Json): Json =>
-    Array.isArray(node)
-      ? node.map(renamed)
-      : isRaw(node)
-        ? Object.fromEntries(
-            Object.entries(node).map(([key, v]) => [
-              key,
-              key === "id" && typeof v === "string" ? to.get(v)! : renamed(v),
-            ]),
-          )
-        : node;
-  return renamed(layer);
-}
-
-function redeck(
-  draft: Draft,
-  mine: Src,
-  base: Src | null,
-  part: Raw,
-  items: readonly Item[],
-): void {
+function redeck(draft: Draft, mine: Src, part: Raw, items: readonly Item[]): void {
   const text = mine.texts[DECK_FILE],
     deck = rawIn(text);
   if (text === undefined || !deck || !items.length) return;
-  const own = within(deck, "layouts"),
-    old = base ? within(deckOf(base), "layouts") : {},
-    imported = (deck.imported ?? null) !== null,
-    left = withParts(deck, {}, items),
-    taken = new Set(idsWithin([left.master ?? null, left.layouts ?? null]));
-  const next = {
-    ...part,
-    ...(part.master === undefined ? {} : { master: apart(part.master, taken) }),
-    layouts: Object.fromEntries(
-      Object.entries(within(part, "layouts")).map(([name, layer]) => [
-        name,
-        apart(
-          isRaw(layer) ? bound(layer, own[name], Object.hasOwn(old, name), imported) : layer,
-          taken,
-        ),
-      ]),
-    ),
-  };
-  draft.texts.set(DECK_FILE, rewritten(text, deck, withParts(deck, next, items)));
+  draft.texts.set(DECK_FILE, rewritten(text, deck, withParts(deck, part, items)));
+}
+
+function partFor(deck: Raw, own: Raw, items: readonly Item[]): { part: Raw; told: string[] } {
+  const part = withParts({}, deck, items),
+    left = withParts(own, {}, items),
+    taken = new Set(idsWithin([left.master ?? null, left.layouts ?? null])),
+    master: Raw = part.master === undefined ? {} : { master: apart(part.master, taken) },
+    { layouts, told } = layersFor(deck, own, items, taken);
+  return { part: { ...part, ...master, layouts }, told };
 }
 
 function sectioned(raw: Raw, section: string | null): Raw {
@@ -404,11 +331,14 @@ function settled(
   return { tree: treeFrom(root, [...next]), list };
 }
 
-function stillStands(root: string, { texts }: Src, draft: Draft): void {
-  const langs = rawIn(texts[DECK_FILE])?.langs;
+const versionsIn = (root: string, src: Src) =>
+  versionList(configOf(root, langsIn(deckOf(src)), rawIn(src.texts[CONFIG_FILE]) ?? {}).versions);
+
+function stillStands(root: string, src: Src, draft: Draft): void {
+  const { texts } = src;
   leftOver(
     root,
-    Array.isArray(langs) ? langs.filter(lang => typeof lang === "string") : [],
+    langsIn(deckOf(src)),
     draft.list.map(file => rawIn(draft.texts.get(file) ?? texts[file]) ?? {}),
   );
 }
@@ -439,7 +369,7 @@ function partPlanned(
     config = setting ? rawIn(theirs.texts[CONFIG_FILE]) : null,
     lacks = needsOf(deck, [withPart({}, deck, item)]).filter(one => !holds(own, one)),
     items = [item, ...lacks],
-    part = withParts({}, deck, items);
+    { part, told } = partFor(deck, own, items);
   const { files, at, all } = brought(
     loadsIn(theirs, [part, config ?? {}, ...iconsIn(config).map(file => ({ file }))]),
     mine,
@@ -452,7 +382,7 @@ function partPlanned(
     base?.files ?? new Map(),
   );
   draft.files = files;
-  redeck(draft, mine, base, moved(part, at) as Raw, items);
+  redeck(draft, mine, moved(part, at) as Raw, items);
   const text = mine.texts[CONFIG_FILE],
     raw = rawIn(text);
   if (config && text !== undefined && raw)
@@ -461,6 +391,7 @@ function partPlanned(
     ...settled(root, mine, draft),
     file: DECK_FILE,
     told: [],
+    fitted: told,
     came: lacks,
     more: { files: all },
   };
@@ -510,11 +441,18 @@ function orderPlanned(
     ...settled(root, mine, draft),
     file: DECK_FILE,
     told: [],
+    fitted: [],
     came: [],
     more: {
       order: { theirs: onlyIn(lists.theirs, lists.mine), mine: onlyIn(next, lists.theirs) },
     },
   };
+}
+
+function landsAfter(places: readonly Place[], page: string, { after }: Spot): Landing {
+  const [name, section] = places.find(([name]) => after !== undefined && alike(name, after)) ??
+    places.at(-1) ?? [null, null];
+  return { after: name, theirs: section, mine: section, keys: new Map([[page, null]]) };
 }
 
 const draftOf = (own: readonly Seat[]): Draft => ({
@@ -532,13 +470,14 @@ export function planned(
   item: Item,
   counting: readonly Decision[],
   chain: Chain,
+  at: Spot = {},
 ): Planned {
   if (item === "order") return orderPlanned(root, base, theirs, mine, counting);
   if (!isPageItem(item)) return partPlanned(root, base, theirs, mine, item, counting);
   const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
     name = nameIn(item),
-    at = mapped(was, own, counting),
-    here = at(name),
+    seated = mapped(was, own, counting),
+    here = seated(name),
     there = his.find(seat => alike(seat.name, name)),
     old = was.find(seat => alike(seat.name, name)),
     last = lastTaken(item, counting);
@@ -555,7 +494,14 @@ export function planned(
         section,
       );
     stillStands(root, mine, draft);
-    return { ...settled(root, mine, draft), file: here!.file, told: [], came: [], more: {} };
+    return {
+      ...settled(root, mine, draft),
+      file: here!.file,
+      told: [],
+      fitted: [],
+      came: [],
+      more: {},
+    };
   }
   const landing =
     here?.name ??
@@ -578,14 +524,16 @@ export function planned(
   const places = placesOf(own),
     land = here
       ? null
-      : landsIn(
-          placesOf(his).map(([page, section]): Place => {
-            const known = at(page)?.name ?? `\0${page}`;
-            return [page === there.name ? landing : known, section];
-          }),
-          places,
-          landing,
-        ),
+      : !base
+        ? landsAfter(places, landing, at)
+        : landsIn(
+            placesOf(his).map(([page, section]): Place => {
+              const known = seated(page)?.name ?? `\0${page}`;
+              return [page === there.name ? landing : known, section];
+            }),
+            places,
+            landing,
+          ),
     file =
       here?.file ??
       FOLDER + basename(there.file).slice(0, -`${there.name}${EXT}`.length) + landing + EXT,
@@ -598,16 +546,22 @@ export function planned(
     use = there.use ?? 1,
     next = mixed(came.bodies, had.bodies, new Set(were)),
     stays = [...next.values()].filter(body => body.own);
-  const raws = [...came.bodies.values()].map(body => body.raw),
-    deck = deckOf(theirs),
-    lacks = needsOf(deck, raws).filter(one => !holds(deckOf(mine), one)),
-    part = withParts({}, deck, lacks);
+  const deck = deckOf(mine),
+    bodies = [...came.bodies.values()],
+    fit = fitTo(
+      bodies.map(body => body.raw),
+      deckOf(theirs),
+      deck,
+      new Set(idsWithin([...had.bodies.values()].map(body => body.raw))),
+    ),
+    fitted = new Map(bodies.map((body, k) => [body, fit.pages[k]!])),
+    part = { layouts: fit.layouts, styles: fit.styles };
   const {
     files,
     at: to,
     all,
   } = brought(
-    loadsIn(theirs, [...raws, part]),
+    loadsIn(theirs, [...fit.pages, part]),
     mine,
     new Set(
       usedBy(
@@ -621,10 +575,13 @@ export function planned(
   );
   for (const path of [...had.files, recordOf(landing)]) draft.gone.add(path);
   draft.files = files;
-  redeck(draft, mine, base, moved(part, to) as Raw, lacks);
-  const face = sectioned(moved(next.get(use)!.raw, to) as Raw, section);
-  for (const [n, { text, raw, own: kept }] of next) {
-    const body = sectioned((kept ? { ...raw } : moved(raw, to)) as Raw, section);
+  redeck(draft, mine, moved(part, to) as Raw, fit.came);
+  const landed = (body: Body) =>
+      sectioned(body.own ? { ...body.raw } : (moved(fitted.get(body)!, to) as Raw), section),
+    face = landed(next.get(use)!);
+  for (const [n, one] of next) {
+    const { text, raw } = one,
+      body = landed(one);
     if (n !== use) align(face, body);
     draft.texts.set(n === use ? file : variantFile(landing, n), rewritten(text, raw, body));
   }
@@ -650,7 +607,8 @@ export function planned(
       const [before] = [...had.bodies].find(([, one]) => one === body) ?? [n];
       return before === n ? [] : [`${landing} 里你加的方案 ${before} 改成了方案 ${n}`];
     }),
-    came: lacks,
+    fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
+    came: fit.came,
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),

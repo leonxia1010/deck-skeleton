@@ -8,7 +8,7 @@ import { type Group, groupOf } from "./variants.ts";
 type Verb = "list" | "add" | "use" | "delete";
 const OPS = { add: "variant-add", use: "variant-use", delete: "variant-del" } as const;
 
-function pageAt(root: string, wanted: string): { file: string; at: number } {
+export function pageAt(root: string, wanted: string): { file: string; at: number } {
   const pages = readPages(root),
     named = pages.findIndex(f => pageName(f) === wanted || f === wanted || f === `pages/${wanted}`);
   const at = named >= 0 ? named : /^\d+$/.test(wanted) ? Number(wanted) - 1 : -1,
