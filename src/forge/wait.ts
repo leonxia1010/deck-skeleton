@@ -2,6 +2,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { running } from "../deck/output.ts";
 import { isPage } from "./archive.ts";
 import {
   around,
@@ -176,15 +177,6 @@ function owner(): number {
   return pid;
 }
 
-function gone(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (e) {
-    return e instanceof Error && "code" in e && e.code === "ESRCH";
-  }
-}
-
 export async function wait(root: string, by: string, self: Self): Promise<void> {
   if (!existsSync(join(root, DECK_FILE)))
     throw new DeckError(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
@@ -201,7 +193,7 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
   let stuck = "",
     told = "";
   for (let last = Date.now(); ; await Bun.sleep(POLL_MS)) {
-    if (gone(program)) {
+    if (!running(program)) {
       console.log("开着这条命令的程序已经退了，不等了");
       quit();
     }
