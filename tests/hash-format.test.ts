@@ -171,3 +171,24 @@ describe.each(FORMATS)("稿子的 git 仓库用 $format", format => {
     trial(format, async t => expect(await run(t)).toEqual(outcome)),
   );
 });
+
+test("稿子目录还不是 git 仓库：按地址要哪一份存档，都说为什么留不了，不把 git 的原话甩出来", async () => {
+  await using deck = newDeck();
+  deck.remove(".git");
+  const server = await deck.serve(),
+    why = "稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了",
+    out: unknown[] = [];
+  for (const id of ["abc", "0".repeat(40), "0".repeat(64)]) {
+    const said = async (path: string, body: object) => {
+      const done = await server.post(path, body);
+      return [done.status, done.body.error];
+    };
+    out.push([
+      (await server.get(`/api/archive/view?id=${id}`)).body,
+      (await server.get(`/api/archive/pages?id=${id}`)).body.error,
+      await said("/api/archive/restore", { id }),
+      await said("/api/archive/compare", { id }),
+    ]);
+  }
+  expect(out).toEqual(Array.from({ length: 3 }, () => [why, why, [NO, why], [NO, why]]));
+});

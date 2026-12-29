@@ -87,7 +87,8 @@ export class Service {
   }
 }
 
-export const ownRepo = (dir: string): void => void spawn(["git", "init", "-q"], dir);
+export const ownRepo = (dir: string): void =>
+  void spawn(["git", "init", "-q"], dir, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
 
 export function rewrite(
   dir: string,
