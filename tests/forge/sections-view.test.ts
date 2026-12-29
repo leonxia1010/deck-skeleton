@@ -59,7 +59,7 @@ async function drag(from: string, to: string, fy: number): Promise<void> {
 async function choose(opener: () => Promise<any>, label: string): Promise<void> {
   await opener();
   await hands.run(
-    `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(b => (b.title || b.querySelector('.fe-ml').textContent) === '${label}').click()`,
+    `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(b => b.querySelector('.fe-ml').textContent === '${label}').click()`,
   );
 }
 const sectionMenu = (name: string, label: string) =>

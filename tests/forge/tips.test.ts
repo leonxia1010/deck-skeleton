@@ -130,6 +130,50 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
       expect(missed).toEqual([]);
     }));
 
+  test("菜单里带说明的一行，停上去说明出在菜单旁边，不盖住菜单；这一行读屏的名字还是它自己的字", () =>
+    hands.withDeck(async () => {
+      const boxOf = (css: string): Promise<[number, number, number, number]> =>
+        hands.run(
+          `(r => [r.left, r.top, r.right, r.bottom])(document.querySelector(${JSON.stringify(css)}).getBoundingClientRect())`,
+        );
+      for (const [menu, row, name, text] of [
+        [
+          "menu-more",
+          "receive-open",
+          "收稿",
+          "收别人发来的 .deck 文件：同事改过的稿子、对方写的批注、别的稿子里的页",
+        ],
+        [
+          "menu-export",
+          "export-review",
+          "导出能写批注的网页",
+          "对方只要有浏览器，就能在上面写批注，再发回来",
+        ],
+      ] as const) {
+        const css = `#fe-pop.open .fe-mi[data-cmd="${row}"]`;
+        await hover(AWAY);
+        await hands.click(`#fe [data-cmd=${menu}]`);
+        const line = await until(`「${name}」这一行带着说明`, async () => (await spots(css))[0]);
+        expect(line.says).toBe(text);
+        await hover(line.at);
+        await says(text);
+        const [left, top, right, bottom] = (await tip())!.box,
+          [menuLeft, , menuRight] = await boxOf("#fe-pop"),
+          [, rowTop, , rowBottom] = await boxOf(css);
+        expect([left >= 0, top >= 0, right <= 1280, bottom <= 900]).toEqual([
+          true,
+          true,
+          true,
+          true,
+        ]);
+        expect(right <= menuLeft || left >= menuRight, "说明在菜单的左边或右边").toBe(true);
+        expect(top < rowBottom && bottom > rowTop, "和这一行一样高的地方").toBe(true);
+        expect(await nameOf(css)).toBe(name);
+        await hands.key("Escape");
+        await gone();
+      }
+    }));
+
   test("用 Tab 键走到按钮上也出说明，走开就收起", () =>
     hands.withDeck(async () => {
       await hover(AWAY);
