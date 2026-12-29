@@ -617,6 +617,22 @@ test.each([
   ]);
 });
 
+test("skeleton/VERSION 其实是个文件夹：build 说出是哪个路径", () => {
+  const dir = join(tempDir("forge-folder-"), "稿子");
+  copyDemo(dir);
+  ownRepo(dir);
+  rmSync(join(dir, "skeleton/VERSION"), { force: true });
+  mkdirSync(join(dir, "skeleton/VERSION"), { recursive: true });
+  const done = spawn([process.execPath, CLI, "build"], dir, {
+    ...process.env,
+    TMPDIR: tempDir("forge-folder-temp-"),
+  });
+  expect([done.code, done.err.trim()]).toEqual([
+    1,
+    `${join(dir, "skeleton/VERSION")} 是目录，不是文件，没做完。检查这个路径再跑一次`,
+  ]);
+});
+
 test("上标：run 写 baseline，PPTX 里那一段字带 baseline，网页上画成上标；表格格子里也一样", async () => {
   const dir = deck();
   const runs = {

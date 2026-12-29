@@ -594,6 +594,37 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
     LONG,
   );
 
+  test(
+    "做不了，AI 干活时多出来一个读不了的页文件：照样收，记下撤销退不回它",
+    () =>
+      Service.use(async deck => {
+        await two(deck);
+        const ask = await taken(deck),
+          added = "pages/06-new.forge",
+          left = [SUMMARY, added];
+        say(deck, SUMMARY, "AI 改的");
+        mkdirSync(join(deck.dir, added));
+        expect(answer(deck, ask, "--failed")).toEqual({
+          code: 0,
+          err: "",
+          told: [
+            "回好了，时间也写好了",
+            LOST,
+            back(...left),
+            `${added} 现在读不出来：${NOT_FILE}。现在就改好，不用再回话。改好以后，撤销还是退不回它`,
+          ],
+        });
+        rmSync(join(deck.dir, added), { recursive: true });
+        expect(await card(deck)).toEqual({
+          state: "failed",
+          did: undefined,
+          left,
+          undoable: false,
+        });
+      }),
+    LONG,
+  );
+
   test.each([
     ["这一句", (ask: string) => `review/ai/asks/${ask}.json`],
     ["谁接的", (ask: string) => `review/ai/taken/${ask}.json`],

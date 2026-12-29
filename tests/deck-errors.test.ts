@@ -27,20 +27,24 @@ describe("系统错误一句话", () => {
     oneSentence(deck.run("build"), "assets/挪走了.ttf");
   });
 
-  test.each(["deck.json", "pages/02-text.html", "master.html", "theme.css", "tokens.css"])(
-    "%s 其实是个文件夹：说出是哪个路径",
-    async file => {
-      await using deck = newDeck();
-      expect(deck.has(file)).toBe(true);
-      deck.remove(file);
-      mkdirSync(deck.path(file));
-      const done = deck.run("build");
-      expect([done.code, done.err.trim()]).toEqual([
-        1,
-        `${deck.path(file)} 是目录，不是文件，没做完。检查这个路径再跑一次`,
-      ]);
-    },
-  );
+  test.each([
+    "deck.json",
+    "pages/02-text.html",
+    "master.html",
+    "theme.css",
+    "tokens.css",
+    "skeleton/VERSION",
+  ])("%s 其实是个文件夹：说出是哪个路径", async file => {
+    await using deck = newDeck();
+    expect(deck.has(file)).toBe(true);
+    deck.remove(file);
+    mkdirSync(deck.path(file));
+    const done = deck.run("build");
+    expect([done.code, done.err.trim()]).toEqual([
+      1,
+      `${deck.path(file)} 是目录，不是文件，没做完。检查这个路径再跑一次`,
+    ]);
+  });
 
   test("字体文件不是字体，说是哪个文件", async () => {
     await using deck = newDeck();
