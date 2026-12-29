@@ -11,6 +11,8 @@
   "devDependencies": {
     "@types/bun": "1.4.5",
     "harfbuzzjs": "1.6.4",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
     "typescript": "7.0.2",
     "wawoff2": "2.0.1"
   },
