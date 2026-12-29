@@ -1,35 +1,109 @@
-import { existsSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { gitBytes } from "../deck/archive.ts";
-import { inAssets, keepIn, linkedOut, linkLine, outTo } from "../deck/assets.ts";
+import { inAssets, keepIn, linkedOut, linkLine, outTo, readIn } from "../deck/assets.ts";
 import { outputName } from "../deck/config.ts";
-import { reviewFile } from "../deck/edit.ts";
-import { DeckError, plainMessage } from "../deck/error.ts";
+import { reviewFile, write } from "../deck/edit.ts";
+import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { dump, type Json as Loose } from "../deck/json.ts";
 import { SKIP } from "../deck/newdeck.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { blobs, filesIn, isText, textsIn, treeNow } from "./archive.ts";
 import { repliesNow } from "./asks.ts";
 import { assemble, skeletonVersion, stampIds } from "./build.ts";
-import { CONFIG_FILE, type Deck, DECK_FILE, type Json, loadDeck, type Raw } from "./deck.ts";
+import { type Changed, changedBetween } from "./changed.ts";
+import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { hold, ownRepo } from "./held.ts";
 import { requireImported, sizeText } from "./import.ts";
-import { type Manifest, readParcel, unfit, writeParcel } from "./parcel.ts";
-import { carried } from "./threads.ts";
+import {
+  ID,
+  LISTED_FILES,
+  type Manifest,
+  type Parcel,
+  readParcel,
+  shown,
+  strange,
+  unfit,
+  writeParcel,
+} from "./parcel.ts";
+import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
+import { arrived, carried, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
 
-export type Made = { file: string; name: string; pages: number; size: number; told: string };
+const FROM = "review/from.json",
+  COMMENTS = "review/comments.json",
+  NOBODY = "同事";
+const ORIGIN = object({
+  v: leaf("1", (v): v is 1 => v === 1),
+  base: ID,
+  by: text,
+  ts: text,
+  title: text,
+  tree: LISTED_FILES,
+  comments: json,
+  sent: list(ID),
+});
 
-async function standing<T>(job: () => T | Promise<T>): Promise<T> {
+export type Made = { file: string; name: string; pages: number; size: number; told: string };
+export type Origin = Shaped<typeof ORIGIN>;
+
+export const signed = (by: string): string => shown(by) || NOBODY;
+
+function put(root: string, file: string, data: Json): void {
+  keepIn(root, [file]);
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  write(join(root, file), `${JSON.stringify(data, null, 2)}\n`);
+}
+
+function originIn(words: string): Origin | null {
+  try {
+    const data: unknown = JSON.parse(words);
+    return ORIGIN.fits(data) ? data : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return null;
+  }
+}
+
+export function originOf(root: string): Origin | null {
+  if (!existsSync(join(root, FROM))) return null;
+  readIn(root, FROM);
+  const origin = originIn(readFileSync(join(root, FROM), "utf8"));
+  if (origin) return origin;
+  throw new BrokenFile(`${FROM} 写坏了，看不出这份稿子是从哪一份来的。删掉它，再用 pack 发整份`);
+}
+
+export function startFrom(root: string, { id, manifest }: Parcel): void {
+  const {
+    header: { by, ts, title },
+    tree,
+    comments,
+  } = manifest;
+  if (comments !== null && !isRaw(comments)) throw strange("批注");
+  put(root, FROM, { v: 1, base: id, by, ts, title, tree, comments, sent: [] });
+  if (comments) put(root, COMMENTS, arrived(comments).state);
+}
+
+export async function standing<T>(
+  job: () => T | Promise<T>,
+  told = (why: string) => `稿子现在拼不出来，没打包：${why}`,
+): Promise<T> {
   try {
     return await job();
   } catch (e) {
     const why = e instanceof ForgeError ? e.message : plainMessage(e);
     if (why === null) throw e;
-    throw new DeckError(`稿子现在拼不出来，没打包：${why}`);
+    throw new DeckError(told(why));
   }
 }
 
@@ -70,10 +144,13 @@ function refuse(whys: Iterable<string>): void {
   if (all.length) throw new DeckError(all.join("\n"));
 }
 
+const listing = (root: string, tree: string) =>
+  new Map([...filesIn(root, tree)].filter(([path]) => !SKIP.has(basename(path))));
+
 function travelling(deck: Deck): Map<string, string> {
   const { root } = deck,
     tree = treeNow(root),
-    files = new Map([...filesIn(root, tree)].filter(([path]) => !SKIP.has(basename(path)))),
+    files = listing(root, tree),
     listed = new Set([...files.keys()].map(folded)),
     left = (paths: readonly string[]) =>
       paths.filter(path => !listed.has(folded(path))).map(path => whyLeft(root, path));
@@ -91,9 +168,72 @@ function commentsOf(root: string): Json {
   return Object.keys(state).length ? carried(state, plain(repliesNow(root))) : null;
 }
 
+type News = Changed & { written: number };
+
+const newsSince = (
+  root: string,
+  origin: Origin,
+  files: ReadonlyMap<string, string>,
+  comments: Json,
+): News => ({
+  ...changedBetween(root, new Map(Object.entries(origin.tree)), files),
+  written: writtenSince(comments, origin.comments),
+});
+
+function newsLine(changed: string, added: string, dropped: string, written: number): string {
+  return [
+    changed && `改了${changed}`,
+    added && `加了 ${added}`,
+    dropped && `删了 ${dropped}`,
+    written && `新写了 ${written} 条批注`,
+  ]
+    .filter(Boolean)
+    .join("，");
+}
+
+function byName({ pages, added, dropped, whole, written }: News): string {
+  const changed = [...pages.map(({ name }) => name), ...whole];
+  return newsLine(
+    changed.length ? ` ${changed.join("、")}` : "",
+    added.join("、"),
+    dropped.join("、"),
+    written,
+  );
+}
+
+export function changedSince(root: string, origin: Origin): string {
+  const { pages, added, dropped, whole, written } = newsSince(
+      root,
+      origin,
+      listing(root, treeNow(root)),
+      commentsOf(root),
+    ),
+    numbers = pages.length ? `第 ${pages.map(({ number }) => number).join("、")} 页` : "",
+    count = (names: string[]) => (names.length ? `${names.length} 页` : "");
+  return newsLine(
+    [numbers, whole.join("、")].filter(Boolean).join("和"),
+    count(added),
+    count(dropped),
+    written,
+  );
+}
+
+function toSendBack(root: string, origin: Origin, files: Map<string, string>, comments: Json) {
+  const news = newsSince(root, origin, files, comments),
+    told = byName(news);
+  if (told) return told;
+  throw new DeckError(
+    news.idle.length
+      ? `页面和设置都和拿到的时候一样，没有要发回的。${news.idle.join("、")} 没有哪一页在用，不会发回去；要发就先把它用到页里`
+      : "和拿到的时候一样，没有要发回的",
+  );
+}
+
+const inName = (by: string) => by.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-") || NOBODY;
+
 export async function pack(
   root: string,
-  { by, output }: { by: string; output?: string | undefined },
+  { by, output, back = false }: { by: string; output?: string | undefined; back?: boolean },
   say: (line: string) => void = () => {},
 ): Promise<Made> {
   const deck = await standing(() => {
@@ -101,40 +241,61 @@ export async function pack(
     requireImported(loaded);
     return loaded;
   });
+  const origin = originOf(root);
+  if (back && !origin)
+    throw new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
   ownRepo(root, "打包");
   stampIds(deck, say);
   const files = travelling(deck);
   await standing(() => assemble(deck, null, undefined, checkWeb));
+  const sender = by.replace(/\s+/g, " ").trim(),
+    comments = commentsOf(root),
+    news = back ? toSendBack(root, origin!, files, comments) : null,
+    held = new Set(back ? Object.values(origin!.tree) : []);
   const manifest: Manifest = {
     header: {
       v: 1,
-      kind: "deck",
+      kind: back ? "changes" : "deck",
       ts: new Date().toISOString(),
-      by: by.replace(/\s+/g, " ").trim(),
+      by: sender,
       title: deck.config.title.get(deck.langs[0]!)!,
       skeleton: skeletonVersion(root),
-      base: null,
-      baseBy: "",
-      after: [],
+      base: origin?.base ?? null,
+      baseBy: origin?.by ?? "",
+      after: origin?.sent ?? [],
     },
     tree: Object.fromEntries(files),
-    comments: commentsOf(root),
+    comments,
   };
-  const parcel = writeParcel(manifest, blobs(root, files.values())),
-    own = `${outputName(root, deck.config, "external").slice(0, -".html".length)}-给同事.deck`,
+  const parcel = writeParcel(
+      manifest,
+      blobs(
+        root,
+        [...files.values()].filter(id => !held.has(id)),
+      ),
+    ),
+    read = readParcel(parcel),
+    stem = outputName(root, deck.config, "external").slice(0, -".html".length),
+    own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,
     file = output === undefined ? join(root, own) : resolve(output);
   if (output === undefined) keepIn(root, [own]);
   else outTo(root, output);
-  hold(root, "given", readParcel(parcel));
+  hold(root, "given", read);
+  if (origin) put(root, FROM, { ...origin, sent: [...origin.sent, read.id] });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, parcel);
   renameSync(tmp, file);
-  const pages = deck.pages.length;
+  const pages = deck.pages.length,
+    done = `打包好了：${output ?? own}，`,
+    size = sizeText(parcel.length);
   return {
     file,
     name: basename(file),
     pages,
     size: parcel.length,
-    told: `打包好了：${output ?? own}，${pages} 页，${sizeText(parcel.length)}。里面有讲稿、对内的页和批注，只给自己人`,
+    told:
+      news === null
+        ? `${done}${pages} 页，${size}。里面有讲稿、对内的页和批注，只给自己人`
+        : `${done}${size}。${news}。发回给${signed(origin!.by)}`,
   };
 }
