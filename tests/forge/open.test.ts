@@ -561,8 +561,9 @@ describe("只把改动发回去", () => {
     expect(origin(dir).sent).toEqual([]);
   });
 
-  test("只是换了排法，内容一样：没有要发回的", () => {
+  test("只是换了排法，或写明用的就是方案一：没有要发回的", () => {
     const dir = opened(plain);
+    put(dir, "pages/stores~.json", '{"use": 1}\n');
     rewrite(dir, SUMMARY, () => {});
     rewrite(dir, DECK, () => {});
     rewrite(dir, "deck.json", () => {});
