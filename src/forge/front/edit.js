@@ -8,6 +8,7 @@ import { mountFloat } from "./float.ts";
 import { mountFind } from "./find.ts";
 import { mountGoto } from "./goto.ts";
 import { greet } from "./kept.ts";
+import { mountReceived } from "./received.ts";
 import { mountMidway } from "./midway.ts";
 import { mountExport } from "./export.ts";
 import { explain, mountNotice } from "./notice.ts";
@@ -105,6 +106,7 @@ export function mount() {
         mountFloat,
         mountProps,
         mountCompare,
+        mountReceived,
         mountOutside,
         mountTakes,
       ].forEach(function (mount) {

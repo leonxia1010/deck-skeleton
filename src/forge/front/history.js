@@ -19,7 +19,7 @@ import {
   settle,
   unsaved,
 } from "./doc.js";
-import { keepFocus, keptRows, startOver } from "./kept.ts";
+import { gotRows, keepFocus, keptRows, startOver } from "./kept.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
 import { takeHeld } from "./outside.ts";
@@ -402,7 +402,11 @@ function draw() {
   entries.sort(function (a, b) {
     return Date.parse(b.ts) - Date.parse(a.ts);
   });
-  if (!entries.length && last && !last.error)
+  var got = archives && archives.timeline ? gotRows(archives) : [];
+  got.forEach(function (row) {
+    list.appendChild(row);
+  });
+  if (!entries.length && !got.length && last && !last.error)
     list.appendChild(el("p", "fe-nothing", t("还没有存过改动", "No saved changes yet")));
   entries.slice(0, shown).forEach(function (x) {
     list.appendChild(x.node());

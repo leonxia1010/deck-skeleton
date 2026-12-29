@@ -42,8 +42,14 @@ function forgeLive(): void {
     worn = null;
     if (was?.strip) was.strip();
   }
+  function shown(): HTMLElement | null {
+    const back = quiet.has("then");
+    return [...quiet].some(why => !back || (why !== "then" && why !== "edit"))
+      ? null
+      : stage.querySelector<HTMLElement>(`:scope > .slide.${back ? "old" : "on"}`);
+  }
   function pass(): void {
-    const slide = quiet.size ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
+    const slide = shown();
     const live = ({ selector }: Rule) =>
       slide ? [...slide.querySelectorAll<HTMLElement>(selector)].filter(seen) : [];
     if (worn && worn.slide !== slide) strip();
@@ -71,11 +77,12 @@ function forgeLive(): void {
   };
   const soon = () => queueMicrotask(D.settle);
   D.hush = (why, on) => {
-    const was = quiet.size;
+    const was = shown();
     if (on) quiet.add(why);
     else quiet.delete(why);
-    if (!was && quiet.size) D.settle();
-    if (was && !quiet.size) soon();
+    const now = shown();
+    if (was && was !== now) D.settle();
+    if (now && was !== now) soon();
   };
   D.whenLive = (selector, start) => {
     const rule: Rule = { selector, start, running: new Map() };
@@ -126,6 +133,12 @@ function forgeLive(): void {
       root.innerHTML = "<slot></slot>";
     };
   });
+  const WALKS = /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Escape| )$/;
+  function heeds(source: Window | null, key: string): boolean {
+    const frame = [...frames].find(one => one.contentWindow === source),
+      host = frame && (frame.getRootNode() as ShadowRoot).host;
+    return !!host && (!host.closest(".slide.old") || (!quiet.has("edit") && WALKS.test(key)));
+  }
   const known = (source: Window | null) =>
     !!source &&
     (source === window || (presenter ? source === window.opener : source.opener === window));
@@ -136,12 +149,7 @@ function forgeLive(): void {
         source = event.source as Window | null;
       if (known(source)) return;
       event.stopImmediatePropagation();
-      if (
-        !data ||
-        data.kind !== "deck-key" ||
-        /^v$/i.test(data.key) ||
-        ![...frames].some(frame => frame.contentWindow === source)
-      )
+      if (!data || data.kind !== "deck-key" || /^v$/i.test(data.key) || !heeds(source, data.key))
         return;
       document.body.dispatchEvent(
         new KeyboardEvent("keydown", {

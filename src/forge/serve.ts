@@ -53,9 +53,10 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
+import { decisionOn } from "./decided.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
-import { allHeld, drop } from "./held.ts";
+import { allHeld, drop, heldIn } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
@@ -111,7 +112,12 @@ const ARCHIVED = [
   "/api/archive/compare",
   "/api/archive/cuts",
 ];
-const RECEIVED = ["/api/received", "/api/received/page", "/api/received/view"];
+const RECEIVED = [
+  "/api/received",
+  "/api/received/page",
+  "/api/received/view",
+  "/api/received/decision",
+];
 const NOT_NEAR = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -487,7 +493,7 @@ export class ForgeService {
             reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"),
           );
         if (path === "/api/archive/page")
-          return json(200, await this.past.page(snapshot(this.root, id), page));
+          return json(200, await this.past.apart(snapshot(this.root, id), page));
         if (path === "/api/archive/compare") {
           const tree = snapshot(this.root, id),
             found = differs(this.root, tree);
@@ -519,16 +525,23 @@ export class ForgeService {
   }
 
   private waiting(): object[] {
-    if (!allHeld(this.root, "received").length) return [];
+    const all = allHeld(this.root, "received");
+    if (!all.length) return [];
     try {
-      return waiting(this.root).map(({ id, by, ts, title, whole, rows }) => ({
-        id,
-        by,
-        ts,
-        title,
-        whole,
-        open: rows.filter(isOpen).length,
-      }));
+      return waiting(this.root).map(({ id, by, ts, title, whole, rows }) => {
+        const started = heldIn(this.root, "given", id)
+          ? []
+          : all.filter(({ header }) => header.base === id).map(({ header }) => signed(header.by));
+        return {
+          id,
+          by,
+          ts,
+          title,
+          whole,
+          open: rows.filter(isOpen).length,
+          ...(started.length && { started }),
+        };
+      });
     } catch (e) {
       if (!(e instanceof BrokenFile)) throw e;
       return [];
@@ -556,8 +569,15 @@ export class ForgeService {
       return this.told(() => this.serial(() => standingOf(this.root, id)));
     if (url.pathname === "/api/received/page")
       return sealed(
-        await this.told(() => this.serial(() => previewTheirs(this.root, this.joined, id, item))),
+        await this.told(() =>
+          this.serial(async () => ({
+            ...(await previewTheirs(this.root, this.joined, id, item)),
+            pages: this.joined.names(),
+          })),
+        ),
       );
+    if (url.pathname === "/api/received/decision")
+      return this.told(() => this.serial(() => ({ id: decisionOn(this.root, id, item) })));
     try {
       return sealed(
         reply(

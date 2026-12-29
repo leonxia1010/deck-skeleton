@@ -17,5 +17,11 @@
 #fe-banner .fe-sides .fe-b{height:24px;border-radius:7px}
 #fe-banner .fe-sides .fe-b.on{background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
 #fe-banner .fe-alike{color:var(--fe-dim)}
+#fe-banner.fe-comparing :is(.fe-note,.fe-verdict){padding:0 5px;color:var(--fe-dim)}
+#fe-banner.fe-comparing .fe-main{white-space:normal;height:auto;min-height:28px}
+#stage .slide.old.fe-wont{background:#fff}
+.fe-wont>p{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;padding:0 160px;font:500 34px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#5e5e5e;text-align:center;overflow-wrap:anywhere}
+.fe-mi.fe-faint{color:#ababab}
+#rv .fe-got .fe-sure{height:auto;min-height:26px;padding:3px 8px;background:var(--fe-red);color:#fff;white-space:normal;text-align:left;line-height:20px}
 body.fe-then #stage .slide.old{display:block}
 body.fe-then :is(.fe-pins,.fe-cbox,.fe-hint){display:none}

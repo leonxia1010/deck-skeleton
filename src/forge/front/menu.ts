@@ -13,6 +13,7 @@ export type Choice = {
   readonly ticked?: boolean;
   readonly on?: boolean;
   readonly off?: boolean;
+  readonly faint?: boolean;
   readonly danger?: true;
   readonly sure?: string;
   readonly sub?: readonly Item[];
@@ -136,7 +137,13 @@ function grid(swatches: readonly Choice[], at: Spot): HTMLElement {
 function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   const row = el(
     "button",
-    ["fe-mi", item.danger && "fe-danger", item.ticked && "fe-ticked", item.on && "on"]
+    [
+      "fe-mi",
+      item.danger && "fe-danger",
+      item.faint && "fe-faint",
+      item.ticked && "fe-ticked",
+      item.on && "on",
+    ]
       .filter(Boolean)
       .join(" "),
   ) as HTMLButtonElement;

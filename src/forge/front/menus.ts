@@ -87,6 +87,7 @@ export function moreMenu(at: Spot): void {
     { label: "导出", icon: "export", sub: exportItems() },
     "-",
     menuItem("history-open", { icon: "clock" }),
+    menuItem("receive-open", { icon: "down" }),
   ]);
 }
 export const viewMenu = (at: Spot) => openMenu(at, viewItems());

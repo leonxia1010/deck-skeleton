@@ -19,10 +19,12 @@ import {
 } from "./desks.ts";
 import { picture, put, run as cli } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
+import { PNG_BASE64 } from "../template.ts";
 import { midReload } from "./ui.ts";
 
 const APPENDIX = "pages/06-appendix.forge",
   BOX = "assets/web/box.html",
+  DOT = "assets/web/dot.png",
   js = JSON.stringify;
 const LISTEN = `window.heard = []; addEventListener("message", e => { if (e.data && e.data.demo) heard.push(e.data.demo); });`;
 
@@ -104,7 +106,8 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
   };
   const says = (...words: string[]) =>
     until(`说了「${words.join("」「")}」`, async () => {
-      const said = await tab.ui.shownToast().catch(midReload);
+      const said = await (async () =>
+        (await tab.ui.warning()) ?? (await tab.ui.shownToast()))().catch(midReload);
       return said && words.every(word => said.includes(word)) && said;
     });
   const seen = () =>
@@ -158,9 +161,14 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       return said.some(row => row.includes(has)) && said;
     });
   };
+  const unfolds = () =>
+    tab.run(`document.querySelectorAll('#rv .fe-kept > .fe-older').forEach(n => n.click())`);
   const still = async (li: Desk, what: string, act: () => Promise<unknown>) => {
+    const look = `fetch('api/mtime').then(r => r.json())`;
+    await tab.run(look);
     const before = li.kept();
     await act();
+    await tab.run(look);
     expect(li.kept(), `${what}：文件、历史和存档都没动`).toEqual(before);
   };
 
@@ -228,7 +236,6 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
         await choose("✓ 第 2 页，收了");
         expect(await under()).toEqual(["撤掉"]);
         await tab.press("Escape");
-        await tab.press("Escape");
         await presses("撤掉");
         await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
         expect(li.sources()).toEqual(before);
@@ -293,6 +300,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
           await shows(...bare, SURE, "不收");
         });
         await presses(SURE);
+        await says("照小王的，删掉了第 3 页");
         await until("第 3 页没了", async () => !li.pages().includes("03-stores.forge"));
         await opens();
         await choose("✓ 第 3 页，收了");
@@ -358,6 +366,56 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       }),
     90_000,
   );
+
+  test(
+    "你删掉的页小王又改了：说清是哪种，收了就回来；他加的页连批注一起进来",
+    () =>
+      site(async ({ li, wang }) => {
+        wang.writes(STORES, "小王改过的门店");
+        wang.adds(APPENDIX, "附录");
+        const msgs = [{ by: "小王", ts: "2026-12-28T07:00:00.000Z", text: "附录还缺一张表" }],
+          marks = [{ id: "m9", kind: "page", lang: "zh", quote: "", msgs, to: "people" }];
+        put(
+          wang.dir,
+          "review/comments.json",
+          js({ v: 2, deck: "", all: [], choices: {}, pages: { appendix: { marks } } }),
+        );
+        li.drops(STORES);
+        await receives(li, wang, "2 项没定");
+        const revived = `你删掉的「${wang.json(STORES).zh.title}」，小王改了`;
+        expect((await opens()).slice(0, 2).sort()).toEqual([revived, "小王加的「附录」"].sort());
+        await choose(revived);
+        await shows(
+          "小王发回的",
+          "2 项没定",
+          "[小王的] 我的",
+          "你删掉的，小王改了，收了排在第 2 页后面",
+          "用小王的",
+          "留我的",
+        );
+        await sees("小王改过的门店");
+        await presses("用小王的");
+        await until("第 3 页回来了", async () => li.pages().includes("03-stores.forge"));
+        await sees("附录");
+        await presses("收");
+        await says("收了「附录」，带着 1 条批注");
+      }),
+    90_000,
+  );
+
+  test("别的稿子打包来的：说清它不是从这份稿子出去的，什么都没收进来", () => {
+    const other = handedOut(dir =>
+      rewrite(dir, "deck.json", raw => void (raw.title = { zh: "另一份", en: "Another" })),
+    );
+    return site(async ({ li }) => {
+      copyFileSync(join(other.li.dir, "开店计划-给同事.deck"), join(li.dir, "other.deck"));
+      const before = li.sources();
+      await picks(join(li.dir, "other.deck"));
+      await says("不是从这份稿子打包出去的，别的稿子的页还收不进来");
+      expect(await bar()).toEqual([]);
+      expect(li.sources()).toEqual(before);
+    });
+  }, 90_000);
 
   test(
     "整批收：只收小王一个人改的和加的，收不进来就停下，说停在哪儿",
@@ -456,9 +514,10 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
     const said = (who: string) =>
         `<!doctype html><p>${who}</p><script>parent.postMessage({ demo: ${js(who)} }, "*")</script>`,
       from = handedOut(dir => {
+        put(dir, DOT, Buffer.from(PNG_BASE64, "base64"));
         put(dir, BOX, said("小李的块"));
         rewrite(dir, SUMMARY, raw => {
-          raw.zh.blocks.push({ id: "box", html: BOX, bbox: [300, 200, 300, 200] });
+          raw.zh.blocks.push({ id: "box", html: BOX, bbox: [300, 200, 300, 200], poster: DOT });
         });
       });
     from.li.does("build");
@@ -472,6 +531,7 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
       await presses("收");
       const { timeline } = (await (await fetch(`${url}api/archives`)).json()) as Block;
       await history("对比");
+      await unfolds();
       await tab.run(`window.heard.length = 0`);
       await tab.run(
         `document.querySelector('#rv .fe-kept[data-kept="${timeline.at(-1).id}"]').querySelectorAll('.fe-back')[1].click()`,
@@ -484,9 +544,10 @@ describe.skipIf(!hasChrome())("同事发回来的，在页面上看了再收（�
 
   test("他页面里的程序进不来：看的时候写不了稿子，读不到我的页面，也按不了我的键", () => {
     const from = handedOut(dir => {
+      put(dir, DOT, Buffer.from(PNG_BASE64, "base64"));
       put(dir, BOX, "<!doctype html><p>小李的块</p>");
       rewrite(dir, SUMMARY, raw => {
-        raw.zh.blocks.push({ id: "box", html: BOX, bbox: [300, 200, 300, 200] });
+        raw.zh.blocks.push({ id: "box", html: BOX, bbox: [300, 200, 300, 200], poster: DOT });
       });
     });
     return site(async ({ li, wang, url, beacons }) => {
@@ -606,10 +667,24 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await says(`收了「附${CODE}录」`);
         expect(
           await tab.run(`[window.hit, document.querySelectorAll('img[src=x]').length]`),
-        ).toEqual([undefined, 0]);
+        ).toEqual([null, 0]);
       }),
     90_000,
   );
+
+  test("收稿前后各留一份存档，历史里说得出是哪一份", () => {
+    const from = team();
+    from.li.does("build");
+    from.li.writes(COVER, "小李还没留过的一改");
+    from.wang.writes(SUMMARY, "小王改的三件事");
+    from.li.takes(from.wang.back(from.li), "summary");
+    return site(async () => {
+      await history("存档");
+      await unfolds();
+      await history("收稿之前留的");
+      await history("收稿之后留的");
+    }, from);
+  }, 90_000);
 
   test(
     "改动历史最上面一行是没定完的那份：看、对比、拿掉；拿掉先问一次",
@@ -631,9 +706,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await act("对比");
         await shows("小王发回的", "2 项没定", "[小王的] 我的", "收", "不收");
         await presses("收");
-        await history("收稿之前留的");
-        await history("收稿之后留的");
-        await tab.ui.openPanel("history");
+        await history("对比");
         await still(li, "只点了一次", () => act("拿掉这一份"));
         await act("还有 1 项没定，再点一次就拿掉");
         await until(
@@ -651,7 +724,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         copyFileSync(join(wang.dir, "开店计划-给同事.deck"), join(li.dir, "whole.deck"));
         rewrite(theirs, NEXT, raw => void (named(raw.zh.blocks, "title").tbox = "小陈接着改的"));
         expect(cli(theirs, ["pack", "--back", "--by", "小陈"]).code).toBe(0);
-        copyFileSync(join(theirs, "开店计划-小陈改的.deck"), join(li.dir, "chen.deck"));
+        copyFileSync(join(theirs, "接着小王的-小陈改的.deck"), join(li.dir, "chen.deck"));
         for (const name of ["whole.deck", "chen.deck"]) {
           await picks(join(li.dir, name));
           await says("收到小");

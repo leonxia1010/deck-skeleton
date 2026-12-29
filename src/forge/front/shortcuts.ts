@@ -118,7 +118,7 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
       ["讲者视图", ["presenter-open"]],
       ["全屏", ["show-fullscreen"]],
       ["藏起工具条", ["show-bar-hide"]],
-      ["和存档对比时换着看", ["compare-flip"]],
+      ["对比时换着看", ["compare-flip"]],
       ["停下", ["show-exit"]],
       ["手指翻页", "左右滑，点两边"],
     ],

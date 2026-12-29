@@ -103,6 +103,7 @@ import {
   rowOf,
 } from "./pages.js";
 import { sectionMenu, startsHere, startSection } from "./sections.ts";
+import { askReceived } from "./received.ts";
 import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
@@ -1004,6 +1005,13 @@ const COMMANDS = {
     scope: "edit",
     run: () => revealSide("history"),
   },
+  "receive-open": {
+    name: ["收稿", "Take in changes"],
+    tip: "收同事发回来的 .deck 文件，先看再定要不要",
+    icon: "down",
+    scope: "edit",
+    run: () => askReceived(),
+  },
   "view-edit": {
     name: ["编辑", "Edit"],
     scope: "edit",
@@ -1220,7 +1228,7 @@ const COMMANDS = {
     run: () => toggleBar(),
   },
   "compare-flip": {
-    name: ["和存档换着看", "Flip with the saved copy"],
+    name: ["换着看", "Flip between the two"],
     keys: ["Tab"],
     scope: "show",
     when: canFlip,

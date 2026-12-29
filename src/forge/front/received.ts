@@ -1,0 +1,378 @@
+import { PARTS, recorded } from "../recorded.ts";
+import type { Row } from "../standing.ts";
+import type { Received, Standing, Took } from "../take.ts";
+import {
+  type Against,
+  barButton,
+  comparing,
+  compareTo,
+  endCompare,
+  keepHeld,
+  lookAgain,
+  showPage,
+  showThen,
+  type Sight,
+} from "./compare.ts";
+import { showTab } from "./comments.ts";
+import { hold } from "./doc.js";
+import { el, get, post, sectionOf, send, who } from "./dom.js";
+import { blocked } from "./history.js";
+import * as host from "./host.ts";
+import { startOver } from "./kept.ts";
+import { type Choice, type Item, openMenu } from "./menu.ts";
+import { clearWarning, drawBanner, say, warn } from "./notice.ts";
+import { editing, go, ui } from "./ui.ts";
+
+type Side = "theirs" | "mine";
+type Reply = { readonly code: number; readonly body: any };
+type Place = {
+  item: string | null;
+  on: string | null;
+  sure: boolean;
+  readonly refused: Map<string, string>;
+  readonly after: Map<string, string | null>;
+};
+
+export const HELD_RECEIVED = "received:";
+const LIMIT = 2 ** 27,
+  TOO_BIG = "这个文件超过 128 MB，网页上收不了。让 AI 用命令收：take <文件>",
+  STOPPED = "没收成，本地服务停了",
+  WONT = "收不了：";
+const picker = el("input") as HTMLInputElement;
+
+const isPage = ({ item }: Row) => item.startsWith("page/");
+const isOpen = ({ state }: Row) => state !== "settled";
+const openIn = (rows: readonly Row[]) => rows.filter(isOpen).length;
+const unsaid = (error: string) => (): Reply => ({ code: 0, body: { error } });
+const partOf = ({ item, title }: Row) =>
+  item === "order"
+    ? title!
+    : recorded(PARTS[item.split("/")[0] as keyof typeof PARTS], { name: title ?? "" });
+const placeOf = (row: Row) =>
+  !isPage(row) ? partOf(row) : row.how === "added" ? `「${row.title}」` : `第 ${row.number} 页`;
+const verdict = ({ side }: Row) => (side === "theirs" ? "收了" : "没收");
+const yes = ({ state }: Row, by: string) => (state === "both" ? `用${by}的` : "收");
+const no = ({ state }: Row) => (state === "both" ? "留我的" : "不收");
+
+function asks(row: Row, by: string): string | null {
+  const goes =
+    row.how === "dropped"
+      ? `这一${isPage(row) ? "页" : "样"}会删掉，能撤`
+      : row.state === "both" && row.how === "changed"
+        ? "你改的会被换掉，能撤"
+        : "";
+  if (row.scripts.length)
+    return `这一页带着一段程序（${row.scripts.join("、")}），收进来会在你的电脑上跑。${goes && `${goes}。`}信得过${by}再点一次`;
+  return goes ? `再点一次，${goes}` : null;
+}
+const grey = ({ wont, item }: Row, { refused }: Place) => wont !== null || refused.has(item);
+const direct = (row: Row, place: Place) =>
+  row.state === "open" &&
+  row.how !== "dropped" &&
+  isPage(row) &&
+  !row.scripts.length &&
+  !grey(row, place);
+
+function nextOpen(rows: readonly Row[], item: string): string | null {
+  const at = rows.findIndex(row => row.item === item),
+    open = [...rows.slice(at + 1), ...rows.slice(0, at + 1)].filter(
+      row => isPage(row) && isOpen(row),
+    );
+  return open[0]?.item ?? null;
+}
+
+async function standingOf(id: string): Promise<Standing | null> {
+  const { code, body }: Reply = await get(`api/received?id=${id}`).catch(unsaid("本地服务停了"));
+  if (code === 200) return body;
+  say(body.error);
+  if (code === 409 && (comparing()?.id ?? id) === id) endCompare();
+  return null;
+}
+export const lookReceived = (id: string) =>
+  void window.open(`api/received/view?id=${id}`, "_blank");
+
+function theirs(now: Standing, place: Place): Against & { pick: (row: Row) => void } {
+  const { id, by, rows } = now;
+  const here = (): Row | undefined => {
+    const { name } = host.current();
+    return (
+      (place.on === name && rows.find(row => row.item === place.item)) ||
+      rows.find(row => isPage(row) && row.page === name)
+    );
+  };
+  const sightOf = (row: Row | undefined): Sight | string => {
+    if (!row) return "这一页没有要定的";
+    if (row.how === "dropped") return `${by}删了这一页`;
+    return {
+      at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}`,
+      instead: error => {
+        if (!error.startsWith(WONT)) return null;
+        place.refused.set(row.item, error);
+        return error;
+      },
+      lands: ({ secs, pages = [] }) => {
+        if (row.page !== null) return null;
+        const his = (sectionOf(secs[0]!) as HTMLElement).dataset.page!,
+          after = pages[pages.indexOf(his) - 1] ?? null;
+        place.after.set(row.item, after);
+        return (place.on = after ?? host.list()[0]!.dataset.page!);
+      },
+    };
+  };
+  const pick = (row: Row): void => {
+    const sight = sightOf(row);
+    Object.assign(place, { item: row.item, on: row.page ?? host.current().name, sure: false });
+    keepHeld();
+    if (row.page !== null) showPage(row.page);
+    if (typeof sight !== "string") void showThen(sight);
+  };
+  const leave = (item: string | null, said: string): void => {
+    place.item = item;
+    keepHeld();
+    startOver(said);
+  };
+  const asking = async (items: readonly Row[], more: object): Promise<Took | null> => {
+    if (blocked()) return null;
+    hold(true);
+    const { code, body }: Reply = await post("api/take", {
+      id,
+      items: items.map(({ item, seen }) => ({ item, seen })),
+      ...more,
+      by: who(),
+    }).catch(unsaid(STOPPED));
+    hold(false);
+    if (code === 200) return body;
+    say(body.error);
+    void lookAgain();
+    return null;
+  };
+  const decide = async (row: Row, side: Side): Promise<void> => {
+    const took = await asking([row], {
+      ...(side === "mine" || row.state === "both" ? { side } : {}),
+      ...(side === "theirs" && row.scripts.length ? { scripts: true } : {}),
+    });
+    if (!took) return;
+    const at = placeOf(row),
+      came = took.comments[row.item],
+      said =
+        side === "mine"
+          ? row.state === "both"
+            ? `${at}留了我的`
+            : `没收${at}`
+          : row.how === "dropped"
+            ? `照${by}的，删掉了${at}`
+            : `收了${at}${came ? `，带着 ${came} 条批注` : ""}`;
+    leave(nextOpen(took.rows, row.item), [said, ...took.told].join("。"));
+  };
+  const takeAll = async (all: readonly Row[]): Promise<void> => {
+    const took = await asking(all, {});
+    if (!took) return;
+    const { changes, stopped } = took,
+      n = changes.length,
+      done = n ? `收了 ${n} 页` : "";
+    if (!stopped) return leave(nextOpen(took.rows, all.at(-1)!.item), done);
+    const at = placeOf(all.find(row => row.item === stopped.item)!),
+      why = stopped.why.startsWith(at) ? stopped.why : `${at}收不了：${stopped.why}`,
+      left = stopped.untouched.length,
+      said = [done, why, left ? `后面 ${left} 页没动` : ""].filter(Boolean).join("。");
+    if (n) return leave(stopped.item, said);
+    say(said);
+    void lookAgain();
+  };
+  const undo = async (row: Row): Promise<void> => {
+    if (blocked()) return;
+    const found: Reply = await get(
+      `api/received/decision?id=${id}&item=${encodeURIComponent(row.item)}`,
+    ).catch(unsaid("没撤掉，本地服务停了"));
+    if (found.code !== 200) {
+      say(found.body.error);
+      return void lookAgain();
+    }
+    hold(true);
+    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(
+      unsaid("没撤掉，本地服务停了"),
+    );
+    hold(false);
+    if (code === 200) return leave(isPage(row) ? row.item : null, "撤掉了 1 处");
+    say(code === 409 ? `先撤掉后面的改动：${body.error}` : body.error);
+  };
+  const lines = (row: Row): Choice => {
+    const label = isPage(row)
+      ? row.label
+      : isOpen(row)
+        ? partOf(row)
+        : `${partOf(row)}，${verdict(row)}`;
+    if (!isOpen(row))
+      return { label: `✓ ${label}`, sub: [{ label: "撤掉", run: () => void undo(row) }] };
+    if (isPage(row))
+      return { label, faint: grey(row, place), on: row === here(), run: () => pick(row) };
+    const sure = asks(row, by);
+    return {
+      label,
+      sub: [
+        { label: yes(row, by), ...(sure && { sure }), run: () => void decide(row, "theirs") },
+        { label: no(row), run: () => void decide(row, "mine") },
+      ],
+    };
+  };
+  const menu = (): Item[] => {
+    const all = rows.filter(row => direct(row, place));
+    return [
+      ...[...rows.filter(isOpen), ...rows.filter(row => !isOpen(row))].map(lines),
+      "-",
+      ...(all.length
+        ? [{ label: `收下${by}改的和加的 ${all.length} 页`, run: () => void takeAll(all) }]
+        : []),
+      { label: `看${by}的整份稿子`, run: () => lookReceived(id) },
+    ];
+  };
+  const note = (row: Row): string => {
+    if (row.how === "dropped" && isOpen(row)) return `${by}删了这一页`;
+    if (row.how !== "added" || !isOpen(row) || grey(row, place)) return "";
+    const what = row.label.startsWith("你删掉的") ? `你删掉的，${by}改了` : `${by}加的`,
+      after = place.after.get(row.item);
+    if (after === undefined) return what;
+    return `${what}，收了排在${after === null ? "最前面" : `第 ${host.pages().indexOf(after) + 1} 页后面`}`;
+  };
+  const acts = (row: Row): HTMLElement[] => {
+    if (!isOpen(row))
+      return [el("span", "fe-verdict", verdict(row)), barButton("撤掉", () => void undo(row))];
+    const sure = asks(row, by),
+      take = barButton(place.sure ? sure! : yes(row, by), () => {
+        if (!sure || place.sure) return void decide(row, "theirs");
+        if (blocked()) return;
+        place.sure = true;
+        drawBanner();
+      });
+    take.classList.add("fe-main");
+    take.disabled = grey(row, place);
+    return [take, barButton(no(row), () => void decide(row, "mine"))];
+  };
+  return {
+    id,
+    pick,
+    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
+    sides: [`${by}的`, "我的"],
+    sight: () => sightOf(here()),
+    bar: sides => {
+      const row = here(),
+        open = openIn(rows),
+        said = row ? note(row) : "";
+      return [
+        el("span", "fe-said", `${by}发回的`),
+        barButton(open ? `${open} 项没定` : "都定了", at => openMenu(at, menu()), true),
+        sides,
+        ...(said ? [el("span", "fe-note", said)] : []),
+        ...(row ? acts(row) : []),
+      ];
+    },
+    refresh: async () => {
+      const fresh = await standingOf(id);
+      return fresh && theirs(fresh, { ...place, sure: false });
+    },
+    left: () => {
+      const was = place.sure;
+      place.sure = false;
+      if (place.item !== null && place.on !== host.current().name) {
+        place.item = null;
+        keepHeld();
+      }
+      if (was) drawBanner();
+    },
+  };
+}
+
+function enter(
+  now: Standing,
+  item: string | undefined = now.rows.find(row => isPage(row) && isOpen(row))?.item,
+): void {
+  if (ui.view.at !== "edit" && ui.view.at !== "show") go({ at: "edit" });
+  const against = theirs(now, {
+      item: null,
+      on: null,
+      sure: false,
+      refused: new Map(),
+      after: new Map(),
+    }),
+    row = now.rows.find(one => one.item === item && isPage(one));
+  compareTo(against);
+  if (row && isOpen(row)) against.pick(row);
+}
+export async function reopen(kept: string): Promise<void> {
+  const [id, item] = kept.slice(HELD_RECEIVED.length).split(/:(.*)/s),
+    now = await standingOf(id!);
+  if (now) enter(now, item);
+}
+export async function compareReceived(id: string): Promise<void> {
+  const now = await standingOf(id);
+  if (now) enter(now);
+}
+
+function dayAndMinute(ts: string): string {
+  const at = new Date(ts),
+    two = (n: number) => String(n).padStart(2, "0"),
+    year = at.getFullYear() === new Date().getFullYear() ? "" : `${at.getFullYear()}-`;
+  return `${year}${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+async function receive(file: File): Promise<void> {
+  clearWarning();
+  if (file.size > LIMIT) return warn(TOO_BIG);
+  const { code, body }: Reply = await send("api/receive", file).catch(unsaid(STOPPED));
+  if (code !== 200) return warn(code === 413 ? TOO_BIG : body.error);
+  const { by, title, rows, comments, id, whole, newer } = body as Received;
+  if (newer !== null) {
+    const later = await standingOf(newer);
+    if (!later) return;
+    enter(later);
+    return say(`${by}后来又发过一份（${dayAndMinute(later.ts)}），这一份里有的那一份都有`);
+  }
+  if (whole)
+    return say(`《${title}》不是从这份稿子打包出去的，别的稿子的页还收不进来`, [
+      "看整份稿子",
+      () => lookReceived(id),
+    ]);
+  const open = openIn(rows),
+    said = [
+      `收到${by}发回的`,
+      open ? `${open} 项没定` : rows.length ? "都定了" : "页和设置没有要收的",
+      comments.added ? `带来 ${comments.added} 条批注` : "",
+      comments.dropped ? `有 ${comments.dropped} 串批注写坏了，没收进来` : "",
+    ].filter(Boolean);
+  if (rows.length) enter(body);
+  say(said.join("，"), comments.added ? ["看批注", () => showTab("people")] : undefined);
+}
+async function receiveAll(files: readonly File[]): Promise<void> {
+  for (const file of files) await receive(file);
+}
+export const askReceived = (): void => picker.click();
+
+export function mountReceived(): void {
+  picker.type = "file";
+  picker.accept = ".deck";
+  picker.hidden = true;
+  picker.onchange = () => {
+    const files = [...picker.files!];
+    picker.value = "";
+    void receiveAll(files);
+  };
+  document.body.append(picker);
+  document.addEventListener(
+    "dragover",
+    e => {
+      const items = [...(e.dataTransfer?.items ?? [])];
+      if (editing() && items.some(({ kind, type }) => kind === "file" && !type)) e.preventDefault();
+    },
+    true,
+  );
+  document.addEventListener(
+    "drop",
+    e => {
+      const decks = [...(e.dataTransfer?.files ?? [])].filter(({ name }) => /\.deck$/i.test(name));
+      if (!editing() || !decks.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void receiveAll(decks);
+    },
+    true,
+  );
+}
