@@ -523,31 +523,28 @@ describe("看他的一页、他的整份", () => {
   test("没有画面可看的：他删的页、不是页的、没有这一样的、收不进来的，都说为什么，什么都不写", async () => {
     const { li, wang } = await team();
     rmSync(join(wang.dir, STORES));
-    rewrite(wang.dir, SUMMARY, raw => {
-      raw.layout = "新版式";
-    });
     rewrite(wang.dir, "deck.forge", raw => {
-      raw.layouts = { ...raw.layouts, 新版式: { zh: [], en: [] } };
       raw.theme.colors.accent1 = "#112233";
     });
+    const elsewhere = deckIn(tempDir("forge-received-"), dir =>
+      rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").tbox = "别处的三件事")),
+    );
+    expect(run(elsewhere, ["pack", "--by", "小赵"]).code).toBe(0);
     const { id } = await li.receives(await wang.sendsBack()),
+      other = await li.receives(readFileSync(join(elsewhere, `${TITLE}-给同事.deck`))),
       before = await li.kept();
-    for (const [item, sentence] of [
-      [page("stores"), "小王删了这一页，没有可看的"],
-      ["theme", "主题不是一页，没有可看的"],
-      [page("sales"), SAME],
-      [page("没有这一页"), SAME],
-      [page("summary"), /^收不了：.*新版式/],
+    for (const [from, item, sentence] of [
+      [id, page("stores"), "小王删了这一页，没有可看的"],
+      [id, "theme", "主题不是一页，没有可看的"],
+      [id, page("sales"), SAME],
+      [id, page("没有这一页"), SAME],
+      [other.id, page("summary"), "收不了：它不是从这份稿子打包出去的，别的稿子的页还收不进来"],
     ] as const) {
       const { status, body } = await li.asks(
         "GET",
-        `/api/received/page?id=${id}&item=${encodeURIComponent(item)}`,
+        `/api/received/page?id=${from}&item=${encodeURIComponent(item)}`,
       );
-      expect([item, status, body.error]).toEqual([
-        item,
-        409,
-        typeof sentence === "string" ? sentence : expect.stringMatching(sentence),
-      ]);
+      expect([item, status, body.error]).toEqual([item, 409, sentence]);
     }
     for (const path of ["page?item=page%2Fsales&", "view?", "?"].map(p =>
       `/api/received/${p}id=${NOWHERE}`.replace("/?", "?"),
@@ -573,13 +570,15 @@ describe("看他的一页、他的整份", () => {
     expect(await li.kept()).toEqual(before);
   });
 
-  test("我这边用着 git 不收的网页块和字体：看他的一页照样能看，不会说收不了", async () => {
+  test("我这边用着 git 不收的网页块、字体和网页图标：看他的一页照样能看，不会说收不了", async () => {
     const { li, wang } = await team();
-    put(li.dir, ".gitignore", ".DS_Store\nassets/web/mine.html\nassets/own.ttf\n");
+    put(li.dir, ".gitignore", ".DS_Store\nassets/web/mine.html\nassets/own.ttf\nassets/own.svg\n");
+    put(li.dir, "assets/own.svg", pic("我的图标"));
     mkdirSync(join(li.dir, "assets"), { recursive: true });
     copyFileSync("/System/Library/Fonts/Supplemental/Arial.ttf", join(li.dir, "assets/own.ttf"));
     rewrite(li.dir, "deck.json", raw => {
       raw.fonts = [{ family: "Own", file: "assets/own.ttf" }];
+      raw.favicon = "assets/own.svg";
     });
     put(li.dir, "assets/web/mine.html", "<!doctype html><p>我的块</p>");
     rewrite(li.dir, SALES, raw =>
@@ -629,7 +628,7 @@ describe("看他的一页、他的整份", () => {
 });
 
 describe("收下几样", () => {
-  test("清单读过以后我又改了：没收，什么都不写；一次收两样，第二样过时了，第一样也不收", async () => {
+  test("清单读过以后我又改了：没收，什么都不写；一次收两样，第二样过时了，第一样也不收；同一样写了两次，有一次过时也不收", async () => {
     const { li, wang } = await team();
     wang.writes(SUMMARY, "小王的三件事");
     wang.writes(SALES, "小王的销售额");
@@ -646,6 +645,12 @@ describe("收下几样", () => {
       await li.refuses("/api/take", { id, items: [items[1]], side, by: "小李" }, stale);
       await li.refuses("/api/take", { id, items, side, by: "小李" }, stale);
     }
+    const [now] = await li.sees(id, page("sales"));
+    await li.refuses(
+      "/api/take",
+      { id, items: [items[1], now], side: "theirs", by: "小李" },
+      stale,
+    );
     expect([li.title(SALES), await li.changes()]).toEqual(["我刚改的销售额", []]);
     await li.takes(id, [page("summary"), page("sales")], { side: "theirs" });
     expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的三件事", "小王的销售额"]);
@@ -986,20 +991,24 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
     expect(li.title(SUMMARY)).toBe("小王的三件事");
   }, 60_000);
 
-  test("别的电脑什么都看不到：收到的清单、那一页、那整份、哪几份没定、这份是谁给的", async () => {
+  test("别的电脑什么都看不到：收到的清单、那一页、那整份、哪几份没定、这份是谁给的；这台电脑上换个主机名来问，同事的稿子也看不到", async () => {
     const { li, wang } = await team();
     wang.writes(SUMMARY, "小王的三件事");
     const { id } = await li.receives(await wang.sendsBack());
-    for (const path of [
-      `/api/received?id=${id}`,
-      `/api/received/page?id=${id}&item=page%2Fsummary`,
-      `/api/received/view?id=${id}`,
-      "/api/archives",
-      "/api/export/changes",
-    ]) {
-      const { status, body } = await li.asks("GET", path, undefined, { ip: "192.168.1.5" });
-      expect([path, status, JSON.stringify(body).includes("小王")]).toEqual([path, 403, false]);
-    }
+    const theirs = [
+        `/api/received?id=${id}`,
+        `/api/received/page?id=${id}&item=page%2Fsummary`,
+        `/api/received/view?id=${id}`,
+        "/api/export/changes",
+      ],
+      hidden = async (paths: string[], from: From) => {
+        for (const path of paths) {
+          const { status, body } = await li.asks("GET", path, undefined, from);
+          expect([path, status, JSON.stringify(body).includes("小王")]).toEqual([path, 403, false]);
+        }
+      };
+    await hidden([...theirs, "/api/archives"], { ip: "192.168.1.5" });
+    await hidden(theirs, { headers: { Host: "deck.example:8765" } });
     const copy = await new Person(copied(wang.dir), "小王").serves(),
       { body } = await copy.asks("GET", "/api/edit", undefined, { ip: "192.168.1.5" });
     expect(body.copy).toBeNull();

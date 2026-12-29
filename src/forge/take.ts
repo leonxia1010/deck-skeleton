@@ -14,7 +14,7 @@ import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
 import { newerThan, readParcel, shown as plain } from "./parcel.ts";
 import { drawable, type Past } from "./past.ts";
-import { CHANGED, recorded } from "./recorded.ts";
+import { CHANGED, PARTS, recorded } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
@@ -25,6 +25,7 @@ import {
   type Marks,
   listsIn,
   marksIn,
+  nameIn,
   nameOf,
   onlyIn,
   pageItem,
@@ -93,6 +94,22 @@ const ASKED = object({
 const CARRIED = (scripts: string) =>
   `这一页带着一段程序（${scripts}），收进来会在你的电脑上跑。信得过`;
 
+export const EVERY = "all";
+const AS_PAGE = "页/",
+  BARE: ReadonlySet<string> = new Set([
+    EVERY,
+    ...(["order", "theme", "master", "guides", "settings"] as const).map(wordOf),
+    ...[PARTS.order, PARTS.sections, PARTS.orderAndSections].map(words => recorded(words)),
+  ]);
+export const typedOf = (row: Pick<Row, "item" | "title">): string =>
+  isPageItem(row.item) && BARE.has(nameIn(row.item))
+    ? `${AS_PAGE}${nameIn(row.item)}`
+    : nameOf(row);
+export const typedAs = (row: Pick<Row, "item" | "title">): string[] =>
+  isPageItem(row.item)
+    ? [typedOf(row), `${AS_PAGE}${nameIn(row.item)}`]
+    : [wordOf(row.item), nameOf(row)];
+
 export const placeOf = ({ item, page, number, title }: Row): string =>
   !isPageItem(item)
     ? nameOf({ item, title })
@@ -110,7 +127,7 @@ const ON_PAGE: Voice = {
 };
 export const BY_COMMAND: Voice = {
   settled: row =>
-    `${nameOf(row)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
+    `${typedOf(row)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
   both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
   scripts: paths => `${CARRIED(paths)}再加 --with-scripts`,
@@ -264,7 +281,12 @@ export async function preview(
     const wrong = faultsIn(onDisk(deck.root), deck).filter(fault => fault.page === name);
     if (wrong.length)
       throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
-    return assemble(deck, null, undefined, () => []);
+    return assemble(
+      { ...deck, config: { ...deck.config, favicon: "" } },
+      null,
+      undefined,
+      () => [],
+    );
   });
   return apart(deck, tree, name, await past.page(tree, name));
 }
@@ -398,13 +420,15 @@ export async function take(
     held = currentOf(root, id);
   let now = caseOf(root, held, treeNow(root));
   const rowOf = (item: string) => now.rows.find(row => row.item === item);
-  const rows = [...new Map(asked.items.map(one => [one.item, one])).values()].map(
-    ({ item, seen }) => {
-      const row = checked(rowOf(item), asked, signed(held.header.by), voice);
-      if (seen !== undefined && seen !== row.seen) throw new Conflict(voice.stale(row));
-      return row;
-    },
-  );
+  const rows = [
+    ...new Map(
+      asked.items.map(({ item, seen }) => {
+        const row = checked(rowOf(item), asked, signed(held.header.by), voice);
+        if (seen !== undefined && seen !== row.seen) throw new Conflict(voice.stale(row));
+        return [item, row];
+      }),
+    ).values(),
+  ];
   const changes: Change[] = [],
     told: string[] = [];
   let kept: string | null | undefined,
