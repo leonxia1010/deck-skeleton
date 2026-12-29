@@ -11,10 +11,13 @@ import {
   KINDS,
   type Made,
   type Order,
+  type Packing,
+  PARCELS,
   phrase,
   type Snapshot,
   type Told,
 } from "./order.ts";
+import { pack } from "./pack.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
 import { requireCut } from "./sent.ts";
@@ -28,7 +31,8 @@ type Job = {
   readonly since: number;
   readonly end: Ended | null;
 };
-type Task = { readonly deck: Deck; readonly order: Order };
+type Cut = { readonly deck: Deck; readonly order: Order };
+type Task = Cut | { readonly root: string; readonly packing: Packing };
 
 const ENTRY = import.meta.path.endsWith(".ts") ? join(import.meta.dir, "cli.ts") : import.meta.path;
 const quiet = () => {};
@@ -68,14 +72,33 @@ export function orderIn({ deck, at }: Source, body: Json): Order {
   return { kind: kind as Kind, version, lang, withNotes };
 }
 
-async function make({ deck, order: { kind, version, lang, withNotes } }: Task): Promise<Made> {
+export function packingIn(body: Json): Packing | null {
+  const { kind, by = "" } = fieldsOf(body);
+  if (typeof kind !== "string" || !Object.hasOwn(PARCELS, kind)) return null;
+  if (typeof by !== "string") throw new BadRequest("by 要写成文字：打包的人叫什么");
+  if (askedAt(body) !== undefined) throw new BadRequest("打包的是现在的样子，不写 at");
+  return { kind: kind as Packing["kind"], by };
+}
+
+async function packed(root: string, { kind, by }: Packing): Promise<Made> {
+  const warnings: string[] = [],
+    { file, told } = await pack(root, { by, back: kind === "changes" }, line =>
+      warnings.push(line),
+    );
+  return { file, ours: null, warnings, told };
+}
+
+async function make({ deck, order: { kind, version, lang, withNotes } }: Cut): Promise<Made> {
   const view = cutOf(deck, { vid: version, withNotes });
   if (kind === "web") return web(deck, view, quiet);
   return (await (kind === "pptx" ? pptx : pdf)(deck, view, [lang], quiet))[0]!;
 }
 
 export async function answerExport(): Promise<void> {
-  const ended: Ended = await make(workerData as Task).then(
+  const task = workerData as Task;
+  const ended: Ended = await (
+    "packing" in task ? packed(task.root, task.packing) : make(task)
+  ).then(
     made => ({ state: "done", made }),
     e => {
       const error = failure(e);
@@ -117,10 +140,23 @@ export class Exporter {
   }
 
   start({ deck, at, notes = [] }: Source, order: Order, done = quiet): Told {
+    return this.run({ kind: order.kind, ...(at && { at }) }, { deck, order }, notes, done);
+  }
+
+  pack(root: string, packing: Packing, done: () => void): Told {
+    return this.run({ kind: packing.kind }, { root, packing }, [], done);
+  }
+
+  private run(
+    asked: Pick<Job, "kind" | "at">,
+    task: Task,
+    notes: readonly string[],
+    done: () => void,
+  ): Told {
     this.requireIdle();
-    const job: Job = { kind: order.kind, ...(at && { at }), since: Date.now(), end: null };
+    const job: Job = { ...asked, since: Date.now(), end: null };
     this.job = job;
-    void aside({ deck, order }).then(end => {
+    void aside(task).then(end => {
       done();
       this.job = { ...job, end: noted(end, notes) };
     });

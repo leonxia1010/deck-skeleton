@@ -3,16 +3,17 @@ import { BadRequest, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, treeNow } from "./archive.ts";
-import { skeletonVersion } from "./build.ts";
-import { DECK_FILE, type Json } from "./deck.ts";
+import { assemble, skeletonVersion } from "./build.ts";
+import { type Deck, DECK_FILE, type Json } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
+import { effectsOf } from "./effects.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
 import { newerThan, readParcel, shown as plain } from "./parcel.ts";
-import type { Past } from "./past.ts";
+import { drawable, type Past } from "./past.ts";
 import { CHANGED, recorded } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
@@ -35,6 +36,10 @@ import {
   wordOf,
 } from "./standing.ts";
 import { writtenSince } from "./threads.ts";
+import { faultsIn } from "./uses.ts";
+import { fileMark } from "./web/paint.ts";
+import { webSources } from "./webblock.ts";
+import { onDisk } from "./webfile.ts";
 
 export type Standing = {
   id: string;
@@ -61,6 +66,12 @@ export type Voice = {
   scripts: (paths: string) => string;
   stale: (row: Row) => string;
   again: string;
+};
+export type Preview = {
+  secs: string[];
+  look: string;
+  fonts: string;
+  web: Record<string, string>;
 };
 type Case = {
   held: Held;
@@ -145,6 +156,11 @@ function received(root: string, id: string): Held {
   return held;
 }
 
+export function treeSent(root: string, id: string): string {
+  ownRepo(root, "收稿", false);
+  return received(root, id).tree;
+}
+
 function standing(root: string, held: Held, all: readonly Held[]): Standing {
   const { id, header, comments } = held,
     newer = replacedBy(id, all),
@@ -214,13 +230,84 @@ export function receive(root: string, file: Uint8Array): Standing & { fresh: boo
   }
 }
 
+const SAME = "这一样现在两边一样，没有要收的。重新看一眼现在的",
+  WONT = "收不了";
+
+function currentOf(root: string, id: string): Held {
+  const held = received(root, id),
+    newer = replacedBy(id, allHeld(root, "received")),
+    later = laterSaid(root, { by: signed(held.header.by), newer: newer?.id ?? null });
+  if (later) throw new Conflict(later);
+  return held;
+}
+
+export async function preview(
+  root: string,
+  past: Past,
+  id: string,
+  item: string,
+): Promise<Preview> {
+  ownRepo(root, "收稿", false);
+  if (!isPageItem(item)) throw new Conflict(`${wordOf(item)}不是一页，没有可看的`);
+  const held = currentOf(root, id),
+    { rows, base, theirs, mine, counting, chain } = caseOf(root, held, treeNow(root)),
+    row = rows.find(one => one.item === item);
+  if (!row) throw new Conflict(SAME);
+  if (row.how === "dropped") throw new Conflict(`${signed(held.header.by)}删了这一页，没有可看的`);
+  if (row.wont !== null) throw new Conflict(`${WONT}：${row.wont}`);
+  const { tree, file } = await drawable(WONT, () =>
+      planned(root, base, theirs, mine, row.item, counting, chain),
+    ),
+    name = pageName(file),
+    deck = await past.deck(tree, WONT);
+  await drawable(WONT, () => {
+    const wrong = faultsIn(onDisk(deck.root), deck).filter(fault => fault.page === name);
+    if (wrong.length)
+      throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
+    return assemble(deck, null, undefined, () => []);
+  });
+  return apart(deck, tree, name, await past.page(tree, name));
+}
+
+function apart(
+  deck: Deck,
+  tree: string,
+  name: string,
+  { secs, look, fonts }: Omit<Preview, "web">,
+): Preview {
+  const effects = effectsOf(deck.pages.find(page => page.name === name)!),
+    still = effects
+      .filter(([key]) => key === "js")
+      .reduce(
+        (all, [key, path]) => all.map(sec => sec.replace(` ${fileMark(key, path)}`, "")),
+        secs,
+      ),
+    sources = Object.entries(webSources(deck, still.join("")));
+  const own = (path: string) => `${tree}/${path}`;
+  return {
+    secs: still.map(sec =>
+      sources.reduce(
+        (html, [path]) =>
+          ["web", "css"].reduce(
+            (now, key) => now.replaceAll(fileMark(key, path), () => fileMark(key, own(path))),
+            html,
+          ),
+        sec,
+      ),
+    ),
+    look,
+    fonts,
+    web: Object.fromEntries(sources.map(([path, source]) => [own(path), source])),
+  };
+}
+
 export function checked(
   row: Row | undefined,
   { side, scripts }: Asked,
   by: string,
   voice: Voice,
 ): Row {
-  if (!row) throw new Conflict("这一样现在两边一样，没有要收的。重新看一眼现在的");
+  if (!row) throw new Conflict(SAME);
   if (row.state === "settled") throw new Conflict(voice.settled(row));
   if (row.state === "both" && side === undefined) throw new Conflict(voice.both(row, by));
   if (side === "mine") return row;
@@ -308,10 +395,7 @@ export async function take(
   if (fault || !ASKED.fits(asked)) throw new BadRequest(`收哪几样${fault?.at}${fault?.says}`);
   ownRepo(root, "收稿", false);
   const { id, side, by = "" } = asked,
-    held = received(root, id),
-    newer = replacedBy(id, allHeld(root, "received")),
-    later = laterSaid(root, { by: signed(held.header.by), newer: newer?.id ?? null });
-  if (later) throw new Conflict(later);
+    held = currentOf(root, id);
   let now = caseOf(root, held, treeNow(root));
   const rowOf = (item: string) => now.rows.find(row => row.item === item);
   const rows = [...new Map(asked.items.map(one => [one.item, one])).values()].map(
