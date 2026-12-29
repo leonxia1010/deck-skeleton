@@ -13908,7 +13908,7 @@ var COMMITTER = {
   GIT_COMMITTER_NAME: "deck-skeleton",
   GIT_COMMITTER_EMAIL: "deck-skeleton@localhost"
 };
-var SHA = /^[0-9a-f]{40}$/;
+var HEX = /^[0-9a-f]+$/;
 
 class ArchiveError extends DeckError {
 }
@@ -13959,8 +13959,11 @@ function whyUnavailable(root) {
 function newest(root) {
   return git(root, ["rev-parse", "-q", "--verify", ARCHIVE_LINE], { tolerate: [1] });
 }
+var idLength = (root) => git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+var isWholeId = (root, said) => HEX.test(said) && said.length === idLength(root);
 function onTheLine(root, sha) {
-  if (!SHA.test(sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
+  ownGitDir(root);
+  if (!isWholeId(root, sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
     throw new ArchiveError("\u6CA1\u6709\u8FD9\u4E00\u4EFD\u5B58\u6863");
   }
   return sha;
@@ -22511,7 +22514,7 @@ function target(parent2, { spid, paragraph, bg }) {
 class ColorError extends ValueError {
   name = "ColorError";
 }
-var HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+var HEX2 = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 var SCHEME2 = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
 var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
 var CENTER = [50, 50];
@@ -22531,7 +22534,7 @@ function parseColor(value) {
   const named = SCHEME2.exec(text);
   if (named)
     return { scheme: named[2], alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
-  if (!HEX.test(text))
+  if (!HEX2.test(text))
     throw new ColorError(`invalid colour ${repr(value)}`);
   const digits = text.slice(1).toUpperCase();
   return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
@@ -32971,16 +32974,16 @@ function layOut(root, id, into) {
 var listed4 = (dir) => existsSync19(dir) ? readdirSync14(dir).map((name) => name.normalize()) : [];
 var there = (root, path) => path.normalize().split("/").every((name, k, all) => listed4(join17(root, ...all.slice(0, k))).includes(name));
 function movedOn(root, files) {
-  const idOf = (path) => {
+  const idOf = (path, old) => {
     if (!there(root, path))
       return null;
     const at = join17(root, path), known = hashed.get(at);
     if (known && known.stamp === stampOf(at))
       return known.id;
     const bytes = readFileSync21(at);
-    return createHash9("sha1").update(`blob ${bytes.length}\x00`).update(bytes).digest("hex");
+    return createHash9(old?.length === 64 ? "sha256" : "sha1").update(`blob ${bytes.length}\x00`).update(bytes).digest("hex");
   };
-  return files.find(({ path, old }) => idOf(path) !== old)?.path;
+  return files.find(({ path, old }) => idOf(path, old) !== old)?.path;
 }
 function openDir(root, dir) {
   if (dir === ".")
@@ -42261,7 +42264,6 @@ var NAMES = "refs/deck-named/";
 var LONGEST = 30;
 var TRIES = 8;
 var NOT_DONE = "\u540D\u5B57\u6CA1\u8BB0\u4E0A\uFF0C\u518D\u8BD5\u4E00\u6B21";
-var WHOLE_ID = /^[0-9a-f]{40}$/;
 var PICTURE2 = String.raw`\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?`;
 var JOINED = String.raw`${PICTURE2}(?:[\u{E0020}-\u{E007E}]+\u{E007F}|(?:\u200D${PICTURE2})*)`;
 var UNSEEN = new RegExp(String.raw`(${JOINED})|(?![\p{White_Space}\p{Variation_Selector}])[\p{Cc}\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB]`, "gu");
@@ -42397,11 +42399,11 @@ function listedNames(root) {
 function snapshotOf(root, said) {
   available(root);
   const name = regular(said), all = refsNow(root), held = all.find((r) => r.name === name && onLine(root, r.id));
-  if (!held && !WHOLE_ID.test(said)) {
+  if (!held && !isWholeId(root, said)) {
     const names = listedNames(root);
     throw new ArchiveError(names.length ? `\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\u3002\u8D77\u4E86\u540D\u7684\u6709\uFF1A
 ${names.join(`
-`)}` : `\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\uFF0C\u8FD9\u4EFD\u7A3F\u5B50\u7684\u5B58\u6863\u90FD\u8FD8\u6CA1\u8D77\u540D\u3002\u4E5F\u53EF\u4EE5\u5199\u5B58\u6863\u7684 id\uFF0C\u8981\u5199\u5168 40 \u4F4D`);
+`)}` : `\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u5B58\u6863\uFF0C\u8FD9\u4EFD\u7A3F\u5B50\u7684\u5B58\u6863\u90FD\u8FD8\u6CA1\u8D77\u540D\u3002\u4E5F\u53EF\u4EE5\u5199\u5B58\u6863\u7684 id\uFF0C\u8981\u5199\u5168 ${idLength(root)} \u4F4D`);
   }
   const id = held?.id ?? onTheLine(root, said), own = all.find((r) => r.id === id)?.name;
   return { id, ...own !== undefined && { name: own }, when: keptMinute(root, id) };
@@ -42804,15 +42806,16 @@ function versionOf(skill) {
   const file = join30(skill, "VERSION");
   return existsSync29(file) ? strip(readFileSync32(file, "utf8")) : "dev";
 }
-function run(args, cwd) {
-  const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
+function run(args, cwd, env = process.env) {
+  const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
   if (done.exitCode !== 0)
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
+var makeRepo = (deck) => run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
 function askWhoCommits(deck) {
   const made = mkdirSync14(deck, { recursive: true }) ?? join30(deck, ".git");
   try {
-    run(["git", "init", "-q"], deck);
+    makeRepo(deck);
     const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
     if (!known)
       throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
@@ -44142,7 +44145,7 @@ async function create(skill, argv) {
 }
 async function started(skill, deck, what) {
   writeFileSync22(join32(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
-  run(["git", "init", "-q"], deck);
+  makeRepo(deck);
   await build(deck);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf(skill)}\uFF0C${what}`], deck);
@@ -46258,7 +46261,7 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   fmt
   wait --by \u540D\u5B57                    \u7B49\u7F51\u9875\u4E0A\u4EA4\u7ED9 AI \u7684\u4E0B\u4E00\u53E5\u8BDD\uFF0C\u6765\u4E86\u5C31\u6253\u5370\u51FA\u6765
   reply <\u7F16\u53F7> '\u600E\u4E48\u6539\u7684' [--by \u540D\u5B57] [--failed]
---at \u5BFC\u51FA\u4EE5\u524D\u7684\u4E00\u4EFD\u5B58\u6863\uFF0C\u73B0\u5728\u7684\u7A3F\u5B50\u4E0D\u52A8\u3002\u5199\u5B83\u7684\u540D\u5B57\u6216 40 \u4F4D\u7684 id\uFF1B\u540D\u5B57\u91CC\u6709\u7A7A\u683C\u7528\u5F15\u53F7\u62EC\u8D77\u6765\uFF0C\u4EE5 - \u5F00\u5934\u5199\u6210 --at=-\u540D\u5B57
+--at \u5BFC\u51FA\u4EE5\u524D\u7684\u4E00\u4EFD\u5B58\u6863\uFF0C\u73B0\u5728\u7684\u7A3F\u5B50\u4E0D\u52A8\u3002\u5199\u5B83\u7684\u540D\u5B57\u6216\u5B8C\u6574\u7684 id\uFF1B\u540D\u5B57\u91CC\u6709\u7A7A\u683C\u7528\u5F15\u53F7\u62EC\u8D77\u6765\uFF0C\u4EE5 - \u5F00\u5934\u5199\u6210 --at=-\u540D\u5B57
 --with-notes \u7ED9\u4E0D\u5E26\u8BB2\u7A3F\u7684\u7248\u672C\u52A0\u4E0A\u8BB2\u7A3F\uFF0C\u4E0D\u5199 --version \u5C31\u662F\u5BF9\u5916\u7248\u3002\u6587\u4EF6\u540D\u52A0 -with-notes\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA
 build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001slim-template\u3001kit\u3001variant\u3001name\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
 var print = (line) => console.log(line);
