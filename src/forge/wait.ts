@@ -285,7 +285,7 @@ export function reply(
   }
   const { ask } = found,
     name = by ?? found.take?.by ?? "AI";
-  if (!failed) settle(root);
+  settle(root, failed);
   if (!found.take) take(root, ask.id, name);
   const turn = found.take ? found : { ...found, take: { ask: ask.id, by: name, ts: ask.ts } };
   const { lost, ...work } = workOf(root, turn, failed);
@@ -307,11 +307,12 @@ export function reply(
   next(name);
 }
 
-function settle(root: string): void {
+function settle(root: string, failed: boolean): void {
   try {
     stampIds(loadDeck(root), line => console.log(line));
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
+    if (failed) return;
     throw new DeckError(`还没回话：稿子现在拼不出来，先改好再跑一次。${e.message}`);
   }
 }
