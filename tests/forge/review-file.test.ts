@@ -280,7 +280,7 @@ describe("导出能写批注的网页", () => {
     ]);
   });
 
-  test("带上讲稿、换一个版本：只多出那一版自己能看的", () => {
+  test("带上讲稿、换一个版本：只多出那一版自己能看的；对内的版本，讲稿和只给自己人的内容两样都提醒", () => {
     const li = mine(secretive);
     const said = li.does("build", "--review", "--with-notes").out;
     expect(said).toContain(
@@ -294,7 +294,10 @@ describe("导出能写批注的网页", () => {
     const other = pageOf(li.dir, `${TITLE}-${LEAKS.别的版本}-写批注.html`);
     expect(leaked(other)).toEqual([]);
     expect(other).not.toContain("客户看的");
-    li.does("build", "--review", "--version", "internal");
+    expect(said).not.toContain("不要发给客户");
+    expect(li.does("build", "--review", "--version", "internal").out).toMatch(
+      /-internal-写批注\.html 里带着讲稿，对方按 N 就能看到。不想让对方看讲稿，就用不带讲稿的。这一份带着只给自己人看的看的内容[^。\n]*，不要发给客户/,
+    );
     const ours = pageOf(li.dir, `${TITLE}-internal-写批注.html`);
     expect(ours).toContain(LEAKS.讲稿);
     expect(leaked(ours).sort()).toEqual(

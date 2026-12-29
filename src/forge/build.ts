@@ -552,10 +552,11 @@ export function oursOf(
   name: string,
   { view, withNotes, notes, held, toComment }: Info,
 ): string | null {
-  if (withNotes && notes.size)
-    return toComment ? readerSeesNotes(name) : `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
-  const all = [...held.values()].reduce(heldToo);
-  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+  const all = [...held.values()].reduce(heldToo),
+    inside = oursInside(deck.config.versions, view ? all : everyLayer(all));
+  if (!withNotes || !notes.size) return inside;
+  if (!toComment) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  return [readerSeesNotes(name), ...(inside === null ? [] : [inside])].join("。");
 }
 
 export function report(

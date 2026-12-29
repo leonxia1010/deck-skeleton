@@ -100,7 +100,11 @@ export async function openExport(kind: Kind, id?: string): Promise<void> {
   if (cuts === null) return;
   const at = cuts?.at,
     showing = host.versionShown(),
-    { langs, versions } = cuts ?? { langs: host.deck.langs, versions: [showing] },
+    toReader = kind === "review",
+    { langs, versions } = cuts ?? {
+      langs: host.deck.langs,
+      versions: toReader ? host.deck.versions! : [showing],
+    },
     edits = () => (at ? { unsaved: 0, saving: false } : dirtyState());
   openModal(
     "export",
@@ -122,9 +126,9 @@ export async function openExport(kind: Kind, id?: string): Promise<void> {
       };
       const version = pick(
           "版本",
-          showing.id,
+          toReader && versions.length > 1 ? "" : showing.id,
           versions.map(v => [v.id, versionName(v)]),
-          versions.some(v => v.id === CLIENT) ? CLIENT : versions[0]!.id,
+          (versions.find(v => v.id === CLIENT) ?? (toReader ? showing : versions[0]!)).id,
           draw,
         ),
         language = pick(
