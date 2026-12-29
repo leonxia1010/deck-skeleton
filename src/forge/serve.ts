@@ -23,7 +23,7 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs, timeline } from "./archive.ts";
+import { differs } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -56,6 +56,8 @@ import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
+import { listed, nameKept, nameNow } from "./named.ts";
+import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
@@ -80,6 +82,7 @@ const WRITES = [
   "/api/bring",
   "/api/ask",
   "/api/archive/restore",
+  "/api/archive/name",
 ];
 const EXPORTS = ["/api/export", "/api/export/reveal"];
 const ARCHIVED = [
@@ -449,7 +452,7 @@ export class ForgeService {
           return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
         }
         const unavailable = whyUnavailable(this.root);
-        return json(200, { unavailable, timeline: unavailable ? [] : timeline(this.root) });
+        return json(200, { unavailable, timeline: unavailable ? [] : listed(this.root) });
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
@@ -457,6 +460,24 @@ export class ForgeService {
         ? reply(409, e.message, "text/plain; charset=utf-8")
         : json(409, { error: e.message });
     }
+  }
+
+  private async called(body: ForgeJson): Promise<object> {
+    const { name, id, was } = isObj(body as Json) ? (body as Raw) : ({} as Raw);
+    if (
+      typeof name !== "string" ||
+      (id !== undefined && typeof id !== "string") ||
+      (was !== undefined && typeof was !== "string")
+    )
+      throw new BadRequest("要写 name：这份存档的名字");
+    if (id !== undefined) return nameKept(this.root, id, name, was);
+    await this.catchUp();
+    return nameNow(
+      this.root,
+      name,
+      async () => ((await this.rebuildNow(KEPT_AT_NAMING)) === null ? null : this.error),
+      "在那一份上点「改名」",
+    );
   }
 
   private page(file: string): object {
@@ -600,6 +621,8 @@ export class ForgeService {
       return this.onceRebuilt(req, async body =>
         this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
       );
+    if (req.method === "POST" && path === "/api/archive/name")
+      return this.changeSource(req, body => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
       return this.onceRebuilt(req, body => {
         const done = replaceAll(this.root, body, this.shown);

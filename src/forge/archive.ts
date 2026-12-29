@@ -121,7 +121,7 @@ export function treeNow(root: string): string {
 }
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
-const newest = (root: string) =>
+export const newest = (root: string) =>
   git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
 
 export function keep(
