@@ -3987,6 +3987,11 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id),
     { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
+  const { rename, layout: renamed } = history.applied[at]!;
+  if (rename && history.unmade)
+    history.unmade = history.unmade.map(x =>
+      x.id > id ? relabelled(x, name => (name === renamed ? rename.was : name)) : x,
+    );
   if (isCopying(c) && rest.slice(at).some(isCopying))
     history.unmade = [...(history.unmade ?? []), structuredClone(history.applied[at]!)];
   return allOrNothing(root, shown, filesOf(c), () => {
