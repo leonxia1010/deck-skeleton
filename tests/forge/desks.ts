@@ -60,6 +60,12 @@ export class Desk {
   writes(page: string, words: string): void {
     rewrite(this.dir, page, raw => void (named(raw.zh.blocks, "title").tbox = words));
   }
+  deck(change: (raw: Block) => void): void {
+    rewrite(this.dir, "deck.forge", change);
+  }
+  config(change: (raw: Block) => void): void {
+    rewrite(this.dir, "deck.json", change);
+  }
   adds(file: string, title: string, more: Block = {}): void {
     const side = (words: string) => ({
       title: words,

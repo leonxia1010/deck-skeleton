@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Change } from "../../src/forge/edit.ts";
-import { brought, landingName, mixed } from "../../src/forge/merge.ts";
+import { brought, landingName, mixed, reordered } from "../../src/forge/merge.ts";
 import {
   countingIn,
+  type Decision,
   type Item,
   landsIn,
   marksIn,
+  type Place,
   replacedBy,
   rowsOf,
   type Src,
@@ -530,6 +532,212 @@ describe("他的文件落在哪儿", () => {
       "第二次发回，他加了方案 3，撞上我的 3",
       variants({ 1: "t1", 2: "t2", 3: "t3" }, { 1: "t1", 2: "t2", 3: "m2" }, [1, 2]),
       { 1: "t1", 2: "t2", 3: "t3", 4: "m2" },
+    ],
+  ]);
+});
+
+describe("顺序和分节", () => {
+  type Side = "theirs" | "mine";
+  const L = (said: string) =>
+    said.split(" ").map((one): Place => {
+      const [name, section = null] = one.split("/") as [string, string?];
+      return [name, section];
+    });
+  const said = (all: readonly Place[]) =>
+    all.map(([name, section]) => (section === null ? name : `${name}/${section}`)).join(" ");
+  const keyed = (all: readonly Place[]) =>
+    all.map(([name, section], k): Place => [
+      name,
+      section === (all[k - 1]?.[1] ?? null) ? null : section,
+    ]);
+  const read = (all: readonly Place[]) => {
+    let now: string | null = null;
+    return all.map(([name, key]): Place => [name, (now = key ?? now)]);
+  };
+  const deck = (list: string): Src => ({
+    texts: {
+      "deck.json": "{}",
+      "deck.forge": JSON.stringify({ langs: ["zh"] }),
+      ...Object.fromEntries(
+        keyed(L(list)).map(([name, section], k) => [
+          `pages/0${k + 1}-${name}.forge`,
+          JSON.stringify({ ...(section ? { section } : {}), zh: { title: name, blocks: [] } }),
+        ]),
+      ),
+    },
+    files: new Map(),
+    shelf: shelfOf({}),
+  });
+  const decision = (item: Item, side: Side, file: string, more: Partial<Decision>): Decision => ({
+    from: "p1",
+    by: "小王",
+    item,
+    how: "changed",
+    side,
+    theirs: "t",
+    mine: "m",
+    kept: null,
+    patch: { touches: [], cuts: [] },
+    file,
+    alone: true,
+    ...more,
+  });
+  const land = (his: string, mine: string, page: string): [string, Decision] => {
+    const { after, theirs, mine: here, keys } = landsIn(L(his), L(mine), page),
+      own = keyed(L(mine)),
+      at = after === null ? 0 : own.findIndex(([name]) => name === after) + 1;
+    const next = own
+      .toSpliced(at, 0, [page, null])
+      .map(([name, key]): Place => [name, keys.has(name) ? keys.get(name)! : key]);
+    return [
+      said(read(next)),
+      decision(`page/${page}`, "theirs", `pages/01-${page}.forge`, {
+        how: "added",
+        placed: { after, theirs, mine: here },
+      }),
+    ];
+  };
+  const both = (a: string, b: string): [string, string | null][] => {
+    const names = new Set(L(b).map(([name]) => name));
+    return L(a).flatMap(([name, section]) => (names.has(name) ? [[name, section]] : []));
+  };
+  const taken = (his: string, mine: string) => said(reordered(both(his, mine), L(mine)));
+  const answer = (his: string, mine: string, side: Side): [string, Decision] => {
+    const after = side === "mine" ? mine : taken(his, mine);
+    return [
+      after,
+      decision("order", side, "deck.forge", {
+        order: {
+          theirs: both(his, mine),
+          ...(side === "mine" ? {} : { mine: both(after, his) }),
+        },
+      }),
+    ];
+  };
+  const row = (base: string, his: string, mine: string, decisions: readonly Decision[] = []) => {
+    const found = rowsOf(deck(base), deck(his), deck(mine), decisions, "小王").find(
+      ({ item }) => item === "order",
+    );
+    return found ? `${found.state}, ${found.side ?? found.how}` : "none";
+  };
+  const B = "A/S1 B/S1 C/S1",
+    OPEN = "open, changed",
+    BOTH = "both, changed",
+    THEIRS = "settled, theirs";
+
+  const tail = `${B} X/附录 Y/附录`,
+    [x1, dx1] = land(tail, B, "X"),
+    [xy, dy1] = land(tail, x1, "Y"),
+    [y1, ey1] = land(tail, B, "Y"),
+    [yx, ex1] = land(tail, y1, "X");
+  const inside = "A/S1 X/附录 B/S1 C/S1",
+    own = `${B} D/S1`,
+    [mid, dMid] = land(inside, own, "X"),
+    [midTaken, oMid] = answer(inside, mid, "theirs");
+  const lead = "A/S1 X/S2 B/S2",
+    [led, dLed] = land(lead, "A/S1 B/S2", "X"),
+    between = "A/S1 X/附录 B/S2",
+    [plain, dPlain] = land("A X B C", "A/S1 B/S1 C/S2", "X"),
+    front = "X/前言 A/正文 B/正文",
+    [fore, dFore] = land(front, "A B", "X");
+  table("他加的页落在哪一节", [
+    ["他在最后加了一节两页，还没收：这一行没有", row(B, tail, B), "none"],
+    ["先收 X：落在最后，后面没有我的页，节名带得过来", x1, `${B} X/附录`],
+    ["再收 Y：跟着 X 进同一节", xy, tail],
+    ["两页都收了：这一行没有", row(B, tail, xy, [dx1, dy1]), "none"],
+    ["倒过来先收 Y 再收 X：结果一样", yx, tail],
+    ["倒过来收：这一行没有", row(B, tail, yx, [ey1, ex1]), "none"],
+    [
+      "新页落在我一节的中间，带节名会把我后面的页也划进去：并进我的节",
+      mid,
+      "A/S1 X/S1 B/S1 C/S1 D/S1",
+    ],
+    ["同上：「分节」这一行出现，他改了", row(own, inside, mid, [dMid]), OPEN],
+    [
+      "同上，收了这一行：他那一节进来了，我自己的 D 跟着前面的页",
+      midTaken,
+      "A/S1 X/附录 B/S1 C/S1 D/S1",
+    ],
+    ["同上，收了以后再看：收了", row(own, inside, midTaken, [dMid, oMid]), THEIRS],
+    ["他把新页加在第二节的开头：进第二节，不进前一页的节", led, lead],
+    ["同上：这一行没有", row("A/S1 B/S2", lead, led, [dLed]), "none"],
+    ["新的一节夹在我两节中间：带得过来", land(between, "A/S1 B/S2", "X")[0], between],
+    ["他的稿子没分节，我后来分了节：新页进我的节", plain, "A/S1 X/S1 B/S1 C/S2"],
+    ["同上：不算他改了分节", row("A B C", "A X B C", plain, [dPlain]), "none"],
+    [
+      "同上，而且他调了顺序：两边都改了（他调顺序，我分节）",
+      row("A B C", "B A X C", plain, [dPlain]),
+      BOTH,
+    ],
+    ["他给整份稿子分了节，新页在最前面，我的稿子没分节：新页不带节", fore, "X A B"],
+    ["同上：「分节」这一行出现", row("A B", front, fore, [dFore]), OPEN],
+    ["同上，收了这一行", taken(front, fore), front],
+    [
+      "他把新页加在第一节之前：落在最前面，不进任何一节",
+      land("X A/S1 B/S1", "A/S1 B/S1", "X")[0],
+      "X A/S1 B/S1",
+    ],
+  ]);
+
+  table("第二次发回", [
+    ["他把收过的两页挪到最前面", row(B, `X/附录 Y/附录 ${B}`, xy, [dx1, dy1]), OPEN],
+    ["他给收过的那一节改了名", row(B, `${B} X/备查 Y/备查`, xy, [dx1, dy1]), OPEN],
+    ["他没再动顺序和分节", row(B, tail, xy, [dx1, dy1]), "none"],
+  ]);
+
+  const swapped = "B/S1 A/S1 C/S1";
+  table("顺序", [
+    ["他调了顺序，我没动", row(B, swapped, B), OPEN],
+    ["他调了顺序，我加了一页自己的", row(B, swapped, "A/S1 O/S1 B/S1 C/S1"), OPEN],
+    ["两边都调了顺序", row(B, swapped, "A/S1 C/S1 B/S1"), BOTH],
+    ["两边调成一样", row(B, swapped, swapped), "none"],
+    ["只有我调了", row(B, B, swapped), "none"],
+    ["他只给一节改了名", row(B, "A/第一部分 B/第一部分 C/第一部分", B), OPEN],
+    ["他删了一页，别的没动", row(B, "A/S1 C/S1", B), "none"],
+    ["他删的正好是一节开头那页", row("A/S1 B/S2 C/S2", "A/S1 C/S2", "A/S1 B/S2 C/S2"), "none"],
+    ["我删了一页，他调了别的页的顺序", row("A B C D", "B A C D", "A B D"), OPEN],
+  ]);
+
+  const four = "A B C D",
+    [his4, d4] = answer("B A C D", four, "theirs"),
+    [, kept3] = answer("B A C", "A C B", "mine"),
+    [, kept0] = answer("B A C", "A B C", "mine"),
+    [early, oEarly] = answer(inside, B, "theirs"),
+    [late, dLate] = land(inside, early, "X"),
+    [apart, oApart] = answer(between, "A/S1 B/S2", "theirs"),
+    [apartX, dApart] = land(between, apart, "X");
+  table("答过以后", [
+    ["收了他的顺序，之后我删了一页", row(four, "B A C D", "B A D", [d4]), THEIRS],
+    ["收了他的顺序，之后我自己又调了，他没再动", row(four, "B A C D", four, [d4]), THEIRS],
+    ["收了他的顺序，之后两边都又调了", row(four, "B A D C", four, [d4]), BOTH],
+    ["收了他的顺序，之后只有他又调了", row(four, "B A D C", his4, [d4]), OPEN],
+    ["留了我的顺序，他没再动", row("A B C", "B A C", "A C B", [kept3]), "settled, mine"],
+    ["留了我的顺序，他又调了", row("A B C", "C B A", "A C B", [kept3]), BOTH],
+    ["没收他的顺序（我没调过），他又调了", row("A B C", "C B A", "A B C", [kept0]), OPEN],
+    [
+      "先收了顺序和分节（那时新页 X 还没收），后来才收 X，X 并进了我的节：这一行重新出现",
+      row(B, inside, late, [oEarly, dLate]),
+      OPEN,
+    ],
+    [
+      "同上，X 落地时节名带得过来：还是收了",
+      row("A/S1 B/S2", between, apartX, [oApart, dApart]),
+      THEIRS,
+    ],
+  ]);
+
+  table("收了这一行，稿子变成什么样", [
+    ["我自己的页跟着它前面那一页走", taken(swapped, "A/S1 O/S1 B/S1 C/S1"), "B/S1 A/S1 O/S1 C/S1"],
+    ["我自己的页排在最前面的，留在最前面", taken("B A C", "O A B C"), "O B A C"],
+    [
+      "照他的节名；我自己开的节留着",
+      taken("A/一 B/二 C/二", "A/S1 B/S1 O/备用 C/S1"),
+      "A/一 B/二 O/备用 C/二",
+    ],
+    [
+      "我自己的页没有自己开节，就跟着前一页的节",
+      taken("A/S1 X/附录 B/S1", "A/S1 X/S1 D/S1 B/S1"),
+      "A/S1 X/附录 D/附录 B/S1",
     ],
   ]);
 });

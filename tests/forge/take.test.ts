@@ -396,17 +396,6 @@ describe("不收的时候什么都不写", () => {
       );
   });
 
-  test("整份稿子共用的设置还收不进来：说清楚，不收；留我的可以", async () => {
-    const { li, wang } = team();
-    rewrite(wang.dir, "deck.forge", raw => void (raw.theme.colors.accent1 = "#112233"));
-    const parcel = wang.back(li);
-    expect(li.list(parcel)).toEqual(["主题 小王改了"]);
-    li.refused(parcel, ["主题"], "主题收不了：整份稿子共用的设置还收不进来。留我的加 --mine");
-    expect(li.takes(parcel, "主题", "--mine")).toBe("没收 主题");
-    expect(await li.labels()).toEqual(["主题留了我的"]);
-    expect(li.list(parcel)).toEqual(["主题 ✓ 没收"]);
-  });
-
   const odd = (from: string, to: string, change: (manifest: Manifest) => void, all = false) => {
     const { manifest, bytes } = readParcel(readFileSync(from));
     change(manifest);
@@ -779,13 +768,19 @@ describe("命令开始看稿子以后我又改了", () => {
     return { code, out, err };
   }
 
-  async function editedAtEveryLook(li: Desk, parcel: string, what: string[]) {
+  async function editedAtEveryLook(
+    li: Desk,
+    parcel: string,
+    what: string[],
+    file = SALES,
+    edits: (desk: Desk) => void = desk => desk.writes(SALES, MINE),
+  ) {
     const bin = counting(),
       git = Bun.which("git")!,
-      mine = join(tempDir("forge-take-"), "sales.forge"),
+      mine = join(tempDir("forge-take-"), "mine.forge"),
       draft = twin(li);
-    draft.writes(SALES, MINE);
-    copyFileSync(join(draft.dir, SALES), mine);
+    edits(draft);
+    copyFileSync(join(draft.dir, file), mine);
     const go = async (at: number) => {
       const desk = twin(li),
         looks = join(tempDir("forge-take-"), "looks"),
@@ -796,12 +791,12 @@ describe("命令开始看稿子以后我又改了", () => {
         LOOKS: looks,
         EDIT_AT: String(at),
         EDIT_FROM: mine,
-        EDIT_TO: join(desk.dir, SALES),
+        EDIT_TO: join(desk.dir, file),
       });
       return { at, done, desk, before, looks: Number(readFileSync(looks, "utf8")) };
     };
     const clean = await go(0);
-    expect([clean.done.code, clean.done.err, clean.desk.title(SALES)]).toEqual([0, "", HIS]);
+    expect([clean.done.code, clean.done.err]).toEqual([0, ""]);
     return Promise.all(Array.from({ length: clean.looks - 1 }, (_, k) => go(k + 2)));
   }
 
@@ -853,6 +848,74 @@ describe("命令开始看稿子以后我又改了", () => {
         `第 2 页收不了：${MOVED}。后面 1 页没动`,
         `收了 1 页。${STALE}`,
         `收了 1 页。第 4 页收不了：${MOVED}`,
+      ].sort(),
+    );
+  }, 120_000);
+
+  const changed = (item: string) => `${item}刚又改过，没收。看一眼现在的，再收一次`,
+    stopped = (item: string) => `${item}收不了：${MOVED}`,
+    took = (desk: Desk) => desk.history().map(c => c.take.item);
+
+  test("只收主题：改在哪一刻，我改的颜色都还在；没赶上的不收，什么都不写", async () => {
+    const { li, wang } = team();
+    wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+    const parcel = wang.back(li),
+      said = new Set<string>();
+    li.list(parcel);
+    for (const { at, done, desk, before } of await editedAtEveryLook(
+      li,
+      parcel,
+      ["主题"],
+      "deck.forge",
+      draft => draft.deck(raw => void (raw.theme.colors.accent2 = "#445566")),
+    )) {
+      const when = `命令第 ${at} 次看稿子之前改的`;
+      expect(desk.json("deck.forge").theme.colors.accent2, when).toBe("#445566");
+      if (done.code === 0) continue;
+      said.add(done.err.trimEnd());
+      const after = desk.kept();
+      expect([took(desk), after.refs], when).toEqual([[], before.refs]);
+      expect({ ...after.files, "deck.forge": "" }, when).toEqual({
+        ...before.files,
+        "deck.forge": "",
+      });
+    }
+    expect([...said].sort()).toEqual([MOVED, changed("主题")].sort());
+  }, 120_000);
+
+  test("他加的一页，再加分节：自己加的页不算我改了；收到一半我改了节，页在，分节不收，我的节还在", async () => {
+    const { li, wang } = handedOut(dir => {
+      rewrite(dir, SUMMARY, raw => void (raw.section = "现状"));
+    });
+    wang.adds("pages/06-x.forge", "小王加的");
+    rewrite(wang.dir, SUMMARY, raw => void (raw.section = "近况"));
+    const parcel = wang.back(li),
+      said = new Set<string>();
+    expect(li.list(parcel)).toEqual(["x 小王加的「小王加的」", "分节 小王改了"]);
+    for (const { at, done, desk } of await editedAtEveryLook(
+      li,
+      parcel,
+      ["x", "分节"],
+      SALES,
+      draft => rewrite(draft.dir, SALES, raw => void (raw.section = "我的节")),
+    )) {
+      const when = `命令第 ${at} 次看稿子之前改的`,
+        items = took(desk);
+      expect(desk.json(SALES).section, when).toBe("我的节");
+      if (done.code === 0) {
+        expect(items, when).toEqual(["page/x", "order"]);
+        continue;
+      }
+      said.add(done.err.trimEnd());
+      expect([done.code, items], when).toEqual([1, items.length ? ["page/x"] : []]);
+      expect(desk.json(SUMMARY).section, when).toBe("现状");
+    }
+    expect([...said].sort()).toEqual(
+      [
+        changed("分节"),
+        `${stopped("「小王加的」")}。后面 1 项没动`,
+        `收了 1 项。${changed("分节")}`,
+        `收了 1 项。${stopped("分节")}`,
       ].sort(),
     );
   }, 120_000);
