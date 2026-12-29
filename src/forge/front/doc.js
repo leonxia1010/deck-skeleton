@@ -1877,7 +1877,7 @@ export function showClash(r, wrote) {
   function end() {
     if (clashes().length) showClash(clashes()[0]);
   }
-  function giveUp(failed, first) {
+  function yielding(failed, first) {
     return function () {
       void drop(r, first).then(function (error) {
         if (!error) {
@@ -1895,17 +1895,17 @@ export function showClash(r, wrote) {
     gone
       ? [
           t("放弃这一处", "Discard mine"),
-          giveUp(t("没放弃这一处", "Your change was not discarded")),
+          yielding(t("没放弃这一处", "Your change was not discarded")),
         ]
       : [
           t("用文件里的", "Use the file’s"),
-          giveUp(t("没换成文件里的", "Not switched to the file’s")),
+          yielding(t("没换成文件里的", "Not switched to the file’s")),
         ],
   ];
   if (!pages)
     ways.unshift([
       t("写成批注给 AI", "Turn it into a comment"),
-      giveUp(t("没写成批注", "No comment was written"), function () {
+      yielding(t("没写成批注", "No comment was written"), function () {
         var n = nodeOf(r);
         return addMark(
           "element",
