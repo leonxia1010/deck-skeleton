@@ -8,13 +8,26 @@ import { filesUsed } from "./uses.ts";
 import { type Group, usesNow } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
 
-export type Seen = { readonly revs: Readonly<Record<string, string>>; readonly files: Readonly<Record<string, string>>; readonly web: Readonly<Record<string, string>> };
-export type Drawn = Seen & { readonly pages: readonly string[]; readonly variants: Readonly<Record<string, Group>>; readonly frame: string };
-export type Beside = { readonly groups: Readonly<Record<string, Group>>; readonly raws: ReadonlyMap<string, Raw> };
+export type Seen = {
+  readonly revs: Readonly<Record<string, string>>;
+  readonly files: Readonly<Record<string, string>>;
+  readonly web: Readonly<Record<string, string>>;
+};
+export type Drawn = Seen & {
+  readonly pages: readonly string[];
+  readonly variants: Readonly<Record<string, Group>>;
+  readonly frame: string;
+};
+export type Beside = {
+  readonly groups: Readonly<Record<string, Group>>;
+  readonly raws: ReadonlyMap<string, Raw>;
+};
 
 export function revsOf(root: string, files: readonly string[]): Record<string, string> {
   const uses = usesNow(root);
-  return Object.fromEntries(files.map(file => [file, revOf(file, readFileSync(join(root, file), "utf8"), uses)]));
+  return Object.fromEntries(
+    files.map(file => [file, revOf(file, readFileSync(join(root, file), "utf8"), uses)]),
+  );
 }
 
 export class Contents {
@@ -26,7 +39,9 @@ export class Contents {
     if (stamp === undefined) return "";
     const known = this.known.get(path);
     if (known?.stamp === stamp) return known.sha;
-    const at = join(this.root, path), sha = existsSync(at) ? sha1(readFileSync(at)) : "", now = stamps([at]).get(at);
+    const at = join(this.root, path),
+      sha = existsSync(at) ? sha1(readFileSync(at)) : "",
+      now = stamps([at]).get(at);
     if (now !== stamp) return now ?? "";
     this.known.set(path, { stamp, sha });
     return sha;
@@ -34,24 +49,64 @@ export class Contents {
 }
 
 export class Drawing {
-  static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], variants: {}, frame: "" }, new Map(), {});
+  static readonly none = new Drawing(
+    { revs: {}, files: {}, web: {}, pages: [], variants: {}, frame: "" },
+    new Map(),
+    {},
+  );
 
-  private constructor(readonly drawn: Drawn, private readonly uses: ReadonlyMap<string, readonly string[]>, private readonly sources: Readonly<Record<string, string>>) {}
+  private constructor(
+    readonly drawn: Drawn,
+    private readonly uses: ReadonlyMap<string, readonly string[]>,
+    private readonly sources: Readonly<Record<string, string>>,
+  ) {}
 
-  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, contentOf: (path: string) => string, { groups, raws }: Beside): Drawing {
-    const shelf = onDisk(deck.root), pages = deck.pages.map(page => `pages/${page.file}`);
-    const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const), ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)] as const)]);
-    const files = Object.fromEntries([...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]));
-    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, variants: groups, frame }, uses, web);
+  static of(
+    deck: Deck,
+    { web, frame }: Info,
+    revs: Readonly<Record<string, string>>,
+    contentOf: (path: string) => string,
+    { groups, raws }: Beside,
+  ): Drawing {
+    const shelf = onDisk(deck.root),
+      pages = deck.pages.map(page => `pages/${page.file}`);
+    const uses = new Map([
+      [DECK_FILE, filesUsed(shelf, deck.raw)],
+      ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const),
+      ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)] as const),
+    ]);
+    const files = Object.fromEntries(
+      [...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]),
+    );
+    return new Drawing(
+      {
+        revs,
+        files,
+        web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])),
+        pages,
+        variants: groups,
+        frame,
+      },
+      uses,
+      web,
+    );
   }
 
   changedSince(seen: Seen, nameOf: (file: string) => string): string[] {
-    const { revs, files } = this.drawn, known = new Map(Object.entries(seen.revs).map(([file, rev]) => [nameOf(file), rev]));
-    const repainted = (path: string) => seen.files[path] !== undefined && seen.files[path] !== files[path];
-    return Object.keys(revs).filter(file => (seen.revs[file] ?? known.get(nameOf(file))) !== revs[file] || this.uses.get(file)?.some(repainted));
+    const { revs, files } = this.drawn,
+      known = new Map(Object.entries(seen.revs).map(([file, rev]) => [nameOf(file), rev]));
+    const repainted = (path: string) =>
+      seen.files[path] !== undefined && seen.files[path] !== files[path];
+    return Object.keys(revs).filter(
+      file =>
+        (seen.revs[file] ?? known.get(nameOf(file))) !== revs[file] ||
+        this.uses.get(file)?.some(repainted),
+    );
   }
 
   webSince(seen: Seen): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.sources).filter(([path]) => seen.web[path] !== this.drawn.web[path]));
+    return Object.fromEntries(
+      Object.entries(this.sources).filter(([path]) => seen.web[path] !== this.drawn.web[path]),
+    );
   }
 }

@@ -5,12 +5,23 @@ import type { Presentation } from "./presentation.ts";
 
 export type Heritage = Readonly<{ kind: string; shape: Element; style: Element | undefined }>;
 
-const KINDS: Readonly<Record<string, string>> = { title: "title", ctrTitle: "title", dt: "dt", ftr: "ftr", sldNum: "sldNum" };
+const KINDS: Readonly<Record<string, string>> = {
+  title: "title",
+  ctrTitle: "title",
+  dt: "dt",
+  ftr: "ftr",
+  sldNum: "sldNum",
+};
 const STYLES: Readonly<Record<string, Tag>> = { title: "p:titleStyle", body: "p:bodyStyle" };
 const LAYERED = /^(spPr|ln|txBody|bodyPr|lstStyle|lvl\dpPr|defRPr)$/;
 const KEPT = new Set(["nvSpPr", "nvPicPr", "p", "extLst"]);
 const ONE_OF: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map(name => [name, "fill"])),
+  ...Object.fromEntries(
+    ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map(name => [
+      name,
+      "fill",
+    ]),
+  ),
   ...Object.fromEntries(["prstGeom", "custGeom"].map(name => [name, "geometry"])),
   ...Object.fromEntries(["noAutofit", "normAutofit", "spAutoFit"].map(name => [name, "fit"])),
   ...Object.fromEntries(["buNone", "buChar", "buAutoNum", "buBlip"].map(name => [name, "bullet"])),
@@ -25,9 +36,13 @@ const holderOf = (shape: Element) => {
   return visual && find(visual, "p:ph");
 };
 const kindOf = (holder: Element) => KINDS[holder.getAttribute("type") ?? ""] ?? "body";
-const same = (name: string, a: Element, b: Element) => (a.getAttribute(name) || "") === (b.getAttribute(name) || "");
+const same = (name: string, a: Element, b: Element) =>
+  (a.getAttribute(name) || "") === (b.getAttribute(name) || "");
 
-function holders(presentation: Presentation, part: PartName): (readonly [shape: Element, holder: Element])[] {
+function holders(
+  presentation: Presentation,
+  part: PartName,
+): (readonly [shape: Element, holder: Element])[] {
   const tree = find(find(presentation.pkg.xml(part).documentElement!, "p:cSld")!, "p:spTree")!;
   return elements(tree).flatMap(shape => {
     const holder = elements(shape).length ? holderOf(shape) : undefined;
@@ -35,13 +50,25 @@ function holders(presentation: Presentation, part: PartName): (readonly [shape: 
   });
 }
 
-export function heritage(presentation: Presentation, layout: PartName, master: PartName, shape: Element): Heritage {
-  const own = holderOf(shape)!, kind = kindOf(own);
+export function heritage(
+  presentation: Presentation,
+  layout: PartName,
+  master: PartName,
+  shape: Element,
+): Heritage {
+  const own = holderOf(shape)!,
+    kind = kindOf(own);
   const alike = holders(presentation, layout).filter(([, holder]) => kindOf(holder) === kind);
-  const parent = alike.find(([, holder]) => same("idx", holder, own)) ?? alike.find(([, holder]) => same("type", holder, own)) ?? alike[0];
+  const parent =
+    alike.find(([, holder]) => same("idx", holder, own)) ??
+    alike.find(([, holder]) => same("type", holder, own)) ??
+    alike[0];
   const base = holders(presentation, master).find(([, holder]) => kindOf(holder) === kind);
   const styles = find(presentation.pkg.xml(master).documentElement!, "p:txStyles");
-  const settled = [parent, base].reduce((out, source) => (source ? inherit(out, source[0]) : out), plain(shape));
+  const settled = [parent, base].reduce(
+    (out, source) => (source ? inherit(out, source[0]) : out),
+    plain(shape),
+  );
   return { kind, shape: settled, style: styles && find(styles, STYLES[kind] ?? "p:otherStyle") };
 }
 
@@ -55,12 +82,14 @@ function plain(shape: Element): Element {
 }
 
 function inherit(own: Element, base: Element): Element {
-  for (const { name, value } of Array.from(base.attributes)) if (!name.startsWith("xmlns") && !own.hasAttribute(name)) own.setAttribute(name, value);
+  for (const { name, value } of Array.from(base.attributes))
+    if (!name.startsWith("xmlns") && !own.hasAttribute(name)) own.setAttribute(name, value);
   for (const node of elements(base)) {
     if (KEPT.has(node.localName ?? "")) continue;
     const mine = elements(own).find(item => slotOf(item) === slotOf(node));
     if (!mine) own.appendChild(own.ownerDocument!.importNode(node, true));
-    else if (LAYERED.test(node.localName ?? "") && mine.localName === node.localName) inherit(mine, node);
+    else if (LAYERED.test(node.localName ?? "") && mine.localName === node.localName)
+      inherit(mine, node);
   }
   return own;
 }
@@ -68,5 +97,15 @@ function inherit(own: Element, base: Element): Element {
 export function textIn(shape: Element): string {
   const body = find(shape, "p:txBody");
   if (!body) return "";
-  return [...walk(body)].map(node => (node.localName === "t" ? (node.textContent ?? "") : node.localName === "br" || node.localName === "p" ? " " : "")).join("").replace(/\s+/g, " ").trim();
+  return [...walk(body)]
+    .map(node =>
+      node.localName === "t"
+        ? (node.textContent ?? "")
+        : node.localName === "br" || node.localName === "p"
+          ? " "
+          : "",
+    )
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
 }

@@ -5,10 +5,19 @@ import { isBuiltPage, type Config } from "./config.ts";
 
 export const DECK_IGNORES = ["/*.html", "!/master.html"];
 export const FORGE_IGNORES = ["/*.html"];
-const PACKING = ["-c", "pack.threads=1", "-c", "pack.windowMemory=160m", "-c", "pack.deltaCacheSize=64m"];
-const WORTH_PACKING_KIB = 10 * 1024, WORTH_SAYING_KIB = 1024;
+const PACKING = [
+  "-c",
+  "pack.threads=1",
+  "-c",
+  "pack.windowMemory=160m",
+  "-c",
+  "pack.deltaCacheSize=64m",
+];
+const WORTH_PACKING_KIB = 10 * 1024,
+  WORTH_SAYING_KIB = 1024;
 
-export const newIgnoreFile = (ignores: readonly string[]): string => [".DS_Store", ...ignores, ""].join("\n");
+export const newIgnoreFile = (ignores: readonly string[]): string =>
+  [".DS_Store", ...ignores, ""].join("\n");
 
 function missingFrom(text: string, ignores: readonly string[]): readonly string[] {
   const lines = text.split(/\r?\n/).map(line => line.trimEnd());
@@ -18,15 +27,31 @@ function missingFrom(text: string, ignores: readonly string[]): readonly string[
 }
 
 function ignorePages(deck: string, ignores: readonly string[]): void {
-  const path = join(deck, ".gitignore"), text = existsSync(path) ? readFileSync(path, "utf8") : "", missing = missingFrom(text, ignores);
+  const path = join(deck, ".gitignore"),
+    text = existsSync(path) ? readFileSync(path, "utf8") : "",
+    missing = missingFrom(text, ignores);
   if (!missing.length) return;
-  writeFileSync(path, [text + (text && !text.endsWith("\n") ? "\n" : ""), ...missing.map(line => `${line}\n`)].join(""));
+  writeFileSync(
+    path,
+    [text + (text && !text.endsWith("\n") ? "\n" : ""), ...missing.map(line => `${line}\n`)].join(
+      "",
+    ),
+  );
   console.log(`稿子的 .gitignore 里加了 ${missing.join(" 和 ")}，拼好的网页以后不记进 git`);
 }
 
 function untrackPages(deck: string, ignores: readonly string[], cfg: Config): void {
   const spared = ignores.filter(line => line.startsWith("!")).flatMap(line => ["-x", line]);
-  const listed = gitBytes(deck, ["ls-files", "-z", "-c", "-i", "--exclude-standard", ...spared, "--", ":(glob)*.html"])!.toString();
+  const listed = gitBytes(deck, [
+    "ls-files",
+    "-z",
+    "-c",
+    "-i",
+    "--exclude-standard",
+    ...spared,
+    "--",
+    ":(glob)*.html",
+  ])!.toString();
   const pages = [...new Set(listed.split("\0").filter(file => isBuiltPage(deck, cfg, file)))];
   if (!pages.length) return;
   gitBytes(deck, ["--literal-pathspecs", "rm", "--cached", "-f", "-q", "--", ...pages]);
@@ -34,22 +59,29 @@ function untrackPages(deck: string, ignores: readonly string[], cfg: Config): vo
 }
 
 function sizes(deck: string): { loose: number; all: number } {
-  const said = gitBytes(deck, ["count-objects", "-v"])!.toString(), kib = (what: string) => Number(new RegExp(`^${what}: (\\d+)$`, "m").exec(said)![1]);
+  const said = gitBytes(deck, ["count-objects", "-v"])!.toString(),
+    kib = (what: string) => Number(new RegExp(`^${what}: (\\d+)$`, "m").exec(said)![1]);
   return { loose: kib("size"), all: kib("size") + kib("size-pack") };
 }
 
 function packOnce(deck: string): void {
-  const before = sizes(deck), mb = (kib: number) => `${(kib / 1024).toFixed(1)} MB`;
+  const before = sizes(deck),
+    mb = (kib: number) => `${(kib / 1024).toFixed(1)} MB`;
   if (before.loose < WORTH_PACKING_KIB) return;
   console.log("正在压紧这份稿子的 git 历史，稿子大的要一两分钟");
   try {
     gitBytes(deck, [...PACKING, "repack", "-a", "-d", "-k", "-q"]);
   } catch (e) {
     if (!(e instanceof ArchiveError)) throw e;
-    return console.log(`没压成，历史和原来一样，不影响这次升级，下次升级会再试。原因：${e.message}`);
+    return console.log(
+      `没压成，历史和原来一样，不影响这次升级，下次升级会再试。原因：${e.message}`,
+    );
   }
-  const after = sizes(deck), smaller = before.all - after.all >= WORTH_SAYING_KIB;
-  console.log(`压紧了${smaller ? `：${mb(before.all)} → ${mb(after.all)}` : `，历史基本没变小，现在 ${mb(after.all)}`}，以前的提交和存档都在`);
+  const after = sizes(deck),
+    smaller = before.all - after.all >= WORTH_SAYING_KIB;
+  console.log(
+    `压紧了${smaller ? `：${mb(before.all)} → ${mb(after.all)}` : `，历史基本没变小，现在 ${mb(after.all)}`}，以前的提交和存档都在`,
+  );
 }
 
 export function leavePagesOut(deck: string, ignores: readonly string[], cfg: Config): void {

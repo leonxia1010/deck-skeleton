@@ -11,8 +11,12 @@ export type Variant = { n: number; file: string };
 export type Group = { use: number; all: Variant[] };
 export type Bodies = { use: number; bodies: Record<string, string> };
 
-const DIR = "pages/", NUMBER = `${DIGIT}+[-_]`;
-const NAMED = new RegExp(`^(?:pages/)?(?:0-(?=${NUMBER})|(?!${NUMBER}))([^/]+)~([1-9][0-9]*)\\.forge$`, "u");
+const DIR = "pages/",
+  NUMBER = `${DIGIT}+[-_]`;
+const NAMED = new RegExp(
+  `^(?:pages/)?(?:0-(?=${NUMBER})|(?!${NUMBER}))([^/]+)~([1-9][0-9]*)\\.forge$`,
+  "u",
+);
 const RECORD = /^(?:pages\/)?([^/]+)~\.json$/;
 const LEADS = new RegExp(`^${NUMBER}`, "u");
 export const SHARED = ["for", "hidden", "section", "transition"] as const;
@@ -20,7 +24,8 @@ export const SHARED = ["for", "hidden", "section", "transition"] as const;
 export const isShared = (key: string | undefined): boolean => SHARED.some(k => k === key);
 export const isRecord = (file: string): boolean => RECORD.test(file);
 export const recordOf = (page: string): string => `${DIR}${page}~.json`;
-export const variantFile = (page: string, n: number): string => `${DIR}${LEADS.test(page) ? "0-" : ""}${page}~${n}.forge`;
+export const variantFile = (page: string, n: number): string =>
+  `${DIR}${LEADS.test(page) ? "0-" : ""}${page}~${n}.forge`;
 export const keyOf = (page: string, n: number): string => (n === 1 ? page : `${page}/${n}`);
 
 export function placeOfKey(key: string): { page: string; n: number } {
@@ -28,7 +33,8 @@ export function placeOfKey(key: string): { page: string; n: number } {
   return { page: page!, n: Number(n) };
 }
 
-export const absent = (page: string, n?: number): string => (n === undefined ? `${page} 这一页已经不在了` : `${page} 的方案 ${n} 已经不在了`);
+export const absent = (page: string, n?: number): string =>
+  n === undefined ? `${page} 这一页已经不在了` : `${page} 的方案 ${n} 已经不在了`;
 
 export function variantIn(file: string): { page: string; n: number } | null {
   const found = NAMED.exec(file);
@@ -38,11 +44,19 @@ export function variantIn(file: string): { page: string; n: number } | null {
 export const pageOf = (file: string): string => variantIn(file)?.page ?? pageName(file);
 
 export function align(from: Raw, to: Raw): boolean {
-  const keys = Object.keys(from), off = SHARED.filter(key => !isDeepStrictEqual(from[key], to[key]));
+  const keys = Object.keys(from),
+    off = SHARED.filter(key => !isDeepStrictEqual(from[key], to[key]));
   for (const key of off) {
-    const rest = Object.entries(to).filter(([k]) => k !== key), before = keys.slice(0, keys.indexOf(key)).findLast(k => rest.some(([other]) => other === k)), at = key in to ? Object.keys(to).indexOf(key) : rest.findIndex(([k]) => k === before) + 1;
+    const rest = Object.entries(to).filter(([k]) => k !== key),
+      before = keys.slice(0, keys.indexOf(key)).findLast(k => rest.some(([other]) => other === k)),
+      at = key in to ? Object.keys(to).indexOf(key) : rest.findIndex(([k]) => k === before) + 1;
     for (const k of Object.keys(to)) delete to[k];
-    Object.assign(to, Object.fromEntries(from[key] === undefined ? rest : rest.toSpliced(at, 0, [key, structuredClone(from[key])])));
+    Object.assign(
+      to,
+      Object.fromEntries(
+        from[key] === undefined ? rest : rest.toSpliced(at, 0, [key, structuredClone(from[key])]),
+      ),
+    );
   }
   return off.length > 0;
 }
@@ -72,7 +86,8 @@ function useIn(text: string, file: string): number {
 
 export function usesIn(texts: Readonly<Record<string, string>>): Uses {
   return page => {
-    const file = recordOf(page), text = texts[file];
+    const file = recordOf(page),
+      text = texts[file];
     return text === undefined ? 1 : useIn(text, file);
   };
 }
@@ -89,8 +104,10 @@ export function inUse(texts: Readonly<Record<string, string>>, page: string): nu
 export function usesNow(root: string): Uses {
   const known = new Map<string, number>();
   return page => {
-    const file = recordOf(page), path = join(root, file);
-    if (!known.has(page)) known.set(page, existsSync(path) ? useIn(readFileSync(path, "utf8"), file) : 1);
+    const file = recordOf(page),
+      path = join(root, file);
+    if (!known.has(page))
+      known.set(page, existsSync(path) ? useIn(readFileSync(path, "utf8"), file) : 1);
     return known.get(page)!;
   };
 }
@@ -98,28 +115,44 @@ export function usesNow(root: string): Uses {
 const listed = (root: string) => (existsSync(join(root, DIR)) ? readdirSync(join(root, DIR)) : []);
 
 export function variantFiles(root: string, page?: string): string[] {
-  return listed(root).flatMap(name => {
-    const found = variantIn(name);
-    return found && (page === undefined || found.page === page) ? [{ file: DIR + name, ...found }] : [];
-  }).sort((a, b) => (a.page < b.page ? -1 : a.page > b.page ? 1 : a.n - b.n)).map(v => v.file);
+  return listed(root)
+    .flatMap(name => {
+      const found = variantIn(name);
+      return found && (page === undefined || found.page === page)
+        ? [{ file: DIR + name, ...found }]
+        : [];
+    })
+    .sort((a, b) => (a.page < b.page ? -1 : a.page > b.page ? 1 : a.n - b.n))
+    .map(v => v.file);
 }
 
-export const asideOf = (path: string): string | undefined => variantIn(path)?.page ?? RECORD.exec(path)?.[1];
+export const asideOf = (path: string): string | undefined =>
+  variantIn(path)?.page ?? RECORD.exec(path)?.[1];
 
-export const recordFiles = (root: string): string[] => listed(root).filter(isRecord).map(name => DIR + name);
+export const recordFiles = (root: string): string[] =>
+  listed(root)
+    .filter(isRecord)
+    .map(name => DIR + name);
 
-export function groupOf(root: string, file: string, files = variantFiles(root, pageName(file))): Group {
-  const page = pageName(file), use = usesNow(root)(page);
+export function groupOf(
+  root: string,
+  file: string,
+  files = variantFiles(root, pageName(file)),
+): Group {
+  const page = pageName(file),
+    use = usesNow(root)(page);
   const others = files.map(f => ({ n: variantIn(f)!.n, file: f })).filter(v => v.n !== use);
   return { use, all: [{ n: use, file }, ...others].sort((a, b) => a.n - b.n) };
 }
 
 export function groupsNow(root: string, pages: readonly string[]): Record<string, Group> {
   const files = variantFiles(root);
-  return Object.fromEntries(pages.flatMap(file => {
-    const mine = files.filter(f => variantIn(f)!.page === pageName(file));
-    return mine.length ? [[file, groupOf(root, file, mine)] as const] : [];
-  }));
+  return Object.fromEntries(
+    pages.flatMap(file => {
+      const mine = files.filter(f => variantIn(f)!.page === pageName(file));
+      return mine.length ? [[file, groupOf(root, file, mine)] as const] : [];
+    }),
+  );
 }
 
 export function writeUse(root: string, page: string, use: number): string {
@@ -130,9 +163,15 @@ export function writeUse(root: string, page: string, use: number): string {
 }
 
 export function bodiesOf(root: string, page: string): Bodies | null {
-  const files = variantFiles(root, page), use = usesNow(root)(page);
+  const files = variantFiles(root, page),
+    use = usesNow(root)(page);
   if (!files.length && use === 1) return null;
-  return { use, bodies: Object.fromEntries(files.map(f => [String(variantIn(f)!.n), readFileSync(join(root, f), "utf8")])) };
+  return {
+    use,
+    bodies: Object.fromEntries(
+      files.map(f => [String(variantIn(f)!.n), readFileSync(join(root, f), "utf8")]),
+    ),
+  };
 }
 
 export function putBodies(root: string, page: string, { use, bodies }: Bodies): string[] {

@@ -4,8 +4,19 @@ import { icon, type IconName } from "./icons.ts";
 
 type Face = "icon" | "text" | "both" | "bare";
 
-export function commandButton(id: CommandId, face: Face, text = commandOf(id).name[0], look = ""): HTMLButtonElement {
-  const { icon: picture, menu } = commandOf(id), button = el("button", ["fe-b", face === "icon" || face === "bare" ? "fe-square" : "", look].filter(Boolean).join(" ")) as HTMLButtonElement;
+export function commandButton(
+  id: CommandId,
+  face: Face,
+  text = commandOf(id).name[0],
+  look = "",
+): HTMLButtonElement {
+  const { icon: picture, menu } = commandOf(id),
+    button = el(
+      "button",
+      ["fe-b", face === "icon" || face === "bare" ? "fe-square" : "", look]
+        .filter(Boolean)
+        .join(" "),
+    ) as HTMLButtonElement;
   if (picture && (face === "icon" || face === "both")) button.append(icon(picture));
   if (face === "text" || face === "both") button.append(el("span", "fe-face", text));
   if (menu && face !== "icon" && face !== "bare") button.append(icon("caret"));
@@ -33,5 +44,9 @@ function dress(button: HTMLButtonElement): void {
   button.classList.toggle("on", commandOf(id).on?.() ?? false);
 }
 export function marks(): void {
-  document.querySelectorAll<HTMLButtonElement>("#fe .fe-b[data-cmd], #fe-banner .fe-b[data-cmd], #fe-bar .fe-b[data-cmd]").forEach(dress);
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      "#fe .fe-b[data-cmd], #fe-banner .fe-b[data-cmd], #fe-bar .fe-b[data-cmd]",
+    )
+    .forEach(dress);
 }

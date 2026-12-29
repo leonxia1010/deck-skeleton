@@ -3,16 +3,26 @@ import { parseArgs } from "node:util";
 import { renderFiles } from "./renderer.ts";
 import { ForgeError } from "./schema.ts";
 
-const USAGE = "用法：bun cli.js forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]";
+const USAGE =
+  "用法：bun cli.js forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]";
 
 function pathText(path: string): string {
   const lead = /^\/\/(?!\/)/.test(path) ? "//" : path.startsWith("/") ? "/" : "";
-  return lead + path.split("/").filter(part => part && part !== ".").join("/") || ".";
+  return (
+    lead +
+      path
+        .split("/")
+        .filter(part => part && part !== ".")
+        .join("/") || "."
+  );
 }
 
 function dumps(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(dumps).join(", ")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${dumps(item)}`).join(", ")}}`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.entries(value)
+      .map(([key, item]) => `${JSON.stringify(key)}: ${dumps(item)}`)
+      .join(", ")}}`;
   return JSON.stringify(value);
 }
 
@@ -29,8 +39,14 @@ function parse(argv: string[]) {
       },
     });
     if (values.help) return "help";
-    if (!positionals.length || values.output === undefined) return `缺参数：${[!positionals.length && "输入.forge", values.output === undefined && "-o/--output"].filter(Boolean).join("、")}`;
-    return { inputs: positionals, output: values.output, assetDirs: values["asset-dir"], json: values.json };
+    if (!positionals.length || values.output === undefined)
+      return `缺参数：${[!positionals.length && "输入.forge", values.output === undefined && "-o/--output"].filter(Boolean).join("、")}`;
+    return {
+      inputs: positionals,
+      output: values.output,
+      assetDirs: values["asset-dir"],
+      json: values.json,
+    };
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return error.message;
@@ -57,7 +73,15 @@ export function main(argv: string[]): number {
     return 1;
   }
   if (args.json) {
-    const data = { op: "render", pptxPath: realpathSync(result.output), title: "", slideCount: result.slideCount, changes: [], warnings: result.warnings, changeCount: 0 };
+    const data = {
+      op: "render",
+      pptxPath: realpathSync(result.output),
+      title: "",
+      slideCount: result.slideCount,
+      changes: [],
+      warnings: result.warnings,
+      changeCount: 0,
+    };
     console.log(dumps({ ok: true, data }));
   } else {
     console.log(`wrote ${pathText(result.output)} (${result.slideCount} slides)`);

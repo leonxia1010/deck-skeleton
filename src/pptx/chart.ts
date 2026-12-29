@@ -6,7 +6,10 @@ import { floatStr, IndexError, str, ValueError } from "../python.ts";
 import { categoryWorkbook, type SeriesColumn } from "./xlsx.ts";
 
 export type ChartKind = "column" | "line" | "area" | "pie" | "doughnut";
-export type ChartData = Readonly<{ categories: readonly string[]; series: readonly SeriesColumn[] }>;
+export type ChartData = Readonly<{
+  categories: readonly string[];
+  series: readonly SeriesColumn[];
+}>;
 export type Chart = Readonly<{ frame: Element; chartSpace: Element }>;
 
 type Box = readonly [x: number, y: number, cx: number, cy: number];
@@ -18,7 +21,8 @@ const TEXT_PROPERTIES = (end: string) =>
   "  <c:txPr>\n    <a:bodyPr/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr>\n" +
   '        <a:defRPr sz="1800"/>\n' +
   `      </a:pPr>\n      ${end}\n    </a:p>\n  </c:txPr>\n</c:chartSpace>\n`;
-const LEGEND = '    <c:legend>\n      <c:legendPos val="r"/>\n      <c:layout/>\n      <c:overlay val="0"/>\n    </c:legend>\n';
+const LEGEND =
+  '    <c:legend>\n      <c:legendPos val="r"/>\n      <c:layout/>\n      <c:overlay val="0"/>\n    </c:legend>\n';
 const NO_LABELS =
   "        <c:dLbls>\n" +
   '          <c:showLegendKey val="0"/>\n          <c:showVal val="0"/>\n          <c:showCatName val="0"/>\n' +
@@ -31,7 +35,8 @@ function escape(text: string): string {
 function columnReference(number: number): string {
   if (number < 1 || number > 16384) throw new ValueError("column_number must be in range 1-16384");
   let reference = "";
-  for (let rest = number; rest; rest = Math.floor((rest - 1) / 26)) reference = String.fromCharCode(64 + (rest % 26 || 26)) + reference;
+  for (let rest = number; rest; rest = Math.floor((rest - 1) / 26))
+    reference = String.fromCharCode(64 + (rest % 26 || 26)) + reference;
   return reference;
 }
 
@@ -51,7 +56,10 @@ function seriesXml(data: ChartData, index: number, between: string, after = ""):
     "                </c:pt>\n              </c:strCache>\n            </c:strRef>\n          </c:tx>\n";
   const reference = categoriesReference(data);
   const categoryPoints = data.categories
-    .map((label, at) => `                <c:pt idx="${at}">\n                  <c:v>${escape(label)}</c:v>\n                </c:pt>\n`)
+    .map(
+      (label, at) =>
+        `                <c:pt idx="${at}">\n                  <c:v>${escape(label)}</c:v>\n                </c:pt>\n`,
+    )
     .join("");
   const cat =
     "          <c:cat>\n            <c:strRef>\n" +
@@ -59,7 +67,11 @@ function seriesXml(data: ChartData, index: number, between: string, after = ""):
     `              <c:strCache>\n                <c:ptCount val="${data.categories.length}"/>\n` +
     `${categoryPoints}              </c:strCache>\n            </c:strRef>\n          </c:cat>\n`;
   const valuePoints = series.values
-    .map((value, at) => (value === null ? "" : `                <c:pt idx="${at}">\n                  <c:v>${floatStr(value)}</c:v>\n                </c:pt>\n`))
+    .map((value, at) =>
+      value === null
+        ? ""
+        : `                <c:pt idx="${at}">\n                  <c:v>${floatStr(value)}</c:v>\n                </c:pt>\n`,
+    )
     .join("");
   const val =
     "          <c:val>\n            <c:numRef>\n" +
@@ -88,7 +100,13 @@ function categoryAxis(id: string, cross: string, numberFormat: boolean): string 
   );
 }
 
-function valueAxis(id: string, cross: string, scaling: string, numberFormat: string, crossBetween: string): string {
+function valueAxis(
+  id: string,
+  cross: string,
+  scaling: string,
+  numberFormat: string,
+  crossBetween: string,
+): string {
   return (
     "      <c:valAx>\n" +
     `        <c:axId val="${id}"/>\n${scaling}` +
@@ -135,7 +153,11 @@ function areaXml(data: ChartData): string {
 }
 
 function lineXml(data: ChartData): string {
-  const series = allSeries(data, '          <c:marker>\n            <c:symbol val="none"/>\n          </c:marker>\n', '          <c:smooth val="0"/>\n');
+  const series = allSeries(
+    data,
+    '          <c:marker>\n            <c:symbol val="none"/>\n          </c:marker>\n',
+    '          <c:smooth val="0"/>\n',
+  );
   return (
     `${HEAD}  <c:date1904 val="0"/>\n  <c:chart>\n    <c:autoTitleDeleted val="0"/>\n    <c:plotArea>\n      <c:lineChart>\n` +
     '        <c:grouping val="standard"/>\n        <c:varyColors val="0"/>\n' +
@@ -187,12 +209,21 @@ function parseChart(xml: string): Element {
   return dropBlankText(parseXml(xmlCompatible(xml)).documentElement!);
 }
 
-export function addChart(pkg: Package, slide: PartName, tree: Element, kind: ChartKind, box: Box, data: ChartData): Chart {
+export function addChart(
+  pkg: Package,
+  slide: PartName,
+  tree: Element,
+  kind: ChartKind,
+  box: Box,
+  data: ChartData,
+): Chart {
   const chartSpace = parseChart(chartXml(kind, data));
   const workbook = categoryWorkbook(data.categories, data.series);
   const chartPart = pkg.nextPartname(number => `/ppt/charts/chart${number}.xml`);
   pkg.add(chartPart, CONTENT_TYPE.chart, chartSpace.ownerDocument!);
-  const workbookPart = pkg.nextPartname(number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`);
+  const workbookPart = pkg.nextPartname(
+    number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`,
+  );
   pkg.add(workbookPart, CONTENT_TYPE.xlsx, workbook);
   const external = sub(chartSpace, "c:externalData");
   sub(external, "c:autoUpdate", { val: "0" });

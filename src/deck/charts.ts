@@ -10,19 +10,31 @@ type Segment = { k: number; from: number; to: number; v: Num };
 
 const TYPES = ["column", "bar", "line", "pie", "doughnut"];
 const ROUND = new Set(["pie", "doughnut"]);
-const CHART_TAG = new RegExp(`(<(${WORD}+)${ENDS}[^>]*?${STARTS}data-chart='([^']*)'[^>]*>)${S}*(</\\2>)`, "gu");
+const CHART_TAG = new RegExp(
+  `(<(${WORD}+)${ENDS}[^>]*?${STARTS}data-chart='([^']*)'[^>]*>)${S}*(</\\2>)`,
+  "gu",
+);
 
 const isNum = (v: Json | undefined): v is Num => typeof v === "bigint" || typeof v === "number";
-const add = (a: Num, b: Num): Num => (typeof a === "bigint" && typeof b === "bigint" ? a + b : Number(a) + Number(b));
+const add = (a: Num, b: Num): Num =>
+  typeof a === "bigint" && typeof b === "bigint" ? a + b : Number(a) + Number(b);
 const sum = (xs: Num[]): Num => xs.reduce(add, 0n);
-const pick = (xs: Num[], better: (a: Num, b: Num) => boolean): Num => xs.reduce((m, x) => (better(x, m) ? x : m));
+const pick = (xs: Num[], better: (a: Num, b: Num) => boolean): Num =>
+  xs.reduce((m, x) => (better(x, m) ? x : m));
 const max = (xs: Num[]) => pick(xs, (a, b) => a > b);
 const min = (xs: Num[]) => pick(xs, (a, b) => a < b);
-const has = (box: Json | undefined, item: Json): boolean => (typeof box === "string" ? typeof item === "string" && box.includes(item) : Array.isArray(box) && box.includes(item));
-const get = (spec: Obj, key: string, otherwise: Json): Json => (key in spec ? spec[key]! : otherwise);
+const has = (box: Json | undefined, item: Json): boolean =>
+  typeof box === "string"
+    ? typeof item === "string" && box.includes(item)
+    : Array.isArray(box) && box.includes(item);
+const get = (spec: Obj, key: string, otherwise: Json): Json =>
+  key in spec ? spec[key]! : otherwise;
 
 export function escape(text: string): string {
-  return text.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]!);
+  return text.replace(
+    /[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]!,
+  );
 }
 
 function fmt(v: Num, spec: Obj): string {
@@ -38,21 +50,32 @@ function check(raw: Json, where: string): Spec {
   const spec = raw as Obj;
   const kind = spec.type;
   if (typeof kind !== "string" || !TYPES.includes(kind)) bad(`type 要是 ${TYPES.join("、")} 之一`);
-  const cats = spec.categories, series = spec.series;
+  const cats = spec.categories,
+    series = spec.series;
   if (!truthy(cats) || !truthy(series)) bad("要有 categories 和 series");
-  if (!Array.isArray(cats)) bad("categories 要写成类别名的列表，如 [\"甲\", \"乙\"]");
-  if (!Array.isArray(series) || !series.every(s => isObj(s) && Array.isArray(get(s, "values", [])))) {
-    bad("series 要写成每组数一项的列表，如 [{\"name\": \"销量\", \"values\": [10, 20]}]");
+  if (!Array.isArray(cats)) bad('categories 要写成类别名的列表，如 ["甲", "乙"]');
+  if (
+    !Array.isArray(series) ||
+    !series.every(s => isObj(s) && Array.isArray(get(s, "values", [])))
+  ) {
+    bad('series 要写成每组数一项的列表，如 [{"name": "销量", "values": [10, 20]}]');
   }
   if ("highlight" in spec && !Array.isArray(spec.highlight)) bad("highlight 要写成类别名的列表");
-  const list = series as Obj[], categories = cats as Json[];
+  const list = series as Obj[],
+    categories = cats as Json[];
   for (const s of list) {
     const vals = get(s, "values", []) as Json[];
-    if (vals.length !== categories.length) bad(`「${asText(get(s, "name", ""))}」有 ${vals.length} 个数，类别有 ${categories.length} 个，要一样多`);
+    if (vals.length !== categories.length)
+      bad(
+        `「${asText(get(s, "name", ""))}」有 ${vals.length} 个数，类别有 ${categories.length} 个，要一样多`,
+      );
     if (vals.some(v => !isNum(v))) bad("values 里只能是数字");
   }
   const many = ROUND.has(kind as string) ? categories.length : list.length;
-  if (many > 6) bad(`有 ${many} ${ROUND.has(kind as string) ? "块" : "组数"}，系列色只有 6 种，颜色会重复。合并成「其他」，或者拆成两张图`);
+  if (many > 6)
+    bad(
+      `有 ${many} ${ROUND.has(kind as string) ? "块" : "组数"}，系列色只有 6 种，颜色会重复。合并成「其他」，或者拆成两张图`,
+    );
   const values = list.flatMap(s => s.values as Num[]);
   if (ROUND.has(kind as string)) {
     if (list.length !== 1) bad("饼和环只能有一组数");
@@ -80,7 +103,8 @@ function scale(spec: Spec): [pos: (v: Num) => number, neg: boolean] {
     lo = min([0n, min(values)]);
     hi = max([0n, max(values)]);
   }
-  const minus = (a: Num, b: Num) => (typeof a === "bigint" && typeof b === "bigint" ? Number(a - b) : Number(a) - Number(b));
+  const minus = (a: Num, b: Num) =>
+    typeof a === "bigint" && typeof b === "bigint" ? Number(a - b) : Number(a) - Number(b);
   return [v => (minus(v, lo) / minus(hi, lo)) * 100, lo < 0];
 }
 
@@ -90,12 +114,18 @@ function dim(spec: Spec, cat: Json): string {
 
 function legend(spec: Spec): string {
   if (spec.series.length < 2) return "";
-  const items = spec.series.map((s, k) => `<p><i class="ch-s${(k % 6) + 1}"></i>${escape(asText(s.name))}</p>`).join("");
+  const items = spec.series
+    .map((s, k) => `<p><i class="ch-s${(k % 6) + 1}"></i>${escape(asText(s.name))}</p>`)
+    .join("");
   return `<div class="ch-legend">${items}</div>`;
 }
 
 function catNames(spec: Spec): string {
-  return '<div class="ch-cats">' + spec.categories.map(c => `<p>${escape(asText(c))}</p>`).join("") + "</div>";
+  return (
+    '<div class="ch-cats">' +
+    spec.categories.map(c => `<p>${escape(asText(c))}</p>`).join("") +
+    "</div>"
+  );
 }
 
 function segments(spec: Spec, i: number, pos: (v: Num) => number): Segment[] {
@@ -114,16 +144,21 @@ function segments(spec: Spec, i: number, pos: (v: Num) => number): Segment[] {
 function bars(spec: Spec, vertical: boolean): string {
   const [pos, neg] = scale(spec);
   const [start, size, far] = vertical ? ["bottom", "height", "top"] : ["left", "width", "right"];
-  const labels = truthy(get(spec, "labels", true)), stacked = truthy(spec.stacked);
+  const labels = truthy(get(spec, "labels", true)),
+    stacked = truthy(spec.stacked);
   const groups = spec.categories.map((cat, i) => {
     const parts = segments(spec, i, pos).map(({ k, from, to, v }) => {
-      const a = to < from ? to : from, b = to > from ? to : from;
+      const a = to < from ? to : from,
+        b = to > from ? to : from;
       const bar = `<div class="ch-bar ch-s${(k % 6) + 1}" style="${start}:${fixed(a, 2)}%;${size}:${fixed(b - a, 2)}%"></div>`;
       let text = "";
       if (labels && stacked) {
-        if (b - a >= 7) text = `<p class="ch-val ch-in" style="${start}:${fixed((a + b) / 2, 2)}%">${fmt(v, spec)}</p>`;
-      } else if (labels && v < 0) text = `<p class="ch-val ch-under" style="${far}:calc(${fixed(100 - a, 2)}% + var(--chart-val-gap))">${fmt(v, spec)}</p>`;
-      else if (labels) text = `<p class="ch-val" style="${start}:calc(${fixed(b, 2)}% + var(--chart-val-gap))">${fmt(v, spec)}</p>`;
+        if (b - a >= 7)
+          text = `<p class="ch-val ch-in" style="${start}:${fixed((a + b) / 2, 2)}%">${fmt(v, spec)}</p>`;
+      } else if (labels && v < 0)
+        text = `<p class="ch-val ch-under" style="${far}:calc(${fixed(100 - a, 2)}% + var(--chart-val-gap))">${fmt(v, spec)}</p>`;
+      else if (labels)
+        text = `<p class="ch-val" style="${start}:calc(${fixed(b, 2)}% + var(--chart-val-gap))">${fmt(v, spec)}</p>`;
       return stacked ? bar + text : `<div class="ch-col">${bar}${text}</div>`;
     });
     const inner = stacked ? `<div class="ch-col">${parts.join("")}</div>` : parts.join("");
@@ -132,27 +167,36 @@ function bars(spec: Spec, vertical: boolean): string {
   });
   const zero = `<i class="ch-zero" style="${start}:${fixed(pos(0n), 2)}%"></i>`;
   const cls = (vertical ? "ch-column" : "ch-hbar") + (neg ? " ch-neg" : "");
-  if (vertical) return `<div class="ch ${cls}"><div class="ch-plot"><div class="ch-area">${zero}${groups.join("")}</div></div>${catNames(spec)}${legend(spec)}</div>`;
+  if (vertical)
+    return `<div class="ch ${cls}"><div class="ch-plot"><div class="ch-area">${zero}${groups.join("")}</div></div>${catNames(spec)}${legend(spec)}</div>`;
   return `<div class="ch ${cls}"><div class="ch-plot">${groups.join("")}<div class="ch-area">${zero}</div></div>${legend(spec)}</div>`;
 }
 
 function line(spec: Spec): string {
   const [pos, neg] = scale(spec);
   const n = spec.categories.length;
-  const lines: string[] = [], marks: string[] = [];
+  const lines: string[] = [],
+    marks: string[] = [];
   spec.series.forEach((s, k) => {
     const pts = s.values.map((v, i) => [((i + 0.5) / n) * 100, pos(v)] as const);
-    lines.push(`<polyline class="ch-l${(k % 6) + 1}" points="${pts.map(([x, y]) => `${fixed(x, 2)},${fixed(100 - y, 2)}`).join(" ")}"/>`);
+    lines.push(
+      `<polyline class="ch-l${(k % 6) + 1}" points="${pts.map(([x, y]) => `${fixed(x, 2)},${fixed(100 - y, 2)}`).join(" ")}"/>`,
+    );
     pts.forEach(([x, y], i) => {
       const v = s.values[i]!;
-      const below = v < 0 || (y > 15 && v < max(spec.series.map(t => t.values[i]!))) ? " ch-below" : "";
+      const below =
+        v < 0 || (y > 15 && v < max(spec.series.map(t => t.values[i]!))) ? " ch-below" : "";
       const text = truthy(get(spec, "labels", true)) ? `<p class="ch-val">${fmt(v, spec)}</p>` : "";
-      marks.push(`<div class="ch-pt${below}" style="left:${fixed(x, 2)}%;bottom:${fixed(y, 2)}%"><i class="ch-s${(k % 6) + 1}"></i>${text}</div>`);
+      marks.push(
+        `<div class="ch-pt${below}" style="left:${fixed(x, 2)}%;bottom:${fixed(y, 2)}%"><i class="ch-s${(k % 6) + 1}"></i>${text}</div>`,
+      );
     });
   });
   const zero = `<i class="ch-zero" style="bottom:${fixed(pos(0n), 2)}%"></i>`;
-  return `<div class="ch ch-line${neg ? " ch-neg" : ""}"><div class="ch-plot"><div class="ch-area">${zero}`
-    + `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join("")}</svg>${marks.join("")}</div></div>${catNames(spec)}${legend(spec)}</div>`;
+  return (
+    `<div class="ch ch-line${neg ? " ch-neg" : ""}"><div class="ch-plot"><div class="ch-area">${zero}` +
+    `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join("")}</svg>${marks.join("")}</div></div>${catNames(spec)}${legend(spec)}</div>`
+  );
 }
 
 function pie(spec: Spec, hole: string): string {
@@ -164,7 +208,8 @@ function pie(spec: Spec, hole: string): string {
     const a = 2 * Math.PI * frac - Math.PI / 2;
     return `${fixed(radius * Math.cos(a), 4)} ${fixed(radius * Math.sin(a), 4)}`;
   };
-  const paths: string[] = [], rows: string[] = [];
+  const paths: string[] = [],
+    rows: string[] = [];
   let start = 0;
   spec.categories.forEach((cat, k) => {
     const v = vals[k]!;
@@ -179,7 +224,9 @@ function pie(spec: Spec, hole: string): string {
       paths.push(`<path class="${cls}${solo}" d="${d}"/>`);
     }
     const num = truthy(get(spec, "labels", true)) ? `<b>${fmt(v, spec)}</b>` : "";
-    rows.push(`<p class="${dim(spec, cat).trim()}"><i class="ch-s${(k % 6) + 1}"></i><span>${escape(asText(cat))}</span>${num}</p>`);
+    rows.push(
+      `<p class="${dim(spec, cat).trim()}"><i class="ch-s${(k % 6) + 1}"></i><span>${escape(asText(cat))}</span>${num}</p>`,
+    );
     start = end;
   });
   return `<div class="ch ch-pie"><svg viewBox="-1 -1 2 2">${paths.join("")}</svg><div class="ch-key">${rows.join("")}</div></div>`;
@@ -195,18 +242,25 @@ function draw(raw: Json, where: string): string {
 
 export function render(section: string, where: string): string {
   let drawn = 0;
-  const out = section.replace(CHART_TAG, (_, open: string, _tag: string, data: string, close: string) => {
-    let spec: Json;
-    try {
-      spec = parse(unescape(data));
-    } catch (e) {
-      throw new DeckError(`${where} 的图表：data-chart 里不是合法的 JSON（${(e as Error).message}）`);
-    }
-    drawn += 1;
-    return open + draw(spec, where) + close;
-  });
+  const out = section.replace(
+    CHART_TAG,
+    (_, open: string, _tag: string, data: string, close: string) => {
+      let spec: Json;
+      try {
+        spec = parse(unescape(data));
+      } catch (e) {
+        throw new DeckError(
+          `${where} 的图表：data-chart 里不是合法的 JSON（${(e as Error).message}）`,
+        );
+      }
+      drawn += 1;
+      return open + draw(spec, where) + close;
+    },
+  );
   if (drawn !== section.split("data-chart=").length - 1) {
-    throw new DeckError(`${where}：有图表容器没画出来。data-chart 要用单引号包住 JSON，容器里不要写内容（图由骨架画）`);
+    throw new DeckError(
+      `${where}：有图表容器没画出来。data-chart 要用单引号包住 JSON，容器里不要写内容（图由骨架画）`,
+    );
   }
   return out;
 }

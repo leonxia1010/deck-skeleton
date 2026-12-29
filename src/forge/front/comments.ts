@@ -9,16 +9,58 @@ import { canAsk, handOver, stuckNow, turnOf, waiters } from "./handoff.ts";
 import * as host from "./host.ts";
 import { watch } from "./live.js";
 import { MV_NO, say } from "./notice.ts";
-import { chosen, type Said, type Target, targetOf, targetOfAll, type Thread, type To } from "./place.ts";
+import {
+  chosen,
+  type Said,
+  type Target,
+  targetOf,
+  targetOfAll,
+  type Thread,
+  type To,
+} from "./place.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
-import { addThread, byId, changed, closed, drop, each, flush, forAi, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
+import {
+  addThread,
+  byId,
+  changed,
+  closed,
+  drop,
+  each,
+  flush,
+  forAi,
+  load,
+  look,
+  me,
+  newId,
+  refreshWhere,
+  reply,
+  save,
+  served,
+  toMd,
+} from "./threads.js";
 import { closeSide, editing, enter, inMaster, openSide, reopenSide, revealSide, ui } from "./ui.ts";
 import { seenTake } from "./variants.ts";
 
-type Desk = { tab: To | null; page: boolean; resolved: boolean; open: string | null; sendAi: boolean; replies: Record<string, string>; whole: string };
+type Desk = {
+  tab: To | null;
+  page: boolean;
+  resolved: boolean;
+  open: string | null;
+  sendAi: boolean;
+  replies: Record<string, string>;
+  whole: string;
+};
 type Hit = { readonly th: Thread; readonly page: string };
 const DESK = `deck-forge-desk:${location.pathname}`;
-export const desk: Desk = { tab: null, page: false, resolved: false, open: null, sendAi: true, replies: {}, whole: "" };
+export const desk: Desk = {
+  tab: null,
+  page: false,
+  resolved: false,
+  open: null,
+  sendAi: true,
+  replies: {},
+  whole: "",
+};
 try {
   Object.assign(desk, JSON.parse(sessionStorage.getItem(DESK) ?? "{}"));
 } catch {}
@@ -102,7 +144,8 @@ export function openThread(id: string): void {
   const hit = hitOf(id);
   if (!hit) return;
   if (inMaster()) return say(MV_NO);
-  const { th, page } = hit, now = host.current();
+  const { th, page } = hit,
+    now = host.current();
   const at = host.list(th.lang).findIndex(section => section.getAttribute("data-page") === page);
   desk.open = null;
   if (page && at >= 0 && (page !== now.name || th.lang !== now.lang)) host.show(at, th.lang);
@@ -123,7 +166,13 @@ function refused(): boolean {
     return true;
   }
   if (!isNewPage(host.current().name)) return false;
-  host.toast(t("这一页是新的，还没保存。先保存（⌘S）再写批注", "This slide is new and not saved yet. Save (⌘S) before commenting"), 4000);
+  host.toast(
+    t(
+      "这一页是新的，还没保存。先保存（⌘S）再写批注",
+      "This slide is new and not saved yet. Save (⌘S) before commenting",
+    ),
+    4000,
+  );
   return true;
 }
 let before: Element[] = [];
@@ -137,7 +186,8 @@ export function startOn(target: Target): boolean {
   return true;
 }
 export function leaveBox(): boolean {
-  const page = host.current().el, again = before.filter(block => page.contains(block));
+  const page = host.current().el,
+    again = before.filter(block => page.contains(block));
   before = [];
   if (!closeBox()) return false;
   if (editing() && again.length) select(again);
@@ -145,11 +195,21 @@ export function leaveBox(): boolean {
 }
 export function newComment(): void {
   if (refused()) return;
-  const { el } = host.current(), words = getSelection()!, text = String(words).trim(), from = words.anchorNode, held = from instanceof Element ? from : from?.parentElement ?? null;
+  const { el } = host.current(),
+    words = getSelection()!,
+    text = String(words).trim(),
+    from = words.anchorNode,
+    held = from instanceof Element ? from : (from?.parentElement ?? null);
   const blocks = chosen();
-  if (text && held && el.contains(held)) startOn(targetOf(held, text.length > 200 ? `${text.slice(0, 200)}…` : text));
+  if (text && held && el.contains(held))
+    startOn(targetOf(held, text.length > 200 ? `${text.slice(0, 200)}…` : text));
   else if (blocks.length) startOn(targetOfAll(blocks));
-  else enter(ui.mode.is === "pick" && ui.mode.for === "comment" ? { is: "idle" } : { is: "pick", for: "comment" });
+  else
+    enter(
+      ui.mode.is === "pick" && ui.mode.for === "comment"
+        ? { is: "idle" }
+        : { is: "pick", for: "comment" },
+    );
 }
 export function commentOnPage(): void {
   startOn({ kind: "page" });
@@ -157,22 +217,35 @@ export function commentOnPage(): void {
 
 const saying = (text: string): Said => ({ by: me(), ts: new Date().toISOString(), text });
 export function write(target: Target, text: string, to: To, waiter?: string): Thread {
-  const { name, lang } = host.current(), { quote = "", ...rest } = target;
-  const thread: Thread = { id: newId(), lang, quote, msgs: [saying(text)], ...rest, ...seenTake(), to };
+  const { name, lang } = host.current(),
+    { quote = "", ...rest } = target;
+  const thread: Thread = {
+    id: newId(),
+    lang,
+    quote,
+    msgs: [saying(text)],
+    ...rest,
+    ...seenTake(),
+    to,
+  };
   addThread(thread, name);
   desk.tab = to;
   if (ui.side === "comments" && to === "people") desk.open = thread.id;
   keepDesk();
   save();
   if (to === "ai") void handOver(thread, waiter).then(ok => ok && told(thread));
-  else if (ui.side !== "comments") say(t("留言写好了", "Note added"), [t("看留言", "Show"), () => openThread(thread.id)]);
+  else if (ui.side !== "comments")
+    say(t("留言写好了", "Note added"), [t("看留言", "Show"), () => openThread(thread.id)]);
   redraw();
   return thread;
 }
 function told({ id }: Thread): void {
   const there = waiters().length > 0;
   if (ui.side === "comments") return;
-  say(there ? "交给 AI 了" : "交给 AI 了。现在没有 AI 在等", [there ? "看清单" : "叫一个来", () => showTab("ai", id)]);
+  say(there ? "交给 AI 了" : "交给 AI 了。现在没有 AI 在等", [
+    there ? "看清单" : "叫一个来",
+    () => showTab("ai", id),
+  ]);
 }
 export function answer(thread: Thread, text: string, waiter?: string): void {
   reply(thread, saying(text));
@@ -198,11 +271,14 @@ export function remove(thread: Thread): void {
   heat(null);
   save();
   redraw();
-  say(t("删了一串批注", "Thread deleted"), [t("放回来", "Put it back"), () => {
-    addThread(thread, hit.page);
-    save();
-    redraw();
-  }]);
+  say(t("删了一串批注", "Thread deleted"), [
+    t("放回来", "Put it back"),
+    () => {
+      addThread(thread, hit.page);
+      save();
+      redraw();
+    },
+  ]);
 }
 export function keepFromAi(thread: Thread): void {
   const hit = hitOf(thread.id);
@@ -220,7 +296,13 @@ export function keepFromAi(thread: Thread): void {
   redraw();
 }
 
-export function addMark(_kind: string, _tag: string, quote: string, node: Element | null, note: string): boolean {
+export function addMark(
+  _kind: string,
+  _tag: string,
+  quote: string,
+  node: Element | null,
+  note: string,
+): boolean {
   if (refused()) return false;
   write(targetOf(node, quote || undefined), note, "ai");
   return true;
@@ -244,7 +326,9 @@ export function copyComments(): void {
 }
 export function panelField(): HTMLElement | null {
   const at = document.activeElement;
-  return at instanceof HTMLElement && panel.contains(at) && at.matches("input,textarea,select") ? at : null;
+  return at instanceof HTMLElement && panel.contains(at) && at.matches("input,textarea,select")
+    ? at
+    : null;
 }
 
 export function mount(): void {
@@ -253,11 +337,17 @@ export function mount(): void {
   mountBox();
   seatPanel(false);
   document.addEventListener("deck:panel", e => {
-    if ((e as CustomEvent).detail !== "rv" && matchMedia("(max-width:640px),(max-height:500px)").matches) closeSide();
+    if (
+      (e as CustomEvent).detail !== "rv" &&
+      matchMedia("(max-width:640px),(max-height:500px)").matches
+    )
+      closeSide();
   });
-  let seat = "", facts = "";
+  let seat = "",
+    facts = "";
   setInterval(() => {
-    const { left, top, width } = host.current().el.getBoundingClientRect(), now = [left, top, width, pinsOn()].join();
+    const { left, top, width } = host.current().el.getBoundingClientRect(),
+      now = [left, top, width, pinsOn()].join();
     if (now !== seat) {
       seat = now;
       followPage();
@@ -268,7 +358,8 @@ export function mount(): void {
     redraw();
   }, 200);
   document.addEventListener("deck:show", () => {
-    const hit = hitOf(desk.open), { name, lang } = host.current();
+    const hit = hitOf(desk.open),
+      { name, lang } = host.current();
     if (hit?.page && (hit.page !== name || hit.th.lang !== lang)) desk.open = null;
     redrawSide();
     drawPage();

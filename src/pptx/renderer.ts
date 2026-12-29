@@ -13,12 +13,27 @@ import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
 import { background, drawLayers, dropHidden, on } from "./masters.ts";
-import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, type Slide } from "./presentation.ts";
+import {
+  DEFAULT_FILES,
+  DEFAULT_TEMPLATE,
+  type Layout,
+  Presentation,
+  type Slide,
+} from "./presentation.ts";
 import { osError } from "../oserror.ts";
 import { formatG, OSError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
-import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
+import {
+  type Document,
+  dumpDocument,
+  dumpPanel,
+  ForgeError,
+  type Json,
+  type JsonObject,
+  type Panel,
+  type Theme,
+} from "./schema.ts";
 import { dropUnused, dropUnusedStyles, keepShell } from "./shell.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
@@ -26,7 +41,11 @@ import { readTheme, type SchemeRgb, ThemeError, writeEastAsian, writeTheme } fro
 
 export const MERGED_NAME = "merged.forge";
 export const THEME_LATIN_FONT = "Arial";
-const THEME_SCRIPT_FONTS: Readonly<Record<string, string>> = { Jpan: "游ゴシック", Hans: "微软雅黑", Hant: "微軟正黑體" };
+const THEME_SCRIPT_FONTS: Readonly<Record<string, string>> = {
+  Jpan: "游ゴシック",
+  Hans: "微软雅黑",
+  Hant: "微軟正黑體",
+};
 const TRANSITIONS = new Set([
   "blinds",
   "checker",
@@ -61,13 +80,24 @@ const WRITE_PROBLEMS: Readonly<Record<string, string>> = {
   ENOSPC: "磁盘满了",
 };
 
-export type RenderResult = Readonly<{ output: string; slideCount: number; warnings: readonly string[] }>;
+export type RenderResult = Readonly<{
+  output: string;
+  slideCount: number;
+  warnings: readonly string[];
+}>;
 
-export function renderFiles(inputs: readonly string[], output: string, assetDirs: readonly string[] = []): RenderResult {
+export function renderFiles(
+  inputs: readonly string[],
+  output: string,
+  assetDirs: readonly string[] = [],
+): RenderResult {
   const { document, raw } = loadDocument(inputs);
   const baseDir = dirname(realpathSync(inputs[0]!));
   const mergedPath = join(baseDir, MERGED_NAME);
-  const notes = inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath) ? keepMerged(mergedPath, raw) : [];
+  const notes =
+    inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath)
+      ? keepMerged(mergedPath, raw)
+      : [];
   const result = renderDocument(document, output, baseDir, assetDirs);
   return { ...result, warnings: [...notes, ...result.warnings] };
 }
@@ -83,7 +113,13 @@ function keepMerged(path: string, raw: JsonObject): string[] {
   }
 }
 
-export function renderDocument(given: Document, output: string, baseDir: string, assetDirs: readonly string[] = [], deckRoot: string | null = null): RenderResult {
+export function renderDocument(
+  given: Document,
+  output: string,
+  baseDir: string,
+  assetDirs: readonly string[] = [],
+  deckRoot: string | null = null,
+): RenderResult {
   const missing = [WASM, ...DEFAULT_FILES].find(path => !existsSync(path));
   if (missing) throw new ForgeError(`${missing} 不在，重装技能`);
   const warnings: string[] = [];
@@ -93,10 +129,18 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     const template = openTemplate(templatePath(document.template, baseDir));
     presentation = template.presentation;
     warnings.push(...template.dropped);
-    const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
-    for (const [key, size] of [["width", width], ["height", height]] as const) {
+    const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [
+      number,
+      number,
+    ];
+    for (const [key, size] of [
+      ["width", width],
+      ["height", height],
+    ] as const) {
       if (document.given[key] && Math.abs(document[key] - size) > 0.01) {
-        warnings.push(`${key} ${formatG(document[key])} differs from the template's ${formatG(size)}; the template's is used`);
+        warnings.push(
+          `${key} ${formatG(document[key])} differs from the template's ${formatG(size)}; the template's is used`,
+        );
       }
     }
     document = { ...document, width, height };
@@ -106,11 +150,23 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     presentation.setSlideSize(emu(document.width), emu(document.height));
     prepareTemplate(presentation);
   }
-  const env: RenderEnv = { baseDir, assetDirs, deckRoot, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
+  const env: RenderEnv = {
+    baseDir,
+    assetDirs,
+    deckRoot,
+    slideWidth: document.width,
+    slideHeight: document.height,
+    warnings,
+    placed: [],
+    scheme: scheme(presentation, document.theme),
+  };
   const root = child(rootContext(env), dumpDocument(document));
   const layered = document.master !== null || Object.keys(document.layouts).length > 0;
-  if (layered && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
-  const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
+  if (layered && document.theme)
+    writeEastAsian(presentation.pkg, presentation.part, document.theme);
+  const layoutOf = layered
+    ? drawLayers(presentation, document, root)
+    : templateLayouts(presentation, warnings);
   dropHidden(presentation);
 
   let pageNumber = document.page_start;
@@ -119,7 +175,11 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     if (panel.page_start !== null) pageNumber = panel.page_start;
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master) slide.root.setAttribute("showMasterSp", "0");
-    const scene = renderPanel(presentation, slide, panel, { ...on(root, document.layouts[panel.layout ?? ""]), slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, {
+      ...on(root, document.layouts[panel.layout ?? ""]),
+      slideNumber: index + 1,
+      pageNumber,
+    });
     if (!panel.hidden) scenes.push(scene);
     pageNumber += 1;
   });
@@ -138,19 +198,26 @@ export function renderDocument(given: Document, output: string, baseDir: string,
 
   const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));
   const extraTitle = document.extra.title;
-  presentation.setTitle(str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
+  presentation.setTitle(
+    str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")),
+  );
   dropUnusedStyles(presentation);
   dropUnused(presentation);
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };
 }
 
-function templateLayouts(presentation: Presentation, warnings: string[]): (panel: Panel, index: number) => Layout {
+function templateLayouts(
+  presentation: Presentation,
+  warnings: string[],
+): (panel: Panel, index: number) => Layout {
   const blank = blankLayout(presentation);
   return (panel, index) => {
     const layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
     if (layout) return layout;
-    warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+    warnings.push(
+      `[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`,
+    );
     return blank;
   };
 }
@@ -198,7 +265,8 @@ export function prepareTemplate(presentation: Presentation): void {
 function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, base: Context): Scene {
   const link = (url: string) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
-  const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
+  const macroWarning = (path: string, message: string) =>
+    ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(presentation, slide.part, slide.root, panel, ctx);
   const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
   const blocks = expandBlocks(panel.blocks, macroWarning);
@@ -206,21 +274,30 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   if (panel.memo) presentation.setNotes(slide, panel.memo);
   if (panel.hidden) slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
-  animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
-  if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-  const late = new Set(blocks.flatMap((block, index) => (readStep(block.step) === null ? [] : drawn[index]!)));
+  animate(slide.root, blocks, drawn, (index, message) =>
+    warn(child(ctx, {}, `${ctx.path}/${index}`), message),
+  );
+  if (truthy(panel.page_number))
+    warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+  const late = new Set(
+    blocks.flatMap((block, index) => (readStep(block.step) === null ? [] : drawn[index]!)),
+  );
   return { morph: panel.transition?.effect === "morph", shapes: drawn.flat(), late };
 }
 
 function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {
   const effect: Json | undefined = value?.effect;
   if (effect === undefined || !truthy(effect) || effect === "none") return;
-  if (typeof effect === "object") throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
+  if (typeof effect === "object")
+    throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
   if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;
   }
-  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld")!, effect === "morph" ? morphTransition(slide.root) : plainTransition(slide.root, effect));
+  addNext(
+    find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld")!,
+    effect === "morph" ? morphTransition(slide.root) : plainTransition(slide.root, effect),
+  );
 }
 
 function plainTransition(slide: Element, effect: string): Element {

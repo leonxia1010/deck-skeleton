@@ -28,7 +28,8 @@ export function mergeStyle(parent: Style, child: Style): Style {
 
 export function parseSt(st: Json | undefined): Style {
   if (!truthy(st)) return {};
-  if (typeof st !== "string") throw new ForgeError(`st must be a string, not ${JSON.stringify(st)}`);
+  if (typeof st !== "string")
+    throw new ForgeError(`st must be a string, not ${JSON.stringify(st)}`);
   const values: { -readonly [K in keyof Style]: Style[K] } = {};
   for (const token of st.split(",").map(strip)) {
     if (!token) continue;

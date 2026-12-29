@@ -1,4 +1,7 @@
-const dots = (...at: readonly (readonly [number, number])[]) => at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.2" fill="currentColor" stroke="none"/>`).join("");
+const dots = (...at: readonly (readonly [number, number])[]) =>
+  at
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.2" fill="currentColor" stroke="none"/>`)
+    .join("");
 
 const SHAPES = {
   undo: '<path d="M4 8h8a4 4 0 0 1 0 8H8M4 8l3.5-3.5M4 8l3.5 3.5"/>',
@@ -16,15 +19,20 @@ const SHAPES = {
   back: '<path d="M12 4.5 6.5 10l5.5 5.5"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
   next: '<path d="m7.5 4.5 5.5 5.5-5.5 5.5"/>',
-  sliders: '<path d="M3 7h7.5M15 7h2M3 13h2M9.5 13H17"/><circle cx="12.7" cy="7" r="2.1"/><circle cx="7.3" cy="13" r="2.1"/>',
-  export: '<path d="M10 3.5v9M6.5 9.2l3.5 3.5 3.5-3.5M3.5 13v1.8a1.7 1.7 0 0 0 1.7 1.7h9.6a1.7 1.7 0 0 0 1.7-1.7V13"/>',
+  sliders:
+    '<path d="M3 7h7.5M15 7h2M3 13h2M9.5 13H17"/><circle cx="12.7" cy="7" r="2.1"/><circle cx="7.3" cy="13" r="2.1"/>',
+  export:
+    '<path d="M10 3.5v9M6.5 9.2l3.5 3.5 3.5-3.5M3.5 13v1.8a1.7 1.7 0 0 0 1.7 1.7h9.6a1.7 1.7 0 0 0 1.7-1.7V13"/>',
   eye: '<path d="M2.5 10S5 4.8 10 4.8 17.5 10 17.5 10 15 15.2 10 15.2 2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.3"/>',
-  eyeClosed: '<path d="M3 3l14 14M8 5.2A8 8 0 0 1 17.5 10a10 10 0 0 1-1.9 2.6M5.2 6.6A10 10 0 0 0 2.5 10a8 8 0 0 0 10.6 4.2M8.6 8.6a2 2 0 0 0 2.8 2.8"/>',
+  eyeClosed:
+    '<path d="M3 3l14 14M8 5.2A8 8 0 0 1 17.5 10a10 10 0 0 1-1.9 2.6M5.2 6.6A10 10 0 0 0 2.5 10a8 8 0 0 0 10.6 4.2M8.6 8.6a2 2 0 0 0 2.8 2.8"/>',
   clock: '<path d="M4 6.2A7 7 0 1 1 3 10M3.5 3v3.5H7M10 6.5V10l2.5 1.8"/>',
   warning: `<circle cx="10" cy="10" r="7"/><path d="M10 6.3v4.5"/>${dots([10, 13.5])}`,
-  globe: '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.3 2.2 2.3 11.8 0 14M10 3c-2.3 2.2-2.3 11.8 0 14"/>',
+  globe:
+    '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.3 2.2 2.3 11.8 0 14M10 3c-2.3 2.2-2.3 11.8 0 14"/>',
   rail: '<path class="fe-pane" d="M5.2 4h2.5v12H5.2A2.2 2.2 0 0 1 3 13.8V6.2A2.2 2.2 0 0 1 5.2 4z"/><rect x="3" y="4" width="14" height="12" rx="2.2"/><path d="M7.7 4v12"/>',
-  window: '<rect x="6.5" y="3.5" width="10.5" height="8" rx="1.8"/><path d="M13.5 14.5V15a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 15v-4.5a1.7 1.7 0 0 1 1.5-1.7"/>',
+  window:
+    '<rect x="6.5" y="3.5" width="10.5" height="8" rx="1.8"/><path d="M13.5 14.5V15a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 15v-4.5a1.7 1.7 0 0 1 1.5-1.7"/>',
   bold: '<path d="M6.5 4.3h4.3a2.8 2.8 0 0 1 0 5.6H6.5zM6.5 9.9h5.1a2.9 2.9 0 0 1 0 5.8H6.5z"/>',
   italic: '<path d="M8.5 4.3h5M6.5 15.7h5M11.2 4.3 8.8 15.7"/>',
   underline: '<path d="M6 3.5v5.7a4 4 0 0 0 8 0V3.5M5 16.5h10"/>',
@@ -35,11 +43,15 @@ const SHAPES = {
   square: '<rect x="3.8" y="3.8" width="12.4" height="12.4" rx="1.6"/>',
   grid: '<rect x="3.5" y="3.5" width="5.3" height="5.3" rx="1.2"/><rect x="11.2" y="3.5" width="5.3" height="5.3" rx="1.2"/><rect x="3.5" y="11.2" width="5.3" height="5.3" rx="1.2"/><rect x="11.2" y="11.2" width="5.3" height="5.3" rx="1.2"/>',
   notes: '<path d="M4 5h12M4 9h12M4 13h7"/>',
-  screen: '<path d="M3.5 7V5A1.5 1.5 0 0 1 5 3.5h2M13 3.5h2A1.5 1.5 0 0 1 16.5 5v2M16.5 13v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 16.5H5A1.5 1.5 0 0 1 3.5 15v-2"/>',
+  screen:
+    '<path d="M3.5 7V5A1.5 1.5 0 0 1 5 3.5h2M13 3.5h2A1.5 1.5 0 0 1 16.5 5v2M16.5 13v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 16.5H5A1.5 1.5 0 0 1 3.5 15v-2"/>',
   keyboard: '<rect x="2.5" y="5" width="15" height="10" rx="2.2"/><path d="M6.5 12.2h7"/>',
-  component: '<path d="M10 2.8 12.5 5.3 10 7.8 7.5 5.3zM10 12.2l2.5 2.5-2.5 2.5-2.5-2.5zM5.3 7.5 7.8 10l-2.5 2.5L2.8 10zM14.7 7.5l2.5 2.5-2.5 2.5-2.5-2.5z"/>',
-  image: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><circle cx="7.8" cy="7.8" r="1.2"/><path d="m4 14.5 3.7-3.3 2.6 2.2 2.9-3 3.3 3"/>',
-  table: '<rect x="3.5" y="4" width="13" height="12" rx="2"/><path d="M3.5 8h13M3.5 12h13M8 4v12"/>',
+  component:
+    '<path d="M10 2.8 12.5 5.3 10 7.8 7.5 5.3zM10 12.2l2.5 2.5-2.5 2.5-2.5-2.5zM5.3 7.5 7.8 10l-2.5 2.5L2.8 10zM14.7 7.5l2.5 2.5-2.5 2.5-2.5-2.5z"/>',
+  image:
+    '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><circle cx="7.8" cy="7.8" r="1.2"/><path d="m4 14.5 3.7-3.3 2.6 2.2 2.9-3 3.3 3"/>',
+  table:
+    '<rect x="3.5" y="4" width="13" height="12" rx="2"/><path d="M3.5 8h13M3.5 12h13M8 4v12"/>',
   chart: '<path d="M4 16.5h12.5M6 13.5V10M10 13.5V5M14 13.5V8"/>',
   down: '<path d="M10 4v11.5M5 10.5l5 5 5-5"/>',
   copy: '<path d="M6.9 8.8a1.9 1.9 0 0 1 1.9-1.9h6.2a1.9 1.9 0 0 1 1.9 1.9V15a1.9 1.9 0 0 1-1.9 1.9H8.8A1.9 1.9 0 0 1 6.9 15zM13.1 6.9V3.1h-10v10h3.8"/>',

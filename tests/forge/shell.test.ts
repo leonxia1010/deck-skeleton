@@ -1,7 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { builtConfig, cleanUp, copyDemo, freePort, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import {
+  builtConfig,
+  cleanUp,
+  copyDemo,
+  freePort,
+  hasChrome,
+  REPO,
+  spawn,
+  tempDir,
+  until,
+} from "../harness.ts";
 import { select } from "./web/web.ts";
 
 afterAll(cleanUp);
@@ -18,13 +28,18 @@ function template(): string {
 function built(dir: string, ...args: string[]): string {
   const done = cli(dir, "build", dir, ...args);
   expect([done.code, done.err]).toEqual([0, ""]);
-  const name = args.length ? readdirSync(dir).find(f => f.endsWith(".html") && f !== "index.html")! : "index.html";
+  const name = args.length
+    ? readdirSync(dir).find(f => f.endsWith(".html") && f !== "index.html")!
+    : "index.html";
   return readFileSync(join(dir, name), "utf8");
 }
 
-const page = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
-const writePage = (dir: string, file: string, raw: unknown) => writeFileSync(join(dir, "pages", file), JSON.stringify(raw));
-const slides = (html: string) => select(html, "section.slide").filter(s => !("data-layer" in s.attrs));
+const page = (dir: string, file: string) =>
+  JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
+const writePage = (dir: string, file: string, raw: unknown) =>
+  writeFileSync(join(dir, "pages", file), JSON.stringify(raw));
+const slides = (html: string) =>
+  select(html, "section.slide").filter(s => !("data-layer" in s.attrs));
 
 describe("forge 版拼工作版", () => {
   test("工作版一次画出所有语言和版本：块带 data-id 和 data-for，整页带 data-page-for 和 data-hidden", () => {
@@ -35,11 +50,18 @@ describe("forge 版拼工作版", () => {
     writePage(dir, "01-cover.forge", { ...cover, hidden: true });
     const html = built(dir);
     const all = slides(html);
-    expect(all.map(s => `${s.attrs["data-page"]}/${s.attrs.lang}`)).toEqual(["zh", "en"].flatMap(l => ["cover", "summary", "stores", "sales", "next"].map(n => `${n}/${l}`)));
+    expect(all.map(s => `${s.attrs["data-page"]}/${s.attrs.lang}`)).toEqual(
+      ["zh", "en"].flatMap(l =>
+        ["cover", "summary", "stores", "sales", "next"].map(n => `${n}/${l}`),
+      ),
+    );
     expect(all.find(s => s.attrs["data-page"] === "next")!.attrs["data-page-for"]).toBe("internal");
     expect("data-hidden" in all.find(s => s.attrs["data-page"] === "cover")!.attrs).toBe(true);
     const marked = select(html, "[data-for]");
-    expect(marked.map(b => [b.attrs["data-id"], b.attrs["data-for"]])).toEqual([["check", "internal"], ["check", "internal"]]);
+    expect(marked.map(b => [b.attrs["data-id"], b.attrs["data-for"]])).toEqual([
+      ["check", "internal"],
+      ["check", "internal"],
+    ]);
     expect(select(html, '[data-id="c1-body"]').length).toBe(2);
   });
 
@@ -48,8 +70,19 @@ describe("forge 版拼工作版", () => {
     const deck = builtConfig(built(dir));
     expect(deck.anchor).toBe("data-id");
     expect(deck.pages).toEqual(["cover", "summary", "stores", "sales", "next"]);
-    expect(deck.notes.summary.zh).toBe('<p>先说结论：明年开 12 家，八家在华东。</p><p data-for="internal">回本月数是估算，被问到就说按 2026 年数据算的。</p>');
-    expect(deck.versions.map((v: { id: string; audience: string; notes: string | false }) => [v.id, v.audience, v.notes])).toEqual([["internal", "internal", "internal"], ["external", "external", false]]);
+    expect(deck.notes.summary.zh).toBe(
+      '<p>先说结论：明年开 12 家，八家在华东。</p><p data-for="internal">回本月数是估算，被问到就说按 2026 年数据算的。</p>',
+    );
+    expect(
+      deck.versions.map((v: { id: string; audience: string; notes: string | false }) => [
+        v.id,
+        v.audience,
+        v.notes,
+      ]),
+    ).toEqual([
+      ["internal", "internal", "internal"],
+      ["external", "external", false],
+    ]);
   });
 
   test("页码写成字段，工作版里能按版本重排", () => {
@@ -60,7 +93,12 @@ describe("forge 版拼工作版", () => {
 
   test("deck.forge 的参考线按像素进 window.DECK.guides；没写参考线就是空的；对外版里没有", () => {
     const dir = template();
-    expect(builtConfig(built(dir)).guides).toEqual([{ orient: "v", at: "112px" }, { orient: "v", at: "1808px" }, { orient: "h", at: "104px" }, { orient: "h", at: "984px" }]);
+    expect(builtConfig(built(dir)).guides).toEqual([
+      { orient: "v", at: "112px" },
+      { orient: "v", at: "1808px" },
+      { orient: "h", at: "104px" },
+      { orient: "h", at: "984px" },
+    ]);
     expect(builtConfig(built(dir, "--final")).guides).toBeUndefined();
     const { guides: _, ...deck } = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
     writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck));
@@ -75,7 +113,16 @@ describe("forge 版拼发出去的文件", () => {
     const html = built(dir, "--final");
     expect(html).not.toMatch(/data-(page-)?for=|data-hidden/);
     expect(select(html, '[data-id="check"]')).toEqual([]);
-    expect(slides(html).map(s => s.attrs["data-page"])).toEqual(["cover", "summary", "stores", "sales", "cover", "summary", "stores", "sales"]);
+    expect(slides(html).map(s => s.attrs["data-page"])).toEqual([
+      "cover",
+      "summary",
+      "stores",
+      "sales",
+      "cover",
+      "summary",
+      "stores",
+      "sales",
+    ]);
     expect(builtConfig(html).notes).toBeUndefined();
     expect(html).not.toContain("回本月数是估算");
   });
@@ -105,11 +152,20 @@ describe("forge 版的命令", () => {
 
   test("技能里的 skill-forge/skeleton 是现在的 src 和 skill/skeleton 打出来的；改了要重跑 bun scripts/bundle.ts --forge skill-forge/skeleton", () => {
     const fresh = tempDir("forge-bundle-");
-    expect(spawn([process.execPath, join(REPO, "scripts", "bundle.ts"), "--forge", fresh], REPO).code).toBe(0);
-    const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(f => statSync(join(dir, f)).isFile() && f !== ".DS_Store").sort();
+    expect(
+      spawn([process.execPath, join(REPO, "scripts", "bundle.ts"), "--forge", fresh], REPO).code,
+    ).toBe(0);
+    const files = (dir: string) =>
+      readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter(f => statSync(join(dir, f)).isFile() && f !== ".DS_Store")
+        .sort();
     const shipped = join(REPO, "skill-forge", "skeleton");
     expect(files(shipped)).toEqual(files(fresh));
-    for (const name of files(fresh)) expect({ name, same: readFileSync(join(fresh, name)).equals(readFileSync(join(shipped, name))) }).toEqual({ name, same: true });
+    for (const name of files(fresh))
+      expect({
+        name,
+        same: readFileSync(join(fresh, name)).equals(readFileSync(join(shipped, name))),
+      }).toEqual({ name, same: true });
   });
 
   test("不认识的命令给出用法，退出码 2", () => {
@@ -123,14 +179,41 @@ describe("forge 版的本地服务", () => {
   test("改了源文件，下一次问 mtime 时重拼；批注按块 id 挂，块还在就找得到，删了就标成找不到", async () => {
     const dir = template();
     const port = await freePort();
-    const proc = Bun.spawn([process.execPath, CLI, "serve", dir, "--port", String(port)], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, CLI, "serve", dir, "--port", String(port)], {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     try {
       const base = `http://127.0.0.1:${port}`;
-      const get = (path: string) => fetch(base + path).then(r => r.json() as Promise<Record<string, any>>);
+      const get = (path: string) =>
+        fetch(base + path).then(r => r.json() as Promise<Record<string, any>>);
       const first = await until("服务起来", () => get("/api/mtime").catch(() => null));
-      const marks = (e: string) => ({ v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks: [{ id: `m-${e}`, kind: "el", lang: "zh", quote: "", at: { e, tag: "div", text: "" }, msgs: [{ by: "", ts: "2026-01-01T00:00:00Z", text: "改短" }] }] } } });
+      const marks = (e: string) => ({
+        v: 2,
+        deck: "",
+        all: [],
+        choices: {},
+        pages: {
+          summary: {
+            marks: [
+              {
+                id: `m-${e}`,
+                kind: "el",
+                lang: "zh",
+                quote: "",
+                at: { e, tag: "div", text: "" },
+                msgs: [{ by: "", ts: "2026-01-01T00:00:00Z", text: "改短" }],
+              },
+            ],
+          },
+        },
+      });
       const { rev } = await get("/api/review");
-      const put = await fetch(base + "/api/review", { method: "PUT", body: JSON.stringify({ state: marks("c1-body"), md: "# 批注\n", rev }) });
+      const put = await fetch(base + "/api/review", {
+        method: "PUT",
+        body: JSON.stringify({ state: marks("c1-body"), md: "# 批注\n", rev }),
+      });
       expect(put.status).toBe(200);
       expect((await get("/api/review")).where).toEqual({ "m-c1-body": "c1-body" });
 
@@ -138,7 +221,9 @@ describe("forge 版的本地服务", () => {
       raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "c1-body");
       raw.zh.blocks[0].tbox = "改过的标题";
       writePage(dir, "02-summary.forge", raw);
-      const after = await until("重拼", () => get("/api/mtime").then(j => j.mtime !== first.mtime && j));
+      const after = await until("重拼", () =>
+        get("/api/mtime").then(j => j.mtime !== first.mtime && j),
+      );
       expect(after.error).toBe("");
       expect(readFileSync(join(dir, "index.html"), "utf8")).toContain("改过的标题");
       expect((await get("/api/review")).where).toEqual({ "m-c1-body": null });
@@ -156,11 +241,14 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     expect([clean.code, clean.err]).toEqual([0, ""]);
     expect(clean.out).toContain("版面查完：没有字超出框");
     const raw = page(dir, "02-summary.forge");
-    raw.zh.blocks.find((b: { id: string }) => b.id === "c2-body").tbox = "这一段故意写得太长。".repeat(20);
+    raw.zh.blocks.find((b: { id: string }) => b.id === "c2-body").tbox =
+      "这一段故意写得太长。".repeat(20);
     writePage(dir, "02-summary.forge", raw);
     const done = cli(dir, "check", dir);
     expect(done.code).toBe(0);
-    expect(done.out).toMatch(/注意，第 2 页 summary（zh）：块 c2-body 的字超出自己的框：比框高 \d+(\.5)? pt\n/);
+    expect(done.out).toMatch(
+      /注意，第 2 页 summary（zh）：块 c2-body 的字超出自己的框：比框高 \d+(\.5)? pt\n/,
+    );
     expect(done.out).not.toContain("（en）");
   }, 120_000);
 
@@ -172,14 +260,22 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     writePage(dir, "03-stores.forge", raw);
     const done = cli(dir, "check", dir);
     expect(done.code).toBe(0);
-    expect(done.out).toMatch(/注意，第 3 页 stores（zh）：块 stores 的表格被字撑高，比框高 \d+(\.5)? pt\n/);
+    expect(done.out).toMatch(
+      /注意，第 3 页 stores（zh）：块 stores 的表格被字撑高，比框高 \d+(\.5)? pt\n/,
+    );
     expect(done.out).not.toContain("（en）");
   }, 120_000);
 
   test("预设形状里的字超出形状的文字区域也报出来", () => {
     const dir = template();
     const raw = page(dir, "03-stores.forge");
-    raw.zh.blocks.push({ id: "star", preset: "star5", text: "这一段故意写得太长。".repeat(6), bbox: [480, 400, 120, 60], st: "@small" });
+    raw.zh.blocks.push({
+      id: "star",
+      preset: "star5",
+      text: "这一段故意写得太长。".repeat(6),
+      bbox: [480, 400, 120, 60],
+      st: "@small",
+    });
     writePage(dir, "03-stores.forge", raw);
     const done = cli(dir, "check", dir, "--lang", "zh");
     expect(done.code).toBe(0);

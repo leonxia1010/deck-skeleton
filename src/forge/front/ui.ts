@@ -19,12 +19,28 @@ import { bring, putBack } from "./variants.ts";
 
 export type Where = { readonly file: string; readonly layout?: string };
 export type Panel = "comments" | "format" | "history";
-export type Mode = { readonly is: "idle" } | { readonly is: "pick"; readonly for: "comment" | "ask" };
+export type Mode =
+  | { readonly is: "idle" }
+  | { readonly is: "pick"; readonly for: "comment" | "ask" };
 type Edit = { readonly at: "edit" };
-type Master = { readonly at: "master"; readonly back: { readonly index: number; readonly notes: boolean } };
-type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean | null; readonly side: boolean } };
+type Master = {
+  readonly at: "master";
+  readonly back: { readonly index: number; readonly notes: boolean };
+};
+type Show = {
+  readonly at: "show";
+  readonly from: "edit" | null;
+  readonly panes: { readonly notes: boolean | null; readonly side: boolean };
+};
 export type View = Edit | Master | Show | { readonly at: "over"; readonly back: Edit | Show };
-export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode; readonly asking: boolean; readonly rail: boolean; readonly zoom: number | null };
+export type Ui = {
+  readonly view: View;
+  readonly side: Panel | null;
+  readonly mode: Mode;
+  readonly asking: boolean;
+  readonly rail: boolean;
+  readonly zoom: number | null;
+};
 export type Goal =
   | { readonly at: "edit"; readonly page?: Where; readonly lang?: string }
   | { readonly at: "master"; readonly layer?: Where; readonly lang?: string }
@@ -33,7 +49,10 @@ export type Goal =
 
 const REMEMBERED = `deck-forge-master:${location.pathname}`;
 const FRAME = `deck-forge-frame:${location.pathname}`;
-const STOPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as const, NEAR = 0.005;
+const STOPS = [
+    0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4,
+  ] as const,
+  NEAR = 0.005;
 const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
@@ -43,7 +62,8 @@ let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
 let asking = false;
-let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } = remembered(FRAME) ?? {};
+let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } =
+  remembered(FRAME) ?? {};
 let pan = { x: 0, y: 0 };
 
 export const ui: Ui = {
@@ -78,8 +98,13 @@ export function onPages(): boolean {
 export function working(): boolean {
   return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle" && !lookingBack();
 }
-type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void; readonly webkitExitFullscreen?: () => void };
-const filling = () => document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement ?? null;
+type Webkit = {
+  readonly webkitFullscreenElement?: Element | null;
+  readonly webkitRequestFullscreen?: () => void;
+  readonly webkitExitFullscreen?: () => void;
+};
+const filling = () =>
+  document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement ?? null;
 export const full = (): boolean => filling() !== null;
 
 export function go(goal: Goal): void {
@@ -211,7 +236,8 @@ export function remembered<T>(key: string): T | null {
 
 function turnTo(page: Where, lang: string): void {
   if (!isLayer(page)) bring(page.file);
-  const at = host.list(lang).findIndex(section => sameWhere(whereOf(section), page)), now = host.current();
+  const at = host.list(lang).findIndex(section => sameWhere(whereOf(section), page)),
+    now = host.current();
   if (at >= 0 && (at !== now.index || lang !== now.lang)) host.show(at, lang);
 }
 export function showAt(place: Where, lang: string): void {
@@ -233,7 +259,8 @@ export function backToEdit(): void {
   if (full()) leaveScreen();
 }
 
-let staying = false, filled = false;
+let staying = false,
+  filled = false;
 function fillScreen(): void {
   const root = document.documentElement as HTMLElement & Webkit;
   if (root.requestFullscreen) root.requestFullscreen().catch(noScreen);
@@ -243,8 +270,14 @@ function fillScreen(): void {
 function noScreen(): void {
   host.toast(
     matchMedia("(hover:none)").matches
-      ? t("这个浏览器不能全屏，把手机横过来看", "This browser can’t go full screen. Turn the phone sideways")
-      : t("这个浏览器不能全屏，把窗口放大来放", "This browser can’t go full screen. Make the window bigger instead"),
+      ? t(
+          "这个浏览器不能全屏，把手机横过来看",
+          "This browser can’t go full screen. Turn the phone sideways",
+        )
+      : t(
+          "这个浏览器不能全屏，把窗口放大来放",
+          "This browser can’t go full screen. Make the window bigger instead",
+        ),
     5000,
   );
 }
@@ -261,12 +294,14 @@ export function switchScreen(): void {
 function onScreenChange(): void {
   const left = filled && !full();
   filled = !left && (filled || filling() === document.documentElement);
-  if (left && !staying && base.at === "show" && base.from === "edit") over ? closeOverview() : go({ at: "edit" });
+  if (left && !staying && base.at === "show" && base.from === "edit")
+    over ? closeOverview() : go({ at: "edit" });
   staying = false;
   refresh();
 }
 
-const SIDE = "rv-open", PANELS: readonly Panel[] = ["comments", "format", "history"];
+const SIDE = "rv-open",
+  PANELS: readonly Panel[] = ["comments", "format", "history"];
 const keptSide = remembered<Panel | 1>(SIDE);
 export function reopenSide(): void {
   const panel = PANELS.find(name => name === keptSide) ?? "comments";
@@ -327,7 +362,10 @@ export function toggleGuides(): void {
 export function toggleBar(): void {
   const gone = document.body.classList.toggle("bare");
   host.fit();
-  host.toast(gone ? t("工具条藏起来了，按 H 找回来", "Controls hidden. Press H to bring them back") : "", gone ? 2000 : 1);
+  host.toast(
+    gone ? t("工具条藏起来了，按 H 找回来", "Controls hidden. Press H to bring them back") : "",
+    gone ? 2000 : 1,
+  );
 }
 
 const SLIDE_MS = 200;
@@ -348,7 +386,9 @@ export function zoomTo(next: number | null): void {
   frameChanged();
 }
 export function zoomStep(by: 1 | -1): void {
-  const now = zoomNow(), next = by > 0 ? STOPS.find(stop => stop > now + NEAR) : STOPS.findLast(stop => stop < now - NEAR);
+  const now = zoomNow(),
+    next =
+      by > 0 ? STOPS.find(stop => stop > now + NEAR) : STOPS.findLast(stop => stop < now - NEAR);
   if (next !== undefined) zoomTo(next);
 }
 export function zoomNow(): number {
@@ -376,24 +416,40 @@ function onWheel(e: WheelEvent): void {
 
 type Reach = readonly [left: number, top: number, right: number, bottom: number];
 function spread(): Reach | null {
-  const page = host.current().el, parked = [...page.querySelectorAll(":scope > .b[data-off]")];
+  const page = host.current().el,
+    parked = [...page.querySelectorAll(":scope > .b[data-off]")];
   if (!parked.length) return null;
-  const home = page.getBoundingClientRect(), k = zoomNow(), [w, h] = host.deck.size as [number, number];
+  const home = page.getBoundingClientRect(),
+    k = zoomNow(),
+    [w, h] = host.deck.size as [number, number];
   const boxes = parked.map(node => node.getBoundingClientRect());
   return [
-    Math.min(0, ...boxes.map(box => (box.left - home.left) / k)), Math.min(0, ...boxes.map(box => (box.top - home.top) / k)),
-    Math.max(w, ...boxes.map(box => (box.right - home.left) / k)), Math.max(h, ...boxes.map(box => (box.bottom - home.top) / k)),
+    Math.min(0, ...boxes.map(box => (box.left - home.left) / k)),
+    Math.min(0, ...boxes.map(box => (box.top - home.top) / k)),
+    Math.max(w, ...boxes.map(box => (box.right - home.left) / k)),
+    Math.max(h, ...boxes.map(box => (box.bottom - home.top) / k)),
   ];
 }
 function viewport(): host.Box | null {
   if (!editing()) return showRoom();
-  const { left, top, width, height } = room.getBoundingClientRect(), { side: gap, top: above, bottom } = MARGIN;
-  const fit = { x: left + gap, y: top + above, w: Math.max(1, width - 2 * gap), h: Math.max(1, height - above - bottom) };
-  const size = host.deck.size as [number, number], k = zoom ?? Math.min(fit.w / size[0], fit.h / size[1]);
-  const [w, h] = size.map(side => side * k) as [number, number], [l, t, r, b] = spread() ?? [0, 0, ...size];
+  const { left, top, width, height } = room.getBoundingClientRect(),
+    { side: gap, top: above, bottom } = MARGIN;
+  const fit = {
+    x: left + gap,
+    y: top + above,
+    w: Math.max(1, width - 2 * gap),
+    h: Math.max(1, height - above - bottom),
+  };
+  const size = host.deck.size as [number, number],
+    k = zoom ?? Math.min(fit.w / size[0], fit.h / size[1]);
+  const [w, h] = size.map(side => side * k) as [number, number],
+    [l, t, r, b] = spread() ?? [0, 0, ...size];
   const within = (at: number, space: number, page: number, from: number, to: number) => {
     const start = (space - page) / 2;
-    return Math.max(-Math.max(0, start + to * k - space), Math.min(Math.max(0, -start - from * k), at));
+    return Math.max(
+      -Math.max(0, start + to * k - space),
+      Math.min(Math.max(0, -start - from * k), at),
+    );
   };
   pan = { x: within(pan.x, fit.w, w, l, r), y: within(pan.y, fit.h, h, t, b) };
   return { x: fit.x + (fit.w - w) / 2 + pan.x, y: fit.y + (fit.h - h) / 2 + pan.y, w, h };

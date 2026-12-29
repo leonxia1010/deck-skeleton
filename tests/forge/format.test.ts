@@ -9,11 +9,20 @@ import { MADE } from "./service.ts";
 const CLI = join(REPO, "src", "forge", "cli.ts");
 
 const DECK: Raw = {
-  schema: "deck.v1", width: 960, height: 540, langs: ["zh", "en"],
-  theme: { colors: { accent1: "#216E3B", tx1: "#111827" }, fonts: { minor: { latin: "Arial", ea: "Noto Sans SC" } } },
+  schema: "deck.v1",
+  width: 960,
+  height: 540,
+  langs: ["zh", "en"],
+  theme: {
+    colors: { accent1: "#216E3B", tx1: "#111827" },
+    fonts: { minor: { latin: "Arial", ea: "Noto Sans SC" } },
+  },
   styles: { title: "22pt, bold, #tx1", body: "11pt, #tx2" },
   guides: [{ orient: "v", pos: 56 }],
-  master: { zh: [{ id: "pg", tbox: { runs: [{ field: "page" }] }, bbox: [880, 510, 40, 16] }], en: [] },
+  master: {
+    zh: [{ id: "pg", tbox: { runs: [{ field: "page" }] }, bbox: [880, 510, 40, 16] }],
+    en: [],
+  },
 };
 
 const PAGE: Raw = {
@@ -22,7 +31,14 @@ const PAGE: Raw = {
     title: "计划",
     blocks: [
       { bbox: [56, 52, 848, 36], tbox: "今天定三件事", id: "t", st: "@title" },
-      { id: "g", group: [{ id: "a", rect: "", bbox: [0, 0, 10, 10] }, { id: "b", rect: "", bbox: [20, 0, 10, 10] }], bbox: [56, 120, 30, 10] },
+      {
+        id: "g",
+        group: [
+          { id: "a", rect: "", bbox: [0, 0, 10, 10] },
+          { id: "b", rect: "", bbox: [20, 0, 10, 10] },
+        ],
+        bbox: [56, 120, 30, 10],
+      },
     ],
     notes: [{ text: "先说结论。" }, { text: "只给自己人", for: ["internal"] }],
   },
@@ -92,14 +108,30 @@ function deck(page: unknown = PAGE): string {
 
 test("照着原文写回：排过的文件改完和重新排一样；没排过的文件只动改了的地方", () => {
   const edits: ((p: Record<string, any>) => void)[] = [
-    p => { p.zh.blocks[0].tbox = "改过的标题"; },
-    p => { p.zh.blocks[0].fill = "#accent1"; },
-    p => { delete p.zh.blocks[0].st; },
-    p => { p.zh.blocks.splice(0, 1); },
-    p => { p.zh.blocks[1].group.splice(1, 1); },
-    p => { p.zh.blocks[1].group = []; },
-    p => { p.en.blocks = []; },
-    p => { p.zh.blocks[0].tbox = [{ text: "一" }, { text: "二" }]; },
+    p => {
+      p.zh.blocks[0].tbox = "改过的标题";
+    },
+    p => {
+      p.zh.blocks[0].fill = "#accent1";
+    },
+    p => {
+      delete p.zh.blocks[0].st;
+    },
+    p => {
+      p.zh.blocks.splice(0, 1);
+    },
+    p => {
+      p.zh.blocks[1].group.splice(1, 1);
+    },
+    p => {
+      p.zh.blocks[1].group = [];
+    },
+    p => {
+      p.en.blocks = [];
+    },
+    p => {
+      p.zh.blocks[0].tbox = [{ text: "一" }, { text: "二" }];
+    },
   ];
   for (const change of edits) {
     const next = JSON.parse(PAGE_TEXT);
@@ -107,12 +139,15 @@ test("照着原文写回：排过的文件改完和重新排一样；没排过�
     expect(patchForge(PAGE_TEXT, next)).toBe(formatForge(next));
     expect(patchForge(formatForge(next), PAGE)).toBe(PAGE_TEXT);
   }
-  const hand = '{"zh":{"blocks":[\n\t{"id":"t","tbox":"旧的","bbox":[1.0,2,3,4]},\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}';
+  const hand =
+    '{"zh":{"blocks":[\n\t{"id":"t","tbox":"旧的","bbox":[1.0,2,3,4]},\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}';
   const next = JSON.parse(hand);
   next.zh.blocks[0].tbox = "新的";
   expect(patchForge(hand, next)).toBe(hand.replace('"旧的"', '"新的"'));
   next.zh.blocks.splice(0, 1);
-  expect(patchForge(hand, next)).toBe('{"zh":{"blocks":[\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}');
+  expect(patchForge(hand, next)).toBe(
+    '{"zh":{"blocks":[\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}',
+  );
   expect(patchForge(hand, JSON.parse(hand))).toBe(hand);
 });
 
@@ -144,28 +179,49 @@ test("fmt 整理整份稿子，说出改了哪些文件；再跑一次不碰任�
   const second = fmt(dir);
   expect(second.code).toBe(0);
   expect(second.out).not.toContain(".forge");
-  for (const f of ["deck.forge", "pages/01-plan.forge"]) expect(statSync(join(dir, f)).mtime.getTime()).toBe(old.getTime());
+  for (const f of ["deck.forge", "pages/01-plan.forge"])
+    expect(statSync(join(dir, f)).mtime.getTime()).toBe(old.getTime());
 });
 
 test("只改了一页，fmt 只写那一页", () => {
   const dir = deck();
   fmt(dir);
-  writeFileSync(join(dir, "pages", "02-more.forge"), JSON.stringify({ zh: { blocks: [{ id: "x", rect: "" }] }, en: { blocks: [] } }));
+  writeFileSync(
+    join(dir, "pages", "02-more.forge"),
+    JSON.stringify({ zh: { blocks: [{ id: "x", rect: "" }] }, en: { blocks: [] } }),
+  );
   const done = fmt(dir);
   expect(done.out.trim().split("\n")).toEqual(["整理好了：pages/02-more.forge"]);
 });
 
 test("fmt 给几页补 id：每一页补的都不同，也不和别的页、母版上原有的重；写好的 id 不动", () => {
-  const dir = deck(), bare = () => [{ rect: "" }, { group: [{ rect: "" }] }];
-  writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...DECK, master: { zh: [{ id: "b1", rect: "" }], en: [] } }));
-  writeFileSync(join(dir, "pages", "02-more.forge"), JSON.stringify({ zh: { blocks: bare() }, en: { blocks: bare() } }));
-  writeFileSync(join(dir, "pages", "03-last.forge"), JSON.stringify({ zh: { blocks: [{ id: "b2", rect: "" }, ...bare()] }, en: { blocks: [] } }));
+  const dir = deck(),
+    bare = () => [{ rect: "" }, { group: [{ rect: "" }] }];
+  writeFileSync(
+    join(dir, "deck.forge"),
+    JSON.stringify({ ...DECK, master: { zh: [{ id: "b1", rect: "" }], en: [] } }),
+  );
+  writeFileSync(
+    join(dir, "pages", "02-more.forge"),
+    JSON.stringify({ zh: { blocks: bare() }, en: { blocks: bare() } }),
+  );
+  writeFileSync(
+    join(dir, "pages", "03-last.forge"),
+    JSON.stringify({ zh: { blocks: [{ id: "b2", rect: "" }, ...bare()] }, en: { blocks: [] } }),
+  );
   expect(fmt(dir).code).toBe(0);
   const pages = ["02-more", "03-last"].map(name => JSON.parse(text(dir, `pages/${name}.forge`)));
-  const ids = pages.flatMap(p => [...p.zh.blocks, ...p.en.blocks]).flatMap(b => [b.id, ...(b.group ?? []).map((m: { id: string }) => m.id)]);
+  const ids = pages
+    .flatMap(p => [...p.zh.blocks, ...p.en.blocks])
+    .flatMap(b => [b.id, ...(b.group ?? []).map((m: { id: string }) => m.id)]);
   const made = ids.filter(id => id !== "b2");
   for (const id of made) expect(id).toMatch(MADE);
-  expect([made.length, new Set(made).size, pages[1].zh.blocks[0].id, JSON.parse(text(dir, "deck.forge")).master.zh[0].id]).toEqual([9, 9, "b2", "b1"]);
+  expect([
+    made.length,
+    new Set(made).size,
+    pages[1].zh.blocks[0].id,
+    JSON.parse(text(dir, "deck.forge")).master.zh[0].id,
+  ]).toEqual([9, 9, "b2", "b1"]);
 });
 
 test("转 PPTX 时补上的 id 照这个排法写回，没缺 id 的文件不动", () => {
@@ -176,12 +232,17 @@ test("转 PPTX 时补上的 id 照这个排法写回，没缺 id 的文件不动
   writeFileSync(join(dir, "pages", "01-plan.forge"), formatForge(page));
   const old = new Date(2000, 0, 1);
   utimesSync(join(dir, "deck.forge"), old, old);
-  const done = spawn([process.execPath, CLI, "pptx", dir, "--lang", "zh", "-o", join(dir, "out.pptx")], dir);
+  const done = spawn(
+    [process.execPath, CLI, "pptx", dir, "--lang", "zh", "-o", join(dir, "out.pptx")],
+    dir,
+  );
   expect(done.code).toBe(0);
   expect(done.out).toContain("补上了块的 id：pages/01-plan.forge");
-  const id = JSON.parse(text(dir, "pages/01-plan.forge")).zh.blocks[0].id, line = `      {"id": "${id}", "tbox": "新加的一块", "bbox": [56, 100, 100, 20]},\n`;
+  const id = JSON.parse(text(dir, "pages/01-plan.forge")).zh.blocks[0].id,
+    line = `      {"id": "${id}", "tbox": "新加的一块", "bbox": [56, 100, 100, 20]},\n`;
   expect(id).toMatch(MADE);
-  expect(text(dir, "pages/01-plan.forge")).toBe(PAGE_TEXT.replace('"blocks": [\n', `"blocks": [\n${line}`));
+  expect(text(dir, "pages/01-plan.forge")).toBe(
+    PAGE_TEXT.replace('"blocks": [\n', `"blocks": [\n${line}`),
+  );
   expect(statSync(join(dir, "deck.forge")).mtime.getTime()).toBe(old.getTime());
 });
-

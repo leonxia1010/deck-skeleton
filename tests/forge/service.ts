@@ -14,19 +14,32 @@ export type Block = Record<string, any>;
 type Reply = { status: number; body: Record<string, any> };
 
 export class Service {
-  private constructor(readonly dir: string, private readonly server: { port?: number; stop: (now: boolean) => void }) {}
+  private constructor(
+    readonly dir: string,
+    private readonly server: { port?: number; stop: (now: boolean) => void },
+  ) {}
 
   get base(): string {
     return `http://127.0.0.1:${this.server.port}`;
   }
 
-  static async use(run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}, ip = "127.0.0.1", look?: (dir: string) => Promise<string[]>): Promise<void> {
+  static async use(
+    run: (deck: Service) => Promise<void>,
+    prepare: (dir: string) => void = () => {},
+    ip = "127.0.0.1",
+    look?: (dir: string) => Promise<string[]>,
+  ): Promise<void> {
     const dir = tempDir("forge-ops-");
     copyDemo(dir);
     prepare(dir);
     const service = new ForgeService(dir, look);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip), error: e => new Response(plainMessage(e) ?? String(e), { status: 500 }) });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: req => service.handle(req, ip),
+      error: e => new Response(plainMessage(e) ?? String(e), { status: 500 }),
+    });
     try {
       await run(new Service(dir, server));
     } finally {
@@ -35,7 +48,10 @@ export class Service {
   }
 
   async call(method: string, path: string, body?: unknown): Promise<Reply> {
-    const res = await fetch(`${this.base}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${this.base}${path}`, {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   }
 
@@ -57,7 +73,9 @@ export class Service {
 
   blocks(file: string, lang: string, layout?: string): Block[] {
     const raw = JSON.parse(this.text(file));
-    return file === DECK ? (layout === undefined ? raw.master : raw.layouts[layout])[lang] : raw[lang].blocks;
+    return file === DECK
+      ? (layout === undefined ? raw.master : raw.layouts[layout])[lang]
+      : raw[lang].blocks;
   }
 
   block(file: string, lang: string, id: string, layout?: string): Block | undefined {
@@ -71,11 +89,17 @@ export class Service {
 
 export const ownRepo = (dir: string): void => void spawn(["git", "init", "-q"], dir);
 
-export function rewrite(dir: string, file: string, touch: (raw: Record<string, any>) => void): void {
-  const path = join(dir, file), raw = JSON.parse(readFileSync(path, "utf8"));
+export function rewrite(
+  dir: string,
+  file: string,
+  touch: (raw: Record<string, any>) => void,
+): void {
+  const path = join(dir, file),
+    raw = JSON.parse(readFileSync(path, "utf8"));
   touch(raw);
   writeFileSync(path, JSON.stringify(raw, null, 2) + "\n");
 }
 
-export const idsOf = (blocks: Block[]): string[] => blocks.flatMap(b => [b.id, ...idsOf(b.group ?? [])]);
+export const idsOf = (blocks: Block[]): string[] =>
+  blocks.flatMap(b => [b.id, ...idsOf(b.group ?? [])]);
 export const named = (blocks: Block[], id: string): Block => blocks.find(b => b.id === id)!;

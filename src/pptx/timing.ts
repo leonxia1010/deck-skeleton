@@ -8,7 +8,11 @@ export function timingTargets(root: Element): Element[] {
   return timing ? [...walk(timing)].filter(node => node.hasAttribute("spid")) : [];
 }
 
-export function retarget(root: Element, moved: ReadonlyMap<number, number>, gone: ReadonlySet<number>): void {
+export function retarget(
+  root: Element,
+  moved: ReadonlyMap<number, number>,
+  gone: ReadonlySet<number>,
+): void {
   const timing = find(root, "p:timing");
   const targets = timingTargets(root);
   if (!timing || !targets.length) return;
@@ -23,8 +27,16 @@ export function retarget(root: Element, moved: ReadonlyMap<number, number>, gone
 
 function owner(target: Element): Element {
   if (target.localName !== "spTgt") return target;
-  for (let node = target.parentNode as Element | null; node; node = node.parentNode as Element | null) {
-    if (node.localName === "par" && EFFECTS.has(find(node, "p:cTn")?.getAttribute("nodeType") ?? "")) return node;
+  for (
+    let node = target.parentNode as Element | null;
+    node;
+    node = node.parentNode as Element | null
+  ) {
+    if (
+      node.localName === "par" &&
+      EFFECTS.has(find(node, "p:cTn")?.getAttribute("nodeType") ?? "")
+    )
+      return node;
     if (node.localName === "seq") return node;
   }
   return target;

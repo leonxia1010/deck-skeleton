@@ -1,11 +1,21 @@
 import type { Drawn } from "../drawn.ts";
 import type { Quiet } from "../web/live.ts";
 
-export type Current = { readonly index: number; readonly lang: string; readonly el: HTMLElement; readonly name: string | null };
+export type Current = {
+  readonly index: number;
+  readonly lang: string;
+  readonly el: HTMLElement;
+  readonly name: string | null;
+};
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-export type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string; readonly notes: string | false };
+export type Version = {
+  readonly id: string;
+  readonly name: { readonly zh?: string; readonly en?: string };
+  readonly audience: string;
+  readonly notes: string | false;
+};
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -25,38 +35,40 @@ type Handles = {
   ed: object;
   shell: { view: () => "edit" | "show" } & Record<string, unknown>;
 };
-type Borrowed = Facts & Partial<Handles> & {
-  pages: string[];
-  notes?: PageNotes;
-  web?: Record<string, string>;
-  servedMtime?: string;
-  drawn: Drawn;
-  current: () => Current;
-  list: (lang?: string) => HTMLElement[];
-  show: (index: number, lang?: string) => void;
-  apart: <T extends Element>(piece: T) => T;
-  go: (by: 1 | -1) => void;
-  toast: (text: string, ms?: number) => void;
-  fit: () => void;
-  fromHash: () => void;
-  reread: (name: string | null) => void;
-  layers: (on: boolean, index: number) => void;
-  at?: (node: Element) => Anchor;
-  version?: () => string | null;
-  setVersion?: (id: string) => void;
-  inVersion?: (section: Element) => boolean;
-  renumber?: () => void;
-  refilter?: () => void;
-  restep?: () => void;
-  setStep?: (n: number) => void;
-  setNotes?: (on: boolean) => void;
-  hush: (why: Quiet, on: boolean) => void;
-  stillOf?: (node: Element) => Element;
-};
+type Borrowed = Facts &
+  Partial<Handles> & {
+    pages: string[];
+    notes?: PageNotes;
+    web?: Record<string, string>;
+    servedMtime?: string;
+    drawn: Drawn;
+    current: () => Current;
+    list: (lang?: string) => HTMLElement[];
+    show: (index: number, lang?: string) => void;
+    apart: <T extends Element>(piece: T) => T;
+    go: (by: 1 | -1) => void;
+    toast: (text: string, ms?: number) => void;
+    fit: () => void;
+    fromHash: () => void;
+    reread: (name: string | null) => void;
+    layers: (on: boolean, index: number) => void;
+    at?: (node: Element) => Anchor;
+    version?: () => string | null;
+    setVersion?: (id: string) => void;
+    inVersion?: (section: Element) => boolean;
+    renumber?: () => void;
+    refilter?: () => void;
+    restep?: () => void;
+    setStep?: (n: number) => void;
+    setNotes?: (on: boolean) => void;
+    hush: (why: Quiet, on: boolean) => void;
+    stillOf?: (node: Element) => Element;
+  };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
 const byId = (id: string) => document.getElementById(id);
-const pressed = (node: HTMLElement | null) => node?.dispatchEvent(new MouseEvent("click", { cancelable: true }));
+const pressed = (node: HTMLElement | null) =>
+  node?.dispatchEvent(new MouseEvent("click", { cancelable: true }));
 
 export const deck: Facts = D;
 export const isPresenter = window.name === `deck-pv:${D.id}`;
@@ -86,7 +98,10 @@ export const drawn = () => D.drawn;
 
 export const pages = (): readonly string[] => D.pages;
 export const setPages = (names: string[]) => void (D.pages = names);
-export const putNotes = (names: readonly string[], notes: PageNotes) => void (D.notes && Object.assign(D.notes, Object.fromEntries(names.map(name => [name, {}])), notes));
+export const putNotes = (names: readonly string[], notes: PageNotes) =>
+  void (
+    D.notes && Object.assign(D.notes, Object.fromEntries(names.map(name => [name, {}])), notes)
+  );
 
 export const notesOpen = () => document.body.classList.contains("nt-open");
 export const versionHasNotes = () => !document.body.classList.contains("v-nonotes");
@@ -96,21 +111,39 @@ export const pressNotes = () => pressed(byId("ntb"));
 export const openPresenter = () => pressed(document.querySelector<HTMLElement>("#nt .nt-btn"));
 
 export const versions = (): readonly Version[] => (byId("verb") && D.versions) || [];
-const shownTo = (marked: string | null, who: string) => marked === null || marked.split(" ").includes(who);
+const shownTo = (marked: string | null, who: string) =>
+  marked === null || marked.split(" ").includes(who);
 function toldTo(who: string, html = ""): string[] {
   const holder = document.createElement("template");
   holder.innerHTML = html;
-  return [...holder.content.children].filter(note => shownTo(note.getAttribute("data-for"), who)).map(note => note.innerHTML);
+  return [...holder.content.children]
+    .filter(note => shownTo(note.getAttribute("data-for"), who))
+    .map(note => note.innerHTML);
 }
 function contentsFor({ audience, notes }: Version): string {
-  const pages = [...document.querySelectorAll<HTMLElement>("#stage .slide:not(.old):not([data-layer]):not([data-hidden])")].filter(page => shownTo(page.getAttribute("data-page-for"), audience));
-  return JSON.stringify(pages.map(page => [page.dataset.page, [...page.querySelectorAll("[data-for]")].map(node => shownTo(node.getAttribute("data-for"), audience)), notes === false ? [] : toldTo(notes, D.notes?.[page.dataset.page!]?.[page.lang])]));
+  const pages = [
+    ...document.querySelectorAll<HTMLElement>(
+      "#stage .slide:not(.old):not([data-layer]):not([data-hidden])",
+    ),
+  ].filter(page => shownTo(page.getAttribute("data-page-for"), audience));
+  return JSON.stringify(
+    pages.map(page => [
+      page.dataset.page,
+      [...page.querySelectorAll("[data-for]")].map(node =>
+        shownTo(node.getAttribute("data-for"), audience),
+      ),
+      notes === false ? [] : toldTo(notes, D.notes?.[page.dataset.page!]?.[page.lang]),
+    ]),
+  );
 }
 export function alike(version: Version): readonly Version[] {
   const contents = contentsFor(version);
   return versions().filter(other => contentsFor(other) === contents);
 }
-export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(version => alike(version)[0] === version));
+export const versionsHere = (): readonly Version[] =>
+  document.body.classList.contains("sh")
+    ? versions()
+    : versions().filter(version => alike(version)[0] === version);
 export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
 export const versionShown = (): Version => D.versions!.find(v => v.id === D.version!())!;
 export const setVersion = (id: string) => D.setVersion?.(id);

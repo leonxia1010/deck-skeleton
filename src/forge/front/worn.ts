@@ -11,7 +11,10 @@ export function wear(colours: string): void {
   document.head.append(sheet);
 }
 const plain = (colour: unknown) => String(colour).replace(/^#/, "").toUpperCase();
-export function styleSets(): readonly (StyleSet & { readonly on: boolean; readonly put: () => void })[] {
+export function styleSets(): readonly (StyleSet & {
+  readonly on: boolean;
+  readonly put: () => void;
+})[] {
   const now = ((deckNow() as Raw).theme as Raw | undefined)?.colors as Raw | undefined;
   return looks.map(set => ({
     ...set,

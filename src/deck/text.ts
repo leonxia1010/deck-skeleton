@@ -11,5 +11,11 @@ export function norm(text: string): string {
 export function at(sec: Section, k: number): At {
   const node = sec.els[k]!;
   const [before, after] = sec.around(node);
-  return { e: k, tag: node.tag, text: norm(textOf(node)), before: before.slice(-CONTEXT), after: after.slice(0, CONTEXT) };
+  return {
+    e: k,
+    tag: node.tag,
+    text: norm(textOf(node)),
+    before: before.slice(-CONTEXT),
+    after: after.slice(0, CONTEXT),
+  };
 }

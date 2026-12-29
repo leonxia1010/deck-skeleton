@@ -2,7 +2,16 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
-import { builtConfig, cleanUp, copyDemo, hasChrome, newDeck, REPO, spawn, tempDir } from "../harness.ts";
+import {
+  builtConfig,
+  cleanUp,
+  copyDemo,
+  hasChrome,
+  newDeck,
+  REPO,
+  spawn,
+  tempDir,
+} from "../harness.ts";
 import { overviewThumbs, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
@@ -14,7 +23,12 @@ function forgeDeck(width: number, height: number): string {
   const dir = tempDir("forge-size-");
   copyDemo(dir);
   const file = join(dir, "deck.forge");
-  writeFileSync(file, readFileSync(file, "utf8").replace('"width": 960', `"width": ${width}`).replace('"height": 540', `"height": ${height}`));
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8")
+      .replace('"width": 960', `"width": ${width}`)
+      .replace('"height": 540', `"height": ${height}`),
+  );
   return dir;
 }
 
@@ -24,17 +38,28 @@ function cli(dir: string, ...args: string[]): string {
   return done.out;
 }
 
-async function placed(html: string, window: readonly [number, number]): Promise<{ slide: number[]; thumb: number }> {
+async function placed(
+  html: string,
+  window: readonly [number, number],
+): Promise<{ slide: number[]; thumb: number }> {
   const chrome = Chrome.open(tempDir("forge-size-chrome-"));
   try {
     const s = await openPage(chrome);
-    await chrome.call("Emulation.setDeviceMetricsOverride", { width: window[0], height: window[1], deviceScaleFactor: 1, mobile: false }, s);
+    await chrome.call(
+      "Emulation.setDeviceMetricsOverride",
+      { width: window[0], height: window[1], deviceScaleFactor: 1, mobile: false },
+      s,
+    );
     await chrome.call("Page.navigate", { url: asUri(html) }, s);
     await chrome.wait("Page.loadEventFired", s);
     const run = (js: string) => evaluate(chrome, s, js);
-    const slide = await run(`(() => { window.DECK.fit(); const r = window.DECK.current().el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+    const slide = await run(
+      `(() => { window.DECK.fit(); const r = window.DECK.current().el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`,
+    );
     await new Ui(run).command("show-bar-overview");
-    const thumb = await run(`(() => { const t = ${overviewThumbs}[0].getBoundingClientRect(); return Math.round(t.height / t.width * 1000) / 1000; })()`);
+    const thumb = await run(
+      `(() => { const t = ${overviewThumbs}[0].getBoundingClientRect(); return Math.round(t.height / t.width * 1000) / 1000; })()`,
+    );
     return { slide, thumb };
   } finally {
     await chrome.close();
@@ -46,7 +71,10 @@ describe.skipIf(!hasChrome())("页面不是 960×540 时放映和 PDF 照稿子�
     const dir = forgeDeck(720, 540);
     cli(dir, "build");
     expect(builtConfig(readFileSync(join(dir, "index.html"), "utf8")).size).toEqual([1440, 1080]);
-    expect(await placed(join(dir, "index.html"), [1600, 900])).toEqual({ slide: [200, 0, 1200, 900], thumb: 0.75 });
+    expect(await placed(join(dir, "index.html"), [1600, 900])).toEqual({
+      slide: [200, 0, 1200, 900],
+      thumb: 0.75,
+    });
   }, 60_000);
 
   test("1280×720 的稿子整页放进窗口，不超出", async () => {
@@ -63,15 +91,26 @@ describe.skipIf(!hasChrome())("页面不是 960×540 时放映和 PDF 照稿子�
     expect(await placed(html, [1000, 1000])).toEqual({ slide: [0, 219, 1000, 563], thumb: 0.563 });
   }, 60_000);
 
-  test.skipIf(!POPPLER)("PDF 的纸张照稿子的尺寸，页上的字在稿子写的位置，没有被缩小", () => {
-    const dir = forgeDeck(720, 540);
-    cli(dir, "pdf", "--lang", "zh");
-    const pdf = join(dir, readdirSync(dir).find(f => f.endsWith(".pdf"))!);
-    const bytes = readFileSync(pdf, "latin1");
-    expect([...new Set(bytes.match(/\/MediaBox\s*\[[^\]]*\]/g))]).toEqual(["/MediaBox [0 0 720 540]"]);
-    const words = spawn(["pdftotext", "-f", "1", "-l", "1", "-bbox", pdf, "-"], dir).out;
-    const title = JSON.parse(readFileSync(join(dir, "pages", "01-cover.forge"), "utf8")).zh.blocks.find((b: { id: string }) => b.id === "title");
-    const x = Number(/<word xMin="([\d.]+)"[^>]*>2027</.exec(words)![1]);
-    expect(Math.abs(x - title.bbox[0] - 7.2)).toBeLessThan(2);
-  }, 120_000);
+  test.skipIf(!POPPLER)(
+    "PDF 的纸张照稿子的尺寸，页上的字在稿子写的位置，没有被缩小",
+    () => {
+      const dir = forgeDeck(720, 540);
+      cli(dir, "pdf", "--lang", "zh");
+      const pdf = join(
+        dir,
+        readdirSync(dir).find(f => f.endsWith(".pdf"))!,
+      );
+      const bytes = readFileSync(pdf, "latin1");
+      expect([...new Set(bytes.match(/\/MediaBox\s*\[[^\]]*\]/g))]).toEqual([
+        "/MediaBox [0 0 720 540]",
+      ]);
+      const words = spawn(["pdftotext", "-f", "1", "-l", "1", "-bbox", pdf, "-"], dir).out;
+      const title = JSON.parse(
+        readFileSync(join(dir, "pages", "01-cover.forge"), "utf8"),
+      ).zh.blocks.find((b: { id: string }) => b.id === "title");
+      const x = Number(/<word xMin="([\d.]+)"[^>]*>2027</.exec(words)![1]);
+      expect(Math.abs(x - title.bbox[0] - 7.2)).toBeLessThan(2);
+    },
+    120_000,
+  );
 });

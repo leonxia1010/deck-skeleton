@@ -27,20 +27,111 @@ type Token =
   | { kind: "close"; tag: string; start: number }
   | { kind: "text"; text: string };
 
-type Building = { -readonly [K in keyof Element]: Element[K] } & { parent: Building | null; children: Node[] };
+type Building = { -readonly [K in keyof Element]: Element[K] } & {
+  parent: Building | null;
+  children: Node[];
+};
 
 const set = (...names: string[]): ReadonlySet<string> => new Set(names);
 
-export const VOID = set("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr");
-export const BLOCKS = set("address", "article", "aside", "blockquote", "div", "dl", "fieldset", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
-  "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul");
-export const INLINE = set("a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "del", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span",
-  "strong", "sub", "sup", "time", "u", "var", "wbr");
-export const CONTAINERS = set("article", "aside", "div", "dl", "figure", "footer", "header", "main", "nav", "ol", "section", "table", "tbody", "tfoot", "thead", "tr", "ul");
+export const VOID = set(
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "source",
+  "track",
+  "wbr",
+);
+export const BLOCKS = set(
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "div",
+  "dl",
+  "fieldset",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "main",
+  "nav",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "table",
+  "ul",
+);
+export const INLINE = set(
+  "a",
+  "abbr",
+  "b",
+  "bdi",
+  "bdo",
+  "br",
+  "cite",
+  "code",
+  "del",
+  "dfn",
+  "em",
+  "i",
+  "ins",
+  "kbd",
+  "mark",
+  "q",
+  "s",
+  "samp",
+  "small",
+  "span",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "u",
+  "var",
+  "wbr",
+);
+export const CONTAINERS = set(
+  "article",
+  "aside",
+  "div",
+  "dl",
+  "figure",
+  "footer",
+  "header",
+  "main",
+  "nav",
+  "ol",
+  "section",
+  "table",
+  "tbody",
+  "tfoot",
+  "thead",
+  "tr",
+  "ul",
+);
 export const OPAQUE = set("math", "script", "style", "svg", "template");
 export const CELLS = set("td", "th");
 
-const IMPLIED_END: ReadonlyMap<string, readonly [closes: ReadonlySet<string>, within: ReadonlySet<string>]> = new Map([
+const IMPLIED_END: ReadonlyMap<
+  string,
+  readonly [closes: ReadonlySet<string>, within: ReadonlySet<string>]
+> = new Map([
   ["li", [set("li"), set("ul", "ol")]],
   ["td", [CELLS, set("tr", "table")]],
   ["th", [CELLS, set("tr", "table")]],
@@ -56,13 +147,17 @@ const searching = (source: string, flags = "") => new RegExp(source, "g" + flags
 
 const TAG_FIND = anchored(`(${TAG_NAME})${GAP}`);
 const ATTR_FIND = anchored(`(${ATTR_NAME})(${S}*=+${S}*${ATTR_VALUE})?${GAP}`);
-const START_TAG_END = anchored(`<${TAG_NAME}(?:[${SPACE}/]*(?:${ATTR_NAME}(?:${S}*=+${S}*${ATTR_VALUE}${S}*)?${GAP})*)?${S}*`);
+const START_TAG_END = anchored(
+  `<${TAG_NAME}(?:[${SPACE}/]*(?:${ATTR_NAME}(?:${S}*=+${S}*${ATTR_VALUE}${S}*)?${GAP})*)?${S}*`,
+);
 const END_TAG_FIND = anchored(`</${S}*([a-zA-Z][-.a-zA-Z0-9:_]*)${S}*>`);
 const DECL_NAME = anchored(`[a-zA-Z][-_.a-zA-Z0-9]*${S}*`);
 const COMMENT_CLOSE = searching(`--${S}*>`);
 const SECTION_CLOSE = searching(String.raw`\]${S}*\]${S}*>`);
 const MS_SECTION_CLOSE = searching(String.raw`\]${S}*>`);
-const RAW_TEXT_END: ReadonlyMap<string, RegExp> = new Map(["script", "style"].map(tag => [tag, searching(`</${S}*${tag}${S}*>`, "iu")]));
+const RAW_TEXT_END: ReadonlyMap<string, RegExp> = new Map(
+  ["script", "style"].map(tag => [tag, searching(`</${S}*${tag}${S}*>`, "iu")]),
+);
 const MARKED_SECTIONS: ReadonlyMap<string, RegExp> = new Map([
   ...["temp", "cdata", "ignore", "include", "rcdata"].map(name => [name, SECTION_CLOSE] as const),
   ...["if", "else", "endif"].map(name => [name, MS_SECTION_CLOSE] as const),
@@ -70,20 +165,29 @@ const MARKED_SECTIONS: ReadonlyMap<string, RegExp> = new Map([
 
 const ENTITIES: ReadonlyMap<string, string> = new Map(Object.entries(entityTable));
 const CHARREF = /&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)/g;
-const WINDOWS_1252 = "\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178";
+const WINDOWS_1252 =
+  "\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178";
 
 function codepoint(num: number): string {
   if (num === 0) return "\ufffd";
   if (num === 0x0d) return "\r";
   if (num >= 0x80 && num <= 0x9f) return WINDOWS_1252[num - 0x80]!;
   if ((num >= 0xd800 && num <= 0xdfff) || num > 0x10ffff) return "\ufffd";
-  const dropped = (num >= 0x1 && num <= 0x8) || num === 0xb || (num >= 0xe && num <= 0x1f) || num === 0x7f
-    || (num >= 0xfdd0 && num <= 0xfdef) || (num & 0xffff) >= 0xfffe;
+  const dropped =
+    (num >= 0x1 && num <= 0x8) ||
+    num === 0xb ||
+    (num >= 0xe && num <= 0x1f) ||
+    num === 0x7f ||
+    (num >= 0xfdd0 && num <= 0xfdef) ||
+    (num & 0xffff) >= 0xfffe;
   return dropped ? "" : String.fromCodePoint(num);
 }
 
 function charref(ref: string): string {
-  if (ref[0] === "#") return codepoint(ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10));
+  if (ref[0] === "#")
+    return codepoint(
+      ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10),
+    );
   const whole = ENTITIES.get(ref);
   if (whole !== undefined) return whole;
   for (let x = ref.length - 1; x > 1; x--) {
@@ -178,11 +282,15 @@ function tokens(src: string): Token[] {
     const at = i + 3;
     if (at === n) return -1;
     const m = search(DECL_NAME, src, at);
-    if (!m) throw new DeckError(`页面里有骨架不认识的写法 ${src.slice(i, i + 20).split("\n", 1)[0]}，<![ 后面不是名字。删掉它，或改成注释 <!-- … -->`);
+    if (!m)
+      throw new DeckError(
+        `页面里有骨架不认识的写法 ${src.slice(i, i + 20).split("\n", 1)[0]}，<![ 后面不是名字。删掉它，或改成注释 <!-- … -->`,
+      );
     if (at + m[0].length === n) return -1;
     const name = strip(m[0]).toLowerCase();
     const close = MARKED_SECTIONS.get(name);
-    if (!close) throw new DeckError(`页面里有骨架不认识的写法 <![${name}，删掉它，或改成注释 <!-- … -->`);
+    if (!close)
+      throw new DeckError(`页面里有骨架不认识的写法 <![${name}，删掉它，或改成注释 <!-- … -->`);
     return matchEnd(search(close, src, at));
   };
 
@@ -233,7 +341,11 @@ function tokens(src: string): Token[] {
 function attrValue(assignment: string | undefined, value: string | undefined): string | null {
   if (!assignment) return null;
   let v = value!;
-  if ((v.slice(0, 1) === "'" && v.slice(-1) === "'") || (v.slice(0, 1) === '"' && v.slice(-1) === '"')) v = v.slice(1, -1);
+  if (
+    (v.slice(0, 1) === "'" && v.slice(-1) === "'") ||
+    (v.slice(0, 1) === '"' && v.slice(-1) === '"')
+  )
+    v = v.slice(1, -1);
   return v ? unescape(v) : v;
 }
 
@@ -241,9 +353,25 @@ function lastValue(attrs: readonly Attr[], name: string): string | null {
   return attrs.findLast(([k]) => k === name)?.[1] ?? null;
 }
 
-function element(tag: string, attrs: readonly Attr[], start: number, raw: string, parent: Building | null): Building {
+function element(
+  tag: string,
+  attrs: readonly Attr[],
+  start: number,
+  raw: string,
+  parent: Building | null,
+): Building {
   const openEnd = start + raw.length;
-  return { tag, attrs, raw, start, openEnd, closeStart: openEnd, end: openEnd, parent, children: [] };
+  return {
+    tag,
+    attrs,
+    raw,
+    start,
+    openEnd,
+    closeStart: openEnd,
+    end: openEnd,
+    parent,
+    children: [],
+  };
 }
 
 export function tree(src: string): Element {
@@ -256,7 +384,8 @@ export function tree(src: string): Element {
     cur = node.parent!;
   };
   const nearest = (closes: ReadonlySet<string>, within: ReadonlySet<string>) => {
-    for (let x = cur; x !== root && !within.has(x.tag); x = x.parent!) if (closes.has(x.tag)) return x;
+    for (let x = cur; x !== root && !within.has(x.tag); x = x.parent!)
+      if (closes.has(x.tag)) return x;
     return null;
   };
   const closeImplied = (tag: string, pos: number) => {
@@ -294,7 +423,8 @@ export function marks(src: string): { found: Mark[]; unclosed: string[] } {
     if (t.kind === "open") {
       const value = lastValue(t.attrs, "data-for");
       const tagEnd = t.start + t.raw.length;
-      const mark = value === null ? null : { start: t.start, end: tagEnd, tagEnd, value, tag: t.tag };
+      const mark =
+        value === null ? null : { start: t.start, end: tagEnd, tagEnd, value, tag: t.tag };
       if (!t.selfClosing && !VOID.has(t.tag)) open.push({ tag: t.tag, mark });
       else if (mark) found.push(mark);
     } else if (t.kind === "close" && !VOID.has(t.tag) && open.some(o => o.tag === t.tag)) {
@@ -349,7 +479,12 @@ export function isNotes(node: Element): boolean {
 }
 
 export function isUnit(node: Element): boolean {
-  if (VOID.has(node.tag) || node.closeStart === node.end || !(norm(textOf(node)) || CELLS.has(node.tag))) return false;
+  if (
+    VOID.has(node.tag) ||
+    node.closeStart === node.end ||
+    !(norm(textOf(node)) || CELLS.has(node.tag))
+  )
+    return false;
   const inside = [...walk(node)];
   if (inside.some(c => !INLINE.has(c.tag) || inlinedByBuild(c))) return false;
   return !CONTAINERS.has(node.tag) || node.children.some(c => !isElement(c) && norm(c) !== "");
@@ -427,7 +562,11 @@ export function stamp(sectionText: string): string {
   let pos = 0;
   sec.els.forEach((n, k) => {
     const cut = n.openEnd - (sectionText.slice(n.openEnd - 2, n.openEnd) === "/>" ? 2 : 1);
-    out.push(sectionText.slice(pos, cut).replace(/ +$/, "") + ` data-e="${k}"` + (sec.units.has(k) ? " data-t" : ""));
+    out.push(
+      sectionText.slice(pos, cut).replace(/ +$/, "") +
+        ` data-e="${k}"` +
+        (sec.units.has(k) ? " data-t" : ""),
+    );
     pos = cut;
   });
   return out.join("") + sectionText.slice(pos);

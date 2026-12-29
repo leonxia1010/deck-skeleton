@@ -1,6 +1,13 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { emu, make, sub } from "../oxml.ts";
-import { OverflowError, repr, roundInt, toFloat, ValueError, ZeroDivisionError } from "../../python.ts";
+import {
+  OverflowError,
+  repr,
+  roundInt,
+  toFloat,
+  ValueError,
+  ZeroDivisionError,
+} from "../../python.ts";
 import type { Json, JsonObject } from "../schema.ts";
 
 export type Point = readonly [number, number];
@@ -22,7 +29,12 @@ export function cornerAdjustment(radius: number, width: number, height: number):
 export function roundedCorners(node: JsonObject): ReadonlySet<string> | null {
   const listed = node.rcorners;
   if (!Array.isArray(listed)) return null;
-  const chosen = new Set(listed.filter((corner: Json): corner is string => typeof corner === "string" && (CORNERS as readonly string[]).includes(corner)));
+  const chosen = new Set(
+    listed.filter(
+      (corner: Json): corner is string =>
+        typeof corner === "string" && (CORNERS as readonly string[]).includes(corner),
+    ),
+  );
   return chosen.size === CORNERS.length ? null : chosen;
 }
 
@@ -30,31 +42,82 @@ function least(...values: number[]): number {
   return values.reduce((a, b) => (b < a ? b : a));
 }
 
-export function roundedRectSegments(width: number, height: number, given: number, corners: ReadonlySet<string>): Segment[] {
+export function roundedRectSegments(
+  width: number,
+  height: number,
+  given: number,
+  corners: ReadonlySet<string>,
+): Segment[] {
   const capped = least(given, width / 2, height / 2);
   const radius = 0 > capped ? 0 : capped;
-  const [lt, rt, rb, lb] = CORNERS.map(corner => (corners.has(corner) ? radius : 0)) as [number, number, number, number];
+  const [lt, rt, rb, lb] = CORNERS.map(corner => (corners.has(corner) ? radius : 0)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
   const handle = radius * KAPPA;
   const segments: Segment[] = [
     ["M", [[lt, 0]]],
     ["L", [[width - rt, 0]]],
   ];
-  if (rt) segments.push(["C", [[width - rt + handle, 0], [width, rt - handle], [width, rt]]]);
+  if (rt)
+    segments.push([
+      "C",
+      [
+        [width - rt + handle, 0],
+        [width, rt - handle],
+        [width, rt],
+      ],
+    ]);
   segments.push(["L", [[width, height - rb]]]);
-  if (rb) segments.push(["C", [[width, height - rb + handle], [width - rb + handle, height], [width - rb, height]]]);
+  if (rb)
+    segments.push([
+      "C",
+      [
+        [width, height - rb + handle],
+        [width - rb + handle, height],
+        [width - rb, height],
+      ],
+    ]);
   segments.push(["L", [[lb, height]]]);
-  if (lb) segments.push(["C", [[lb - handle, height], [0, height - lb + handle], [0, height - lb]]]);
+  if (lb)
+    segments.push([
+      "C",
+      [
+        [lb - handle, height],
+        [0, height - lb + handle],
+        [0, height - lb],
+      ],
+    ]);
   segments.push(["L", [[0, lt]]]);
-  if (lt) segments.push(["C", [[0, lt - handle], [lt - handle, 0], [lt, 0]]]);
+  if (lt)
+    segments.push([
+      "C",
+      [
+        [0, lt - handle],
+        [lt - handle, 0],
+        [lt, 0],
+      ],
+    ]);
   segments.push(["Z", []]);
   return segments;
 }
 
-export function customGeometry(doc: Document, segments: readonly Segment[], width: number, height: number, filled = true): Element {
+export function customGeometry(
+  doc: Document,
+  segments: readonly Segment[],
+  width: number,
+  height: number,
+  filled = true,
+): Element {
   const geometry = make(doc, "a:custGeom");
   for (const tag of ["a:avLst", "a:gdLst", "a:ahLst", "a:cxnLst"] as const) sub(geometry, tag);
   sub(geometry, "a:rect", { l: "0", t: "0", r: "r", b: "b" });
-  const path = sub(sub(geometry, "a:pathLst"), "a:path", { w: Math.max(emu(width), 1), h: Math.max(emu(height), 1) });
+  const path = sub(sub(geometry, "a:pathLst"), "a:path", {
+    w: Math.max(emu(width), 1),
+    h: Math.max(emu(height), 1),
+  });
   if (!filled) path.setAttribute("fill", "none");
   for (const [command, points] of segments) {
     if (command === "Z") {
@@ -91,10 +154,16 @@ export function parseSvgPath(data: string): Segment[] {
       continue;
     }
     const values = tokens.slice(index, index + arity).map(token => toFloat(token));
-    if (values.length < arity) throw new ValueError(`path command ${repr(command)} is missing coordinates`);
+    if (values.length < arity)
+      throw new ValueError(`path command ${repr(command)} is missing coordinates`);
     index += arity;
     const [baseX, baseY] = relative ? current : [0, 0];
-    const target: Point = upper === "H" ? [baseX + values[0]!, current[1]] : upper === "V" ? [current[0], baseY + values[0]!] : [baseX + values.at(-2)!, baseY + values.at(-1)!];
+    const target: Point =
+      upper === "H"
+        ? [baseX + values[0]!, current[1]]
+        : upper === "V"
+          ? [current[0], baseY + values[0]!]
+          : [baseX + values.at(-2)!, baseY + values.at(-1)!];
     if (upper === "M") {
       segments.push(["M", [target]]);
       start = target;
@@ -104,7 +173,14 @@ export function parseSvgPath(data: string): Segment[] {
     } else if (upper === "Q") {
       segments.push(["Q", [[baseX + values[0]!, baseY + values[1]!], target]]);
     } else if (upper === "C") {
-      segments.push(["C", [[baseX + values[0]!, baseY + values[1]!], [baseX + values[2]!, baseY + values[3]!], target]]);
+      segments.push([
+        "C",
+        [
+          [baseX + values[0]!, baseY + values[1]!],
+          [baseX + values[2]!, baseY + values[3]!],
+          target,
+        ],
+      ]);
     } else {
       segments.push(...arcToCubics(current, values, target));
     }
@@ -115,7 +191,8 @@ export function parseSvgPath(data: string): Segment[] {
 
 function square(value: number): number {
   const result = value ** 2;
-  if (!Number.isFinite(result) && Number.isFinite(value)) throw new OverflowError("(34, 'Result too large')");
+  if (!Number.isFinite(result) && Number.isFinite(value))
+    throw new OverflowError("(34, 'Result too large')");
   return result;
 }
 
@@ -154,7 +231,8 @@ function arcToCubics(start: Point, values: readonly number[], end: Point): Segme
     radiusX = radiusX * Math.sqrt(scale);
     radiusY = radiusY * Math.sqrt(scale);
   }
-  const numerator = square(radiusX) * square(radiusY) - square(radiusX) * square(y1) - square(radiusY) * square(x1);
+  const numerator =
+    square(radiusX) * square(radiusY) - square(radiusX) * square(y1) - square(radiusY) * square(x1);
   const denominator = square(radiusX) * square(y1) + square(radiusY) * square(x1);
   const ratio = divide(numerator, denominator);
   const factor = Math.sqrt(0 > ratio ? 0 : ratio) * (largeArc === sweep ? -1 : 1);

@@ -3,16 +3,37 @@ import { num } from "./paint.ts";
 
 export type Shade = "norm" | "darken" | "darkenLess" | "lighten" | "lightenLess";
 export type Layer = Readonly<{ d: string; fill: Shade | null; stroke: boolean }>;
-export type Drawing = Readonly<{ layers: readonly Layer[]; insets: readonly [number, number, number, number]; wrap?: false }>;
+export type Drawing = Readonly<{
+  layers: readonly Layer[];
+  insets: readonly [number, number, number, number];
+  wrap?: false;
+}>;
 
-export type PathDef = Readonly<{ w?: number; h?: number; fill?: string; stroke?: boolean; d: string }>;
-export type ShapeDef = Readonly<{ av: readonly string[]; gd: readonly string[]; rect?: string; paths: readonly PathDef[] }>;
+export type PathDef = Readonly<{
+  w?: number;
+  h?: number;
+  fill?: string;
+  stroke?: boolean;
+  d: string;
+}>;
+export type ShapeDef = Readonly<{
+  av: readonly string[];
+  gd: readonly string[];
+  rect?: string;
+  paths: readonly PathDef[];
+}>;
 
 const DEFINITIONS: Readonly<Record<string, ShapeDef>> = table;
 const DEGREE = 60000;
 const TURN = 2 * Math.PI;
 const CONSTANTS: Readonly<Record<string, number>> = {
-  cd2: 10800000, cd4: 5400000, cd8: 2700000, "3cd4": 16200000, "3cd8": 8100000, "5cd8": 13500000, "7cd8": 18900000,
+  cd2: 10800000,
+  cd4: 5400000,
+  cd8: 2700000,
+  "3cd4": 16200000,
+  "3cd8": 8100000,
+  "5cd8": 13500000,
+  "7cd8": 18900000,
 };
 
 const radians = (angle: number) => ((angle / DEGREE) * Math.PI) / 180;
@@ -41,7 +62,19 @@ const FORMULAS: Readonly<Record<string, (x: number, y: number, z: number) => num
 function builtins(w: number, h: number): Map<string, number> {
   const ss = Math.min(w, h);
   const values = new Map<string, number>(Object.entries(CONSTANTS));
-  for (const [key, value] of Object.entries({ w, h, ss, ls: Math.max(w, h), l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2 })) values.set(key, value);
+  for (const [key, value] of Object.entries({
+    w,
+    h,
+    ss,
+    ls: Math.max(w, h),
+    l: 0,
+    t: 0,
+    r: w,
+    b: h,
+    hc: w / 2,
+    vc: h / 2,
+  }))
+    values.set(key, value);
   for (const n of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
     values.set(`wd${n}`, w / n);
     values.set(`hd${n}`, h / n);
@@ -109,10 +142,22 @@ function trace(path: PathDef, read: (token: string) => number, w: number, h: num
   return out.join(" ");
 }
 
-export function presetDrawing(name: string, w: number, h: number, adjust: Readonly<Record<string, string>> = {}): Drawing | null {
+export function presetDrawing(
+  name: string,
+  w: number,
+  h: number,
+  adjust: Readonly<Record<string, string>> = {},
+): Drawing | null {
   const definition = DEFINITIONS[name];
   if (!definition) return null;
-  return drawing({ ...definition, av: definition.av.map(guide => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+  return drawing(
+    {
+      ...definition,
+      av: definition.av.map(guide => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide),
+    },
+    w,
+    h,
+  );
 }
 
 export function drawing(definition: ShapeDef, w: number, h: number): Drawing {

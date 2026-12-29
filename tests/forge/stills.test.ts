@@ -1,24 +1,53 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { cleanUp, commandFor, Deck, REPO, type Server, spawn, tempDir, until } from "../harness.ts";
 import { NEVER } from "../never.ts";
 import { readPptx } from "../pptx.ts";
 import { PNG_BASE64 } from "../template.ts";
 
-const CLI = join(REPO, "src", "forge", "cli.ts"), BROWSER = join(REPO, "tests", "fake-browser.ts");
-const PAGE = "pages/01-p1.forge", HTML = "assets/web/demo.html", POSTER = "assets/web/demo.png", SHOT = `data:image/png;base64,${PNG_BASE64}`;
+const CLI = join(REPO, "src", "forge", "cli.ts"),
+  BROWSER = join(REPO, "tests", "fake-browser.ts");
+const PAGE = "pages/01-p1.forge",
+  HTML = "assets/web/demo.html",
+  POSTER = "assets/web/demo.png",
+  SHOT = `data:image/png;base64,${PNG_BASE64}`;
 type Block = Record<string, unknown>;
-const demo = (more: Block = {}): Block => ({ id: "demo", html: HTML, bbox: [100, 120, 400, 200], ...more });
+const demo = (more: Block = {}): Block => ({
+  id: "demo",
+  html: HTML,
+  bbox: [100, 120, 400, 200],
+  ...more,
+});
 
 afterAll(cleanUp);
 
 class Stills extends Deck {
   static with(...blocks: Block[]): Stills {
-    const tmp = tempDir("forge-stills-"), deck = new Stills(join(tmp, "deck"), tmp, CLI);
+    const tmp = tempDir("forge-stills-"),
+      deck = new Stills(join(tmp, "deck"), tmp, CLI);
     mkdirSync(join(tmp, "t"));
     deck.write("deck.json", JSON.stringify({ title: "网页块" }));
-    deck.write("deck.forge", JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [] } }));
+    deck.write(
+      "deck.forge",
+      JSON.stringify({
+        schema: "deck.v1",
+        width: 960,
+        height: 540,
+        langs: ["zh"],
+        master: { zh: [] },
+      }),
+    );
     deck.write(HTML, "<!doctype html><p>一</p>");
     deck.write(POSTER, Buffer.from(PNG_BASE64, "base64"));
     deck.put(...blocks);
@@ -39,18 +68,26 @@ class Stills extends Deck {
   }
 
   get temps(): string[] {
-    return readdirSync(join(this.tmp, "t")).filter(name => name.startsWith("deck-") && name !== "deck-forge-stills");
+    return readdirSync(join(this.tmp, "t")).filter(
+      name => name.startsWith("deck-") && name !== "deck-forge-stills",
+    );
   }
 
   get cached(): string[] {
     const shelf = join(this.tmp, "t", "deck-forge-stills");
-    return existsSync(shelf) ? readdirSync(shelf).flatMap(name => readdirSync(join(shelf, name))).filter(name => name.endsWith(".png")) : [];
+    return existsSync(shelf)
+      ? readdirSync(shelf)
+          .flatMap(name => readdirSync(join(shelf, name)))
+          .filter(name => name.endsWith(".png"))
+      : [];
   }
 
   kinds(): Record<string, string> {
     const out = join(this.tmp, "out.pptx");
     this.runOk("pptx", "-o", out);
-    return Object.fromEntries(readPptx(out).slides[0]!.shapes.map(shape => [shape.name, shape.kind]));
+    return Object.fromEntries(
+      readPptx(out).slides[0]!.shapes.map(shape => [shape.name, shape.kind]),
+    );
   }
 }
 
@@ -61,11 +98,24 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const allGone = (deck: Stills) => until("浏览器和临时文件都没了", async () => !deck.browsers.some(alive) && !deck.temps.length);
-const stillOn = async (server: Server) => (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(SHOT);
+const allGone = (deck: Stills) =>
+  until("浏览器和临时文件都没了", async () => !deck.browsers.some(alive) && !deck.temps.length);
+const stillOn = async (server: Server) =>
+  (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(SHOT);
 const change = async (server: Server, op: string, more: object) => {
   const { revs } = (await server.get("/api/edit")).body;
-  expect((await server.post("/api/edit", { file: PAGE, rev: revs[PAGE], lang: "zh", id: "demo", op, ...more })).status).toBe(200);
+  expect(
+    (
+      await server.post("/api/edit", {
+        file: PAGE,
+        rev: revs[PAGE],
+        lang: "zh",
+        id: "demo",
+        op,
+        ...more,
+      })
+    ).status,
+  ).toBe(200);
 };
 
 describe("没配静止图的网页块，自动截一张", () => {
@@ -79,7 +129,11 @@ describe("没配静止图的网页块，自动截一张", () => {
     expect(deck.browsers).toHaveLength(1);
     deck.write(HTML, "<!doctype html><p>二</p>");
     deck.runOk("build");
-    expect([deck.browsers.length, deck.cached.length, deck.cached[0] === first[0]]).toEqual([2, 1, false]);
+    expect([deck.browsers.length, deck.cached.length, deck.cached[0] === first[0]]).toEqual([
+      2,
+      1,
+      false,
+    ]);
     deck.put({ id: "words", tbox: "字", bbox: [0, 0, 100, 40] });
     deck.runOk("build");
     expect([deck.browsers.length, deck.cached]).toEqual([2, []]);
@@ -89,7 +143,10 @@ describe("没配静止图的网页块，自动截一张", () => {
   test("同一份稿子两处同时要拼，只开一个浏览器", async () => {
     await using deck = Stills.with(demo());
     const twice = `const { assemble } = await import("${REPO}/src/forge/build.ts"), { loadDeck } = await import("${REPO}/src/forge/deck.ts"); await Promise.all([1, 2].map(() => assemble(loadDeck("${deck.dir}"), null)));`;
-    expect(spawn([process.execPath, "-e", twice], deck.dir, deck.env)).toMatchObject({ code: 0, err: "" });
+    expect(spawn([process.execPath, "-e", twice], deck.dir, deck.env)).toMatchObject({
+      code: 0,
+      err: "",
+    });
     expect(deck.browsers).toHaveLength(1);
   });
 
@@ -103,8 +160,13 @@ describe("没配静止图的网页块，自动截一张", () => {
   test("一直加载不完的网页：到时间就算了，说一句，别的块照样有图，浏览器不留", async () => {
     await using deck = Stills.with(demo({ id: "stuck", html: "assets/web/stuck.html" }), demo());
     deck.write("assets/web/stuck.html", `<!doctype html><p>${NEVER}</p>`);
-    const said = deck.runOk("build").split("\n").filter(line => line.includes("没有静止图"));
-    expect(said).toEqual([expect.stringMatching(/^注意，assets\/web\/stuck\.html 没有静止图.*网页太久没加载完/)]);
+    const said = deck
+      .runOk("build")
+      .split("\n")
+      .filter(line => line.includes("没有静止图"));
+    expect(said).toEqual([
+      expect.stringMatching(/^注意，assets\/web\/stuck\.html 没有静止图.*网页太久没加载完/),
+    ]);
     expect([deck.browsers.length, deck.cached.length]).toEqual([1, 1]);
     await allGone(deck);
   });
@@ -112,7 +174,12 @@ describe("没配静止图的网页块，自动截一张", () => {
   test("截到一半命令被强行停掉：浏览器跟着没，临时文件也没留", async () => {
     await using deck = Stills.with(demo());
     deck.write(HTML, `<!doctype html><p>${NEVER}</p>`);
-    const proc = Bun.spawn(commandFor(CLI, "build", []), { cwd: deck.dir, env: deck.env, stdout: "ignore", stderr: "ignore" });
+    const proc = Bun.spawn(commandFor(CLI, "build", []), {
+      cwd: deck.dir,
+      env: deck.env,
+      stdout: "ignore",
+      stderr: "ignore",
+    });
     await until("浏览器开了", async () => deck.browsers.length === 1);
     expect([deck.browsers.map(alive), deck.temps.length]).toEqual([[true], 1]);
     proc.kill("SIGKILL");
@@ -124,7 +191,11 @@ describe("没配静止图的网页块，自动截一张", () => {
 describe("静止图存在系统临时目录里，不越积越多", () => {
   const shelfOf = (deck: Stills) => join(deck.tmp, "t", "deck-forge-stills");
   const onShelf = (deck: Stills) => readdirSync(shelfOf(deck)).sort();
-  const build = (deck: Stills, dir: string) => expect(spawn([process.execPath, CLI, "build", dir], dir, deck.env)).toMatchObject({ code: 0, err: "" });
+  const build = (deck: Stills, dir: string) =>
+    expect(spawn([process.execPath, CLI, "build", dir], dir, deck.env)).toMatchObject({
+      code: 0,
+      err: "",
+    });
   const beside = (deck: Stills, name: string) => {
     const dir = join(deck.tmp, name);
     cpSync(deck.dir, dir, { recursive: true });
@@ -136,7 +207,10 @@ describe("静止图存在系统临时目录里，不越积越多", () => {
   test("稿子删了、挪走了，下一次拼别的稿子时它那几张图跟着清掉；还在的稿子一张不动，不重截", async () => {
     await using deck = Stills.with(demo());
     deck.runOk("build");
-    const [own] = onShelf(deck), kept = beside(deck, "kept"), gone = beside(deck, "gone"), moved = beside(deck, "moved");
+    const [own] = onShelf(deck),
+      kept = beside(deck, "kept"),
+      gone = beside(deck, "gone"),
+      moved = beside(deck, "moved");
     expect(new Set([own, kept.folder, gone.folder, moved.folder]).size).toBe(4);
     rmSync(gone.dir, { recursive: true });
     renameSync(moved.dir, join(deck.tmp, "elsewhere"));
@@ -161,21 +235,41 @@ describe("静止图存在系统临时目录里，不越积越多", () => {
 
   test("以前的版本散放在那里的图清掉；认不出是谁的文件夹、别的文件、链接和链接那头的东西都不动；移动盘没插着的稿子也不动", async () => {
     await using deck = Stills.with(demo());
-    const shelf = shelfOf(deck), sha = (letter: string) => letter.repeat(40), there = join(deck.tmp, "there"), png = `${sha("a")}-800x400.png`;
-    for (const dir of [there, join(shelf, sha("b")), join(shelf, sha("d"))]) mkdirSync(dir, { recursive: true });
-    for (const file of [join(shelf, png), join(shelf, "notes.txt"), join(there, png), join(shelf, sha("b"), png), join(shelf, sha("d"), png)]) writeFileSync(file, "x");
+    const shelf = shelfOf(deck),
+      sha = (letter: string) => letter.repeat(40),
+      there = join(deck.tmp, "there"),
+      png = `${sha("a")}-800x400.png`;
+    for (const dir of [there, join(shelf, sha("b")), join(shelf, sha("d"))])
+      mkdirSync(dir, { recursive: true });
+    for (const file of [
+      join(shelf, png),
+      join(shelf, "notes.txt"),
+      join(there, png),
+      join(shelf, sha("b"), png),
+      join(shelf, sha("d"), png),
+    ])
+      writeFileSync(file, "x");
     writeFileSync(join(shelf, sha("d"), "deck.txt"), "/Volumes/没插着的盘/稿子");
     symlinkSync(there, join(shelf, sha("c")));
     symlinkSync(join(there, png), join(shelf, `${sha("e")}-800x400.png`));
     deck.runOk("build");
-    expect(onShelf(deck)).toEqual(expect.arrayContaining(["notes.txt", sha("b"), sha("c"), sha("d"), `${sha("e")}-800x400.png`]));
+    expect(onShelf(deck)).toEqual(
+      expect.arrayContaining([
+        "notes.txt",
+        sha("b"),
+        sha("c"),
+        sha("d"),
+        `${sha("e")}-800x400.png`,
+      ]),
+    );
     expect(onShelf(deck)).not.toContain(png);
     expect([readdirSync(there), readdirSync(join(shelf, sha("b")))]).toEqual([[png], [png]]);
   });
 
   test("那个文件夹自己是个链接：链接那头什么都不删", async () => {
     await using deck = Stills.with(demo());
-    const there = join(deck.tmp, "there"), png = `${"a".repeat(40)}-800x400.png`;
+    const there = join(deck.tmp, "there"),
+      png = `${"a".repeat(40)}-800x400.png`;
     mkdirSync(there);
     writeFileSync(join(there, png), "x");
     symlinkSync(there, shelfOf(deck));
@@ -217,9 +311,17 @@ describe("开着本地服务", () => {
     await using deck = Stills.with(demo());
     const server = await deck.serve();
     const save = async (boxes: number[][]) => {
-      let { rev } = (await server.get(`/api/page?file=${PAGE}`)).body, polled: Promise<unknown> | undefined;
+      let { rev } = (await server.get(`/api/page?file=${PAGE}`)).body,
+        polled: Promise<unknown> | undefined;
       for (const [k, value] of boxes.entries()) {
-        const done = await server.post("/api/edit", { file: PAGE, rev, lang: "zh", id: "demo", op: "bbox", value });
+        const done = await server.post("/api/edit", {
+          file: PAGE,
+          rev,
+          lang: "zh",
+          id: "demo",
+          op: "bbox",
+          value,
+        });
         expect(done.status).toBe(200);
         rev = done.body.rev;
         if (k === 3) polled = server.get("/api/mtime");
@@ -230,7 +332,10 @@ describe("开着本地服务", () => {
     };
     expect(deck.browsers).toHaveLength(1);
     await save(Array.from({ length: 8 }, (_, k) => [100, 120, 410 + k * 10, 200]));
-    expect([deck.browsers.length, deck.cached]).toEqual([2, [expect.stringMatching(/-960x400\.png$/)]]);
+    expect([deck.browsers.length, deck.cached]).toEqual([
+      2,
+      [expect.stringMatching(/-960x400\.png$/)],
+    ]);
     await save(Array.from({ length: 8 }, (_, k) => [100 + k * 5, 120, 480, 200]));
     expect(deck.browsers).toHaveLength(2);
   });
@@ -239,7 +344,9 @@ describe("开着本地服务", () => {
     await using deck = Stills.with(demo());
     const server = await deck.serve();
     for (const width of [500, 520]) await change(server, "bbox", { value: [100, 120, width, 200] });
-    await until("按最后的大小截好", async () => deck.cached.some(name => name.endsWith("-1040x400.png")));
+    await until("按最后的大小截好", async () =>
+      deck.cached.some(name => name.endsWith("-1040x400.png")),
+    );
     expect(deck.browsers).toHaveLength(2);
   });
 });

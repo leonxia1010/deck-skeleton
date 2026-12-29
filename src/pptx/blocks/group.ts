@@ -7,7 +7,8 @@ import { renderBlocks, type ShapeTree } from "./index.ts";
 import { applyTransform } from "./shapes.ts";
 
 function children(value: Json): readonly Block[] {
-  if (!Array.isArray(value)) throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
+  if (!Array.isArray(value))
+    throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
   return value as readonly Block[];
 }
 

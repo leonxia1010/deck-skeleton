@@ -6,8 +6,10 @@ const NEW_SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>";
 
 const timeline = async (s: Server): Promise<any[]> => (await s.get("/api/archives")).body.timeline;
 const ids = async (s: Server): Promise<string[]> => (await timeline(s)).map(a => a.id);
-const keptAt = async (s: Server, kind: string): Promise<string> => (await timeline(s)).find(a => a.kept_at === kind)!.id;
-const appendTheme = (deck: Deck, more: string) => deck.write("theme.css", deck.read("theme.css") + more);
+const keptAt = async (s: Server, kind: string): Promise<string> =>
+  (await timeline(s)).find(a => a.kept_at === kind)!.id;
+const appendTheme = (deck: Deck, more: string) =>
+  deck.write("theme.css", deck.read("theme.css") + more);
 
 async function restore(s: Server, body: Record<string, unknown>) {
   const r = await s.post("/api/archive/restore", body);
@@ -26,7 +28,11 @@ describe("Archive", () => {
     appendTheme(deck, "\n/* 动了一下 */\n");
     expect(deck.runOk("build")).toContain("留了一份");
     const newest = (await timeline(s))[0];
-    expect([newest.pages, newest.other, newest.kept_at]).toEqual([["text"], ["配色和字号"], "build"]);
+    expect([newest.pages, newest.other, newest.kept_at]).toEqual([
+      ["text"],
+      ["配色和字号"],
+      "build",
+    ]);
     deck.runOk("build", "--final");
     expect(await ids(s)).toHaveLength(2);
   });
@@ -40,7 +46,9 @@ describe("Archive", () => {
     expect(deck.git("log", "--oneline")).toBe(log);
     expect(deck.git("status", "--porcelain").replace(" M pages/02-text.html\n", "")).toBe(status);
     expect(deck.git("diff", "--cached", "--name-only")).toBe("");
-    expect(deck.git("branch", "--format=%(refname)").split(/\s+/)).toEqual(deck.git("for-each-ref", "--format=%(refname)", "refs/heads").split(/\s+/));
+    expect(deck.git("branch", "--format=%(refname)").split(/\s+/)).toEqual(
+      deck.git("for-each-ref", "--format=%(refname)", "refs/heads").split(/\s+/),
+    );
   });
 
   test("整份恢复逐字节一样，还能撤回", async () => {
@@ -75,7 +83,9 @@ describe("Archive", () => {
     expect(deck.has("pages/02-text.html")).toBe(false);
     expect(deck.page("table")).toBe(tableNow);
     expect((await s.post("/api/archive/restore", { id: first, page: "text" })).status).toBe(409);
-    expect((await s.post("/api/archive/restore", { id: first, page: "没有的页" })).status).toBe(409);
+    expect((await s.post("/api/archive/restore", { id: first, page: "没有的页" })).status).toBe(
+      409,
+    );
   });
 
   test("只能恢复它自己留的存档", async () => {
@@ -97,14 +107,25 @@ describe("Archive", () => {
     const s = await deck.serve();
     expect((await s.get("/api/archives")).body.unavailable).toContain("嵌在别的 git 仓库里");
     expect(deck.runOk("build")).not.toContain("留了一份");
-    expect(Bun.spawnSync(["git", "for-each-ref", "refs/deck-archive"], { cwd: deck.tmp }).stdout.toString()).toBe("");
+    expect(
+      Bun.spawnSync(["git", "for-each-ref", "refs/deck-archive"], {
+        cwd: deck.tmp,
+      }).stdout.toString(),
+    ).toBe("");
     expect((await s.post("/api/archive/restore", { id: "0".repeat(40) })).status).toBe(409);
   });
 
   test("断网检查在内嵌图片旁边照样看得到远程的东西", async () => {
     await using deck = newDeck();
-    deck.write("assets/big.png", new Uint8Array(Array.from({ length: 256 * 400 }, (_, k) => k % 256)));
-    deck.swap("text", "<ul ", '<img src="assets/big.png" alt=""><img src="https://example.com/far.png" alt=""><a href="https://example.com/link">链</a>\n    <ul ');
+    deck.write(
+      "assets/big.png",
+      new Uint8Array(Array.from({ length: 256 * 400 }, (_, k) => k % 256)),
+    );
+    deck.swap(
+      "text",
+      "<ul ",
+      '<img src="assets/big.png" alt=""><img src="https://example.com/far.png" alt=""><a href="https://example.com/link">链</a>\n    <ul ',
+    );
     appendTheme(deck, "\n.x{background:url(https://example.com/bg.png)}\n");
     const said = deck.runOk("build");
     expect(said).toContain("注意，断网时加载不了：https://example.com/far.png");
@@ -137,7 +158,11 @@ describe("Archive", () => {
     deck.write("assets/new.svg", NEW_SVG);
     deck.write("pages/07-extra.html", deck.page("text"));
     deck.remove("pages/03-table.html");
-    expect(await differs()).toEqual({ pages: ["table", "extra"], other: ["图", "配色和字号"], reordered: false });
+    expect(await differs()).toEqual({
+      pages: ["table", "extra"],
+      other: ["图", "配色和字号"],
+      reordered: false,
+    });
     expect(await ids(s)).toEqual([first!]);
   });
 
@@ -154,7 +179,12 @@ describe("Archive", () => {
     expect((await s.post("/api/archive/compare", { id: null })).status).toBe(200);
     deck.runOk("build");
     expect(deck.read("index.html")).not.toContain('"compareArchive":');
-    expect(deck.git("for-each-ref", "--format=%(refname)", "refs/deck-archive").split(/\s+/).filter(Boolean)).toEqual(["refs/deck-archive/main"]);
+    expect(
+      deck
+        .git("for-each-ref", "--format=%(refname)", "refs/deck-archive")
+        .split(/\s+/)
+        .filter(Boolean),
+    ).toEqual(["refs/deck-archive/main"]);
   });
 
   test("存档能按当时的样子拼出来看", async () => {
@@ -200,7 +230,10 @@ describe("ServedArchive", () => {
     expect((await s.post("/api/archive/compare", { id: first })).status).toBe(200);
     expect(deck.read("index.html")).toContain('"old": ["text"]');
     const held = (await s.get("/api/archives")).body.comparing;
-    expect([held.id, held.differs]).toEqual([first, { pages: ["text"], other: ["母版"], reordered: false }]);
+    expect([held.id, held.differs]).toEqual([
+      first,
+      { pages: ["text"], other: ["母版"], reordered: false },
+    ]);
     expect(deck.config()).not.toHaveProperty("compare");
     const r = await s.post("/api/archive/restore", { id: first, page: "text" });
     expect([r.status, r.body.changed]).toEqual([200, ["pages/02-text.html"]]);

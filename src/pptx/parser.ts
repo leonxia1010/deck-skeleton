@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { getSystemErrorMessage } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { strerror } from "../oserror.ts";
-import { type Document, ForgeError, isObject, type Json, type JsonObject, parseDocument } from "./schema.ts";
+import {
+  type Document,
+  ForgeError,
+  isObject,
+  type Json,
+  type JsonObject,
+  parseDocument,
+} from "./schema.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -16,7 +23,9 @@ export function readForge(path: string): JsonObject {
     raw = readFileSync(path);
   } catch (error) {
     const { errno } = error as NodeJS.ErrnoException;
-    throw new ForgeError(`cannot read ${path}: ${strerror(error as NodeJS.ErrnoException) ?? (errno === undefined ? reason(error) : getSystemErrorMessage(errno))}`);
+    throw new ForgeError(
+      `cannot read ${path}: ${strerror(error as NodeJS.ErrnoException) ?? (errno === undefined ? reason(error) : getSystemErrorMessage(errno))}`,
+    );
   }
   if (raw[0] === 0x1f && raw[1] === 0x8b) {
     try {
@@ -39,7 +48,8 @@ export function mergeDocuments(documents: readonly JsonObject[]): JsonObject {
   if (!documents.length) throw new ForgeError("no input file given");
   const panels = documents.flatMap((document, index) => {
     const own = document.panels;
-    if (!Array.isArray(own)) throw new ForgeError(`input #${index + 1}: \`panels\` is missing or not a list`);
+    if (!Array.isArray(own))
+      throw new ForgeError(`input #${index + 1}: \`panels\` is missing or not a list`);
     return own;
   });
   return { ...documents[0], panels };
@@ -48,7 +58,8 @@ export function mergeDocuments(documents: readonly JsonObject[]): JsonObject {
 export function validateDocument(raw: JsonObject): Document {
   const document = parseDocument(raw);
   if (document.master) checkBlocks(document.master.blocks, "master/blocks");
-  for (const [name, layout] of Object.entries(document.layouts)) checkBlocks(layout.blocks, `layouts/${name}/blocks`);
+  for (const [name, layout] of Object.entries(document.layouts))
+    checkBlocks(layout.blocks, `layouts/${name}/blocks`);
   document.panels.forEach((panel, index) => checkBlocks(panel.blocks, `panels/${index}/blocks`));
   return document;
 }

@@ -12,7 +12,13 @@ import { type Drawing, fromPair, PAIR_SIZE, pairOf, readMetafile } from "./metaf
 import { ORIGINAL } from "./uses.ts";
 
 export const CONVERTED: readonly string[] = ["tiff", "emf", "wmf"];
-const KINDS: Readonly<Record<string, string>> = { "image/tiff": "tiff", "image/x-emf": "emf", "image/emf": "emf", "image/x-wmf": "wmf", "image/wmf": "wmf" };
+const KINDS: Readonly<Record<string, string>> = {
+  "image/tiff": "tiff",
+  "image/x-emf": "emf",
+  "image/emf": "emf",
+  "image/x-wmf": "wmf",
+  "image/wmf": "wmf",
+};
 const LARGEST = 32 * 1024 * 1024;
 const QUIET_SECONDS = 90;
 const MOST_FAILURES = 9;
@@ -35,24 +41,47 @@ export class Pictures {
   private standing(root: string, name: string, bytes: Uint8Array): LayerImage | null {
     const image = held(root, name);
     if (!image) return null;
-    this.vouched ??= new Set(vectorsIn(JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Json).flatMap(v => (isRaw(v) && typeof v.of === "string" && typeof v.file === "string" ? [`${v.of} ${v.file}`] : [])));
-    return this.vouched.has(`${markOf(image.bytes)} ${name}.${metafileKind(bytes)}`) ? withOriginal(image, bytes) : image;
+    this.vouched ??= new Set(
+      vectorsIn(JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Json).flatMap(v =>
+        isRaw(v) && typeof v.of === "string" && typeof v.file === "string"
+          ? [`${v.of} ${v.file}`]
+          : [],
+      ),
+    );
+    return this.vouched.has(`${markOf(image.bytes)} ${name}.${metafileKind(bytes)}`)
+      ? withOriginal(image, bytes)
+      : image;
   }
 
   readonly convert: Convert = (type, bytes, name) => {
-    const kind = KINDS[type], mark = basename(name);
+    const kind = KINDS[type],
+      mark = basename(name);
     if (!kind) return null;
     const known = this.known.get(mark);
     if (known !== undefined) return known;
     const waiting = this.waiting.get(mark);
     if (waiting) return waiting.meanwhile;
-    const image = asIs(bytes) ?? (kind === "tiff" ? readTiff(bytes) : bytes.length > LARGEST ? `太大的 ${kind} 图片（${Math.ceil(bytes.length / 1024 / 1024)} MB）` : readMetafile(bytes));
+    const image =
+      asIs(bytes) ??
+      (kind === "tiff"
+        ? readTiff(bytes)
+        : bytes.length > LARGEST
+          ? `太大的 ${kind} 图片（${Math.ceil(bytes.length / 1024 / 1024)} MB）`
+          : readMetafile(bytes));
     if (typeof image === "object" && "ratio" in image) {
-      const meanwhile = (this.root !== null && this.standing(this.root, name, bytes)) || `${kind} 图片`;
+      const meanwhile =
+        (this.root !== null && this.standing(this.root, name, bytes)) || `${kind} 图片`;
       this.waiting.set(mark, { kind, drawing: image, meanwhile });
       return meanwhile;
     }
-    const settled = image === "empty" ? `空的 ${kind} 图片` : image === "strange" ? `读不了的 ${kind} 图片` : typeof image === "string" ? image : withOriginal(image, bytes);
+    const settled =
+      image === "empty"
+        ? `空的 ${kind} 图片`
+        : image === "strange"
+          ? `读不了的 ${kind} 图片`
+          : typeof image === "string"
+            ? image
+            : withOriginal(image, bytes);
     this.known.set(mark, settled);
     return settled;
   };
@@ -66,15 +95,27 @@ export class Pictures {
     if (!office) this.why = "这台电脑上没有 LibreOffice。装了以后再导入一次就会搬";
     else {
       const wait = USUAL_START + waiting.size * USUAL_FILE;
-      say(`正在把 ${waiting.size} 张 EMF、WMF 图片画成 PNG，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? "不想等就按 Ctrl+C 停掉，这次就不导入" : ""}`);
-      const made = await drawAll(office, waiting, say).catch(error => ({ images, why: plainMessage(error) ?? String(error) }));
+      say(
+        `正在把 ${waiting.size} 张 EMF、WMF 图片画成 PNG，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? "不想等就按 Ctrl+C 停掉，这次就不导入" : ""}`,
+      );
+      const made = await drawAll(office, waiting, say).catch(error => ({
+        images,
+        why: plainMessage(error) ?? String(error),
+      }));
       images = made.images;
       if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
     }
     for (const [mark, { kind, drawing, meanwhile }] of waiting) {
       const fresh = images.get(mark);
       if (fresh === undefined && typeof meanwhile === "string") this.missed++;
-      this.known.set(mark, fresh === undefined ? meanwhile : fresh === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : withOriginal(fresh, drawing.bytes));
+      this.known.set(
+        mark,
+        fresh === undefined
+          ? meanwhile
+          : fresh === "empty"
+            ? `LibreOffice 画不出来的 ${kind} 图片`
+            : withOriginal(fresh, drawing.bytes),
+      );
     }
     return images.size > 0;
   }
@@ -84,10 +125,16 @@ export class Pictures {
   }
 }
 
-async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>, say: Say): Promise<{ images: Map<string, LayerImage | "empty">; why: string | null }> {
+async function drawAll(
+  office: string,
+  waiting: ReadonlyMap<string, Waiting>,
+  say: Say,
+): Promise<{ images: Map<string, LayerImage | "empty">; why: string | null }> {
   return inWorkDir("deck-metafile-", async work => {
-    const images = new Map<string, LayerImage | "empty">(), stopped = new Set<string>();
-    let left = [...waiting.keys()], failures = 0;
+    const images = new Map<string, LayerImage | "empty">(),
+      stopped = new Set<string>();
+    let left = [...waiting.keys()],
+      failures = 0;
     for (const mark of left) {
       await Bun.sleep(0);
       writeFileSync(join(work, `${mark}.pptx`), pairOf(waiting.get(mark)!.drawing));
@@ -95,7 +142,15 @@ async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>, sa
     while (left.length) {
       const folder = join(work, `run-${failures}`);
       mkdirSync(folder);
-      const failed = await draw(office, folder, left.map(mark => join(work, `${mark}.pptx`)), PAIR_SIZE, QUIET_SECONDS, () => readdirSync(folder).length), missing: string[] = [];
+      const failed = await draw(
+          office,
+          folder,
+          left.map(mark => join(work, `${mark}.pptx`)),
+          PAIR_SIZE,
+          QUIET_SECONDS,
+          () => readdirSync(folder).length,
+        ),
+        missing: string[] = [];
       for (const mark of left) {
         await Bun.sleep(0);
         const pair = drawn(join(folder, `${mark}.png`), PAIR_SIZE);
@@ -103,7 +158,8 @@ async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>, sa
         else missing.push(mark);
       }
       if (failed !== null) failures++;
-      if (images.size ? failures === MOST_FAILURES : failed === null || failures === DEAD_AFTER) return { images, why: failed ?? "跑完了，没写出图" };
+      if (images.size ? failures === MOST_FAILURES : failed === null || failures === DEAD_AFTER)
+        return { images, why: failed ?? "跑完了，没写出图" };
       if (failed === null) break;
       const [at, ...rest] = missing;
       left = at === undefined || stopped.has(at) ? rest : [...rest, at];
@@ -129,7 +185,12 @@ export function converting(root: string, converted: readonly string[]): Convert 
   };
 }
 
-const vectorsIn = (node: Json): Json[] => (Array.isArray(node) ? node.flatMap(vectorsIn) : isRaw(node) ? Object.entries(node).flatMap(([key, v]) => (key === ORIGINAL ? [v] : vectorsIn(v))) : []);
+const vectorsIn = (node: Json): Json[] =>
+  Array.isArray(node)
+    ? node.flatMap(vectorsIn)
+    : isRaw(node)
+      ? Object.entries(node).flatMap(([key, v]) => (key === ORIGINAL ? [v] : vectorsIn(v)))
+      : [];
 
 function withOriginal<T extends LayerImage | null>(image: T, bytes: Uint8Array): T {
   const kind = metafileKind(bytes);
@@ -160,6 +221,8 @@ function readTiff(bytes: Uint8Array): LayerImage | string {
     return { type: "image/png", bytes: tiffToPng(bytes) };
   } catch (error) {
     if (!(error instanceof ValueError)) throw error;
-    return error instanceof TooLargeError ? `太大的 tiff 图片（${error.message}）` : "读不了的 tiff 图片";
+    return error instanceof TooLargeError
+      ? `太大的 tiff 图片（${error.message}）`
+      : "读不了的 tiff 图片";
   }
 }

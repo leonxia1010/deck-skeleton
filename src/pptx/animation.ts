@@ -13,10 +13,19 @@ export type Side = keyof typeof SIDES;
 export type Enter = Readonly<{ kind: EnterKind; from: Side | null }>;
 export type Target = Readonly<{ spid: string; paragraph: number | null; bg: boolean }>;
 export type Effect = Readonly<{ target: Target; enter: Enter }>;
-export type Build = Readonly<{ spid: string; kind: "whole" | "paragraph" | "graphic"; bg: boolean }>;
+export type Build = Readonly<{
+  spid: string;
+  kind: "whole" | "paragraph" | "graphic";
+  bg: boolean;
+}>;
 
 const DIRECTED: ReadonlySet<EnterKind> = new Set(["fly", "wipe"]);
-const WIPE_FILTER: Readonly<Record<Side, string>> = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
+const WIPE_FILTER: Readonly<Record<Side, string>> = {
+  top: "wipe(up)",
+  bottom: "wipe(down)",
+  left: "wipe(left)",
+  right: "wipe(right)",
+};
 const FLY_FROM: Readonly<Record<Side, readonly [x: string, y: string]>> = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],
@@ -24,7 +33,12 @@ const FLY_FROM: Readonly<Record<Side, readonly [x: string, y: string]>> = {
   right: ["1+#ppt_w/2", "#ppt_y"],
 };
 const ZOOM_SUBTYPE = 16;
-const AFTER_TIMING: readonly Tag[] = ["mc:AlternateContent", "p:transition", "p:clrMapOvr", "p:cSld"];
+const AFTER_TIMING: readonly Tag[] = [
+  "mc:AlternateContent",
+  "p:transition",
+  "p:clrMapOvr",
+  "p:cSld",
+];
 
 export const ENTER_NAMES: readonly string[] = (Object.keys(ENTERS) as EnterKind[]).flatMap(kind =>
   DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map(side => `${kind}-${side}`)] : [kind],
@@ -36,7 +50,9 @@ export function readMotion(block: Block, warn: (message: string) => void): Motio
   if (block.step === undefined) return null;
   const step = readStep(block.step);
   if (step === null) {
-    warn(`step ${repr(block.step)} is not a positive whole number; the block is shown from the start`);
+    warn(
+      `step ${repr(block.step)} is not a positive whole number; the block is shown from the start`,
+    );
     return null;
   }
   let enter = readEnter(block.enter);
@@ -45,38 +61,60 @@ export function readMotion(block: Block, warn: (message: string) => void): Motio
     enter = { kind: "fade", from: null };
   }
   const build = block.build;
-  if (build !== undefined && build !== "paragraph") warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
+  if (build !== undefined && build !== "paragraph")
+    warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
   return { step, enter, paragraphs: readBuild(block) };
 }
 
-export const readBuild = (block: Block): boolean => block.build === "paragraph" && block.group === undefined;
+export const readBuild = (block: Block): boolean =>
+  block.build === "paragraph" && block.group === undefined;
 
-export function animate(slide: Element, blocks: readonly Block[], drawn: readonly (readonly Element[])[], warn: (index: number, message: string) => void): void {
+export function animate(
+  slide: Element,
+  blocks: readonly Block[],
+  drawn: readonly (readonly Element[])[],
+  warn: (index: number, message: string) => void,
+): void {
   const timed = new Map<number, Effect[]>();
   const builds: Build[] = [];
-  const at = (step: number, effect: Effect) => timed.set(step, [...(timed.get(step) ?? []), effect]);
+  const at = (step: number, effect: Effect) =>
+    timed.set(step, [...(timed.get(step) ?? []), effect]);
   blocks.forEach((block, index) => {
     const motion = readMotion(block, message => warn(index, message));
     if (!motion) return;
     const { step, enter } = motion;
     const shapes = drawn[index]!.filter(shape => shapeId(shape) !== null);
-    const text = motion.paragraphs ? shapes.find(shape => is(shape, "p:sp") && filledParagraphs(shape).length) : undefined;
+    const text = motion.paragraphs
+      ? shapes.find(shape => is(shape, "p:sp") && filledParagraphs(shape).length)
+      : undefined;
     for (const shape of shapes) {
       const spid = shapeId(shape)!;
       if (shape === text) {
         const bg = hasBackground(shape);
         if (bg) at(step, { target: { spid, paragraph: null, bg }, enter });
-        filledParagraphs(shape).forEach((paragraph, k) => at(step + k, { target: { spid, paragraph, bg: false }, enter }));
+        filledParagraphs(shape).forEach((paragraph, k) =>
+          at(step + k, { target: { spid, paragraph, bg: false }, enter }),
+        );
         builds.push({ spid, kind: "paragraph", bg });
         continue;
       }
       at(step, { target: { spid, paragraph: null, bg: false }, enter });
       if (is(shape, "p:sp")) builds.push({ spid, kind: "whole", bg: true });
-      if (is(shape, "p:graphicFrame") && [...walk(shape)].some(node => is(node, "a:graphicData") && node.getAttribute("uri")?.endsWith("/chart"))) builds.push({ spid, kind: "graphic", bg: false });
+      if (
+        is(shape, "p:graphicFrame") &&
+        [...walk(shape)].some(
+          node => is(node, "a:graphicData") && node.getAttribute("uri")?.endsWith("/chart"),
+        )
+      )
+        builds.push({ spid, kind: "graphic", bg: false });
     }
   });
   if (!timed.size) return;
-  writeTiming(slide, [...timed.keys()].sort((a, b) => a - b).map(step => timed.get(step)!), builds);
+  writeTiming(
+    slide,
+    [...timed.keys()].sort((a, b) => a - b).map(step => timed.get(step)!),
+    builds,
+  );
 }
 
 export function readStep(value: Json | undefined): number | null {
@@ -99,7 +137,9 @@ export function shapeId(shape: Element): string | null {
 export function hasBackground(shape: Element): boolean {
   const properties = find(shape, "p:spPr");
   if (!properties) return false;
-  const fill = elements(properties).find(node => ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill"].some(tag => is(node, tag as Tag)));
+  const fill = elements(properties).find(node =>
+    ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill"].some(tag => is(node, tag as Tag)),
+  );
   const line = find(properties, "a:ln");
   return fill !== undefined || (line !== undefined && !find(line, "a:noFill"));
 }
@@ -108,17 +148,31 @@ export function filledParagraphs(shape: Element): number[] {
   const body = find(shape, "p:txBody");
   if (!body) return [];
   return findAll(body, "a:p").flatMap((paragraph, index) =>
-    [...findAll(paragraph, "a:r"), ...findAll(paragraph, "a:fld")].some(run => (find(run, "a:t")?.textContent ?? "") !== "") ? [index] : [],
+    [...findAll(paragraph, "a:r"), ...findAll(paragraph, "a:fld")].some(
+      run => (find(run, "a:t")?.textContent ?? "") !== "",
+    )
+      ? [index]
+      : [],
   );
 }
 
-export function writeTiming(slide: Element, clicks: readonly (readonly Effect[])[], builds: readonly Build[]): void {
+export function writeTiming(
+  slide: Element,
+  clicks: readonly (readonly Effect[])[],
+  builds: readonly Build[],
+): void {
   const doc = slide.ownerDocument!;
   let next = 0;
-  const node = (parent: Element, attrs: Record<string, string | number> = {}) => sub(parent, "p:cTn", { id: ++next, ...attrs });
-  const start = (parent: Element, delay: string | number) => sub(sub(parent, "p:stCondLst"), "p:cond", { delay });
+  const node = (parent: Element, attrs: Record<string, string | number> = {}) =>
+    sub(parent, "p:cTn", { id: ++next, ...attrs });
+  const start = (parent: Element, delay: string | number) =>
+    sub(sub(parent, "p:stCondLst"), "p:cond", { delay });
   const timing = make(doc, "p:timing");
-  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), { dur: "indefinite", restart: "never", nodeType: "tmRoot" });
+  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), {
+    dur: "indefinite",
+    restart: "never",
+    nodeType: "tmRoot",
+  });
   const sequence = sub(sub(root, "p:childTnLst"), "p:seq", { concurrent: 1, nextAc: "seek" });
   const steps = sub(node(sequence, { dur: "indefinite", nodeType: "mainSeq" }), "p:childTnLst");
   for (const effects of clicks) {
@@ -130,18 +184,37 @@ export function writeTiming(slide: Element, clicks: readonly (readonly Effect[])
     effects.forEach((effect, index) => {
       const { kind, from } = effect.enter;
       const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
-      const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
+      const one = node(sub(list, "p:par"), {
+        presetID: ENTERS[kind],
+        presetClass: "entr",
+        presetSubtype: subtype,
+        fill: "hold",
+        grpId: 0,
+        nodeType: index ? "withEffect" : "clickEffect",
+      });
       start(one, 0);
       behaviors(sub(one, "p:childTnLst"), effect, node);
     });
   }
-  for (const [list, event] of [["p:prevCondLst", "onPrev"], ["p:nextCondLst", "onNext"]] as const) {
-    sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(make(doc, "p:sldTgt"));
+  for (const [list, event] of [
+    ["p:prevCondLst", "onPrev"],
+    ["p:nextCondLst", "onNext"],
+  ] as const) {
+    sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(
+      make(doc, "p:sldTgt"),
+    );
   }
   const listed = sub(timing, "p:bldLst");
   for (const build of builds) {
-    if (build.kind === "graphic") sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
-    else sub(listed, "p:bldP", { spid: build.spid, grpId: 0, ...(build.kind === "paragraph" ? { build: "p" } : {}), ...(build.bg ? { animBg: 1 } : {}) });
+    if (build.kind === "graphic")
+      sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
+    else
+      sub(listed, "p:bldP", {
+        spid: build.spid,
+        grpId: 0,
+        ...(build.kind === "paragraph" ? { build: "p" } : {}),
+        ...(build.bg ? { animBg: 1 } : {}),
+      });
   }
   const anchor = AFTER_TIMING.map(tag => find(slide, tag)).find(found => found !== undefined)!;
   addNext(anchor, timing);
@@ -151,7 +224,12 @@ type Timed = (parent: Element, attrs?: Record<string, string | number>) => Eleme
 
 function behaviors(list: Element, effect: Effect, node: Timed): void {
   const { kind, from } = effect.enter;
-  const behavior = (parent: Element, attrs: Record<string, string | number>, attribute: string | null, additive = false) => {
+  const behavior = (
+    parent: Element,
+    attrs: Record<string, string | number>,
+    attribute: string | null,
+    additive = false,
+  ) => {
     const box = sub(parent, "p:cBhvr", additive ? { additive: "base" } : {});
     const timed = node(box, attrs);
     if (attrs.dur === 1) sub(sub(timed, "p:stCondLst"), "p:cond", { delay: 0 });
@@ -171,7 +249,12 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
       else sub(val, "p:strVal", { val: String(value) });
     });
   };
-  const filter = (name: string) => behavior(sub(list, "p:animEffect", { transition: "in", filter: name }), { dur: EFFECT_MS }, null);
+  const filter = (name: string) =>
+    behavior(
+      sub(list, "p:animEffect", { transition: "in", filter: name }),
+      { dur: EFFECT_MS },
+      null,
+    );
   if (kind === "fade") filter("fade");
   if (kind === "wipe") filter(WIPE_FILTER[from!]);
   if (kind === "fly") {
@@ -189,5 +272,6 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
 function target(parent: Element, { spid, paragraph, bg }: Target): void {
   const shape = sub(parent, "p:spTgt", { spid });
   if (bg) sub(shape, "p:bg");
-  else if (paragraph !== null) sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
+  else if (paragraph !== null)
+    sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
 }
