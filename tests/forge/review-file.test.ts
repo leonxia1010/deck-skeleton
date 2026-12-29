@@ -282,7 +282,11 @@ describe("导出能写批注的网页", () => {
 
   test("带上讲稿、换一个版本：只多出那一版自己能看的", () => {
     const li = mine(secretive);
-    li.does("build", "--review", "--with-notes");
+    const said = li.does("build", "--review", "--with-notes").out;
+    expect(said).toContain(
+      `注意，${TITLE}-with-notes-写批注.html 里带着讲稿，对方按 N 就能看到。不想让对方看讲稿，就用不带讲稿的`,
+    );
+    expect(said).not.toContain("只给自己人");
     const withNotes = pageOf(li.dir, `${TITLE}-with-notes-写批注.html`);
     expect(leaked(withNotes)).toEqual([]);
     expect(withNotes).toContain("先说结论：明年开 12 家");
