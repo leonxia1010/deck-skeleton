@@ -707,7 +707,7 @@ export class Service {
     "/api/archives": async (_, local) =>
       local ? json(200, await this.writes.run(() => this.archives())) : json(403, NEAR_ONLY),
     "/api/archive/view": async (url, local) => {
-      if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
+      if (!local) return reply(403, NEAR_ONLY.error, "text/plain; charset=utf-8");
       try {
         const file = await this.writes.run(() =>
           rendered(this.root, url.searchParams.get("id") ?? ""),
