@@ -116,6 +116,23 @@ export function snapshot(root: string): Texts {
   };
 }
 
+export function unreadIn(texts: Texts): { file: string; why: string }[] {
+  return Object.entries(texts).flatMap(([file, text]) => {
+    try {
+      if (isRecord(file)) usesIn(texts)(asideOf(file)!);
+      else if (file === HISTORY) historyIn(text);
+      else parseRaw(text, file);
+      return [];
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return [{ file, why: e.message }];
+    }
+  });
+}
+
+export const turnedFiles = (before: Texts, now: Texts): string[] =>
+  Object.keys({ ...before, ...now }).filter(file => file !== HISTORY && before[file] !== now[file]);
+
 const bookFrom = (texts: Texts) =>
   bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))), usesIn(texts));
 const onPage = (doc: Doc) => doc.part.kind === "page" && !variantIn(doc.file);

@@ -442,7 +442,8 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
     (_, hurt, broken, told) =>
       Service.use(async deck => {
         await two(deck);
-        const before = { ...inside(deck), deck: deck.text(DECK) },
+        const before = inside(deck),
+          whole = deck.text(DECK),
           changes = deck.text(CHANGES),
           ask = await taken(deck);
         say(deck, SUMMARY, "AI 改的");
@@ -458,7 +459,7 @@ describe("AI 改稿的时候把文件写坏了，这一句改了什么算不出�
         });
         put(STORES, before["03-stores.forge"]!)(deck);
         put(SECOND, before["stores~2.forge"]!)(deck);
-        put(DECK, before.deck)(deck);
+        put(DECK, whole)(deck);
         put(CHANGES, changes)(deck);
         rmSync(join(deck.dir, RECORD), { force: true });
         expect(await card(deck)).toEqual({
