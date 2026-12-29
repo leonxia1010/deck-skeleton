@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread, workerData } from "node:worker_threads";
@@ -6,13 +6,15 @@ import { DeckError, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { build, stampIds, web } from "./build.ts";
 import { check } from "./check.ts";
-import { type Deck, deckFiles, loadDeck, save } from "./deck.ts";
+import { type Deck, DECK_FILE, deckFiles, loadDeck, save } from "./deck.ts";
 import { answerExport, failure } from "./export.ts";
 import { cutOf } from "./flatten.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate, requireImported, slimDeck } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { dressedIn, piecesFrom } from "./kitfit.ts";
+import { keptMinute, listedNames, nameNow } from "./named.ts";
+import { KEPT_AT_NAMING } from "./naming.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { newPage, photoFor } from "./pages.ts";
 import { pdf } from "./pdf.ts";
@@ -40,11 +42,13 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   variant add <页> [--from 方案几]   照正在用的（或写明的那一个）加一个方案，打印新文件的路径
   variant use <页> <方案几>          换成用这个方案
   variant delete <页> <方案几>       删掉一个没在用的方案
+  name <名字>                       给现在的样子起个名字，在网页的改动历史里找得到
+  name --list                       列出起了名的存档：时间、名字、id
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
-build、serve、pptx、pdf、check、import-template、slim-template、kit、variant、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
@@ -154,6 +158,34 @@ function kit(argv: string[]): void {
   if (photo) console.error(`占位的图存成了 ${photo}，等着换成自己的图`);
 }
 
+const isFolder = (path: string) => existsSync(path) && statSync(path).isDirectory();
+
+async function name(argv: string[]): Promise<void> {
+  const { values, positionals } = args(argv, { list: { type: "boolean", default: false } });
+  if (values.list) {
+    const lines = listedNames(deckRoot(positionals));
+    return print(lines.length ? lines.join("\n") : "还没有起过名字的存档");
+  }
+  const [said, folder, ...more] = positionals;
+  if (said === undefined || (folder === undefined && existsSync(join(said, DECK_FILE))))
+    throw new UsageError(USAGE);
+  if (more.length || (folder !== undefined && !isFolder(folder)))
+    throw new UsageError(`${USAGE}\n名字里有空格就用引号括起来`);
+  const root = deckRoot(folder === undefined ? [] : [folder]);
+  const quietly = async () => {
+    try {
+      await build(root, () => {}, KEPT_AT_NAMING);
+      return null;
+    } catch (e) {
+      const said = failure(e);
+      if (said === null) throw e;
+      return said;
+    }
+  };
+  const done = await nameNow(root, said, quietly, "在网页的改动历史里点「改名」");
+  print(`记下了：「${done.name}」，是 ${keptMinute(root, done.id)} 的存档，id 是 ${done.id}`);
+}
+
 async function run(command: string | undefined, rest: string[]): Promise<number> {
   if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter"))
     throw new UsageError(NO_PRESENTER[command]!);
@@ -256,7 +288,8 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       values.by ?? "",
       print,
     );
-  } else if (command === "fmt") fmt(rest);
+  } else if (command === "name") await name(rest);
+  else if (command === "fmt") fmt(rest);
   else if (command === "wait") {
     const { values, positionals } = args(rest, { by: { type: "string" } });
     const by = values.by?.replace(/\s+/g, " ").trim();

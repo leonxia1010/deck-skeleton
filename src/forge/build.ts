@@ -627,7 +627,7 @@ async function put(
   say: (line: string) => void,
 ): Promise<Info> {
   const [out, info] = await assemble(deck, view),
-    tmp = join(deck.root, `.${name}.tmp`);
+    tmp = join(deck.root, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, out);
   renameSync(tmp, join(deck.root, name));
   report(deck, name, out, info, say);
