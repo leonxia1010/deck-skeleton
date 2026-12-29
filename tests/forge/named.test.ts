@@ -1,5 +1,13 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, REPO, spawn, tempDir, until } from "../harness.ts";
@@ -577,6 +585,26 @@ describe("两边同时起名", () => {
           ),
         ).toBe(hex(won[0]!));
       }
+    }));
+
+  test("正要记下时别处先给同一份起了名：自己的收回，说清已经叫什么，只留别处那个", () =>
+    use(async deck => {
+      const [one] = await kept(deck),
+        hooks = join(deck.dir, ".git", "hooks"),
+        once = join(deck.dir, ".git", "once");
+      mkdirSync(hooks, { recursive: true });
+      writeFileSync(once, "");
+      writeFileSync(
+        join(hooks, "reference-transaction"),
+        `#!/bin/sh\nif [ "$1" = prepared ] && grep -q ${hex("甲")} && rm '${once}' 2>/dev/null; then git update-ref ${hex("乙")} ${one!.id}; fi\n`,
+        { mode: 0o755 },
+      );
+      const { ok, said } = await route(deck, { name: "甲" });
+      expect(existsSync(once)).toBe(false);
+      expect([ok, said]).toEqual([false, expect.stringContaining("现在的样子已经叫「乙」了")]);
+      expect(git(deck.dir, "for-each-ref", "--format=%(refname)", "refs/deck-named/")).toBe(
+        hex("乙"),
+      );
     }));
 });
 

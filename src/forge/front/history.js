@@ -445,7 +445,6 @@ function nameField() {
   input.onkeydown = function (e) {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") input.blur();
     if (e.key === "Enter") nameNow(input);
   };
   return input;
