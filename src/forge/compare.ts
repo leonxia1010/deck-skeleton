@@ -355,14 +355,13 @@ export async function compareTemplate(
         layouts: { [name]: (doc.layouts as Raw)[name]! },
         panels: [{ blocks: [], layout: name }],
       };
-      renderDocument(
+      const { bytes } = renderDocument(
         validateDocument(markBaselines(page) as JsonObject),
-        join(work, after),
         root,
         [],
         root,
       );
-      applyBaselines(join(work, after));
+      writeFileSync(join(work, after), applyBaselines(bytes));
       files.push(before, after);
     }
     const failed = await draw(

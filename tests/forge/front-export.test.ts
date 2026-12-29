@@ -179,7 +179,7 @@ describe.skipIf(!hasChrome())("在改稿页面上导出（真浏览器）", () =
       await tab.ui.command("export-go");
       expect(await ended()).toEqual([
         "PPTX 没导出来",
-        `转 PPTX 出错：写不了 ${file}：没有写权限，换一个输出路径`,
+        `写不了 ${file}：没有写权限。把这个文件和它所在的文件夹改成可以写，再试一次`,
         "再导出一次",
       ]);
     }));

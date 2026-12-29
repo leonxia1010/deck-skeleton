@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { keepIn, outTo } from "../deck/assets.ts";
 import { exportName, versionName } from "../deck/config.ts";
+import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
@@ -21,29 +22,32 @@ export async function pptx(
   assetDirs: readonly string[] = [],
 ): Promise<Made[]> {
   const { root, home } = deck,
-    web = await readyWeb(deck),
+    outs = langs.map(lang => {
+      const own = exportName(home, deck.config, view.file, lang, ".pptx");
+      if (output === undefined) keepIn(home, [own]);
+      else outTo(home, output);
+      return outputOf(output, join(home, own));
+    });
+  outs.forEach(checkOutput);
+  const web = await readyWeb(deck),
     template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   for (const m of web) say("转 PPTX 时注意，" + m);
   const asIs = template ? untouched(deck, template) : [];
-  return langs.map(lang => {
+  return langs.map((lang, k) => {
     const { doc, held } = flatten(deck, lang, view);
     if (template) {
       doc.template = template;
       const layouts = doc.layouts as Record<string, Raw>;
       for (const name of asIs) layouts[name]!.as_is = true;
     }
-    const own = exportName(home, deck.config, view.file, lang, ".pptx"),
-      file = output ?? join(home, own);
-    if (output === undefined) keepIn(home, [own]);
-    else outTo(home, file);
-    const { warnings } = renderDocument(
-      validateDocument(markBaselines(doc) as JsonObject),
-      file,
-      root,
-      assetDirs,
-      root,
-    );
-    applyBaselines(file);
+    const file = outs[k]!.path,
+      { bytes, warnings } = renderDocument(
+        validateDocument(markBaselines(doc) as JsonObject),
+        root,
+        assetDirs,
+        root,
+      );
+    writeOutput(outs[k]!, applyBaselines(bytes));
     const panels = doc.panels as JsonObject[],
       memos = panels.filter(p => p.memo).length,
       ours = memos

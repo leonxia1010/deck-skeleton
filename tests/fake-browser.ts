@@ -18,6 +18,7 @@ const answers: Record<string, object> = {
     result: process.env.EVALUATES ? { value: JSON.parse(process.env.EVALUATES) } : {},
   },
   "Page.captureScreenshot": { data: PNG_BASE64 },
+  "Page.printToPDF": { data: Buffer.from("%PDF-").toString("base64") },
 };
 let rest = "";
 createReadStream("", { fd: 3, encoding: "utf8" }).on("data", chunk => {

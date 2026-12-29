@@ -2,7 +2,7 @@ import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { formatG, mod, round, strip, truthy } from "../python.ts";
 import { validateDocument } from "../pptx/parser.ts";
-import { renderDocument } from "../pptx/renderer.ts";
+import { renderDocument, type Rendered } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
 import { keepIn, readIn } from "./assets.ts";
@@ -13,6 +13,7 @@ import { exportName, readConfig, versionName, type Config, type Num } from "./co
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
 import { asText, type Json, type Obj } from "./json.ts";
+import { checkOutput, outputOf, writeOutput } from "./output.ts";
 import {
   againstTemplate,
   asked,
@@ -735,10 +736,9 @@ function forgeDoc(
   return doc;
 }
 
-function render(root: string, doc: Obj, out: string, work: string): readonly string[] {
+function render(root: string, doc: Obj, work: string): Rendered {
   try {
-    return renderDocument(validateDocument(doc as JsonObject), out, realpathSync(work), [], root)
-      .warnings;
+    return renderDocument(validateDocument(doc as JsonObject), realpathSync(work), [], root);
   } catch (e) {
     if (!(e instanceof ForgeError)) throw e;
     throw new DeckError(`转 PPTX 出错：${e.message}`);
@@ -784,6 +784,12 @@ export async function main(root: string, argv: string[]): Promise<void> {
   if (outArg !== undefined && langs.length > 1)
     throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   const template = !!cfg.pptx.template;
+  const outs = langs.map(l => {
+    const own = exportName(root, cfg, vid, l, ".pptx");
+    if (outArg === undefined) keepIn(root, [own]);
+    return outputOf(outArg, join(root, own));
+  });
+  outs.forEach(checkOutput);
   const scratch = workDir("deck-pptx-");
   const work = scratch.path;
   try {
@@ -798,7 +804,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
       view.notes || "internal",
       declared === null ? null : asked(declared),
     );
-    for (const l of langs) {
+    for (const [k, l] of langs.entries()) {
       const data = measured.get(l)!;
       const notes: string[] = [];
       const doc = forgeDoc(
@@ -812,10 +818,9 @@ export async function main(root: string, argv: string[]): Promise<void> {
         declared === null ? null : palette(data.tokens),
       );
       if (keep) writeFileSync(join(work, `${l}.forge`), JSON.stringify(doc, null, 1));
-      const own = exportName(root, cfg, vid, l, ".pptx"),
-        out = outArg !== undefined ? purePath(outArg) : join(root, own);
-      if (outArg === undefined) keepIn(root, [own]);
-      const warnings = render(root, doc, out, work);
+      const out = purePath(outs[k]!.path),
+        { bytes, warnings } = render(root, doc, work);
+      writeOutput(outs[k]!, bytes);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);
       console.log(`版本：${versionName(vid, view.name)}`);

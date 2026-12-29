@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { SPACE, splitWhitespace, strip } from "../python.ts";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
@@ -41,6 +34,7 @@ import {
 import { asText, dump, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
+import { checkOutput, outputOf, writeOutput } from "./output.ts";
 import { norm } from "./text.ts";
 import { tokensText } from "./tokens.ts";
 
@@ -922,6 +916,8 @@ export async function main(
     (a.has("--presenter") ? "presenter" : a.has("--final") ? "external" : null);
   const cfg = readConfig(root);
   const name = vid ? outputName(root, cfg, vid) : "index.html";
+  const file = outputOf(undefined, join(root, name));
+  checkOutput(file);
   const [out, info] = await assemble(root, cfg, { vid });
   if (
     !info.withNotes &&
@@ -931,9 +927,7 @@ export async function main(
       `这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 ${name}。备注块要写成 <aside class="notes">…</aside>，放在 <section> 里面`,
     );
   }
-  const tmp = join(root, `.${name}.tmp`);
-  writeFileSync(tmp, out);
-  renameSync(tmp, join(root, name));
+  writeOutput(file, out);
   report(root, name, out, cfg, info, say);
   if (vid === null) {
     try {

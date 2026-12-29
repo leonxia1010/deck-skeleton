@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { animate, readStep } from "./animation.ts";
@@ -20,6 +20,7 @@ import {
   Presentation,
   type Slide,
 } from "./presentation.ts";
+import { writeOutput } from "../deck/output.ts";
 import { osError } from "../oserror.ts";
 import { formatG, OSError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
@@ -70,21 +71,13 @@ const TRANSITIONS = new Set([
   "wipe",
   "zoom",
 ]);
-const WRITE_PROBLEMS: Readonly<Record<string, string>> = {
-  EISDIR: "这是一个文件夹",
-  EACCES: "没有写权限",
-  EPERM: "没有写权限",
-  EROFS: "那里只能读不能写",
-  ENOTDIR: "上级路径里有一段是文件",
-  EEXIST: "上级路径里有一段是文件",
-  ENOSPC: "磁盘满了",
-};
 
-export type RenderResult = Readonly<{
-  output: string;
+export type Rendered = Readonly<{
+  bytes: Uint8Array;
   slideCount: number;
   warnings: readonly string[];
 }>;
+export type RenderResult = Omit<Rendered, "bytes"> & Readonly<{ output: string }>;
 
 export function renderFiles(
   inputs: readonly string[],
@@ -98,8 +91,9 @@ export function renderFiles(
     inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath)
       ? keepMerged(mergedPath, raw)
       : [];
-  const result = renderDocument(document, output, baseDir, assetDirs);
-  return { ...result, warnings: [...notes, ...result.warnings] };
+  const { bytes, slideCount, warnings } = renderDocument(document, baseDir, assetDirs);
+  writeOutput({ path: output, given: true }, bytes);
+  return { output, slideCount, warnings: [...notes, ...warnings] };
 }
 
 function keepMerged(path: string, raw: JsonObject): string[] {
@@ -115,11 +109,10 @@ function keepMerged(path: string, raw: JsonObject): string[] {
 
 export function renderDocument(
   given: Document,
-  output: string,
   baseDir: string,
   assetDirs: readonly string[] = [],
   deckRoot: string | null = null,
-): RenderResult {
+): Rendered {
   const missing = [WASM, ...DEFAULT_FILES].find(path => !existsSync(path));
   if (missing) throw new ForgeError(`${missing} 不在，重装技能`);
   const warnings: string[] = [];
@@ -203,8 +196,7 @@ export function renderDocument(
   );
   dropUnusedStyles(presentation);
   dropUnused(presentation);
-  write(output, presentation.save());
-  return { output, slideCount: document.panels.length, warnings };
+  return { bytes: presentation.save(), slideCount: document.panels.length, warnings };
 }
 
 function templateLayouts(
@@ -230,17 +222,6 @@ export function scheme(presentation: Presentation, theme: Theme | null): SchemeR
     if (!(error instanceof ThemeError)) throw error;
     if (theme) throw new ForgeError(`cannot write the theme: ${error.message}`);
     return {};
-  }
-}
-
-function write(output: string, bytes: Uint8Array): void {
-  try {
-    mkdirSync(dirname(output), { recursive: true });
-    writeFileSync(output, bytes);
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === undefined) throw error;
-    throw new ForgeError(`写不了 ${output}：${WRITE_PROBLEMS[code] ?? code}，换一个输出路径`);
   }
 }
 

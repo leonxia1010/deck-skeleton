@@ -1,9 +1,10 @@
-import { renameSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { outTo } from "../deck/assets.ts";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { exportName, versionName } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
+import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { lay } from "../deck/topdf.ts";
 import { purePath } from "../deck/topptx.ts";
 import { oursInside } from "./audience.ts";
@@ -30,6 +31,10 @@ export async function pdf(
     made: Made[] = [];
   if (odd) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${odd}`);
   if (output !== undefined) outTo(deck.home, purePath(output));
+  const outs = langs.map(l =>
+    outputOf(output, join(deck.home, exportName(deck.home, deck.config, view.id, l, ".pdf"))),
+  );
+  outs.forEach(checkOutput);
   const scratch = workDir("deck-pdf-");
   try {
     const [html, info] = await assemble(deck, view, false);
@@ -41,7 +46,7 @@ export async function pdf(
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
-      for (const l of langs) {
+      for (const [k, l] of langs.entries()) {
         await load(chrome, s, page, l, "");
         const { count }: { count: number } = await evaluate(chrome, s, lay(l));
         await evaluate(chrome, s, fitted(width));
@@ -61,12 +66,8 @@ export async function pdf(
           s,
           600,
         );
-        const out =
-          output !== undefined
-            ? purePath(output)
-            : join(deck.home, exportName(deck.home, deck.config, view.id, l, ".pdf"));
-        writeFileSync(out + ".tmp", Buffer.from(printed.data, "base64"));
-        renameSync(out + ".tmp", out);
+        const out = purePath(outs[k]!.path);
+        writeOutput(outs[k]!, Buffer.from(printed.data, "base64"));
         const ours = oursInside(deck.config.versions, info.held.get(l)!);
         say(`已转好 ${out}：${count} 页（${l}）`);
         say(`版本：${versionName(view.id, view.name)}`);
