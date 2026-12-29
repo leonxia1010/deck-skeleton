@@ -470,6 +470,19 @@ describe("太大的文件", () => {
     );
   });
 
+  test("批注正好 32 MB：打得进去，也读得出来；多一个字节，不打包，别人打好的也不打开", () => {
+    const files = demo(),
+      saying = (bytes: number) => ({ ...manifestOf(files), comments: "a".repeat(bytes - 2) });
+    const fits = readParcel(writeParcel(saying(2 ** 25), contents(files)));
+    expect(String(fits.manifest.comments).length).toBe(2 ** 25 - 2);
+    expect(refusal(() => writeParcel(saying(2 ** 25 + 1), contents(files)))).toBe(
+      "这份稿子的批注太多，没打包。批注最多 32 MB，删掉用不着的，再打包",
+    );
+    expect(refused(forged(saying(2 ** 25 + 1), contents(files)))).toBe(
+      "这个文件带的批注太多，没打开。批注最多 32 MB，让对方删掉用不着的，再发一次",
+    );
+  });
+
   test("同一份内容列在一千多个路径下，写到磁盘上会超过 1 GB", () => {
     const files = demo(),
       big = new Uint8Array(1 << 20);

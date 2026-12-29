@@ -47,6 +47,7 @@ const LISTING = "parcel.json",
   ZIPPED = "PK";
 const MOST_FILES = 20_000,
   MOST_BYTES = 2 ** 30,
+  MOST_SAID = 2 ** 25,
   MOST_LEVELS = 200,
   LONGEST_PATH = 1000,
   LONGEST_NAME = 240;
@@ -92,6 +93,11 @@ const huge = () =>
   new DeckError(
     `这个文件里的东西太多，没打开。最多 ${MOST_FILES} 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次`,
   );
+
+const wordy = () =>
+  new DeckError("这个文件带的批注太多，没打开。批注最多 32 MB，让对方删掉用不着的，再发一次");
+const saysTooMuch = (comments: Manifest["comments"]) =>
+  Buffer.byteLength(JSON.stringify(comments)) > MOST_SAID;
 
 export const sha1 = (...parts: (string | Uint8Array)[]) =>
   parts.reduce((hash, part) => hash.update(part), createHash("sha1")).digest("hex");
@@ -389,11 +395,12 @@ export function readParcel(file: Uint8Array): Parcel {
   return orBroken(() => {
     const data = Buffer.from(file.buffer, file.byteOffset, file.length),
       zipped = data.toString("latin1", 0, 2) === ZIPPED;
-    if (!zipped && tooMuch([file.length])) throw huge();
+    if (!zipped && file.length > MOST_SAID) throw wordy();
     const { listing, bytes } = zipped
         ? unzipped(data)
         : { listing: file, bytes: new Map<string, Uint8Array>() },
       manifest = manifestIn(listing);
+    if (zipped && saysTooMuch(manifest.comments)) throw wordy();
     checked(manifest, bytes, zipped);
     return { id: sha1(listing), manifest, bytes };
   });
@@ -403,6 +410,8 @@ export function writeParcel(
   manifest: Manifest,
   bytes: ReadonlyMap<string, Uint8Array>,
 ): Uint8Array {
+  if (saysTooMuch(manifest.comments))
+    throw new DeckError("这份稿子的批注太多，没打包。批注最多 32 MB，删掉用不着的，再打包");
   const listing = strToU8(JSON.stringify(manifest));
   if (manifest.header.kind === "comments") return listing;
   const files = Object.keys(manifest.tree),

@@ -329,6 +329,27 @@ describe("同事的批注并进我的", () => {
   ]);
 });
 
+test("六万串批注并进六万串里，其中一百串是接着旧的往下说：半分钟内并完，一串不少", () => {
+  const many = (tag: string) =>
+      Array.from({ length: 60_000 }, (_, k) =>
+        T(`${tag}${k}`, k % 2 ? "p2" : "", [k % 60, "李", `第 ${k} 串`]),
+      ),
+    mine = stateOf(many("a")),
+    more = many("a")
+      .slice(0, 100)
+      .map(thread => ({ ...thread, msgs: [...thread.msgs, [59, "王", "再补一句"] as Line] })),
+    { state, added, dropped } = joined(mine, stateOf([...many("b"), ...more]), [mine], "王", same);
+  expect([added, dropped, read(state).length]).toEqual([60_100, 0, 120_000]);
+  expect(read(state).filter(({ msgs }) => msgs.length === 2).length).toBe(100);
+}, 30_000);
+
+test("同一串批注在发来的文件里重复两万遍，每遍多一句：半分钟内并完，并成一串两万零一句", () => {
+  const said = (k: number): Line => [k % 60, "王", `第 ${k} 句`],
+    repeated = Array.from({ length: 20_000 }, (_, k) => T("m1", "p2", said(0), said(k + 1))),
+    { now, added } = join([], repeated, [[]]);
+  expect([added, now.length, now[0]!.msgs.length]).toEqual([20_000, 1, 20_001]);
+}, 30_000);
+
 describe("写坏了的、带着怪东西的批注", () => {
   const good = threadOf(d),
     brought = (...marks: unknown[]) => {

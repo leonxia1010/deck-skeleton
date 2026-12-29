@@ -14,7 +14,14 @@ import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
-import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
+import {
+  carriesNotes,
+  everyLayer,
+  type Held,
+  heldToo,
+  oursInside,
+  readerSeesNotes,
+} from "./audience.ts";
 import {
   type Audience,
   DECK_FILE,
@@ -69,6 +76,7 @@ export type Info = {
   web: Record<string, string>;
   frame: string;
   held: Map<string, Held>;
+  toComment: boolean;
 };
 export type ReviewMark = {
   readonly base: string;
@@ -509,6 +517,7 @@ export async function assemble(
       web,
       frame,
       held,
+      toComment: review !== null,
     },
   ];
 }
@@ -541,9 +550,10 @@ export function skeletonVersion(root: string): string {
 export function oursOf(
   deck: Deck,
   name: string,
-  { view, withNotes, notes, held }: Info,
+  { view, withNotes, notes, held, toComment }: Info,
 ): string | null {
-  if (withNotes && notes.size) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  if (withNotes && notes.size)
+    return toComment ? readerSeesNotes(name) : `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
   const all = [...held.values()].reduce(heldToo);
   return oursInside(deck.config.versions, view ? all : everyLayer(all));
 }
