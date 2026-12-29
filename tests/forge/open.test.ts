@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { changedSince, originOf } from "../../src/forge/pack.ts";
 import { type Manifest, type Parcel, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import {
@@ -249,7 +250,7 @@ describe("打开同事打包的稿子", () => {
         file: SUMMARY,
         rev: revs[SUMMARY],
         lang: "zh",
-        block: "title",
+        id: "title",
         op: "text",
         value: "在网页上又改了",
         by: "小王",
@@ -651,11 +652,26 @@ describe("只把改动发回去", () => {
       rmSync(join(at, STORES));
       renameSync(join(at, COVER), join(at, "pages/03-cover.forge"));
     });
-    sent(dir, "删了 stores，改了 顺序");
+    sent(dir, "改了 顺序，删了 stores");
     const other = changedIn(opened(plain), at =>
       rewrite(at, SALES, raw => void (raw.section = "数字")),
     );
     sent(other, "改了 顺序");
+  });
+
+  test("给网页上那个对话框的一句：页用第几页说，加的删的说几页", () => {
+    const parcel = gives(at => put(at, COMMENTS, JSON.stringify(ASKED))),
+      dir = opened(parcel),
+      line = () => changedSince(dir, originOf(dir)!);
+    expect(line()).toBe("");
+    rmSync(join(dir, NEXT));
+    retitled(dir, SUMMARY, "改了");
+    retitled(dir, SALES, "改了");
+    put(dir, "pages/09-appendix.forge", readFileSync(join(dir, STORES)));
+    put(dir, COMMENTS, JSON.stringify(threads([], [thread("m7", said("小王", 1, "发吧"))])));
+    expect(line()).toBe("改了第 2、4 页，加了 1 页，删了 1 页，新写了 1 条批注");
+    rewrite(dir, DECK, raw => void (raw.guides = []));
+    expect(line()).toBe("改了第 2、4 页和参考线，加了 1 页，删了 1 页，新写了 1 条批注");
   });
 
   test("加了一个方案、换了在用的方案：算这一页改了", () => {
