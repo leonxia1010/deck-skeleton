@@ -52,7 +52,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   take <文件.deck>                  看同事发回了什么：哪几样改了、哪几样两边都改了；只看不收
   take <文件.deck> <哪几样…> [--theirs | --mine] [--with-scripts] [--by 名字]
                                     收下写明的几样：照清单每行开头那个词写，页是页名，还有 主题、版式/标题页、顺序 这些；all 是对方一个人改的和加的页；--theirs 用对方的，--mine 留我的
-  take <文件.deck，或本机另一份稿子的目录> [<页…> --after 页] [--with-scripts] [--by 名字]
+  take <文件.deck，或本机另一份稿子的目录> [<页…> [--after 页]] [--with-scripts] [--by 名字]
                                     别的稿子的页：不写页就列出有哪几页，写明了就拿过来，放在 --after 那一页后面，不写放在最后；那个目录里什么都不动
   take <批注文件.deck>              收只有浏览器的人发回的批注，都放在留言里
   take                              列出收到过、还有没定的那几份
