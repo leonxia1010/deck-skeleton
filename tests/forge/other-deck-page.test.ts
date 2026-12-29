@@ -392,11 +392,6 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         expect(await chinese()).toEqual([]);
         await tab.press("Escape");
         await presses("Take this slide");
-        console.log(
-          await tab.run(
-            `[document.documentElement.lang, location.hash, document.getElementById("toast").textContent, window.DECK.current().lang]`,
-          ),
-        );
         await says(
           `Took slide 6 of “${OTHER}”, now slide 2, with the layout “Model”. English is copied from Chinese, not translated yet`,
           "History",
