@@ -2342,25 +2342,25 @@
     "after-restore": "退回后留的",
     "before-page-ops": "页面操作之前留的",
   };
-  function archiveCall(path, body) {
-    return fetch(path, {
+  function archiveCall(failed, path, body) {
+    fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     })
       .then(function (r) {
+        if (r.ok) {
+          location.reload();
+          return;
+        }
+        if (!/json/.test(r.headers.get("Content-Type"))) return r.text().then(tip);
         return r.json().then(function (j) {
-          if (!r.ok) throw j.error || "没做成";
+          tip(j.error || failed);
         });
       })
-      .then(
-        function () {
-          location.reload();
-        },
-        function (e) {
-          tip(String(e));
-        },
-      );
+      .catch(function () {
+        tip(failed + "：本地服务停了");
+      });
   }
   function archiveButton(label, title, run) {
     var b = keep(el("button", "rv-btn", label));
@@ -2386,10 +2386,10 @@
       one = "只退第 " + (c.index + 1) + " 页";
     under(btn, [
       twice(whole, "再点一次：" + whole + "（现在的会先留一份）", function () {
-        archiveCall("api/archive/restore", { id: a.id });
+        archiveCall("没退回", "api/archive/restore", { id: a.id });
       }),
       twice(one, "再点一次：" + one + "（现在的会先留一份）", function () {
-        archiveCall("api/archive/restore", { id: a.id, page: c.name });
+        archiveCall("没退回", "api/archive/restore", { id: a.id, page: c.name });
       }),
       [
         "删掉的页 ▸",
@@ -2420,7 +2420,11 @@
                 "退回 " + n,
                 "再点一次：把 " + n + " 放回原来的位置（现在的会先留一份）",
                 function () {
-                  archiveCall("api/archive/restore", { id: a.id, page: n, deleted: true });
+                  archiveCall("没退回", "api/archive/restore", {
+                    id: a.id,
+                    page: n,
+                    deleted: true,
+                  });
                 },
               );
             }),
@@ -2438,7 +2442,7 @@
     top.appendChild(lookButton(a.id));
     top.appendChild(
       archiveButton("对比", "这一份和现在差在哪，换着看", function () {
-        archiveCall("api/archive/compare", { id: a.id });
+        archiveCall("没开始对比", "api/archive/compare", { id: a.id });
       }),
     );
     top.appendChild(
@@ -2484,7 +2488,7 @@
     top.appendChild(el("span", "rv-quote", "正在和 " + D.clock(held.ts) + " 的存档对比"));
     top.appendChild(
       archiveButton("结束", "结束对比", function () {
-        archiveCall("api/archive/compare", { id: null });
+        archiveCall("没结束对比", "api/archive/compare", { id: null });
       }),
     );
     bar.appendChild(top);
@@ -2768,7 +2772,14 @@
             if (!dlg.contains(state)) return;
             show(j);
             if (j.state === "running") polling = setTimeout(follow, 500);
+          })
+          .catch(function () {
+            show({ state: "failed", error: "本地服务停了。重新开着，再导出一次" });
           });
+      }
+      function refused(why) {
+        show({ state: "idle" });
+        state.appendChild(el("p", "sh-bad", why));
       }
       go.onclick = function () {
         if (go.disabled) return;
@@ -2785,15 +2796,14 @@
           .then(
             function (j) {
               if (j.error) {
-                state.innerHTML = "";
-                state.appendChild(el("p", "sh-bad", j.error));
+                refused(j.error);
                 return;
               }
               show(j);
               follow();
             },
             function () {
-              state.textContent = "导出没发出去，本地服务还开着吗";
+              refused("导出没发出去，本地服务还开着吗");
             },
           );
       };
@@ -2825,7 +2835,7 @@
       foot.appendChild(go);
       foot.appendChild(reveal);
       check();
-      fetch("api/export")
+      void fetch("api/export")
         .then(function (r) {
           return r.json();
         })
@@ -4333,7 +4343,7 @@
     b.id = "shb";
     b.style.display = "none";
     b.onclick = function () {
-      if (full()) document.exitFullscreen();
+      if (full()) void document.exitFullscreen();
       else setView("edit");
     };
     bar.appendChild(b);

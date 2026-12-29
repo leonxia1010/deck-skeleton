@@ -43,6 +43,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(function (r) {
+      if (!/json/.test(r.headers.get("Content-Type")))
+        return r.text().then(function (said) {
+          return { code: r.status, body: { error: said } };
+        });
       return r.json().then(function (j) {
         return { code: r.status, body: j };
       });
@@ -2153,21 +2157,29 @@
               var all = el("button", "rv-btn", t("整批撤掉", "Undo all"));
               all.onclick = function () {
                 if (blocked()) return;
-                post("api/undo", { batch: c.batch }).then(function (r) {
-                  if (r.code !== 200) {
-                    D.toast(r.body.error, 5000);
-                    return;
-                  }
-                  if (r.body.left.length)
+                post("api/undo", { batch: c.batch }).then(
+                  function (r) {
+                    if (r.code !== 200) {
+                      D.toast(r.body.error, 5000);
+                      return;
+                    }
+                    if (r.body.left.length)
+                      D.toast(
+                        t(
+                          r.body.left.length + " 处后来又改过，没撤",
+                          r.body.left.length + " places changed since and were left",
+                        ),
+                        5000,
+                      );
+                    location.reload();
+                  },
+                  function () {
                     D.toast(
-                      t(
-                        r.body.left.length + " 处后来又改过，没撤",
-                        r.body.left.length + " places changed since and were left",
-                      ),
-                      5000,
+                      t("没撤掉：本地服务停了", "Not undone: the local server stopped"),
+                      4000,
                     );
-                  location.reload();
-                });
+                  },
+                );
               };
               head.appendChild(all);
               home.appendChild(head);
@@ -2286,63 +2298,76 @@
     }
     go.onclick = function () {
       if (!find.value) return;
-      post("api/replace", body(false)).then(function (r) {
-        out.innerHTML = "";
-        if (r.code !== 200) {
-          out.appendChild(el("p", "rv-hint", r.body.error));
-          return;
-        }
-        r.body.hits.forEach(function (h) {
-          var row = el("div", "rv-mark");
-          row.appendChild(
-            el(
-              "span",
-              "rv-quote",
-              D.pages.indexOf(h.page) +
-                1 +
-                "  " +
-                h.page +
-                (D.langs.length > 1 ? "　" + h.lang : "") +
-                (h.kind === "notes" ? t("　讲稿", "　notes") : ""),
-            ),
-          );
-          row.appendChild(el("p", "rv-hint", "「" + h.old + "」"));
-          out.appendChild(row);
-        });
-        if (r.body.skipped.length)
-          out.appendChild(
-            el(
-              "p",
-              "rv-hint",
-              t(
-                "这几处在页面上换不了（字散在别的块中间），要让 AI 改：",
-                "These can’t be replaced here (loose text between blocks). Ask the AI: ",
-              ) +
-                r.body.skipped
-                  .map(function (s) {
-                    return s.page + "「" + s.text + "」";
-                  })
-                  .join(t("；", "; ")),
-            ),
-          );
-        if (!r.body.hits.length) {
-          out.appendChild(el("p", "rv-hint", t("没找到", "Nothing found")));
-          return;
-        }
-        var ok = el(
-          "button",
-          "rv-btn rv-main",
-          t("换掉这 " + r.body.hits.length + " 处", "Replace these " + r.body.hits.length),
-        );
-        ok.onclick = function () {
-          if (blocked()) return;
-          post("api/replace", body(true)).then(function (w) {
-            if (w.code === 200) location.reload();
-            else D.toast(w.body.error, 5000);
+      post("api/replace", body(false)).then(
+        function (r) {
+          out.innerHTML = "";
+          if (r.code !== 200) {
+            out.appendChild(el("p", "rv-hint", r.body.error));
+            return;
+          }
+          r.body.hits.forEach(function (h) {
+            var row = el("div", "rv-mark");
+            row.appendChild(
+              el(
+                "span",
+                "rv-quote",
+                D.pages.indexOf(h.page) +
+                  1 +
+                  "  " +
+                  h.page +
+                  (D.langs.length > 1 ? "　" + h.lang : "") +
+                  (h.kind === "notes" ? t("　讲稿", "　notes") : ""),
+              ),
+            );
+            row.appendChild(el("p", "rv-hint", "「" + h.old + "」"));
+            out.appendChild(row);
           });
-        };
-        out.appendChild(ok);
-      });
+          if (r.body.skipped.length)
+            out.appendChild(
+              el(
+                "p",
+                "rv-hint",
+                t(
+                  "这几处在页面上换不了（字散在别的块中间），要让 AI 改：",
+                  "These can’t be replaced here (loose text between blocks). Ask the AI: ",
+                ) +
+                  r.body.skipped
+                    .map(function (s) {
+                      return s.page + "「" + s.text + "」";
+                    })
+                    .join(t("；", "; ")),
+              ),
+            );
+          if (!r.body.hits.length) {
+            out.appendChild(el("p", "rv-hint", t("没找到", "Nothing found")));
+            return;
+          }
+          var ok = el(
+            "button",
+            "rv-btn rv-main",
+            t("换掉这 " + r.body.hits.length + " 处", "Replace these " + r.body.hits.length),
+          );
+          ok.onclick = function () {
+            if (blocked()) return;
+            post("api/replace", body(true)).then(
+              function (w) {
+                if (w.code === 200) location.reload();
+                else D.toast(w.body.error, 5000);
+              },
+              function () {
+                D.toast(t("没换掉：本地服务停了", "Not replaced: the local server stopped"), 4000);
+              },
+            );
+          };
+          out.appendChild(ok);
+        },
+        function () {
+          out.innerHTML = "";
+          out.appendChild(
+            el("p", "rv-hint", t("没查到：本地服务停了", "Not searched: the local server stopped")),
+          );
+        },
+      );
     };
     [find, to].forEach(function (i) {
       i.onkeydown = function (e) {
