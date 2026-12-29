@@ -18,6 +18,7 @@ import {
   askWhoCommits,
   copySkeleton,
   hasSkeletonOf,
+  makeRepo,
   resolved,
   run,
   SKIP,
@@ -154,7 +155,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
 
 async function started(skill: string, deck: string, what: string): Promise<void> {
   writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
-  run(["git", "init", "-q"], deck);
+  makeRepo(deck);
   await build(deck);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
