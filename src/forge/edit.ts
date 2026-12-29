@@ -121,10 +121,10 @@ import {
   textOrNull,
 } from "./shape.ts";
 import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
-import { stayed } from "./stayed.ts";
 import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
+import { CHANGED, chinese, LABELS, NONE, PLACES, recorded, SAID } from "./recorded.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import {
   absent,
@@ -276,46 +276,7 @@ const PAGED: readonly Recorded[] = [
 ];
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Record<Recorded, string> = {
-  text: "改字",
-  bbox: "挪位置",
-  line: "改线",
-  fill: "改填充",
-  set: "改样式",
-  image: "换图",
-  add: "加一样",
-  paste: "粘贴",
-  delete: "删一样",
-  "para-add": "加一段",
-  "para-del": "删一段",
-  "para-move": "挪一段",
-  "row-add": "加一行",
-  "row-del": "删一行",
-  "row-move": "挪一行",
-  chart: "改图表",
-  layout: "换版式",
-  transition: "改切换",
-  rename: "版式改名",
-  "layout-add": "新建版式",
-  "layout-copy": "复制版式",
-  "layout-del": "删除版式",
-  "page-add": "新建页",
-  "page-copy": "复制页",
-  "page-del": "删页",
-  "page-order": "调顺序",
-  "page-hide": "隐藏",
-  "page-show": "取消隐藏",
-  "page-section": "改节",
-  for: "标给谁看",
-  "page-for": "标给谁看",
-  notes: "改讲稿",
-  look: "换风格",
-  "variant-add": "加方案",
-  "variant-use": "换方案",
-  "variant-del": "删方案",
-  "ai-undo": "撤销 AI 的改动",
-  restore: "退回",
-};
+const WHAT: Readonly<Record<Recorded, string>> = chinese(CHANGED);
 const ROW_VERB: Partial<Record<Op, string>> = {
   "row-add": "加",
   "row-del": "删",
@@ -444,12 +405,12 @@ export function partOf(at: Where): Part {
 function partName(part: Part): string {
   const aside = part.kind === "page" ? variantIn(part.file) : null;
   return aside
-    ? `${aside.page} 的方案 ${aside.n}`
+    ? recorded(PLACES.variant, { name: aside.page, n: aside.n })
     : part.kind === "page"
       ? pageName(part.file)
       : part.kind === "master"
-        ? "母版"
-        : `版式 ${part.name}`;
+        ? recorded(PLACES.master)
+        : recorded(PLACES.layout, { name: part.name });
 }
 
 function placeOf(part: Part): string {
@@ -2798,19 +2759,28 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
       : undefined;
   }
   if (e.op === "page-section")
-    return steps[0]!.old === undefined ? "新建节" : steps[0]!.new === undefined ? "删节" : "节改名";
+    return recorded(
+      steps[0]!.old === undefined
+        ? SAID.sectionAdded
+        : steps[0]!.new === undefined
+          ? SAID.sectionRemoved
+          : SAID.sectionRenamed,
+    );
   if (e.op === "add") return addedWhat(e.value as New);
-  if (e.op === "paste") return `粘贴 ${steps.filter(s => s.lang === e.lang).length} 样`;
+  if (e.op === "paste")
+    return recorded(SAID.pasted, { n: steps.filter(s => s.lang === e.lang).length });
   if (e.op === "set") return STYLES[e.key!]!.what;
-  if (e.op === "look") return `换成「${lookNamed(e.value)!.title.zh}」风格`;
+  if (e.op === "look") return recorded(SAID.look, { title: lookNamed(e.value)!.title.zh });
   if (e.op === "chart")
     return chartWhat(steps[0]!.old as Raw, steps[0]!.new as Raw, e as unknown as ChartEdit);
   if (e.op === "image" && steps[0]?.key === "poster")
-    return e.value === null ? "去掉静止图" : "换静止图";
+    return recorded(e.value === null ? SAID.stillRemoved : SAID.stillSwapped);
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
   const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");
-  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "改大小" : undefined;
+  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new)
+    ? recorded(SAID.resized)
+    : undefined;
 }
 
 function resumed(before: readonly Step[], steps: readonly Step[]): Step[] {
@@ -3653,7 +3623,7 @@ function askTurn(root: string, { id, ts, by, said, page, patch }: Asked, who: st
       lang: "",
       block: PAGE,
       steps: [],
-      what: `撤销 ${by} 的改动`,
+      what: recorded(SAID.undone, { name: by }),
       ask: { id, said, patch: inverse(patch) },
     },
     later.filter(turnsLayout),
@@ -3719,7 +3689,7 @@ export function recordRestore(
     lang: "",
     block: PAGE,
     steps: [],
-    what: restore.page === undefined ? "整份退回" : "退回一页",
+    what: recorded(restore.page === undefined ? SAID.wholeRestored : SAID.pageRestored),
     restore,
   };
   history.applied.push(change);
@@ -4049,10 +4019,15 @@ export type Listed = Where & {
 function variantLabel({ op, variants }: Change): string {
   const { n, from } = variants!;
   return op === "variant-use"
-    ? `方案 ${from} → 方案 ${n}`
+    ? recorded(LABELS.variantUsed, { from: from!, n })
     : op === "variant-add"
-      ? `方案 ${n}，照方案 ${from} 加的`
-      : `方案 ${n}`;
+      ? recorded(LABELS.variantAdded, { n, from: from! })
+      : recorded(LABELS.variantDeleted, { n });
+}
+
+function restoredTo({ ts, left }: NonNullable<Change["restore"]>): string {
+  const label = recorded(LABELS.restored, { time: local(ts) });
+  return left ? recorded(LABELS.stayed, { before: label, names: left.join("、") }) : label;
 }
 
 const oneLine = (name: string) => name.replace(/\s*\n\s*/g, " ");
@@ -4079,7 +4054,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   const named =
     c.op === "transition"
       ? transitionName
-      : (v: Json | undefined) => (typeof v === "string" ? v : "无");
+      : (v: Json | undefined) => (typeof v === "string" ? v : recorded(NONE));
   return {
     id: c.id,
     ts: c.ts,
@@ -4088,49 +4063,55 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
     what: c.what ?? WHAT[c.op],
     label: oneLine(
       c.ask
-        ? `「${clip(c.ask.said)}」`
+        ? recorded(LABELS.named, { name: clip(c.ask.said) })
         : c.variants
           ? variantLabel(c)
           : c.restore
-            ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}`
+            ? restoredTo(c.restore)
             : c.rename
-              ? `「${c.rename.was}」→「${c.layout}」`
+              ? recorded(LABELS.swapped, { was: c.rename.was, now: c.layout! })
               : c.sheet
-                ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」`
+                ? c.sheet.of === undefined
+                  ? recorded(LABELS.named, { name: c.layout! })
+                  : recorded(LABELS.swapped, { was: c.sheet.of, now: c.layout! })
                 : c.pages
                   ? pagesLabel(c.op, c.pages)
                   : c.op === "page-hide"
-                    ? "隐藏这一页"
+                    ? recorded(LABELS.pageHidden)
                     : c.op === "page-show"
-                      ? "取消隐藏"
+                      ? recorded(LABELS.pageShown)
                       : c.op === "page-section" &&
                           (step?.old === undefined || step.new === undefined)
                         ? step?.old === undefined
-                          ? `从这一页开始「${plain(step?.new)}」`
-                          : `「${plain(step.old)}」，页都留着`
+                          ? recorded(LABELS.sectionStarted, { name: plain(step?.new) })
+                          : recorded(LABELS.sectionEnded, { name: plain(step.old) })
                         : c.op === "page-for"
-                          ? "整页"
+                          ? recorded(LABELS.page)
                           : c.op === "look"
-                            ? "主题色和文字样式的颜色"
+                            ? recorded(LABELS.colours)
                             : spoken
                               ? onlyMarked
-                                ? `讲稿「${clip(spoken[1])}」`
+                                ? recorded(LABELS.notes, { name: clip(spoken[1]) })
                                 : ""
                               : c.block === PAGE
-                                ? `「${named(step?.old)}」→「${named(step?.new)}」`
+                                ? recorded(LABELS.swapped, {
+                                    was: named(step?.old),
+                                    now: named(step?.new),
+                                  })
                                 : textual
                                   ? ""
-                                  : `块 ${
-                                      c.op === "paste"
-                                        ? c.steps
-                                            .filter(s => s.lang === c.lang)
-                                            .map(wholeId)
-                                            .join("、")
-                                        : c.block
-                                    }`,
+                                  : recorded(LABELS.blocks, {
+                                      names:
+                                        c.op === "paste"
+                                          ? c.steps
+                                              .filter(s => s.lang === c.lang)
+                                              .map(wholeId)
+                                              .join("、")
+                                          : c.block,
+                                    }),
     ),
     ...whereOf(partOf(c)),
-    page: whole(c) ? "整份稿子" : partName(partOf(c)),
+    page: whole(c) ? recorded(PLACES.deck) : partName(partOf(c)),
     lang: c.lang,
     block: cell?.at ? `${c.block} ${cell.at}` : c.block,
     batch: c.batch ?? null,
@@ -4549,7 +4530,7 @@ function asked(
     to,
     langs: all.filter(l => wanted.includes(l)),
     batch: "b" + Date.now().toString(36),
-    what: `全部替换：${find} → ${to}`,
+    what: recorded(to ? SAID.replaced : SAID.erased, { name: find, to }),
   };
 }
 

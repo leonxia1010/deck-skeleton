@@ -3,6 +3,7 @@ import { parsePaint } from "../pptx/color.ts";
 import { type BlockType, blockType } from "../pptx/schema.ts";
 import { ValueError } from "../python.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
+import { recorded, STYLED } from "./recorded.ts";
 import { leaf, oneOf, type Shape } from "./shape.ts";
 
 type Field = {
@@ -141,36 +142,51 @@ const corner: Pick<Field, "read" | "write"> = {
 };
 
 export const STYLES: Readonly<Record<string, Field>> = {
-  font_size: { what: "改字号", on: WORDED, value: between(1, 4000, "，单位 pt"), ...fontSize },
+  font_size: {
+    what: recorded(STYLED.font_size),
+    on: WORDED,
+    value: between(1, 4000, "，单位 pt"),
+    ...fontSize,
+  },
   alignment: {
-    what: "改对齐",
+    what: recorded(STYLED.alignment),
     on: WORDED,
     value: oneOf(["left", "center", "right", "justify", "distributed"]),
     ...worded("alignment"),
   },
-  line_spacing: { what: "改行距", on: WORDED, value: SPACING, ...worded("line_spacing") },
-  corner_radius: { what: "改圆角", on: ["rect", "image"], value: RADIUS, ...corner },
+  line_spacing: {
+    what: recorded(STYLED.line_spacing),
+    on: WORDED,
+    value: SPACING,
+    ...worded("line_spacing"),
+  },
+  corner_radius: {
+    what: recorded(STYLED.corner_radius),
+    on: ["rect", "image"],
+    value: RADIUS,
+    ...corner,
+  },
   opacity: {
-    what: "改透明度",
+    what: recorded(STYLED.opacity),
     on: [...LINED, "image"],
     value: between(0, 1),
     ...own("opacity", 1),
   },
   stroke: {
-    what: "改边线颜色",
+    what: recorded(STYLED.stroke),
     on: LINED,
     value: PAINT,
     read: stroke.read,
     write: (block, value, styles) => stroke.write(block, value ?? "none", styles),
   },
   line_width: {
-    what: "改边线粗细",
+    what: recorded(STYLED.line_width),
     on: LINED,
     value: between(0.1, 1584, "，单位 pt"),
     ...own("line_width", null),
   },
   dash: {
-    what: "改虚实",
+    what: recorded(STYLED.dash),
     on: LINED,
     value: oneOf(["solid", "dashed", "dotted"]),
     ...own("dash", "solid"),

@@ -5,6 +5,7 @@ import { get } from "./dom.js";
 import * as host from "./host.ts";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
+import { recorded, SAID } from "../recorded.ts";
 import { typeIn } from "./text.js";
 
 type Point = readonly [x: number, y: number];
@@ -109,7 +110,7 @@ async function addComponent({ name, title }: Component): Promise<void> {
         blocks,
         frames: Object.fromEntries(Object.keys(blocks).map(lang => [lang, [frame]])),
       },
-      what: `加组件「${title}」`,
+      what: recorded(SAID.component, { title }),
     };
   });
 }

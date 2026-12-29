@@ -1,1 +1,4 @@
-export const stayed = (left: readonly string[]): string => `${left.join("、")} 别的页也在用，没动`;
+import { recorded, STAYED } from "./recorded.ts";
+
+export const stayed = (left: readonly string[]): string =>
+  recorded(STAYED, { names: left.join("、") });

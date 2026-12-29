@@ -1,4 +1,5 @@
 import type { Json, Raw } from "./deck.ts";
+import { TITLES } from "./recorded.ts";
 
 type Words = { zh: string; en: string };
 export type Say = (zh: string, en: string) => string;
@@ -40,6 +41,10 @@ export const PHOTO = {
   svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080"><rect width="960" height="1080" fill="currentColor" fill-opacity="0.25"/><path d="M0 1080L330 640L540 880L700 700L960 1000V1080Z" fill="currentColor" fill-opacity="0.35"/><circle cx="690" cy="430" r="80" fill="currentColor" fill-opacity="0.35"/></svg>\n',
 };
 
+const titled = (name: keyof typeof TITLES): Named => {
+  const [zh, en] = TITLES[name];
+  return { name, title: { zh, en } };
+};
 const flush = { margin: [0, 0, 0, 0] };
 const prose = { ...flush, line_spacing: 1.3 };
 const words = (id: string, tbox: Json, bbox: number[], st: string, more: Raw = flush): Raw => ({
@@ -65,8 +70,7 @@ const spaced = (list: string[]): Raw[] => list.map(text => ({ text, space_after:
 
 export const SAMPLES: readonly Sample[] = [
   {
-    name: "cover",
-    title: { zh: "封面", en: "Cover" },
+    ...titled("cover"),
     ground: { master: false, bg_color: "#accent1" },
     blocks: ({ blank, ground }) => {
       const ink = ground ? ", #bg1" : "";
@@ -94,8 +98,7 @@ export const SAMPLES: readonly Sample[] = [
     },
   },
   {
-    name: "agenda",
-    title: { zh: "目录", en: "Agenda" },
+    ...titled("agenda"),
     blocks: ({ say, blank }) => [
       words("title", say("目录", "Agenda"), [56, 52, 240, 36], "@title"),
       ...[
@@ -122,8 +125,7 @@ export const SAMPLES: readonly Sample[] = [
     ],
   },
   {
-    name: "section",
-    title: { zh: "章节页", en: "Section" },
+    ...titled("section"),
     ground: { bg_color: "#bg2" },
     blocks: ({ blank }) => [
       words("num", "1", [56, 172, 120, 104], "@figure, 80pt"),
@@ -145,8 +147,7 @@ export const SAMPLES: readonly Sample[] = [
     ],
   },
   {
-    name: "points",
-    title: { zh: "结论加依据", en: "Point and reasons" },
+    ...titled("points"),
     blocks: ({ blank }) => [
       ...heading(
         blank("一句话写出这一页的结论", "State the point of this page in one sentence"),
@@ -177,8 +178,7 @@ export const SAMPLES: readonly Sample[] = [
     ],
   },
   {
-    name: "compare",
-    title: { zh: "两栏对比", en: "Two columns" },
+    ...titled("compare"),
     blocks: ({ say, blank }) => [
       ...heading(
         blank("一句话说出两边差在哪", "Say in one sentence how the two sides differ"),
@@ -213,8 +213,7 @@ export const SAMPLES: readonly Sample[] = [
     ],
   },
   {
-    name: "columns",
-    title: { zh: "三栏", en: "Three columns" },
+    ...titled("columns"),
     blocks: ({ blank }) => [
       ...heading(
         blank("一句话说出这三件事合起来的意思", "Say in one sentence what the three add up to"),
@@ -246,8 +245,7 @@ export const SAMPLES: readonly Sample[] = [
     ],
   },
   {
-    name: "chart",
-    title: { zh: "图表加结论", en: "Chart and point" },
+    ...titled("chart"),
     blocks: ({ say, blank }) => {
       const [before, after] = [say("去年", "Last year"), say("今年", "This year")],
         sums = blank([
@@ -306,8 +304,7 @@ export const SAMPLES: readonly Sample[] = [
     },
   },
   {
-    name: "picture",
-    title: { zh: "图片加说明", en: "Picture and text" },
+    ...titled("picture"),
     photo: true,
     blocks: ({ blank, photo }) => [
       { id: "photo", image: photo, bbox: [0, 0, 480, 540], fill: "#tx2" },
@@ -345,8 +342,7 @@ const priced = (cells: string[], more: Raw = {}): Raw => ({
 
 export const COMPONENTS: readonly Component[] = [
   {
-    name: "text-box",
-    title: { zh: "文字盒", en: "Text box" },
+    ...titled("text-box"),
     block: ({ blank }) => ({
       id: "text-box",
       group: [
@@ -366,8 +362,7 @@ export const COMPONENTS: readonly Component[] = [
     }),
   },
   {
-    name: "number-card",
-    title: { zh: "数字卡", en: "Number card" },
+    ...titled("number-card"),
     block: ({ blank }) => ({
       id: "number-card",
       group: [
@@ -391,8 +386,7 @@ export const COMPONENTS: readonly Component[] = [
     }),
   },
   {
-    name: "timeline",
-    title: { zh: "时间线", en: "Timeline" },
+    ...titled("timeline"),
     block: ({ say, blank }) => ({
       id: "timeline",
       group: [
@@ -430,8 +424,7 @@ export const COMPONENTS: readonly Component[] = [
     }),
   },
   {
-    name: "process",
-    title: { zh: "流程", en: "Process" },
+    ...titled("process"),
     block: ({ say, blank }) => ({
       id: "process",
       group: [
@@ -465,8 +458,7 @@ export const COMPONENTS: readonly Component[] = [
     }),
   },
   {
-    name: "price-table",
-    title: { zh: "报价表", en: "Price table" },
+    ...titled("price-table"),
     block: ({ say, blank }) => ({
       id: "price-table",
       bbox: [56, 140, 848, 220],
@@ -494,8 +486,7 @@ export const COMPONENTS: readonly Component[] = [
     }),
   },
   {
-    name: "quote",
-    title: { zh: "引语", en: "Quote" },
+    ...titled("quote"),
     block: ({ blank }) => ({
       id: "quote",
       group: [
@@ -532,8 +523,7 @@ const inked = (accent: Theme): Look["styles"] => ({
 
 export const LOOKS: readonly Look[] = [
   {
-    name: "green",
-    title: { zh: "墨绿", en: "Green" },
+    ...titled("green"),
     styles: inked("accent1"),
     colors: {
       tx1: "#1F2328",
@@ -551,8 +541,7 @@ export const LOOKS: readonly Look[] = [
     },
   },
   {
-    name: "navy",
-    title: { zh: "深蓝", en: "Navy" },
+    ...titled("navy"),
     styles: inked("accent1"),
     colors: {
       tx1: "#1B2430",
@@ -570,8 +559,7 @@ export const LOOKS: readonly Look[] = [
     },
   },
   {
-    name: "mono",
-    title: { zh: "黑白", en: "Black and white" },
+    ...titled("mono"),
     styles: inked("accent2"),
     colors: {
       tx1: "#1A1A1A",
