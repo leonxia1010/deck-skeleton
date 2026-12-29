@@ -15,6 +15,8 @@ import { join } from "node:path";
 import { type Parcel, readParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
 import {
+  bulky,
+  cramped,
   deck,
   deckIn,
   type Env,
@@ -240,23 +242,43 @@ describe("把稿子打包给同事", () => {
     expect(done.out.trim().split("\n").at(-1)).toStartWith("打包好了：");
   });
 
-  test("写不出文件：不记成打过包，也不留临时文件", () => {
+  test("写不了输出文件：说出你写的那个路径和原因，稿子里什么都没动", () => {
     const dir = deck(),
       up = tempDir("forge-out-"),
       block = join(up, "挡路的"),
-      folder = join(up, "是个文件夹.deck");
+      folder = join(up, "是个文件夹.deck"),
+      before = files(dir);
     writeFileSync(block, "不是文件夹\n");
     mkdirSync(folder);
-    for (const output of [join(block, "给小王.deck"), folder]) {
-      const done = run(dir, ["pack", "--by", "小李", "-o", output]);
-      expect([done.code, done.out]).toEqual([1, ""]);
-      expect([refs(dir), readdirSync(up).sort(), readdirSync(folder)]).toEqual([
-        [],
-        ["挡路的", "是个文件夹.deck"],
-        [],
-      ]);
-    }
-    expect(readFileSync(block, "utf8")).toBe("不是文件夹\n");
+    for (const [output, why] of [
+      [join(block, "给小王.deck"), "上级路径里有一段是文件"],
+      [folder, "这是一个文件夹"],
+    ] as const)
+      expect(run(dir, ["pack", "--by", "小李", "-o", output])).toEqual({
+        code: 1,
+        out: "",
+        err: `写不了 ${output}：${why}，换一个输出路径\n`,
+      });
+    expect([
+      files(dir),
+      existsSync(join(dir, ".git")),
+      readdirSync(up).sort(),
+      readdirSync(folder),
+    ]).toEqual([before, false, ["挡路的", "是个文件夹.deck"], []]);
+  });
+
+  test("查的时候能写、写到一半写不下去：不记成打过包，不留半个文件，之后照样能打", () => {
+    const dir = deck(bulky),
+      done = cramped(dir, ["pack", "--by", "小李"], 40);
+    expect([done.code, done.err]).toEqual([
+      1,
+      expect.stringContaining(`写不了 ${join(dir, PARCEL)}：`),
+    ]);
+    expect([refs(dir), readdirSync(dir).filter(name => /\.(deck|tmp)$/.test(name))]).toEqual([
+      [],
+      [],
+    ]);
+    expect(packed(dir).manifest.header.kind).toBe("deck");
   });
 
   test("稿子的仓库是 SHA-256 格式的：说清为什么打不了包、怎么办，照着办就能打包", () => {

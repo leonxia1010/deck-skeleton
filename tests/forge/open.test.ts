@@ -17,7 +17,9 @@ import { changedSince, originOf } from "../../src/forge/pack.ts";
 import { type Manifest, type Parcel, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import {
+  bulky,
   CLI,
+  cramped,
   deckIn,
   type Env,
   files,
@@ -676,13 +678,13 @@ describe("只把改动发回去", () => {
     });
   });
 
-  test("发回的文件写不出来：不算发过，下一份不把它列在前面", () => {
-    const dir = opened(plain),
-      folder = join(tempDir("forge-out-"), "是个文件夹.deck");
-    mkdirSync(folder);
+  test("发回的文件写到一半写不下去：不算发过，下一份不把它列在前面", () => {
+    const dir = opened(plain);
     retitled(dir, SUMMARY, "小王改的三件事");
-    expect(back(dir, "-o", folder).code).toBe(1);
-    expect([origin(dir).sent, refs(dir), readdirSync(folder)]).toEqual([[], [], []]);
+    bulky(dir);
+    const done = cramped(dir, ["pack", "--back", "--by", "小王"], 40);
+    expect([done.code, origin(dir).sent, refs(dir)]).toEqual([1, [], []]);
+    expect(readdirSync(dir).filter(name => name.endsWith(".tmp") || name === MINE)).toEqual([]);
     expect(sent(dir, "改了 summary").manifest.header.after).toEqual([]);
   });
 
