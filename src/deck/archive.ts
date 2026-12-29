@@ -34,7 +34,7 @@ const SOURCE_LABEL: Record<string, string> = {
   "theme.css": "配色和字号",
   "deck.json": "设置",
 };
-const SHA = /^[0-9a-f]{40}$/;
+const HEX = /^[0-9a-f]+$/;
 
 export class ArchiveError extends DeckError {}
 
@@ -216,9 +216,14 @@ export function namesEver(root: string): Set<string> {
   return new Set(files.filter(p => p.endsWith(".html")).map(pageName));
 }
 
+export const idLength = (root: string): number =>
+  git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+export const isWholeId = (root: string, said: string): boolean =>
+  HEX.test(said) && said.length === idLength(root);
+
 export function onTheLine(root: string, sha: string): string {
   if (
-    !SHA.test(sha) ||
+    !isWholeId(root, sha) ||
     !newest(root) ||
     git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null
   ) {

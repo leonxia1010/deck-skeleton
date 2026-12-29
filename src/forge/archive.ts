@@ -404,15 +404,18 @@ const there = (root: string, path: string) =>
     .every((name, k, all) => listed(join(root, ...all.slice(0, k))).includes(name));
 
 export function movedOn(root: string, files: Files): string | undefined {
-  const idOf = (path: string) => {
+  const idOf = (path: string, old: string | null) => {
     if (!there(root, path)) return null;
     const at = join(root, path),
       known = hashed.get(at);
     if (known && known.stamp === stampOf(at)) return known.id;
     const bytes = readFileSync(at);
-    return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+    return createHash(old?.length === 64 ? "sha256" : "sha1")
+      .update(`blob ${bytes.length}\0`)
+      .update(bytes)
+      .digest("hex");
   };
-  return files.find(({ path, old }) => idOf(path) !== old)?.path;
+  return files.find(({ path, old }) => idOf(path, old) !== old)?.path;
 }
 
 function openDir(root: string, dir: string): void {
