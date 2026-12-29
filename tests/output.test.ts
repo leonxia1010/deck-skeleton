@@ -277,3 +277,30 @@ describe.each(Object.entries(OWN))("%s，没写输出文件", (_, made) => {
     expect([place.browsed, isNew(out)]).toEqual([browser, true]);
   });
 });
+
+describe("上一次导出写到一半被杀掉，留下了临时文件", () => {
+  const { pid: gone } = Bun.spawnSync(["/usr/bin/true"]);
+  const left = (folder: string, name: string, pid: number) => {
+    const path = join(folder, `.${name}.${pid}.tmp`);
+    writeFileSync(path, "半个");
+    return path;
+  };
+
+  test.each([
+    ...Object.entries(OWN).map(([name, made]) => [name, made, made.file, false] as const),
+    ...Object.entries(NAMED).map(([name, made]) => [name, made, `x${made.ext}`, true] as const),
+  ])(
+    "%s（%#）：再导出同一个文件时收走；还在跑的程序正在写的、别的文件的都不动",
+    (_, made, file, given) => {
+      const place = made.place(),
+        folder = given ? place.desk : place.dir;
+      const dead = left(folder, file, gone),
+        live = left(folder, file, process.pid),
+        other = left(folder, `别的-${file}`, gone);
+      const done = place.run([...made.args(place), ...(given ? ["-o", join(folder, file)] : [])]);
+      expect(done).toMatchObject({ code: 0, err: "" });
+      expect([dead, live, other].map(existsSync)).toEqual([false, true, true]);
+      expect(isNew(join(folder, file))).toBe(true);
+    },
+  );
+});
