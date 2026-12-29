@@ -19580,7 +19580,7 @@ function setText(element, value) {
 function clear(element) {
   while (element.firstChild)
     element.removeChild(element.firstChild);
-  for (const attribute of [...Array.from(element.attributes)])
+  for (const attribute of Array.from(element.attributes))
     element.removeAttributeNode(attribute);
 }
 function namespace(tag) {
@@ -20799,7 +20799,7 @@ class Chrome {
   }
 }
 function quote2(text) {
-  return [...Buffer.from(text, "utf8")].map((b) => /[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
+  return [...Buffer.from(text, "utf8")].map((b) => /[A-Za-z0-9_.~/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
 }
 function asUri(path) {
   return "file://" + quote2(path);
@@ -21332,7 +21332,7 @@ function survivorsMoved(before, after) {
   return [now.filter((n) => !keep.has(n)), both, now];
 }
 function lcs(a, b) {
-  const best = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  const best = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
   for (let i = a.length - 1;i >= 0; i--) {
     for (let j = b.length - 1;j >= 0; j--) {
       best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
@@ -23678,7 +23678,7 @@ function rustFloat(text) {
   const lowered = text.toLowerCase().replace(/^\+/, "");
   if (/^-?inf(inity)?$/.test(lowered))
     return lowered.startsWith("-") ? -Infinity : Infinity;
-  return /nan$/.test(lowered) ? NaN : Number(text);
+  return lowered.endsWith("nan") ? NaN : Number(text);
 }
 var text2 = (value, loc) => {
   if (typeof value !== "string")
@@ -28266,7 +28266,7 @@ function drawLayers(presentation, document2, base) {
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
   const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)]);
   const claimed = new Set;
-  const layouts = new Map(found.map(([name, layer, shell]) => {
+  const layouts = new Map(found.map(([name, , shell]) => {
     const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
     claimed.add(layout.part);
     return [name, { part: layout.part, name }];
