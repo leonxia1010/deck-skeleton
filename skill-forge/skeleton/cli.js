@@ -43080,7 +43080,11 @@ import { basename as basename16, dirname as dirname8, join as join26, resolve as
 // src/deck/history.ts
 import { existsSync as existsSync26, writeFileSync as writeFileSync18 } from "fs";
 import { join as join25 } from "path";
-var FORGE_IGNORES = ["/*.html"];
+var FORGE_IGNORES = ["/*.html", "/*.deck"];
+var LEFT_OUT2 = [
+  [/\.html$/, "\u62FC\u597D\u7684\u7F51\u9875"],
+  [/\.deck$/, "\u6253\u5305\u51FA\u6765\u7684 .deck \u6587\u4EF6"]
+];
 var PACKING = [
   "-c",
   "pack.threads=1",
@@ -43107,7 +43111,8 @@ function ignorePages(deck, ignores) {
 `) ? `
 ` : ""), ...missing.map((line) => `${line}
 `)].join(""));
-  console.log(`\u7A3F\u5B50\u7684 .gitignore \u91CC\u52A0\u4E86 ${missing.join(" \u548C ")}\uFF0C\u62FC\u597D\u7684\u7F51\u9875\u4EE5\u540E\u4E0D\u8BB0\u8FDB git`);
+  const left = LEFT_OUT2.filter(([kind]) => missing.some((line) => kind.test(line))).map(([, what]) => what);
+  console.log(`\u7A3F\u5B50\u7684 .gitignore \u91CC\u52A0\u4E86 ${missing.join(" \u548C ")}\uFF0C${left.join("\u548C")}\u4EE5\u540E\u4E0D\u8BB0\u8FDB git`);
 }
 function untrackPages(deck, ignores, cfg) {
   const spared = ignores.filter((line) => line.startsWith("!")).flatMap((line) => ["-x", line]);
@@ -49096,6 +49101,10 @@ var lineOf3 = (row) => {
   return `  ${word}${" ".repeat(Math.max(COLUMN - widthOf(word), 1))}${isOpen(row) ? "" : "\u2713 "}${row.label}`;
 };
 var direct = (row, scripts = false) => row.state === "open" && row.how !== "dropped" && isPageItem(row.item) && row.wont === null && (scripts || !row.scripts.length);
+function sampled(open) {
+  const plain = open.filter((row) => row.how !== "dropped" && !row.scripts.length);
+  return (plain.length ? plain : open).slice(0, SAMPLES2).map((row) => quoted2(typedOf(row))).join(" ");
+}
 var titled2 = ({ title }) => `\u300A${title}\u300B`;
 var refusal = ({ rows }) => rows.find((row) => row.wont !== null)?.wont ?? null;
 function offers(file, standing, packed, say) {
@@ -49109,8 +49118,7 @@ function offers(file, standing, packed, say) {
     return say("\u6CA1\u6709\u80FD\u62FF\u7684\uFF0C\u6BCF\u4E00\u9875\u90FD\u548C\u8FD9\u4EFD\u7A3F\u5B50\u91CC\u7684\u4E00\u6837");
   if (!open.length)
     return say("\u90FD\u62FF\u8FC7\u4E86");
-  const some = open.slice(0, SAMPLES2).map((row) => quoted2(typedOf(row)));
-  say(`\u62FF\u54EA\u51E0\u9875\uFF1Atake ${quoted2(file)} ${some.join(" ")} --after \u9875\u540D --by \u540D\u5B57`);
+  say(`\u62FF\u54EA\u51E0\u9875\uFF1Atake ${quoted2(file)} ${sampled(open)} --after \u9875\u540D --by \u540D\u5B57`);
 }
 function headOf({ by, ts, whole }) {
   return `${by}${whole ? "\u6253\u5305\u7684" : "\u53D1\u56DE\u7684"}\uFF0C${minute(ts)}`;
@@ -49134,13 +49142,18 @@ function shows(standing, say, came = [], broken = []) {
     say("\u90FD\u5B9A\u4E86");
 }
 function hints(file, { rows, by }, say) {
-  const single = rows.filter((row) => row.state === "open" && row.wont === null).slice(0, SAMPLES2), name = quoted2(file);
+  const single = rows.filter((row) => row.state === "open" && row.wont === null), name = quoted2(file);
   if (single.length)
-    say(`\u6536\u54EA\u51E0\u6837\uFF1Atake ${name} ${single.map((row) => quoted2(typedOf(row))).join(" ")} --by \u540D\u5B57`);
+    say(`\u6536\u54EA\u51E0\u6837\uFF1Atake ${name} ${sampled(single)} --by \u540D\u5B57`);
   if (rows.some((row) => direct(row)))
     say(`${by}\u6539\u7684\u548C\u52A0\u7684\u9875\u5168\u6536\uFF1Atake ${name} ${EVERY} --by \u540D\u5B57`);
   if (rows.some((row) => row.state === "both"))
     say(`\u4E24\u8FB9\u90FD\u6539\u4E86\u7684\uFF0C\u5199\u660E\u7528\u8C01\u7684\uFF1A--theirs \u7528${by}\u7684\uFF0C--mine \u7559\u6211\u7684`);
+}
+function leftOpen(file, { rows, whole }, landed, say) {
+  const done = new Set(landed.map(({ take }) => take.item)), left = rows.filter((row) => row.state !== "settled" && !done.has(row.item)).map(typedOf);
+  if (left.length)
+    say(`\u8FD8\u6709 ${left.length} ${whole ? "\u9875\u6CA1\u62FF" : "\u6837\u6CA1\u5B9A"}\uFF1A${left.join("\u3001")}\u3002\u770B\u6E05\u5355\uFF1Atake ${quoted2(file)}`);
 }
 function told2(root, { file, take: taken }, comments = 0) {
   const { how, side, number, title = null } = taken, item = taken.item, word = nameOf3({ item, title });
@@ -49242,6 +49255,8 @@ async function answered(root, file, what, wanted, { received, back }, packed, un
       say(line);
     if (took?.stopped)
       throw new DeckError(stopLine(took));
+    if (what[0] === EVERY)
+      leftOpen(file, received, took?.changes ?? [], say);
   } catch (e) {
     if (!landed)
       back();
@@ -49541,7 +49556,7 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   wait --by \u540D\u5B57                    \u7B49\u7F51\u9875\u4E0A\u4EA4\u7ED9 AI \u7684\u4E0B\u4E00\u53E5\u8BDD\uFF0C\u6765\u4E86\u5C31\u6253\u5370\u51FA\u6765
   reply <\u7F16\u53F7> '\u600E\u4E48\u6539\u7684' [--by \u540D\u5B57] [--failed]
 --at \u5BFC\u51FA\u4EE5\u524D\u7684\u4E00\u4EFD\u5B58\u6863\uFF0C\u73B0\u5728\u7684\u7A3F\u5B50\u4E0D\u52A8\u3002\u5199\u5B83\u7684\u540D\u5B57\u6216\u5B8C\u6574\u7684 id\uFF1B\u540D\u5B57\u91CC\u6709\u7A7A\u683C\u7528\u5F15\u53F7\u62EC\u8D77\u6765\uFF0C\u4EE5 - \u5F00\u5934\u5199\u6210 --at=-\u540D\u5B57
---with-notes \u7ED9\u4E0D\u5E26\u8BB2\u7A3F\u7684\u7248\u672C\u52A0\u4E0A\u8BB2\u7A3F\uFF0C\u4E0D\u5199 --version \u5C31\u662F\u5BF9\u5916\u7248\u3002\u6587\u4EF6\u540D\u52A0 -with-notes\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA
+--with-notes \u7ED9\u4E0D\u5E26\u8BB2\u7A3F\u7684\u7248\u672C\u52A0\u4E0A\u8BB2\u7A3F\uFF0C\u4E0D\u5199 --version \u5C31\u662F\u5BF9\u5916\u7248\u3002\u6587\u4EF6\u540D\u52A0 -with-notes\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA\uFF1B\u548C --review \u4E00\u8D77\u5199\uFF0C\u5BF9\u65B9\u5C31\u770B\u5F97\u5230\u8BB2\u7A3F
 take \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF0C\u540E\u9762\u4E0D\u80FD\u5199\u7A3F\u5B50\u76EE\u5F55
 build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001pack\u3001import-template\u3001slim-template\u3001kit\u3001variant\u3001name\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
 var print = (line) => console.log(line);
