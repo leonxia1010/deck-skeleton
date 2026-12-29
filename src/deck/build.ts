@@ -35,6 +35,7 @@ import { asText, dump, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
 import { checkOutput, outputOf, writeOutput } from "./output.ts";
+import { textAt } from "./read.ts";
 import { norm } from "./text.ts";
 import { tokensText } from "./tokens.ts";
 
@@ -107,7 +108,7 @@ const DUP_SCRIPT =
   "document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();\n";
 
 export function readText(path: string): string {
-  return readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
+  return textAt(path).replace(/\r\n?/g, "\n");
 }
 
 function isFile(path: string): boolean {

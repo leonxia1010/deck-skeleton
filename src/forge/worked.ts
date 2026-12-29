@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError } from "../deck/archive.ts";
@@ -6,6 +6,7 @@ import { byCodePoint } from "../deck/chars.ts";
 import { BrokenFile, reasonOf } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import {
@@ -104,7 +105,7 @@ type Restored = NonNullable<Change["restore"]>;
 
 const quiet = () => "";
 
-const textNow = (root: string, file: string) => readFileSync(join(root, file), "utf8");
+const textNow = (root: string, file: string) => textAt(join(root, file));
 const filesNow = (root: string): string[] => [
   ...sourceFiles(root),
   ...recordFiles(root),

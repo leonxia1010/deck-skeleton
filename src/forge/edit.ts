@@ -16,6 +16,7 @@ import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
 import { Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
 import {
@@ -2455,10 +2456,7 @@ const bothWays = (history: History) => [...history.applied, ...history.undone];
 
 export function readHistory(root: string): History {
   const path = join(root, HISTORY);
-  return atHome(
-    pagesNow(root),
-    historyIn(existsSync(path) ? readFileSync(path, "utf8") : undefined),
-  );
+  return atHome(pagesNow(root), historyIn(existsSync(path) ? textAt(path) : undefined));
 }
 
 function atHome(here: readonly string[], history: History): History {
@@ -3315,7 +3313,7 @@ export function docFor(book: Book, { page = "", block, step }: Touch): Doc | und
 export const sourceFiles = (root: string): string[] => [...forgeFiles(root), ...variantFiles(root)];
 
 export function sourceTexts(root: string): Map<string, string> {
-  return new Map(sourceFiles(root).map(file => [file, readFileSync(join(root, file), "utf8")]));
+  return new Map(sourceFiles(root).map(file => [file, textAt(join(root, file))]));
 }
 
 export function touch(
