@@ -18,8 +18,8 @@ let warning: { readonly text: string; readonly way: Way | undefined } | null = n
   outside: Outside | null = null,
   drawn: readonly [string, unknown] | null = null;
 
-export function say(text: string, way?: Way): void {
-  host.toast(text, way ? 5500 : 4000);
+export function say(text: string, way?: Way, ms = way ? 5500 : 4000): void {
+  host.toast(text, ms);
   if (!way) return;
   const button = el("button", "fe-way", way[0]);
   button.onmousedown = (e: Event) => e.preventDefault();

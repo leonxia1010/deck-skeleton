@@ -10,11 +10,13 @@ import { textAt } from "../deck/read.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import {
+  addedSince,
   apply,
   bornAt,
   type Book,
   bookOf,
   type Change,
+  copiedIds,
   copiedSheet,
   type Doc,
   docFor,
@@ -22,6 +24,7 @@ import {
   historyIn,
   HISTORY,
   JOINABLE,
+  lastIn,
   onTop,
   pageIn,
   parseRaw,
@@ -31,6 +34,7 @@ import {
   renameIn,
   reseat,
   rewindSheet,
+  type Seen,
   sourceFiles,
   takeOut,
   touch,
@@ -41,6 +45,7 @@ import {
   variantOf,
   vary,
   walk,
+  wholeTouch,
 } from "./edit.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages, placed } from "./pages.ts";
@@ -77,19 +82,19 @@ import {
 
 export type Texts = Record<string, string>;
 export type Unread = { file: string; why: string };
-export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
+export type Finished = { ts: string; patch: Patch; own?: readonly string[]; seen?: Seen };
 export type Kept = { ts: string; applied: Change[] };
 export type Records = {
   of: (snapshot: string) => Kept | undefined;
   beside: (moment: number) => (Kept | undefined)[];
 };
 type Lent = Touch | Doc;
-type Deck = { book: Book; texts: Texts; lent: readonly Lent[] };
-type Snapshot = {
+type Carried = { lent: readonly Lent[]; taken: readonly Lent[] };
+type Deck = Carried & { book: Book; texts: Texts };
+type Snapshot = Carried & {
   real: Texts;
   texts: Texts;
   theirs: Touch[];
-  lent: readonly Lent[];
   covered?: { places: Touch[]; under: Book; made: Book };
 };
 type Effect = {
@@ -99,9 +104,12 @@ type Effect = {
   force?: (deck: Deck) => void;
   firm?: true;
   over?: (lent: Lent) => boolean;
-  lend?: (was: Deck, now: Deck) => readonly Lent[];
+  lend?: (was: Deck, now: Deck) => Carried;
 };
 type Restored = NonNullable<Change["restore"]>;
+
+const JUST_AFTER = 0.5;
+const NOTHING: Carried = { lent: [], taken: [] };
 
 const quiet = () => "";
 
@@ -423,10 +431,11 @@ function restoring(
       here = new Map(book),
       held = (one: Lent) => keys.has(keyLent(one));
     laid(book, then(), keys, orderOn(book));
-    deck.lent = [
-      ...deck.lent.filter(one => !held(one)),
-      ...snapshotOf(restore.id).lent.filter(held),
-    ];
+    for (const side of ["lent", "taken"] as const)
+      deck[side] = [
+        ...deck[side].filter(one => !held(one)),
+        ...snapshotOf(restore.id)[side].filter(held),
+      ];
     for (const key of keys) {
       const [was, now, own] = [here, book, alone].map(side => side?.get(key)),
         late = was && own ? changedIn(own, was) : [];
@@ -666,26 +675,55 @@ function forced(book: Book, c: Change, forward: boolean): void {
 
 const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;
 
-function lending(c: Change, shown: Step[], trails: Trails): Effect["lend"] {
+function renamed(one: Lent, was: string, now: string): Lent {
+  if (isDoc(one))
+    return one.raw.layout === was ? { ...one, raw: { ...one.raw, layout: now } } : one;
+  if (one.layout === was) return { ...one, layout: now };
+  if (one.block !== PAGE || one.step.key !== "layout") return one;
+  const { old, new: made, ...rest } = one.step,
+    called = (name: Json) => (name === was ? now : name);
+  return {
+    ...one,
+    step: {
+      ...rest,
+      ...(old === undefined ? {} : { old: called(old) }),
+      ...(made === undefined ? {} : { new: called(made) }),
+    },
+  };
+}
+
+function lending(
+  c: Change,
+  shown: Step[],
+  typed: readonly Touch[],
+  trails: Trails,
+): Effect["lend"] {
   const { rename, sheet, pages, variants } = c;
-  if (rename)
-    return ({ lent }) =>
-      lent.map(one =>
-        !isDoc(one) && one.layout === rename.was ? { ...one, layout: c.layout! } : one,
-      );
-  if (shown === c.steps && (pages?.of ?? sheet?.of ?? variants?.from) === undefined)
+  if (rename) {
+    const all = (list: readonly Lent[]) => list.map(one => renamed(one, rename.was, c.layout!));
+    return ({ lent }, { taken }) => ({ lent: all(lent), taken: all(taken) });
+  }
+  if (
+    shown === c.steps &&
+    !typed.length &&
+    (pages?.of ?? sheet?.of ?? variants?.from) === undefined
+  )
     return undefined;
   return ({ book, lent }, now) => {
     const real = tried(copied(book), made => replay(made, { ...c, steps: shown }, true, trails));
-    const older = lent.filter(
-      one => isDoc(one) || (book.has(keyLent(one)) && !(sheet && one.layout === c.layout)),
-    );
-    return [
-      ...older,
-      ...[...(real ?? [])].flatMap(([key, doc]): Lent[] =>
-        now.book.has(key) ? changedIn(now.book.get(key)!, doc) : [asideFrom(doc)],
-      ),
-    ];
+    const older = (list: readonly Lent[]) =>
+      list.filter(
+        one => isDoc(one) || (book.has(keyLent(one)) && !(sheet && one.layout === c.layout)),
+      );
+    return {
+      lent: [
+        ...older(lent),
+        ...[...(real ?? [])].flatMap(([key, doc]): Lent[] =>
+          now.book.has(key) ? changedIn(now.book.get(key)!, doc) : [asideFrom(doc)],
+        ),
+      ],
+      taken: [...older(now.taken), ...typed],
+    };
   };
 }
 
@@ -704,6 +742,7 @@ function byUser(
   was: History,
   now: Pick<History, "applied">,
   since: number,
+  at: (c: Change) => number,
   theirs: ReadonlySet<string>,
   snapshotOf: (id: string) => Snapshot,
   then: (moment: number) => Book | undefined,
@@ -733,13 +772,13 @@ function byUser(
   }
   return [
     ...undone,
-    ...now.applied.flatMap((c, at): Effect[] => {
+    ...now.applied.flatMap((c, k): Effect[] => {
       if (before.has(key(c)) || theirs.has(c.id)) return [];
-      const { change } = takeOut(now.applied, at),
-        ts = Math.max(since, Date.parse(c.ts));
+      const { change } = takeOut(now.applied, k),
+        ts = Math.max(since, at(c));
       if (c.restore)
         return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
-      const { own: steps, shown } = recopied(c, then),
+      const { own: steps, shown, typed } = recopied(c, then),
         own = { ...c, steps };
       return [
         {
@@ -749,7 +788,7 @@ function byUser(
             replay(book, forward ? own : change, forward, trails(c.id), alone),
           force: ({ book }) => forced(book, own, true),
           over: reaches(c),
-          lend: lending(own, shown, trails(c.id)),
+          lend: lending(own, shown, typed, trails(c.id)),
         },
       ];
     }),
@@ -786,13 +825,20 @@ function without(
   for (const effect of effects) {
     let rest: boolean | void = true;
     const run = (taken: readonly Lent[]) =>
-      tried<Deck>({ ...again(before), lent: before.lent.filter(t => !taken.includes(t)) }, deck => {
-        asShown(deck.book, taken);
-        rest = effect.run(deck, true, alone.book);
-      });
+      tried<Deck>(
+        {
+          ...again(before),
+          lent: before.lent.filter(t => !taken.includes(t)),
+          taken: [...before.taken, ...taken],
+        },
+        deck => {
+          asShown(deck.book, taken);
+          rest = effect.run(deck, true, alone.book);
+        },
+      );
     const clean = run([]),
       next = clean ?? claimed(before.lent, effect.over, run);
-    if (next && effect.lend) next.lent = effect.lend(before, next);
+    if (next && effect.lend) Object.assign(next, effect.lend(before, next));
     alone = before === alone && clean && !rest ? clean : byItself(alone, effect);
     before = next ?? before;
     if (rest) late.unshift(effect);
@@ -863,7 +909,7 @@ function resettled(was: Doc, now: Doc): Touch[] {
   return wholeKeys(keyOf(pageName(now.file), 1), settings(was), settings(now));
 }
 
-type Side = Omit<Deck, "lent"> & { disk: Book };
+type Side = Omit<Deck, keyof Carried> & { disk: Book };
 
 function variedIn(
   was: Side,
@@ -938,7 +984,14 @@ export function worked(
   busy: ReadonlySet<string>,
   by?: string,
   kept: Records = { of: () => undefined, beside: () => [] },
-): { patch: Patch; variants: Varied[]; own: string[]; left: string[] } {
+): {
+  patch: Patch;
+  variants: Varied[];
+  own: string[];
+  seen: Seen;
+  taken: Touch[];
+  left: string[];
+} {
   const first = bookFrom(before),
     last = bookFrom(now),
     [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
@@ -980,29 +1033,44 @@ export function worked(
     if (!moments.has(key))
       moments.set(
         key,
-        upTo(made, moment).reduce(byItself, { book: first, texts: before, lent: [] }).book,
+        upTo(made, moment).reduce(byItself, { book: first, texts: before, ...NOTHING }).book,
       );
     return moments.get(key)!;
   };
-  const upTo = (applied: Change[], end = Infinity): Effect[] =>
-    [
+  const upTo = (applied: Change[], end = Infinity): Effect[] => {
+    const later = finished.flatMap(f =>
+      f.seen
+        ? [{ ts: Date.parse(f.ts), ids: new Set(addedSince(applied, f.seen).map(c => c.id)) }]
+        : [],
+    );
+    const at = (c: Change) =>
+      Math.max(
+        Date.parse(c.ts),
+        ...later.flatMap(({ ts, ids }) => (ids.has(c.id) ? [ts + JUST_AFTER] : [])),
+      );
+    return [
       ...byUser(
         root,
         then,
         { applied },
         Date.parse(since),
+        at,
         new Set([...ownIn(applied), ...others]),
         snapshotOf,
         moment => aloneAt(moment, applied),
       ),
       ...done.filter(e => e.ts <= end),
     ].sort((a, b) => a.ts - b.ts);
+  };
   const snapshotOf = (id: string): Snapshot => {
     const known = snapshots.get(id);
     if (known) return known;
     const real = textsIn(root, id),
       record = kept.of(id),
-      made = { real, ...(record ? unworked(real, record) : { texts: real, theirs: [], lent: [] }) };
+      made = {
+        real,
+        ...(record ? unworked(real, record) : { texts: real, theirs: [], ...NOTHING }),
+      };
     snapshots.set(id, made);
     return made;
   };
@@ -1014,8 +1082,8 @@ export function worked(
         alone,
       } = without(
         upTo(applied, Date.parse(ts)),
-        { book: first, texts: before, lent: [] },
-        { book: real, texts, lent: [] },
+        { book: first, texts: before, ...NOTHING },
+        { book: real, texts, ...NOTHING },
       );
     const places = [...under.book].flatMap(([key, doc]) => {
       const [after, own] = [made.book.get(key), alone.book.get(key)],
@@ -1028,6 +1096,7 @@ export function worked(
       covered: { places, under: under.book, made: made.book },
       texts: textsOf(alone),
       lent: under.lent,
+      taken: under.taken,
       theirs: [...alone.book].flatMap(([key, doc]) =>
         real.has(key) ? changedIn(doc, real.get(key)!) : [],
       ),
@@ -1035,12 +1104,12 @@ export function worked(
   };
   const effects = upTo(history.applied);
   const {
-    before: { book: was, texts: old },
+    before: { book: was, texts: old, lent, taken },
     after: { book: is, texts: made },
   } = without(
     effects,
-    { book: first, texts: before, lent: [] },
-    { book: last, texts: now, lent: [] },
+    { book: first, texts: before, ...NOTHING },
+    { book: last, texts: now, ...NOTHING },
   );
   const stays = (page: string) =>
     (pageIn(was, page) !== undefined) === (pageIn(is, page) !== undefined);
@@ -1063,6 +1132,9 @@ export function worked(
     ...shared.flatMap(name => changedIn(was.get(name)!, is.get(name)!)),
     ...reseated,
   ];
+  const users = history.applied.filter(
+    c => !earlier.has(c.id) && !own.includes(c.id) && !others.includes(c.id),
+  );
   const names = new Set(touches.map(t => t.page));
   const cuts = [...names].flatMap(page => {
     const [a, b] = [first.get(page ?? ""), last.get(page ?? "")];
@@ -1074,10 +1146,96 @@ export function worked(
     first,
     effects.some(e => e.lists),
   );
+  const echoed = echoesIn(was, is, lent),
+    pagesOf = (list: readonly Change[], op?: Change["op"]) =>
+      new Set(list.flatMap(c => (op && c.op !== op ? [] : [pageOf(c.file)]))),
+    twins = pagesOf(users, "page-copy").difference(
+      pagesOf(history.applied.filter(c => own.includes(c.id))),
+    );
+  const patch: Patch = {
+    touches: touches.map(t => (echoed(t) ? { ...t, copy: true } : t)),
+    cuts,
+    ...(pages ? { pages } : {}),
+  };
   return {
-    patch: { touches, cuts, ...(pages ? { pages } : {}) },
-    variants,
+    patch,
+    variants: variants.map(v => (twins.has(v.page) ? { ...v, copy: true } : v)),
     own,
+    seen: lastIn(history),
+    taken: [
+      ...taken.map(one => (isDoc(one) ? wholeTouch({ page: one.key }, one.raw) : one)),
+      ...addedCopies(users, patch, variants, was, is),
+    ],
     left: [...(old["deck.json"] === made["deck.json"] ? [] : ["deck.json"]), ...strays],
   };
+}
+
+function echoesIn(was: Book, is: Book, lent: readonly Lent[]): (t: Touch) => boolean {
+  if (!lent.length) return () => false;
+  const shown = copied(was),
+    rest = new Map<string, Touch[]>();
+  asShown(shown, lent);
+  const restOn = (key: string) => {
+    const [a, b] = [shown.get(key), is.get(key)];
+    if (!rest.has(key)) rest.set(key, a && b ? changedIn(a, b) : []);
+    return rest.get(key)!;
+  };
+  return t =>
+    lent.some(one => near(one, t)) && !restOn(t.page ?? "").some(other => meets(other, t));
+}
+
+function addedCopies(
+  users: readonly Change[],
+  { touches, pages }: Patch,
+  variants: readonly Varied[],
+  was: Book,
+  is: Book,
+): Touch[] {
+  const at = (page: string | undefined, layout: string | undefined, id: string) =>
+      JSON.stringify([page ?? "", layout ?? null, id]),
+    layouts = (book: Book) => Object.keys((book.get("")!.raw.layouts ?? {}) as Raw);
+  const added = new Set([
+      ...touches
+        .filter(t => t.step.key === undefined && t.step.old === undefined)
+        .filter(t => !touches.some(other => takesOut(other) && meets(other, t)))
+        .flatMap(t => walk([t.step.new as Raw]).map(b => at(t.page, t.layout, b.id as string))),
+      ...(pages ? pages.after.map(pageName) : []).filter(
+        name => !pages!.before.map(pageName).includes(name),
+      ),
+      ...variants.flatMap(v => Object.keys(v.new).map(n => keyOf(v.page, Number(n)))),
+      ...layouts(is).flatMap(name => (layouts(was).includes(name) ? [] : [at("", name, PAGE)])),
+    ]),
+    out: Touch[] = [];
+  const made = (key: string, t: Touch) => {
+    added.add(key);
+    out.push(t);
+  };
+  for (const c of users) {
+    const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
+    if (c.pages?.of !== undefined && added.has(c.pages.of))
+      made(page!, wholeTouch({ page }, parseRaw(c.pages.body!, c.file)));
+    if (c.op === "variant-add" && added.has(keyOf(pageOf(c.file), c.variants!.from ?? 1))) {
+      const key = keyOf(pageOf(c.file), c.variants!.n);
+      made(key, wholeTouch({ page: key }, parseRaw(c.variants!.body!, c.file)));
+    }
+    if (c.sheet?.of !== undefined && added.has(at("", c.sheet.of, PAGE)))
+      made(at("", c.layout, PAGE), wholeTouch({ layout: c.layout! }, c.sheet.body));
+    for (const [k, id] of copiedIds(c).entries()) {
+      const from = c.copied!.value.of?.[k];
+      if (
+        !from ||
+        !added.has(at(from.file === DECK_FILE ? "" : keyInHistory(from.file), from.layout, from.id))
+      )
+        continue;
+      for (const step of c.steps)
+        if ((step.new as Raw).id === id)
+          made(at(page, c.layout, id), {
+            ...(page === undefined ? {} : { page }),
+            ...(c.layout === undefined ? {} : { layout: c.layout }),
+            block: id,
+            step: { lang: step.lang, new: step.new! },
+          });
+    }
+  }
+  return out;
 }

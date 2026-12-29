@@ -29,12 +29,22 @@ import {
   parseRaw,
   plain,
   readHistory,
+  SEEN,
   SHAPES,
   textKeyOf,
   undoneAsks,
   walk,
 } from "./edit.ts";
-import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
+import {
+  PAGE,
+  type Patch,
+  PATCH,
+  staysOn,
+  type Touch,
+  TOUCH,
+  type Turned,
+  type Varied,
+} from "./patch.ts";
 import {
   list,
   maybe,
@@ -80,6 +90,8 @@ const DONE = object({
   failed: maybe(oneOf([true])),
   patch: maybe(PATCH),
   own: maybe(list(text)),
+  seen: maybe(SEEN),
+  taken: maybe(list(TOUCH)),
   left: list(text),
 });
 const KEPT = object({ ts: text, after: textOrNull, keep: number, drop: number, add: list(text) });
@@ -465,7 +477,7 @@ export function around(
     kept: keptFor(root, { ask, take }),
     finished: others.flatMap(t =>
       t.done?.patch && t.done.ts > take!.ts
-        ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }]
+        ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [], seen: t.done.seen }]
         : [],
     ),
     busy: new Set(
@@ -738,6 +750,8 @@ const askedIn = ({ ask, done }: Turn, patch: Patch): Asked => ({
   said: ask.thread.msgs.at(-1)!.text,
   page: ask.page,
   patch,
+  seen: done!.seen,
+  taken: done!.taken,
 });
 
 export function unchecked(root: string): { ids: string[]; changed: boolean } {

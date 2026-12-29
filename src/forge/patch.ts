@@ -8,6 +8,7 @@ import {
   maybe,
   number,
   object,
+  oneOf,
   raw,
   rule,
   type Shape,
@@ -45,7 +46,13 @@ export const CUT = object({
   laid: maybe(object({ old: list(text), new: list(text) })),
 });
 export const CUTS = list(object({ page: maybe(text), cut: CUT }));
-export const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
+export const TOUCH = object({
+  page: maybe(text),
+  layout: maybe(text),
+  block: text,
+  step: STEP,
+  copy: maybe(oneOf([true])),
+});
 const TURNED = rule(
   object({ before: list(text), after: list(text), bodies: raw as Shape<Record<string, string>> }),
   turned => {
@@ -63,7 +70,14 @@ const TURNED = rule(
 const BODIES = rule(raw as Shape<Record<string, string>>, bodies =>
   object(Object.fromEntries(Object.keys(bodies).map(n => [n, source]))).fault(bodies),
 );
-const VARIED = object({ page: text, from: number, to: number, old: BODIES, new: BODIES });
+const VARIED = object({
+  page: text,
+  from: number,
+  to: number,
+  old: BODIES,
+  new: BODIES,
+  copy: maybe(oneOf([true])),
+});
 const FILES = list(object({ path: text, old: textOrNull, new: textOrNull }));
 export const PATCH = object({
   touches: list(TOUCH),
@@ -151,8 +165,8 @@ export function inverse({ touches, cuts, pages, variants, files, flaws }: Patch)
     ...(pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {}),
     ...(variants
       ? {
-          variants: variants.map(({ page, from, to, old, new: now }) => ({
-            page,
+          variants: variants.map(({ from, to, old, new: now, ...v }) => ({
+            ...v,
             from: to,
             to: from,
             old: now,
