@@ -42,14 +42,15 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }).then(function (r) {
-      if (!/json/.test(r.headers.get("Content-Type")))
-        return r.text().then(function (said) {
-          return { code: r.status, body: { error: said } };
-        });
-      return r.json().then(function (j) {
-        return { code: r.status, body: j };
+    }).then(answered);
+  }
+  function answered(r) {
+    if (!/json/.test(r.headers.get("Content-Type")))
+      return r.text().then(function (said) {
+        return { code: r.status, body: { error: said } };
       });
+    return r.json().then(function (j) {
+      return { code: r.status, body: j };
     });
   }
 
@@ -2131,9 +2132,16 @@
     var list = el("div", "rv-marks");
     into.appendChild(list);
     Promise.all([
-      fetch("api/changes").then(function (r) {
-        return r.json();
-      }),
+      fetch("api/changes").then(
+        function (r) {
+          return answered(r).then(function (got) {
+            return got.code === 200 ? got.body : Promise.reject(got.body.error);
+          });
+        },
+        function () {
+          return Promise.reject(t("本地服务停了", "the local server stopped"));
+        },
+      ),
       D.archiveEntries ? D.archiveEntries() : { entries: [] },
     ])
       .then(function (got) {
@@ -2261,7 +2269,12 @@
           );
         more();
       })
-      .catch(function () {});
+      .catch(function (why) {
+        list.innerHTML = "";
+        list.appendChild(
+          el("p", "rv-hint", t("没读到改动历史：", "Change history not read: ") + why),
+        );
+      });
   }
   function replaceForm() {
     var form = el("div", "ed-replace"),
@@ -2414,6 +2427,9 @@
       return cur;
     },
     why: why,
+    served: function () {
+      return served;
+    },
     save: save,
     discard: discard,
     box: boxOf,
