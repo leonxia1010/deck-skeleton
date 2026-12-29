@@ -85,7 +85,7 @@ export const alike = (a: string, b: string): boolean => folded(a) === folded(b);
 export function wordOf(item: string): string {
   if (isPageItem(item)) return nameIn(item);
   const [kind] = item.split("/") as [string];
-  return kind === item ? (PARTS[item] ?? item) : `${PARTS[kind] ?? kind}/${nameIn(item)}`;
+  return kind === item ? (PARTS[item] ?? item) : `${PARTS[kind] ?? kind}/${shown(nameIn(item))}`;
 }
 
 const sorted = (node: Json): Json =>

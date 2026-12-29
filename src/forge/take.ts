@@ -8,7 +8,7 @@ import { DECK_FILE, type Json } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
-import { type Chain, planned, srcIn, srcNow } from "./merge.ts";
+import { type Chain, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
 import { newerThan, readParcel, shown as plain } from "./parcel.ts";
@@ -21,6 +21,7 @@ import {
   type Decision,
   isPageItem,
   type Item,
+  type Marks,
   marksIn,
   pageItem,
   replacedBy,
@@ -262,6 +263,24 @@ function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): 
   );
 }
 
+function besides(
+  { theirs, held }: Case,
+  changes: readonly Change[],
+  rows: readonly Row[],
+): string[] {
+  const used = new Set(
+    changes.flatMap(({ take }) =>
+      take!.side === "theirs" ? usedIn(theirs, take!.item as Item) : [],
+    ),
+  );
+  return rows
+    .filter(row => isOpen(row) && used.has(row.item))
+    .map(({ item }) => {
+      const [kind, name] = wordOf(item).split(/\/(.*)/s);
+      return `「${name}」这个${kind}${signed(held.header.by)}也改了，在清单里另外收`;
+    });
+}
+
 export async function take(
   root: string,
   past: Past,
@@ -303,7 +322,10 @@ export async function take(
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
     const change = allOrNothing(root, shown, ready.files, () => {
       const { moves, patch } = ready.land(),
-        after = marksIn(srcNow(root, treeNow(root)));
+        [there, after] = [now.theirs, srcNow(root, plan.tree)].map(src => marksIn(src)) as [
+          Marks,
+          Marks,
+        ];
       return recordTurn(
         root,
         shown,
@@ -317,6 +339,15 @@ export async function take(
             side: "theirs",
             mine: after.get(pageItem(pageName(plan.file))) ?? null,
             kept: kept!,
+            ...(plan.came.length
+              ? {
+                  with: plan.came.map(item => ({
+                    item,
+                    theirs: there.get(item)!,
+                    mine: after.get(item)!,
+                  })),
+                }
+              : {}),
             ...plan.more,
             patch,
           },
@@ -337,5 +368,6 @@ export async function take(
       break;
     }
   }
-  return { changes, rows: standingOf(root, id).rows, told, stopped };
+  const left = standingOf(root, id).rows;
+  return { changes, rows: left, told: [...told, ...besides(now, changes, left)], stopped };
 }
