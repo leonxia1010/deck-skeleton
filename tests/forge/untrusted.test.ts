@@ -17,7 +17,8 @@ import { midReload } from "./ui.ts";
 import { select } from "./web/web.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"),
-  NEXT = "pages/05-next.forge";
+  NEXT = "pages/05-next.forge",
+  NODE_FS = 'import { writeFileSync } from "node:fs" with { type: "macro" };';
 type Raw = Record<string, any>;
 
 afterAll(cleanUp);
@@ -588,4 +589,25 @@ describe.skipIf(!hasChrome())("在浏览器里", () => {
         ),
       ).toBe("tel:+862155550000");
     }));
+});
+
+describe("查一页自己的脚本时，脚本里的东西一样也不跑", () => {
+  const JS = "assets/web/x.js";
+  test.each([
+    ["写在最前面", (call: string) => `${NODE_FS}\n${call}`],
+    ["写在最后面", (call: string) => `const a = 1;\n${call}\n${NODE_FS}`],
+    ["旧写法", (call: string) => `${NODE_FS.replace("with", "assert")}\n${call}`],
+  ])("带着让 Bun 在读脚本时就执行的 import，%s：build 和 pack 都停下，没跑过", (_, script) => {
+    const ran = join(tempDir("forge-ran-"), "跑了"),
+      dir = demo(at => {
+        mkdirSync(join(at, "assets", "web"), { recursive: true });
+        writeFileSync(join(at, JS), script(`writeFileSync(${JSON.stringify(ran)}, "x");`));
+        rewrite(at, NEXT, raw => void (raw.web = { js: JS }));
+      });
+    for (const command of ["build", "pack"]) {
+      const done = cli(dir, command);
+      expect([command, done.code, existsSync(ran)]).toEqual([command, 1, false]);
+      expect(done.err).toContain(`${JS} 里不能写 import、export`);
+    }
+  });
 });

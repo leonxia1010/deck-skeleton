@@ -33,6 +33,7 @@ const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
+  new <稿子目录> --from 同事给的.deck  打开同事打包的稿子，得到一份能接着改的拷贝
   upgrade <稿子目录>
   build [--final | --version 版本] [--with-notes]
   build --at 存档 (--final | --version 版本) [--with-notes]
@@ -41,6 +42,8 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pdf [--at 存档] [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
   pack [--by 名字] [-o 文件.deck]     把整份稿子打包给同事：讲稿、对内的页和批注都在里面，只给自己人
+  pack --back [--by 名字] [-o 文件.deck]
+                                    这份稿子是同事打包过来的：只把改了的和新写的批注打包，发回给他
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
@@ -312,13 +315,14 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "pack") {
     const { values, positionals } = args(rest, {
       by: { type: "string", default: "" },
+      back: { type: "boolean", default: false },
       output: { type: "string", short: "o" },
     });
     if (values.output !== undefined && !/[^/]\.deck$/i.test(values.output))
       throw new UsageError(`${USAGE}\n-o 要写成 .deck 结尾的文件名，如 -o 给小王.deck`);
     const made = await pack(
       deckRoot(positionals),
-      { by: values.by!, output: values.output },
+      { by: values.by!, output: values.output, back: values.back! },
       print,
     );
     print(made.told);

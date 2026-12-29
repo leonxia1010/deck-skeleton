@@ -237,6 +237,7 @@ function layerSections(deck: Deck, lang: string, editing = false): string[] {
 const plainNotes = (notes: Map<string, Map<string, string>>) =>
   Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 
+type Ready = (deck: Deck) => string[] | Promise<string[]>;
 export type PageHtml = {
   secs: string[];
   notes: Record<string, Record<string, string>>;
@@ -359,7 +360,7 @@ export async function assemble(
   deck: Deck,
   cut: Cut | null,
   showing = true,
-  ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb,
+  ready: Ready = readyWeb,
 ): Promise<[string, Info]> {
   const view = cut && { ...cut, parked: false };
   const cfg = deck.config,
@@ -634,8 +635,9 @@ async function put(
   view: Cut | null,
   name: string,
   say: (line: string) => void,
+  ready?: Ready,
 ): Promise<Info> {
-  const [out, info] = await assemble(deck, view),
+  const [out, info] = await assemble(deck, view, undefined, ready),
     tmp = join(deck.home, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, out);
   renameSync(tmp, join(deck.home, name));
@@ -653,12 +655,13 @@ export async function build(
   root: string,
   say: (line: string) => void = line => console.log(line),
   keptAt = KEPT_AT_BUILD,
+  ready?: Ready,
 ): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
   const written = stampIds(deck, say),
     seen = whyUnavailable(root) ? null : archiving(say, () => moment(root)),
-    info = await put(deck, null, "index.html", say);
+    info = await put(deck, null, "index.html", say, ready);
   if (seen && archiving(say, () => keepMoment(root, seen, keptAt)))
     say("存档：源文件和上一份不一样，留了一份");
   return { deck, info, written };

@@ -21,7 +21,7 @@ const CANNOT: Record<Doing, { wont: string; again: string }> = {
   收稿: { wont: "收不了稿", again: "再收" },
 };
 
-const hasGit = (): boolean =>
+export const hasGit = (): boolean =>
   Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null &&
   Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" })
     .exitCode === 0;

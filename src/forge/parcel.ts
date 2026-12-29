@@ -58,9 +58,13 @@ const PICTURES = new Set(["image", "bg_image", "poster"]),
   OUTSIDE = /^([/~]|\.\.(\/|$))/;
 
 const isId = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
-const id = leaf("编号", isId),
-  like = (form: RegExp) =>
-    leaf("一串字", (v): v is string => typeof v === "string" && form.test(v));
+const like = (form: RegExp) =>
+  leaf("一串字", (v): v is string => typeof v === "string" && form.test(v));
+export const ID = leaf("编号", isId),
+  LISTED_FILES = leaf(
+    "清单",
+    (v): v is Record<string, string> => isRaw(v as Json) && Object.values(v as Raw).every(isId),
+  );
 const HEADER = object({
   v: leaf("1", (v): v is 1 => v === 1),
   kind: oneOf(["deck", "changes", "comments"]),
@@ -68,16 +72,13 @@ const HEADER = object({
   title: text,
   skeleton: like(SKELETON),
   baseBy: text,
-  after: list(id),
+  after: list(ID),
   ts: rule(like(STAMP), ts => (Number.isNaN(Date.parse(ts)) ? { at: "", says: "不对" } : null)),
   base: leaf("编号或 null", (v): v is string | null => v === null || isId(v)),
 });
 const MANIFEST = object({
   header: HEADER,
-  tree: leaf(
-    "清单",
-    (v): v is Record<string, string> => isRaw(v as Json) && Object.values(v as Raw).every(isId),
-  ),
+  tree: LISTED_FILES,
   comments: json,
 });
 
@@ -111,6 +112,13 @@ const isSource = (path: string) =>
 
 export const staysInside = (path: string): boolean =>
   path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
+
+export function newerThan(skeleton: string, here: string): boolean {
+  const [made, mine] = [skeleton, here].map(said => /^v(\d+)\.(\d+)\./.exec(said)?.slice(1));
+  if (!made || !mine) return false;
+  const [major, minor] = made.map((part, k) => Number(part) - Number(mine[k])) as [number, number];
+  return major > 0 || (major === 0 && minor > 0);
+}
 
 export function sourcePath(path: string): boolean {
   if (
