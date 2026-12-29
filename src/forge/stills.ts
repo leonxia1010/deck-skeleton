@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Chrome, load, openPage, workDir } from "../deck/chrome.ts";
@@ -33,30 +42,56 @@ const lostBefore = new Map<string, Lost>();
 const turns = new Map<string, Promise<unknown>>();
 
 const stillsDir = () => join(tmpdir(), "deck-forge-stills");
-export const folderOf = (root: string) => join(stillsDir(), createHash("sha1").update(root).digest("hex"));
+export const folderOf = (root: string) =>
+  join(stillsDir(), createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 
 export function stillOf(deck: Deck, block: Raw, editing: boolean): string | null {
-  const shelf = onDisk(deck.root), size = sizeOf(block);
+  const shelf = onDisk(deck.root),
+    size = sizeOf(block);
   if (!size || typeof block.html !== "string" || !shelf.has(block.html)) return null;
-  const { sha } = pack(shelf, block.html), names = inside(folderOf(deck.stillsFrom)), exact = nameOf(sha, size);
-  const name = names.includes(exact) ? exact : editing ? names.find(near => near.startsWith(`${sha}-`)) : undefined;
+  const { sha } = pack(shelf, block.html),
+    names = inside(folderOf(deck.stillsFrom)),
+    exact = nameOf(sha, size);
+  const name = names.includes(exact)
+    ? exact
+    : editing
+      ? names.find(near => near.startsWith(`${sha}-`))
+      : undefined;
   return name === undefined ? null : join(folderOf(deck.stillsFrom), name);
 }
 
 async function studio(chrome: Chrome): Promise<string> {
   const s = await openPage(chrome);
-  await chrome.call("Emulation.setEmulatedMedia", { media: "screen", features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, s);
-  await chrome.call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, s);
+  await chrome.call(
+    "Emulation.setEmulatedMedia",
+    { media: "screen", features: [{ name: "prefers-reduced-motion", value: "reduce" }] },
+    s,
+  );
+  await chrome.call(
+    "Emulation.setDefaultBackgroundColorOverride",
+    { color: { r: 0, g: 0, b: 0, a: 0 } },
+    s,
+  );
   await chrome.call("Page.setDownloadBehavior", { behavior: "deny" }, s);
   return s;
 }
 
-async function shoot(chrome: Chrome, s: string, work: string, { html, out, size: [width, height] }: Shot): Promise<void> {
-  const file = join(work, "still.html"), taken = join(work, "still.png");
+async function shoot(
+  chrome: Chrome,
+  s: string,
+  work: string,
+  { html, out, size: [width, height] }: Shot,
+): Promise<void> {
+  const file = join(work, "still.html"),
+    taken = join(work, "still.png");
   writeFileSync(file, `\ufeff${html}`);
-  await chrome.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHARPNESS, mobile: false }, s);
+  await chrome.call(
+    "Emulation.setDeviceMetricsOverride",
+    { width, height, deviceScaleFactor: SHARPNESS, mobile: false },
+    s,
+  );
   await load(chrome, s, file, "", SETTLE);
   const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
   writeFileSync(taken, Buffer.from(data, "base64"));
@@ -65,7 +100,9 @@ async function shoot(chrome: Chrome, s: string, work: string, { html, out, size:
 }
 
 async function shootAll(shots: readonly Shot[]): Promise<Lost> {
-  const lost = new Map<string, string>(), work = workDir("deck-still-"), end = Date.now() + WHOLE_SECONDS * 1000;
+  const lost = new Map<string, string>(),
+    work = workDir("deck-still-"),
+    end = Date.now() + WHOLE_SECONDS * 1000;
   const losing = (some: readonly Shot[], e: unknown, late: boolean) => {
     if (!(e instanceof DeckError)) throw e;
     for (const { out } of some) lost.set(out, late ? "网页太久没加载完" : e.message);
@@ -89,7 +126,11 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
       await chrome.close();
     }
   } catch (e) {
-    losing(shots.filter(({ out }) => !lost.has(out) && !existsSync(out)), e, false);
+    losing(
+      shots.filter(({ out }) => !lost.has(out) && !existsSync(out)),
+      e,
+      false,
+    );
   } finally {
     work.close(false);
   }
@@ -97,8 +138,12 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
 }
 
 function ownerGone(folder: string): boolean {
-  const at = join(folder, OWNER), root = existsSync(at) ? readFileSync(at, "utf8") : "", disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
-  return root !== "" && (disk === undefined || existsSync(disk)) && !existsSync(join(root, DECK_FILE));
+  const at = join(folder, OWNER),
+    root = existsSync(at) ? readFileSync(at, "utf8") : "",
+    disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
+  return (
+    root !== "" && (disk === undefined || existsSync(disk)) && !existsSync(join(root, DECK_FILE))
+  );
 }
 
 let tidied = false;
@@ -108,34 +153,61 @@ function tidy(): void {
   if (!lstatSync(stillsDir(), { throwIfNoEntry: false })?.isDirectory()) return;
   for (const entry of readdirSync(stillsDir(), { withFileTypes: true })) {
     const at = join(stillsDir(), entry.name);
-    if (entry.isFile() ? LOOSE.test(entry.name) : entry.isDirectory() && ownerGone(at)) rmSync(at, { recursive: true, force: true });
+    if (entry.isFile() ? LOOSE.test(entry.name) : entry.isDirectory() && ownerGone(at))
+      rmSync(at, { recursive: true, force: true });
   }
 }
 
 async function ready(deck: Deck): Promise<string[]> {
-  const folder = folderOf(deck.root), shelf = onDisk(deck.root);
+  const folder = folderOf(deck.root),
+    shelf = onDisk(deck.root);
   const shots = webBlocks(deck).map(({ block }) => {
-    const page = block.html as string, { text: html, sha } = pack(shelf, page), size = sizeOf(block)!;
-    return { page, html, out: join(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
+    const page = block.html as string,
+      { text: html, sha } = pack(shelf, page),
+      size = sizeOf(block)!;
+    return {
+      page,
+      html,
+      out: join(folder, nameOf(sha, size)),
+      size,
+      bare: block.poster === undefined,
+    };
   });
   const kept = new Set(shots.map(({ out }) => out));
-  for (const name of inside(folder)) if (name !== OWNER && !kept.has(join(folder, name))) rmSync(join(folder, name), { force: true });
+  for (const name of inside(folder))
+    if (name !== OWNER && !kept.has(join(folder, name)))
+      rmSync(join(folder, name), { force: true });
   if (!kept.size) rmSync(folder, { recursive: true, force: true });
-  const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync(out)).map(shot => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map<string, string>();
-  const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map<string, string>();
-  if (existsSync(folder) && !existsSync(join(folder, OWNER))) writeFileSync(join(folder, OWNER), deck.root);
+  const missing = [
+      ...new Map(
+        shots.filter(({ bare, out }) => bare && !existsSync(out)).map(shot => [shot.out, shot]),
+      ).values(),
+    ],
+    before = lostBefore.get(folder) ?? new Map<string, string>();
+  const untried = missing.filter(({ out }) => !before.has(out)),
+    now = untried.length ? await shootAll(untried) : new Map<string, string>();
+  if (existsSync(folder) && !existsSync(join(folder, OWNER)))
+    writeFileSync(join(folder, OWNER), deck.root);
   tidy();
-  const lost = new Map(missing.flatMap(({ out }) => (now.has(out) || before.has(out) ? [[out, (now.get(out) ?? before.get(out))!]] : [])));
+  const lost = new Map(
+    missing.flatMap(({ out }) =>
+      now.has(out) || before.has(out) ? [[out, (now.get(out) ?? before.get(out))!]] : [],
+    ),
+  );
   if (lost.size) lostBefore.set(folder, lost);
   else lostBefore.delete(folder);
   if (!lost.size) return [];
   const pages = new Set(missing.filter(({ out }) => lost.has(out)).map(({ page }) => page));
-  return [`${[...pages].join("、")} 没有静止图。不放映时和 PPTX、PDF 里只有一个虚线框。给这一块写 poster。没截成的原因：${[...new Set(lost.values())].join("；")}`];
+  return [
+    `${[...pages].join("、")} 没有静止图。不放映时和 PPTX、PDF 里只有一个虚线框。给这一块写 poster。没截成的原因：${[...new Set(lost.values())].join("；")}`,
+  ];
 }
 
 export function readyStills(deck: Deck): Promise<string[]> {
   const turn = (turns.get(deck.root) ?? Promise.resolve()).then(() => ready(deck));
-  const settled: Promise<unknown> = turn.catch(() => {}).then(() => turns.get(deck.root) === settled && turns.delete(deck.root));
+  const settled: Promise<unknown> = turn
+    .catch(() => {})
+    .then(() => turns.get(deck.root) === settled && turns.delete(deck.root));
   turns.set(deck.root, settled);
   return turn;
 }

@@ -7,7 +7,12 @@ export type GradientKind = "linear" | "circle" | "rect" | "shape";
 export type Rgb = Readonly<{ rgb: string; alpha: number }>;
 export type Scheme = Readonly<{ scheme: SchemeColor; alpha: number }>;
 export type Color = Rgb | Scheme;
-export type Gradient = Readonly<{ stops: readonly Color[]; kind: GradientKind; angle: number; center: readonly [number, number] }>;
+export type Gradient = Readonly<{
+  stops: readonly Color[];
+  kind: GradientKind;
+  angle: number;
+  center: readonly [number, number];
+}>;
 export type Paint = Color | Gradient;
 
 export class ColorError extends ValueError {
@@ -35,17 +40,23 @@ export function parseColor(value: string): Color | null {
   const text = strip(value);
   if (text.toLowerCase() === "none") return null;
   const named = SCHEME.exec(text);
-  if (named) return { scheme: named[2] as SchemeColor, alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
+  if (named)
+    return { scheme: named[2] as SchemeColor, alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
   if (!HEX.test(text)) throw new ColorError(`invalid colour ${repr(value)}`);
   const digits = text.slice(1).toUpperCase();
-  return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
+  return digits.length === 8
+    ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 }
+    : { rgb: digits, alpha: 1 };
 }
 
 export function parsePaint(value: string): Paint | null {
   const at = value.indexOf("@");
   const stopsText = at < 0 ? value : value.slice(0, at);
   const spec = at < 0 ? "" : value.slice(at + 1);
-  const parts = stopsText.split(",").map(strip).filter(part => part);
+  const parts = stopsText
+    .split(",")
+    .map(strip)
+    .filter(part => part);
   if (parts.length === 1 && !spec) return parseColor(parts[0]!);
   const stops = parts.map(gradientStop);
   if (stops.length < 2) throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
@@ -67,13 +78,16 @@ function gradient(stops: readonly Color[], spec: string, source: string): Gradie
     if (numbers.length !== 2) throw new ValueError("expected two numbers");
     return { stops, kind, angle: 0, center: [numbers[0]!, numbers[1]!] };
   } catch (error) {
-    if (error instanceof ValueError) throw new ColorError(`invalid gradient direction in ${repr(source)}`);
+    if (error instanceof ValueError)
+      throw new ColorError(`invalid gradient direction in ${repr(source)}`);
     throw error;
   }
 }
 
 export function colorElement(doc: Document, color: Color, opacity = 1): Element {
-  const element = isScheme(color) ? make(doc, "a:schemeClr", { val: color.scheme }) : make(doc, "a:srgbClr", { val: color.rgb });
+  const element = isScheme(color)
+    ? make(doc, "a:schemeClr", { val: color.scheme })
+    : make(doc, "a:srgbClr", { val: color.rgb });
   const alpha = color.alpha * opacity;
   if (alpha < 1) sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 100000) });
   return element;
@@ -89,7 +103,11 @@ export function fillElement(doc: Document, paint: Paint | null, opacity = 1): El
   const gradient = make(doc, "a:gradFill");
   const stopList = sub(gradient, "a:gsLst");
   const last = paint.stops.length - 1;
-  paint.stops.forEach((stop, index) => sub(stopList, "a:gs", { pos: roundInt((index / last) * 100000) }).appendChild(colorElement(doc, stop, opacity)));
+  paint.stops.forEach((stop, index) =>
+    sub(stopList, "a:gs", { pos: roundInt((index / last) * 100000) }).appendChild(
+      colorElement(doc, stop, opacity),
+    ),
+  );
   if (paint.kind === "linear") {
     sub(gradient, "a:lin", { ang: roundInt(mod(paint.angle, 360) * 60000), scaled: "0" });
     return gradient;

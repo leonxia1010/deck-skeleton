@@ -10,7 +10,8 @@ export const DIGIT = String.raw`\p{Nd}`;
 export function byCodePoint(a: string, b: string): number {
   const n = Math.min(a.length, b.length);
   for (let k = 0; k < n; k++) {
-    const x = a.codePointAt(k)!, y = b.codePointAt(k)!;
+    const x = a.codePointAt(k)!,
+      y = b.codePointAt(k)!;
     if (x !== y) return x - y;
     if (x > 0xffff) k++;
   }

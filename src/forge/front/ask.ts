@@ -16,10 +16,14 @@ type Ref = { readonly file: string; readonly lang: string; readonly id: string }
 const MOST = 2;
 export const askBar: HTMLElement = el("div", "fe-ask");
 const chips = el("span", "fe-chips");
-let refs: readonly Ref[] = [], line: Field | null = null;
+let refs: readonly Ref[] = [],
+  line: Field | null = null;
 
 const refTo = (node: Element) => refOf(node) as Ref;
-const nodes = (): Element[] => refs.map(ref => nodeAt(ref) as Element | null).filter((node): node is Element => !!node && host.current().el.contains(node));
+const nodes = (): Element[] =>
+  refs
+    .map(ref => nodeAt(ref) as Element | null)
+    .filter((node): node is Element => !!node && host.current().el.contains(node));
 export function refsShown(): Element[] {
   return ui.asking ? nodes() : [];
 }
@@ -39,16 +43,22 @@ export function closeAsk(): void {
   (document.activeElement as HTMLElement | null)?.blur();
 }
 function letGo(): void {
-  const { area } = line ?? {}, text = area?.value ?? "", left = refs, { index, lang } = host.current();
+  const { area } = line ?? {},
+    text = area?.value ?? "",
+    left = refs,
+    { index, lang } = host.current();
   if (!area || !text.trim()) return;
   fill(area, "");
-  say(t("这句没发出去", "Not sent"), [t("接着写", "Keep writing"), () => {
-    host.show(index, lang);
-    refs = left;
-    fill(area, text);
-    setAsking(true);
-    area.focus();
-  }]);
+  say(t("这句没发出去", "Not sent"), [
+    t("接着写", "Keep writing"),
+    () => {
+      host.show(index, lang);
+      refs = left;
+      fill(area, text);
+      setAsking(true);
+      area.focus();
+    },
+  ]);
 }
 function fill(area: HTMLTextAreaElement, text: string): void {
   area.value = text;
@@ -65,17 +75,28 @@ export function backToLine(): void {
 }
 
 function build(): void {
-  line = field("描述要做的更改", "", () => {}, (text, at) =>
-    pickWaiter(at, waiter => {
-      const target = targetOfAll(nodes());
-      fill(line!.area, "");
-      closeAsk();
-      write(target, text, "ai", waiter);
-    }));
+  line = field(
+    "描述要做的更改",
+    "",
+    () => {},
+    (text, at) =>
+      pickWaiter(at, waiter => {
+        const target = targetOfAll(nodes());
+        fill(line!.area, "");
+        closeAsk();
+        write(target, text, "ai", waiter);
+      }),
+  );
   askBar.append(chips, line.area, commandButton("ask-point", "icon"), line.send);
   document.addEventListener("mousedown", e => {
     const at = e.target as Element;
-    if (ui.asking && ui.mode.is === "idle" && !askHolds() && !at.closest(".fe-ask, #fe-pop, [data-cmd=ask-open]")) closeAsk();
+    if (
+      ui.asking &&
+      ui.mode.is === "idle" &&
+      !askHolds() &&
+      !at.closest(".fe-ask, #fe-pop, [data-cmd=ask-open]")
+    )
+      closeAsk();
   });
 }
 function chip(name: string, drop?: () => void): HTMLElement {
@@ -87,14 +108,17 @@ function chip(name: string, drop?: () => void): HTMLElement {
 export function drawAsk(): void {
   askBar.classList.toggle("open", ui.asking);
   if (!ui.asking) return letGo();
-  const there = nodes(), rest = there.length - MOST;
+  const there = nodes(),
+    rest = there.length - MOST;
   chips.replaceChildren(
-    ...there.slice(0, MOST).map((node, at) => chip(nameOf(node), () => {
-      refs = refs.filter(ref => nodeAt(ref) !== there[at]);
-      drawAsk();
-      drawMarks();
-      line!.area.focus();
-    })),
+    ...there.slice(0, MOST).map((node, at) =>
+      chip(nameOf(node), () => {
+        refs = refs.filter(ref => nodeAt(ref) !== there[at]);
+        drawAsk();
+        drawMarks();
+        line!.area.focus();
+      }),
+    ),
     ...(rest > 0 ? [chip(`还有 ${rest} 样`)] : []),
   );
 }

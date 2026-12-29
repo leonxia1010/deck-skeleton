@@ -20,10 +20,18 @@ describe.skipIf(!hasChrome())("两份稿子先后开在同一个地址上（真�
     copyDemo(dir);
     return dir;
   };
-  async function open(dir: string, port: number, body: (port: number) => Promise<void>): Promise<number> {
+  async function open(
+    dir: string,
+    port: number,
+    body: (port: number) => Promise<void>,
+  ): Promise<number> {
     const service = new ForgeService(dir);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: req => service.handle(req, "127.0.0.1") });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port,
+      fetch: req => service.handle(req, "127.0.0.1"),
+    });
     try {
       await hands.load(`http://127.0.0.1:${server.port}/`);
       await body(server.port!);
@@ -33,11 +41,18 @@ describe.skipIf(!hasChrome())("两份稿子先后开在同一个地址上（真�
     }
   }
   const version = () => hands.run(`window.DECK.version()`);
-  const windows = async (): Promise<Target[]> => (await hands.chrome.call("Target.getTargets")).targetInfos.filter((x: Target) => x.type === "page");
-  const forget = () => hands.run(`Object.keys(localStorage).filter(k => /^deck-(version|notes):.*forge-same-address-/.test(k)).forEach(k => localStorage.removeItem(k))`);
+  const windows = async (): Promise<Target[]> =>
+    (await hands.chrome.call("Target.getTargets")).targetInfos.filter(
+      (x: Target) => x.type === "page",
+    );
+  const forget = () =>
+    hands.run(
+      `Object.keys(localStorage).filter(k => /^deck-(version|notes):.*forge-same-address-/.test(k)).forEach(k => localStorage.removeItem(k))`,
+    );
 
   test("第一份切到不带讲稿的版本、开着讲稿栏；第二份照自己的第一个版本打开，讲稿栏和讲者窗口都开得了；第一份回来还是原来那一版", async () => {
-    const first = makeDeck(), second = makeDeck();
+    const first = makeDeck(),
+      second = makeDeck();
     const port = await open(first, 0, async () => {
       await hands.key("n");
       expect(await hands.ui.notesShown()).toBe(true);
@@ -50,7 +65,9 @@ describe.skipIf(!hasChrome())("两份稿子先后开在同一个地址上（真�
       expect(await hands.ui.notesShown()).toBe(true);
       const before = new Set((await windows()).map(x => x.targetId));
       await hands.clickAt((await hands.ui.commandCentre("presenter-open")) as [number, number]);
-      const { targetId } = await until("讲者窗口打开", async () => (await windows()).find(x => !before.has(x.targetId)));
+      const { targetId } = await until("讲者窗口打开", async () =>
+        (await windows()).find(x => !before.has(x.targetId)),
+      );
       await hands.chrome.call("Target.closeTarget", { targetId });
     });
     await open(first, port, async () => {

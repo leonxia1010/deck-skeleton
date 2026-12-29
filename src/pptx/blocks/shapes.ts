@@ -1,12 +1,39 @@
 import type { Element } from "@xmldom/xmldom";
 import { colorElement, fillElement, parseColor } from "../color.ts";
-import { type BBox, type Context, child, get, margin, OOXML_DEFAULT_MARGIN, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
-import { elements, emu, FILL_TAGS, find, insert, make, removeChildren, sub, type Tag } from "../oxml.ts";
+import {
+  type BBox,
+  type Context,
+  child,
+  get,
+  margin,
+  OOXML_DEFAULT_MARGIN,
+  paint,
+  record,
+  resolveBbox,
+  textDefaults,
+  warn,
+} from "../context.ts";
+import {
+  elements,
+  emu,
+  FILL_TAGS,
+  find,
+  insert,
+  make,
+  removeChildren,
+  sub,
+  type Tag,
+} from "../oxml.ts";
 import { addRectangle, addTextbox, setShapeName } from "../presentation.ts";
 import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../../python.ts";
 import { type Block, isObject, type Json } from "../schema.ts";
 import { configureBody, plainText, writeText } from "../text.ts";
-import { cornerAdjustment, customGeometry, roundedCorners, roundedRectSegments } from "./geometry.ts";
+import {
+  cornerAdjustment,
+  customGeometry,
+  roundedCorners,
+  roundedRectSegments,
+} from "./geometry.ts";
 import type { ShapeTree } from "./index.ts";
 import { PRESETS } from "./presets.ts";
 
@@ -14,10 +41,35 @@ type Adjustments = readonly (readonly [string, number])[];
 
 const GEOMETRY_TAGS: readonly Tag[] = ["a:prstGeom", "a:custGeom"];
 const DASHES: Readonly<Record<string, string>> = { dashed: "dash", dotted: "sysDot" };
-const LINE_ENDS: Readonly<Record<string, true>> = { triangle: true, stealth: true, diamond: true, oval: true, arrow: true };
-const ARROWS: Readonly<Record<string, string>> = { right: "rightArrow", left: "leftArrow", up: "upArrow", down: "downArrow" };
-const PLACEHOLDER = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666" } as const;
-const PLACEHOLDER_TEXT = { alignment: "center", lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, pageNumber: 1, link: null } as const;
+const LINE_ENDS: Readonly<Record<string, true>> = {
+  triangle: true,
+  stealth: true,
+  diamond: true,
+  oval: true,
+  arrow: true,
+};
+const ARROWS: Readonly<Record<string, string>> = {
+  right: "rightArrow",
+  left: "leftArrow",
+  up: "upArrow",
+  down: "downArrow",
+};
+const PLACEHOLDER = {
+  fill: "#F2F2F2",
+  stroke: "#999999",
+  line_width: 0.75,
+  dash: "dashed",
+  st: "Arial, 10pt, #666666",
+} as const;
+const PLACEHOLDER_TEXT = {
+  alignment: "center",
+  lineSpacing: null,
+  spaceBefore: null,
+  spaceAfter: null,
+  charSpacing: null,
+  pageNumber: 1,
+  link: null,
+} as const;
 const UNSUPPORTED = ["reflection", "3d", "image_fill", "transform"];
 
 export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: Context): void {
@@ -35,9 +87,13 @@ export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: 
   const partial = kind === "rect" && radius > 0 ? roundedCorners(block) : null;
   if (partial !== null) {
     const outline = roundedRectSegments(width, height, radius, partial);
-    spPr.replaceChild(customGeometry(spPr.ownerDocument!, outline, width, height), find(spPr, "a:prstGeom")!);
+    spPr.replaceChild(
+      customGeometry(spPr.ownerDocument!, outline, width, height),
+      find(spPr, "a:prstGeom")!,
+    );
   } else {
-    const [preset, adjustments] = kind === "tbox" ? (["rect", []] as const) : geometry(kind, block, width, height, ctx);
+    const [preset, adjustments] =
+      kind === "tbox" ? (["rect", []] as const) : geometry(kind, block, width, height, ctx);
     setPresetGeometry(spPr, preset, adjustments);
   }
   applyAppearance(spPr, block, ctx);
@@ -47,7 +103,14 @@ export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: 
   finish(element, block, kind, bbox, ctx, strip(plainText(content)) !== "");
 }
 
-export function drawPlaceholder(shapes: ShapeTree, block: Block, kind: string, bbox: BBox, label: string, ctx: Context): void {
+export function drawPlaceholder(
+  shapes: ShapeTree,
+  block: Block,
+  kind: string,
+  bbox: BBox,
+  label: string,
+  ctx: Context,
+): void {
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
   stripThemeStyle(element);
@@ -72,7 +135,8 @@ export function setPresetGeometry(spPr: Element, preset: string, adjustments: Ad
   removeChildren(geometry, ["a:avLst"]);
   geometry.setAttribute("prst", preset);
   const guides = sub(geometry, "a:avLst");
-  for (const [name, value] of adjustments) sub(guides, "a:gd", { name, fmla: `val ${BigInt(value)}` });
+  for (const [name, value] of adjustments)
+    sub(guides, "a:gd", { name, fmla: `val ${BigInt(value)}` });
 }
 
 export function applyAppearance(spPr: Element, block: Block, ctx: Context, fill = true): void {
@@ -103,7 +167,8 @@ function lineElement(near: Element, block: Block, ctx: Context, opacity: number)
   const dashValue = lookup(DASHES, truthy(dash) ? dash : "");
   if (dashValue) sub(line, "a:prstDash", { val: dashValue });
   (["a:headEnd", "a:tailEnd"] as const).forEach((tag, index) => {
-    if (index < ends.length && lookup(LINE_ENDS, ends[index]!)) sub(line, tag, { type: ends[index] as string });
+    if (index < ends.length && lookup(LINE_ENDS, ends[index]!))
+      sub(line, tag, { type: ends[index] as string });
   });
   return line;
 }
@@ -112,7 +177,8 @@ export function applyTransform(properties: Element, block: Block): void {
   const transform = find(properties, "a:xfrm");
   if (!transform) return;
   const rotation = block.rot;
-  if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation) transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+  if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation)
+    transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
   const flip = block.flip;
   if (flip === "h") transform.setAttribute("flipH", "1");
   else if (flip === "v") transform.setAttribute("flipV", "1");
@@ -131,7 +197,14 @@ export function applyText(txBody: Element, content: Json, block: Block, ctx: Con
   writeText(txBody, content, textDefaults(ctx));
 }
 
-export function finish(shape: Element, block: Block, kind: string, bbox: BBox, ctx: Context, hasText = false): void {
+export function finish(
+  shape: Element,
+  block: Block,
+  kind: string,
+  bbox: BBox,
+  ctx: Context,
+  hasText = false,
+): void {
   const id = typeof block.id === "string" && block.id ? block.id : null;
   if (id !== null) setShapeName(shape, id);
   record(ctx, bbox, hasText, id);
@@ -177,11 +250,18 @@ function number(block: Block, key: string): number | null {
   return typeof value === "number" ? value : null;
 }
 
-function geometry(kind: string, block: Block, width: number, height: number, ctx: Context): readonly [string, Adjustments] {
+function geometry(
+  kind: string,
+  block: Block,
+  width: number,
+  height: number,
+  ctx: Context,
+): readonly [string, Adjustments] {
   const shorter = (height < width ? height : width) || 1;
   if (kind === "rect") {
     const radius = number(block, "corner_radius");
-    if (radius && radius > 0) return ["roundRect", [["adj", cornerAdjustment(radius, width, height)]]];
+    if (radius && radius > 0)
+      return ["roundRect", [["adj", cornerAdjustment(radius, width, height)]]];
     return ["rect", []];
   }
   if (kind === "circle" || kind === "ellipse") return ["ellipse", []];
@@ -193,7 +273,10 @@ function geometry(kind: string, block: Block, width: number, height: number, ctx
   if (kind === "chevron" || kind === "home_plate") {
     const preset = kind === "chevron" ? "chevron" : "homePlate";
     const depth = number(block, "tip_depth");
-    return [preset, depth === null ? [] : [["adj", roundInt(((depth * width) / shorter) * 100000)]]];
+    return [
+      preset,
+      depth === null ? [] : [["adj", roundInt(((depth * width) / shorter) * 100000)]],
+    ];
   }
   if (kind === "arrow") {
     const direction = Object.hasOwn(block, "direction") ? block.direction! : "right";
@@ -217,7 +300,10 @@ function geometry(kind: string, block: Block, width: number, height: number, ctx
     if (start !== null || sweep !== null) {
       const from = start ?? 270;
       const end = from + (sweep ?? 90);
-      angles.push(["adj1", roundInt(mod(from, 360) * 60000)], ["adj2", roundInt(mod(end, 360) * 60000)]);
+      angles.push(
+        ["adj1", roundInt(mod(from, 360) * 60000)],
+        ["adj2", roundInt(mod(end, 360) * 60000)],
+      );
     }
     const thickness = number(block, "thickness");
     if (kind === "barc" && thickness !== null) {

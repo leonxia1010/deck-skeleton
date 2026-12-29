@@ -29,7 +29,8 @@ function running(pid: number): boolean {
 function sweep(): void {
   for (const name of readdirSync(tmpdir())) {
     const pid = HELD.exec(name)?.[1];
-    if (pid !== undefined && !running(Number(pid))) rmSync(join(tmpdir(), name), { recursive: true, force: true });
+    if (pid !== undefined && !running(Number(pid)))
+      rmSync(join(tmpdir(), name), { recursive: true, force: true });
   }
 }
 
@@ -51,11 +52,15 @@ export class Past {
     if (this.held?.id === id) return this.held;
     this.close();
     if (!open.size) sweep();
-    const tmp = mkdtempSync(join(tmpdir(), `deck-then-${process.pid}-`)), dir = join(tmp, "deck");
+    const tmp = mkdtempSync(join(tmpdir(), `deck-then-${process.pid}-`)),
+      dir = join(tmp, "deck");
     try {
       mkdirSync(dir);
       layOut(this.root, id, dir);
-      const deck = await drawable("那一份用现在的骨架拼不出来", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
+      const deck = await drawable("那一份用现在的骨架拼不出来", () => ({
+        ...loadDeck(dir),
+        stillsFrom: this.root,
+      }));
       for (const { file } of deck.config.fonts) {
         const [there, here] = [join(dir, file), join(this.root, file)];
         if (existsSync(there) || !existsSync(here) || linkedOut(this.root, file)) continue;
@@ -82,16 +87,35 @@ export class Past {
   }
 
   async view(id: string): Promise<string> {
-    const held = await this.open(id), versions = held.deck.config.versions;
-    return (held.html ??= (await drawable("那一份用现在的骨架拼不出来", () => assemble(held.deck, cutOf(held.deck, { vid: versions.has("internal") ? "internal" : [...versions.keys()][0]! }), undefined, checkWeb)))[0]);
+    const held = await this.open(id),
+      versions = held.deck.config.versions;
+    return (held.html ??= (
+      await drawable("那一份用现在的骨架拼不出来", () =>
+        assemble(
+          held.deck,
+          cutOf(held.deck, {
+            vid: versions.has("internal") ? "internal" : [...versions.keys()][0]!,
+          }),
+          undefined,
+          checkWeb,
+        ),
+      )
+    )[0]);
   }
 
   async page(id: string, name: string): Promise<{ secs: string[]; look: string; fonts: string }> {
-    const { deck } = await this.open(id), page = deck.pages.find(p => p.name === name);
+    const { deck } = await this.open(id),
+      page = deck.pages.find(p => p.name === name);
     if (!page) throw new ArchiveError("那一份存档里没有这一页");
     return drawable("那一页用现在的骨架画不出来", async () => {
       const { secs } = pageHtml(deck, `pages/${page.file}`);
-      return { secs, look: lookOf(deck), fonts: deck.config.fonts.length ? await fontFaces(deck.root, secs.join(""), deck.config.fonts) : "" };
+      return {
+        secs,
+        look: lookOf(deck),
+        fonts: deck.config.fonts.length
+          ? await fontFaces(deck.root, secs.join(""), deck.config.fonts)
+          : "",
+      };
     });
   }
 }

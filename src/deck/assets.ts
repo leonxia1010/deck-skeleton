@@ -2,7 +2,8 @@ import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { Conflict } from "./error.ts";
 
-export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
+export const inAssets = (path: string) =>
+  posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
 
 function isLink(path: string): boolean {
   try {
@@ -24,33 +25,44 @@ export function strays(root: string, path: string): boolean {
   return real === null || relative(realpathSync(root), real).startsWith("..");
 }
 
-export const linkedOut = (root: string, path: string): boolean => !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
+export const linkedOut = (root: string, path: string): boolean =>
+  !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
 
-export const linkLine = (root: string, path: string): string => `${relative(root, resolve(root, path))} 是个链接，或者在链接里，指到稿子目录外面`;
+export const linkLine = (root: string, path: string): string =>
+  `${relative(root, resolve(root, path))} 是个链接，或者在链接里，指到稿子目录外面`;
 
 export function keepIn(root: string, paths: Iterable<string>): void {
-  for (const path of paths) if (linkedOut(root, path)) throw new Conflict(`没写：${linkLine(root, path)}。把链接换成真的文件或文件夹，再试一次`);
+  for (const path of paths)
+    if (linkedOut(root, path))
+      throw new Conflict(`没写：${linkLine(root, path)}。把链接换成真的文件或文件夹，再试一次`);
 }
 
 export function readIn(root: string, path: string): void {
-  if (linkedOut(root, path)) throw new Conflict(`没读：${linkLine(root, path)}。把文件本身放进稿子，再试一次`);
+  if (linkedOut(root, path))
+    throw new Conflict(`没读：${linkLine(root, path)}。把文件本身放进稿子，再试一次`);
 }
 
 export function outTo(root: string, path: string): void {
   const at = resolve(path);
-  if (linkedOut(root, at) || (isLink(at) && strays(root, at))) throw new Conflict(`没写：${path} 是个链接，或者在链接里，指到稿子目录外面。写过去会盖掉那边的文件，用 -o 换个文件名`);
+  if (linkedOut(root, at) || (isLink(at) && strays(root, at)))
+    throw new Conflict(
+      `没写：${path} 是个链接，或者在链接里，指到稿子目录外面。写过去会盖掉那边的文件，用 -o 换个文件名`,
+    );
 }
 
 export function assetsIn(root: string): { files: string[]; stray: string[] } {
-  const files: string[] = [], stray: string[] = [];
+  const files: string[] = [],
+    stray: string[] = [];
   const visit = (path: string, link: boolean, above: readonly string[]): void => {
     if (link && strays(root, path)) return void stray.push(path);
-    const at = join(root, path), found = statSync(at, { throwIfNoEntry: false });
+    const at = join(root, path),
+      found = statSync(at, { throwIfNoEntry: false });
     if (found?.isFile()) files.push(path);
     if (!found?.isDirectory()) return;
     const real = realpathSync(at);
     if (above.includes(real)) return;
-    for (const entry of readdirSync(at, { withFileTypes: true })) visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
+    for (const entry of readdirSync(at, { withFileTypes: true }))
+      visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
   };
   visit("assets", isLink(join(root, "assets")), []);
   return { files, stray };

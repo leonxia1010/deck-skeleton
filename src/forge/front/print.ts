@@ -10,11 +10,15 @@ function lay(): void {
   if (!editing() || !onPages()) return;
   commit();
   putBack();
-  const [w, h] = host.deck.size, size = el("style", "", `@page{size:${w}px ${h}px;margin:0}`);
+  const [w, h] = host.deck.size,
+    size = el("style", "", `@page{size:${w}px ${h}px;margin:0}`);
   size.id = PAPER;
   document.head.append(size);
   document.body.classList.add(PAPER);
-  host.list().filter(host.inVersion).forEach(page => page.classList.add(PAPER));
+  host
+    .list()
+    .filter(host.inVersion)
+    .forEach(page => page.classList.add(PAPER));
 }
 function clear(): void {
   document.getElementById(PAPER)?.remove();

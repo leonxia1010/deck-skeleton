@@ -13,7 +13,10 @@ export const MV_NO = "母版视图里不能用，按 M 回到普通视图";
 
 const banner = el("div");
 banner.id = "fe-banner";
-let warning: { readonly text: string; readonly way: Way | undefined } | null = null, barred: string | null = null, outside: Outside | null = null, drawn: readonly [string, unknown] | null = null;
+let warning: { readonly text: string; readonly way: Way | undefined } | null = null,
+  barred: string | null = null,
+  outside: Outside | null = null,
+  drawn: readonly [string, unknown] | null = null;
 
 export function say(text: string, way?: Way): void {
   host.toast(text, way ? 5500 : 4000);
@@ -47,10 +50,16 @@ export function tellOutside(news: Outside | null): void {
 }
 
 export function drawBanner(): void {
-  const { view } = ui, said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
-  const comparing = said === null && canFlip(), waiting = said === null && !comparing && editing() ? outside : null;
-  const takes = said === null && !comparing && waiting === null && view.at === "edit" ? groupHere() : undefined;
-  banner.classList.toggle("open", said !== null || comparing || waiting !== null || takes !== undefined || inMaster());
+  const { view } = ui,
+    said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
+  const comparing = said === null && canFlip(),
+    waiting = said === null && !comparing && editing() ? outside : null;
+  const takes =
+    said === null && !comparing && waiting === null && view.at === "edit" ? groupHere() : undefined;
+  banner.classList.toggle(
+    "open",
+    said !== null || comparing || waiting !== null || takes !== undefined || inMaster(),
+  );
   banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
   if (said) return kept(said.text, said.way, drawWarning);
@@ -59,9 +68,14 @@ export function drawBanner(): void {
   if (comparing) return banner.replaceChildren(...compareBar());
   if (takes) return banner.replaceChildren(...takesBar(takes));
   if (view.at !== "master") return banner.replaceChildren();
-  const { el: layer } = host.current(), count = followers(layer);
+  const { el: layer } = host.current(),
+    count = followers(layer);
   banner.replaceChildren(
-    el("span", "fe-said", `在改${layerTitle(layer)}，${count ? `${count} 页跟着变` : "还没有页在用"}`),
+    el(
+      "span",
+      "fe-said",
+      `在改${layerTitle(layer)}，${count ? `${count} 页跟着变` : "还没有页在用"}`,
+    ),
     commandButton("master-leave", "text", `回到第 ${view.back.index + 1} 页`),
   );
 }
@@ -76,7 +90,8 @@ function drawOutside(text: string, [label, run]: Way): void {
   banner.replaceChildren(el("span", "fe-said", text), go);
 }
 function drawWarning(text: string, way: Way | undefined): void {
-  const x = el("button", "fe-b fe-square") as HTMLButtonElement, go = el("button", "fe-b fe-main", way?.[0]) as HTMLButtonElement;
+  const x = el("button", "fe-b fe-square") as HTMLButtonElement,
+    go = el("button", "fe-b fe-main", way?.[0]) as HTMLButtonElement;
   x.title = t("关掉", "Close");
   x.append(icon("close"));
   x.onclick = () => {

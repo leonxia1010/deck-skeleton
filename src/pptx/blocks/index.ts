@@ -13,10 +13,27 @@ import { renderLine, renderLines, renderPath } from "./line.ts";
 import { renderShape } from "./shapes.ts";
 import { renderTable } from "./table.ts";
 
-export type ShapeTree = Readonly<{ presentation: Presentation; part: PartName; tree: Element; kept?: Kept }>;
+export type ShapeTree = Readonly<{
+  presentation: Presentation;
+  part: PartName;
+  tree: Element;
+  kept?: Kept;
+}>;
 export type Renderer = (shapes: ShapeTree, block: Block, ctx: Context) => void;
 
-const AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"] as const;
+const AUTO_SHAPES = [
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset",
+] as const;
 
 export const RENDERERS: Readonly<Record<string, Renderer>> = {
   tbox: (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, "tbox", ctx),
@@ -28,14 +45,28 @@ export const RENDERERS: Readonly<Record<string, Renderer>> = {
   path: renderPath,
   group: renderGroup,
   keep: renderKeep,
-  ...Object.fromEntries(AUTO_SHAPES.map(kind => [kind, (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, kind, ctx)])),
+  ...Object.fromEntries(
+    AUTO_SHAPES.map(kind => [
+      kind,
+      (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, kind, ctx),
+    ]),
+  ),
 };
 
-export function renderBlocks(shapes: ShapeTree, blocks: readonly Block[], ctx: Context): Element[][] {
+export function renderBlocks(
+  shapes: ShapeTree,
+  blocks: readonly Block[],
+  ctx: Context,
+): Element[][] {
   return blocks.map((block, index) => {
     const source = block[SOURCE_KEY];
     const before = elements(shapes.tree).length;
-    renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+    renderBlock(
+      shapes,
+      block,
+      ctx,
+      source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`,
+    );
     return elements(shapes.tree).slice(before);
   });
 }
@@ -45,8 +76,12 @@ export function renderBlock(shapes: ShapeTree, block: Block, ctx: Context, path:
   const renderer = Object.hasOwn(RENDERERS, kind ?? "") ? RENDERERS[kind!] : undefined;
   const here = child(ctx, {}, path);
   if (!renderer) {
-    const keys = Object.keys(block).filter(key => key !== SOURCE_KEY).sort();
-    const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
+    const keys = Object.keys(block)
+      .filter(key => key !== SOURCE_KEY)
+      .sort();
+    const reason = kind
+      ? `block type ${repr(kind)} is not supported yet`
+      : `no known block type among ${repr(keys)}`;
     warn(here, `${reason}; skipped`);
     return;
   }
@@ -54,7 +89,15 @@ export function renderBlock(shapes: ShapeTree, block: Block, ctx: Context, path:
   try {
     renderer(shapes, block, child(ctx, block, path));
   } catch (error) {
-    if (!(error instanceof ValueError || error instanceof PythonTypeError || error instanceof KeyError || error instanceof OSError)) throw error;
+    if (
+      !(
+        error instanceof ValueError ||
+        error instanceof PythonTypeError ||
+        error instanceof KeyError ||
+        error instanceof OSError
+      )
+    )
+      throw error;
     elements(shapes.tree).slice(before).forEach(remove);
     warn(here, `${kind} could not be rendered (${error.name}: ${error.message}); skipped`);
   }

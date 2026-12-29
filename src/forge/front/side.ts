@@ -8,7 +8,9 @@ import { editing, flipSide, ui } from "./ui.ts";
 
 export const panel: HTMLElement = el("div");
 panel.id = "rv";
-const card = el("div", "fe-card"), head = el("div", "fe-side-head"), body = el("div", "rv-marks");
+const card = el("div", "fe-card"),
+  head = el("div", "fe-side-head"),
+  body = el("div", "rv-marks");
 
 export function mountSide(side: HTMLElement): void {
   side.append(card);
@@ -18,11 +20,16 @@ export function seatPanel(inCard: boolean): void {
 }
 const title = (words: string) => [el("b", "fe-title", words), el("span", "fe-gap")];
 export function drawSide(): void {
-  const { side } = ui, about = side === "comments", content = about ? comments : body;
+  const { side } = ui,
+    about = side === "comments",
+    content = about ? comments : body;
   if (!side) return;
   const close = action(icon("close"), () => flipSide(side), t("收起", "Close"), "fe-square");
   head.dataset.panel = side;
-  head.replaceChildren(...(about ? commentTools() : title(side === "format" ? "属性" : t("改动历史", "History"))), close);
+  head.replaceChildren(
+    ...(about ? commentTools() : title(side === "format" ? "属性" : t("改动历史", "History"))),
+    close,
+  );
   if (content.parentNode !== panel) panel.replaceChildren(content);
   if (editing()) card.prepend(head);
   else panel.prepend(head);

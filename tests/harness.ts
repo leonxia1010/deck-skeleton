@@ -1,4 +1,18 @@
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -28,11 +42,28 @@ const COMMAND_TIMEOUT = 110_000;
 const SOURCES = ["pages", "assets", "master.html", "tokens.css", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8766, 8805, 8820, 8821, 8830]);
 
-export const commandFor = (cli: string, verb: Verb, args: string[]) => [process.execPath, cli, verb, ...args];
+export const commandFor = (cli: string, verb: Verb, args: string[]) => [
+  process.execPath,
+  cli,
+  verb,
+  ...args,
+];
 
-export function spawn(cmd: string[], cwd: string, env: Record<string, string | undefined> = process.env): Done {
-  const r = Bun.spawnSync(cmd, { cwd, env, stdout: "pipe", stderr: "pipe", timeout: COMMAND_TIMEOUT, killSignal: "SIGKILL" });
-  if (r.exitedDueToTimeout) throw new Error(`${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
+export function spawn(
+  cmd: string[],
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): Done {
+  const r = Bun.spawnSync(cmd, {
+    cwd,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: COMMAND_TIMEOUT,
+    killSignal: "SIGKILL",
+  });
+  if (r.exitedDueToTimeout)
+    throw new Error(`${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
   return { code: r.exitCode ?? -1, out: r.stdout.toString(), err: r.stderr.toString() };
 }
 
@@ -58,7 +89,10 @@ export function tempDir(prefix = "dk-"): string {
 
 export function copyDemo(dir: string): void {
   const later = /\/template\/(assets\/web$|pages\/0[6-9]-)/;
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true, filter: path => !later.test(path) });
+  cpSync(join(REPO, "skill-forge", "template"), dir, {
+    recursive: true,
+    filter: path => !later.test(path),
+  });
 }
 
 function removeTemp(dir: string): void {
@@ -69,7 +103,8 @@ function removeTemp(dir: string): void {
       process.kill(Number(pid), "SIGKILL");
     } catch {}
   }
-  for (const gone of [dir, folderOf(dir)]) rmSync(gone, { recursive: true, force: true, maxRetries: 5 });
+  for (const gone of [dir, folderOf(dir)])
+    rmSync(gone, { recursive: true, force: true, maxRetries: 5 });
   temps.delete(dir);
 }
 
@@ -79,8 +114,12 @@ function pristineDeck(title: string, langs: string, name: string): string {
   if (known) return known;
   scratch ??= tempDir("dk-cache-");
   const dir = join(mkdtempSync(join(scratch, "d-")), name);
-  const done = spawn(commandFor(CLI, "new", [dir, "--title", title, "--langs", langs]), scratch, { ...process.env, TMPDIR: scratch });
-  if (done.code !== 0) throw new Error(`新建稿子失败，退出码 ${done.code}\n${done.err || done.out}`);
+  const done = spawn(commandFor(CLI, "new", [dir, "--title", title, "--langs", langs]), scratch, {
+    ...process.env,
+    TMPDIR: scratch,
+  });
+  if (done.code !== 0)
+    throw new Error(`新建稿子失败，退出码 ${done.code}\n${done.err || done.out}`);
   pristine.set(key, dir);
   return dir;
 }
@@ -95,14 +134,22 @@ export function newDeck(options: DeckOptions = {}): Deck {
   return new Deck(join(tmp, name), tmp);
 }
 
-export function upgrade(dir: string, env: Record<string, string | undefined> = process.env, cli = CLI): Done {
+export function upgrade(
+  dir: string,
+  env: Record<string, string | undefined> = process.env,
+  cli = CLI,
+): Done {
   return spawn(commandFor(cli, "upgrade", [dir]), dirname(dir), env);
 }
 
 export class Deck {
   private readonly servers: Server[] = [];
 
-  constructor(readonly dir: string, readonly tmp: string, readonly cli = CLI) {}
+  constructor(
+    readonly dir: string,
+    readonly tmp: string,
+    readonly cli = CLI,
+  ) {}
 
   get env(): Record<string, string | undefined> {
     return { ...process.env, TMPDIR: join(this.tmp, "t") };
@@ -150,7 +197,9 @@ export class Deck {
   }
 
   pageFile(name: string): string {
-    const files = readdirSync(this.path("pages")).filter(f => f.endsWith(".html") && f.replace(/^\d+[-_]/, "").slice(0, -5) === name);
+    const files = readdirSync(this.path("pages")).filter(
+      f => f.endsWith(".html") && f.replace(/^\d+[-_]/, "").slice(0, -5) === name,
+    );
     if (files.length === 0) throw new Error(`pages/ 里没有叫 ${name} 的页`);
     return `pages/${files.sort()[0]}`;
   }
@@ -175,7 +224,8 @@ export class Deck {
 
   runOk(name: Command, ...args: string[]): string {
     const done = this.run(name, ...args);
-    if (done.code !== 0) throw new Error(`${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
+    if (done.code !== 0)
+      throw new Error(`${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
     return done.out;
   }
 
@@ -189,7 +239,10 @@ export class Deck {
     const out: Record<string, Buffer> = {};
     const add = (path: string) => {
       if (!existsSync(path)) return;
-      if (statSync(path).isDirectory()) readdirSync(path).sort().forEach(f => add(join(path, f)));
+      if (statSync(path).isDirectory())
+        readdirSync(path)
+          .sort()
+          .forEach(f => add(join(path, f)));
       else out[relative(this.dir, path)] = readFileSync(path);
     };
     SOURCES.forEach(top => add(this.path(top)));
@@ -223,20 +276,34 @@ export async function freePort(): Promise<number> {
 }
 
 export class Server {
-  private constructor(readonly port: number, private readonly proc: Bun.Subprocess, private readonly logFile: string) {}
+  private constructor(
+    readonly port: number,
+    private readonly proc: Bun.Subprocess,
+    private readonly logFile: string,
+  ) {}
 
   static async start(deck: Deck, lan: boolean, env: Record<string, string>): Promise<Server> {
     const port = await freePort();
     const logFile = join(deck.tmp, `serve-${port}.log`);
     const fd = openSync(logFile, "a");
-    const proc = Bun.spawn(commandFor(deck.cli, "serve", ["--port", String(port), ...(lan ? ["--lan"] : [])]), { cwd: deck.dir, env: { ...deck.env, ...env }, stdout: fd, stderr: fd });
+    const proc = Bun.spawn(
+      commandFor(deck.cli, "serve", ["--port", String(port), ...(lan ? ["--lan"] : [])]),
+      { cwd: deck.dir, env: { ...deck.env, ...env }, stdout: fd, stderr: fd },
+    );
     closeSync(fd);
     live.add(proc);
     const server = new Server(port, proc, logFile);
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
-      if (proc.exitCode !== null) throw new Error(`本地服务没起来，退出码 ${proc.exitCode}\n${server.log()}`);
-      if (await fetch(`${server.url}/api/mtime`, { signal: AbortSignal.timeout(2_000) }).then(() => true, () => false)) return server;
+      if (proc.exitCode !== null)
+        throw new Error(`本地服务没起来，退出码 ${proc.exitCode}\n${server.log()}`);
+      if (
+        await fetch(`${server.url}/api/mtime`, { signal: AbortSignal.timeout(2_000) }).then(
+          () => true,
+          () => false,
+        )
+      )
+        return server;
       await Bun.sleep(50);
     }
     await server.stop();
@@ -254,12 +321,20 @@ export class Server {
   async call(method: string, path: string, body?: unknown, how: How = {}): Promise<Reply> {
     const r = await fetch(`http://${how.host ?? "127.0.0.1"}:${this.port}${path}`, {
       method,
-      headers: { ...(body === undefined ? {} : { "Content-Type": how.kind ?? "application/json" }), ...how.headers },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": how.kind ?? "application/json" }),
+        ...how.headers,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60_000),
     });
     const text = await r.text();
-    return { status: r.status, body: (r.headers.get("content-type") ?? "").startsWith("application/json") ? JSON.parse(text) : text };
+    return {
+      status: r.status,
+      body: (r.headers.get("content-type") ?? "").startsWith("application/json")
+        ? JSON.parse(text)
+        : text,
+    };
   }
 
   get(path: string, how?: How): Promise<Reply> {
@@ -282,7 +357,8 @@ export class Server {
 
   async section(page: string, lang: string): Promise<string> {
     const r = await this.get(`/api/page?name=${encodeURIComponent(page)}`);
-    if (r.status !== 200) throw new Error(`/api/page?name=${page} 回了 ${r.status}：${JSON.stringify(r.body)}`);
+    if (r.status !== 200)
+      throw new Error(`/api/page?name=${page} 回了 ${r.status}：${JSON.stringify(r.body)}`);
     return r.body.secs[lang];
   }
 
@@ -297,7 +373,10 @@ export class Server {
   async stop(): Promise<void> {
     if (!live.delete(this.proc)) return;
     this.proc.kill("SIGTERM");
-    const ended = await Promise.race([this.proc.exited.then(() => true), Bun.sleep(10_000).then(() => false)]);
+    const ended = await Promise.race([
+      this.proc.exited.then(() => true),
+      Bun.sleep(10_000).then(() => false),
+    ]);
     if (!ended) {
       this.proc.kill("SIGKILL");
       await this.proc.exited;
@@ -312,7 +391,11 @@ export function locate(section: string, query: Find): { at: At; inner: string } 
   const top = tree(section).children.find(isElement);
   if (!top) throw new Error("这一页没有元素");
   const hits = [...walk(top)].filter(
-    n => has(n, "data-e") && (query.tag === undefined || n.tag === query.tag) && (query.text === undefined || norm(textOf(n)) === query.text));
+    n =>
+      has(n, "data-e") &&
+      (query.tag === undefined || n.tag === query.tag) &&
+      (query.text === undefined || norm(textOf(n)) === query.text),
+  );
   const node = hits[query.nth ?? 0];
   if (!node) throw new Error(`页面里找不到 ${JSON.stringify(query)}`);
   const text: string[] = [];
@@ -333,7 +416,13 @@ export function locate(section: string, query: Find): { at: At; inner: string } 
   };
   go(top, true, false, false, false);
   return {
-    at: { e: Number(attr(node, "data-e")), tag: node.tag, text: text.join(""), before: norm(before.join("")).slice(-30), after: norm(after.join("")).slice(0, 30) },
+    at: {
+      e: Number(attr(node, "data-e")),
+      tag: node.tag,
+      text: text.join(""),
+      before: norm(before.join("")).slice(-30),
+      after: norm(after.join("")).slice(0, 30),
+    },
     inner: section.slice(node.openEnd, node.closeStart),
   };
 }
@@ -346,10 +435,20 @@ export function stamped(section: string): Stamped[] {
   const inNotes = (n: Element | null): boolean => n !== null && (isNotes(n) || inNotes(n.parent));
   return [...walk(top)]
     .filter(n => has(n, "data-e"))
-    .map(n => ({ e: Number(attr(n, "data-e")), tag: n.tag, text: norm(textOf(n)), unit: has(n, "data-t"), inNotes: inNotes(n) }));
+    .map(n => ({
+      e: Number(attr(n, "data-e")),
+      tag: n.tag,
+      text: norm(textOf(n)),
+      unit: has(n, "data-t"),
+      inNotes: inNotes(n),
+    }));
 }
 
-export async function until<T>(what: string, check: () => Promise<T | undefined | null | false>, seconds = 10): Promise<T> {
+export async function until<T>(
+  what: string,
+  check: () => Promise<T | undefined | null | false>,
+  seconds = 10,
+): Promise<T> {
   const deadline = Date.now() + seconds * 1000;
   for (;;) {
     const got = await check();
@@ -379,10 +478,15 @@ export const NO_OFFICE = "/没有-LibreOffice";
 
 export const office = () => findOffice(process.env.SOFFICE === NO_OFFICE ? {} : process.env);
 
-export const running = (pid: string) => /^[^Z]/.test(spawn(["ps", "-o", "stat=", "-p", pid], REPO).out.trim());
+export const running = (pid: string) =>
+  /^[^Z]/.test(spawn(["ps", "-o", "stat=", "-p", pid], REPO).out.trim());
 
-export function skipping<G extends string>(file: string, why: Record<G, string>): Record<G, string> {
+export function skipping<G extends string>(
+  file: string,
+  why: Record<G, string>,
+): Record<G, string> {
   const off = Object.entries<string>(why).filter(([, w]) => w);
-  if (off.length) console.warn(`${file} 跳过：${off.map(([group, w]) => `${group}（${w}）`).join("，")}`);
+  if (off.length)
+    console.warn(`${file} 跳过：${off.map(([group, w]) => `${group}（${w}）`).join("，")}`);
   return why;
 }

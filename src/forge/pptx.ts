@@ -12,8 +12,17 @@ import { templateOf, untouched } from "./import.ts";
 import type { Made } from "./order.ts";
 import { readyWeb } from "./webblock.ts";
 
-export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say: (line: string) => void, output?: string, assetDirs: readonly string[] = []): Promise<Made[]> {
-  const { root } = deck, web = await readyWeb(deck), template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
+export async function pptx(
+  deck: Deck,
+  view: Cut,
+  langs: readonly string[],
+  say: (line: string) => void,
+  output?: string,
+  assetDirs: readonly string[] = [],
+): Promise<Made[]> {
+  const { root } = deck,
+    web = await readyWeb(deck),
+    template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   for (const m of web) say("转 PPTX 时注意，" + m);
   const asIs = template ? untouched(deck, template) : [];
   return langs.map(lang => {
@@ -23,12 +32,23 @@ export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say:
       const layouts = doc.layouts as Record<string, Raw>;
       for (const name of asIs) layouts[name]!.as_is = true;
     }
-    const own = exportName(root, deck.config, view.file, lang, ".pptx"), file = output ?? join(root, own);
+    const own = exportName(root, deck.config, view.file, lang, ".pptx"),
+      file = output ?? join(root, own);
     if (output === undefined) keepIn(root, [own]);
     else outTo(root, file);
-    const { warnings } = renderDocument(validateDocument(markBaselines(doc) as JsonObject), file, root, assetDirs, root);
+    const { warnings } = renderDocument(
+      validateDocument(markBaselines(doc) as JsonObject),
+      file,
+      root,
+      assetDirs,
+      root,
+    );
     applyBaselines(file);
-    const panels = doc.panels as JsonObject[], memos = panels.filter(p => p.memo).length, ours = memos ? carriesNotes(basename(file)) : oursInside(deck.config.versions, everyLayer(held));
+    const panels = doc.panels as JsonObject[],
+      memos = panels.filter(p => p.memo).length,
+      ours = memos
+        ? carriesNotes(basename(file))
+        : oursInside(deck.config.versions, everyLayer(held));
     say(`已转好 ${file}：${panels.length} 页（${lang}）`);
     say(`版本：${versionName(view.id, view.name)}`);
     if (ours) say(memos ? `讲稿：${memos} 页放进了备注。${ours}` : `注意，${ours}`);

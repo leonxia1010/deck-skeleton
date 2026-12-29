@@ -13,16 +13,35 @@ import { midReload } from "./ui.ts";
 let hands: Hands;
 const FOUR = { 0: "开场", 3: "市场", 11: "打法", 21: "预算" };
 const SIX = { 1: "市场", 4: "打法" };
-type Setup = { count?: number; starts?: Record<number, string>; titles?: Record<number, string>; ip?: string };
+type Setup = {
+  count?: number;
+  starts?: Record<number, string>;
+  titles?: Record<number, string>;
+  ip?: string;
+};
 
-const files = (dir: string) => Object.fromEntries(["deck.forge", ...pages(dir)].map(f => [f, text(dir, f)]));
-const onDisk = (dir: string) => sectionsOf(loadDeck(dir).pages).map(s => `${s.name ?? "无"} ${s.pages.map(p => Number(p.name.slice(1))).join(" ")}`);
-const inRail = (): Promise<string[]> => hands.run(`(() => { const list = window.DECK.list(); let k = 0; return [...document.querySelectorAll('#fe-ths > :is(.fe-section, .fe-th)')].map(n => [n, n.matches('.fe-th') ? list[k++].dataset.page : n.querySelector('b').textContent + (n.classList.contains('shut') ? '（收着）' : '')]).filter(([n]) => n.getClientRects().length).map(([, word]) => word); })()`);
-const compact = async () => (await inRail()).map(word => (/^p\d/.test(word) ? `${Number(word.slice(1))}` : word)).join(" ");
-const order = (): Promise<string> => hands.run(`window.DECK.list().map(s => +s.dataset.page.slice(1)).join(' ')`);
-const spot = (js: string, fy = 0.5): Promise<Point> => hands.run(`(() => { const n = ${js}; n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return [r.left + r.width * 0.4, r.top + r.height * ${fy}]; })()`);
-const headJs = (name: string) => `[...document.querySelectorAll('#fe-ths .fe-section')].find(n => n.querySelector('b').textContent === '${name}')`;
-const rowJs = (page: string) => `document.querySelectorAll('#fe-ths .fe-th')[window.DECK.list().findIndex(s => s.dataset.page === '${page}')]`;
+const files = (dir: string) =>
+  Object.fromEntries(["deck.forge", ...pages(dir)].map(f => [f, text(dir, f)]));
+const onDisk = (dir: string) =>
+  sectionsOf(loadDeck(dir).pages).map(
+    s => `${s.name ?? "无"} ${s.pages.map(p => Number(p.name.slice(1))).join(" ")}`,
+  );
+const inRail = (): Promise<string[]> =>
+  hands.run(
+    `(() => { const list = window.DECK.list(); let k = 0; return [...document.querySelectorAll('#fe-ths > :is(.fe-section, .fe-th)')].map(n => [n, n.matches('.fe-th') ? list[k++].dataset.page : n.querySelector('b').textContent + (n.classList.contains('shut') ? '（收着）' : '')]).filter(([n]) => n.getClientRects().length).map(([, word]) => word); })()`,
+  );
+const compact = async () =>
+  (await inRail()).map(word => (/^p\d/.test(word) ? `${Number(word.slice(1))}` : word)).join(" ");
+const order = (): Promise<string> =>
+  hands.run(`window.DECK.list().map(s => +s.dataset.page.slice(1)).join(' ')`);
+const spot = (js: string, fy = 0.5): Promise<Point> =>
+  hands.run(
+    `(() => { const n = ${js}; n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return [r.left + r.width * 0.4, r.top + r.height * ${fy}]; })()`,
+  );
+const headJs = (name: string) =>
+  `[...document.querySelectorAll('#fe-ths .fe-section')].find(n => n.querySelector('b').textContent === '${name}')`;
+const rowJs = (page: string) =>
+  `document.querySelectorAll('#fe-ths .fe-th')[window.DECK.list().findIndex(s => s.dataset.page === '${page}')]`;
 const tapHead = async (name: string, times = 1) => hands.clickAt(await spot(headJs(name)), times);
 const tapPage = async (page: string) => hands.clickAt(await spot(rowJs(page)));
 const said = () => hands.ui.toast();
@@ -30,17 +49,28 @@ async function drag(from: string, to: string, fy: number): Promise<void> {
   const [x, y] = await spot(from);
   await hands.mouse("mousePressed", [x, y]);
   await hands.mouse("mouseMoved", [x + 3, y + 8]);
-  const [, end] = await hands.run(`(() => { const r = ${to}.getBoundingClientRect(); return [0, r.top + r.height * ${fy}]; })()`);
+  const [, end] = await hands.run(
+    `(() => { const r = ${to}.getBoundingClientRect(); return [0, r.top + r.height * ${fy}]; })()`,
+  );
   await hands.mouse("mouseMoved", [x, end]);
   await hands.mouse("mouseReleased", [x, end]);
   await hands.settled();
 }
 async function choose(opener: () => Promise<any>, label: string): Promise<void> {
   await opener();
-  await hands.run(`[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(b => (b.title || b.querySelector('.fe-ml').textContent) === '${label}').click()`);
+  await hands.run(
+    `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(b => (b.title || b.querySelector('.fe-ml').textContent) === '${label}').click()`,
+  );
 }
-const sectionMenu = (name: string, label: string) => choose(() => hands.run(`${headJs(name)}.querySelector('[data-cmd=section-context-menu]').click()`), label);
-const write = (words: string) => hands.run(`(document.activeElement.select(), document.execCommand('insertText', false, ${JSON.stringify(words)}))`);
+const sectionMenu = (name: string, label: string) =>
+  choose(
+    () => hands.run(`${headJs(name)}.querySelector('[data-cmd=section-context-menu]').click()`),
+    label,
+  );
+const write = (words: string) =>
+  hands.run(
+    `(document.activeElement.select(), document.execCommand('insertText', false, ${JSON.stringify(words)}))`,
+  );
 const save = async () => {
   await hands.ui.command("save");
   await hands.saved();
@@ -49,29 +79,56 @@ async function undoSaved(what: string): Promise<void> {
   await hands.ui.command("history-open");
   await until("历史列出来", () => hands.ui.historyHas(what));
   await hands.ui.command("history-undo-one", what);
-  await until("撤完", async () => (await said()).startsWith("撤掉了 1 处") && (await hands.run(`!window.DECK.ed.waiting() && !window.DECK.busy()`)));
+  await until(
+    "撤完",
+    async () =>
+      (await said()).startsWith("撤掉了 1 处") &&
+      (await hands.run(`!window.DECK.ed.waiting() && !window.DECK.busy()`)),
+  );
   await hands.run(`window.DECK.toast('')`);
 }
 async function shown(url: string): Promise<void> {
   await hands.marked();
   await hands.chrome.call("Page.navigate", { url }, hands.session);
-  await until("页面开好", () => hands.run(`!window.oldPage && !!window.DECK?.current && document.readyState === 'complete'`).catch(midReload));
+  await until("页面开好", () =>
+    hands
+      .run(`!window.oldPage && !!window.DECK?.current && document.readyState === 'complete'`)
+      .catch(midReload),
+  );
 }
-const inOverview = (): Promise<string> => hands.run(`[...document.querySelectorAll('#fe-over > *, #ov.open > *:not(.hint)')].map(n => (n.matches('h3') ? n.firstChild.textContent + '(' + n.querySelector('span').textContent + ')' : n.querySelector('.slide').dataset.page)).join(' ')`);
-const records = async (base: string): Promise<string[]> => ((await (await fetch(`${base}api/changes`)).json()) as { changes: { label: string }[] }).changes.map(c => c.label);
+const inOverview = (): Promise<string> =>
+  hands.run(
+    `[...document.querySelectorAll('#fe-over > *, #ov.open > *:not(.hint)')].map(n => (n.matches('h3') ? n.firstChild.textContent + '(' + n.querySelector('span').textContent + ')' : n.querySelector('.slide').dataset.page)).join(' ')`,
+  );
+const records = async (base: string): Promise<string[]> =>
+  (
+    (await (await fetch(`${base}api/changes`)).json()) as { changes: { label: string }[] }
+  ).changes.map(c => c.label);
 
-async function withDeck({ count = 6, starts = SIX, titles = {}, ip = "127.0.0.1" }: Setup, body: (dir: string, base: string) => Promise<void>): Promise<void> {
+async function withDeck(
+  { count = 6, starts = SIX, titles = {}, ip = "127.0.0.1" }: Setup,
+  body: (dir: string, base: string) => Promise<void>,
+): Promise<void> {
   const dir = tempDir("forge-sections-view-");
   layDeck(dir, count, starts, titles);
   const service = new ForgeService(dir);
   await service.start();
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) }), base = `http://127.0.0.1:${server.port}/`;
+  const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: req => service.handle(req, ip),
+    }),
+    base = `http://127.0.0.1:${server.port}/`;
   try {
     if (ip === "127.0.0.1") await hands.load(base);
     else await shown(base);
     await body(dir, base);
   } finally {
-    await until("放弃改动", () => hands.run(`(window.DECK.ed.discard(), sessionStorage.removeItem('deck-forge-sections:/'), true)`).catch(() => false));
+    await until("放弃改动", () =>
+      hands
+        .run(`(window.DECK.ed.discard(), sessionStorage.removeItem('deck-forge-sections:/'), true)`)
+        .catch(() => false),
+    );
     void server.stop(true);
   }
 }
@@ -93,7 +150,9 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       await hands.load(base);
       expect(await compact()).toBe("开场 1 2 3 市场（收着） 打法（收着） 预算（收着）");
       await tapHead("打法");
-      expect(await compact()).toBe("开场 1 2 3 市场（收着） 打法 12 13 14 15 16 17 18 19 20 21 预算（收着）");
+      expect(await compact()).toBe(
+        "开场 1 2 3 市场（收着） 打法 12 13 14 15 16 17 18 19 20 21 预算（收着）",
+      );
       expect([files(dir), await hands.unsaved(), await records(base)]).toEqual([before, 0, []]);
     }));
 
@@ -125,16 +184,26 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       const before = files(dir);
       for (const name of ["开场", "市场", "打法", "预算"]) await tapHead(name);
       await drag(headJs("市场"), headJs("打法"), 0.9);
-      expect(await order()).toBe("1 2 3 12 13 14 15 16 17 18 19 20 21 4 5 6 7 8 9 10 11 22 23 24 25 26 27 28 29 30");
+      expect(await order()).toBe(
+        "1 2 3 12 13 14 15 16 17 18 19 20 21 4 5 6 7 8 9 10 11 22 23 24 25 26 27 28 29 30",
+      );
       expect(await compact()).toBe("开场（收着） 打法（收着） 市场（收着） 预算（收着）");
       expect(await hands.unsaved()).toBe(1);
       await hands.key("z", META);
-      expect([await order(), await hands.unsaved()]).toEqual([Array.from({ length: 30 }, (_, k) => k + 1).join(" "), 0]);
+      expect([await order(), await hands.unsaved()]).toEqual([
+        Array.from({ length: 30 }, (_, k) => k + 1).join(" "),
+        0,
+      ]);
       await hands.key("z", META | SHIFT);
       await hands.settled();
       await save();
       expect(await records(base)).toEqual(["调了顺序：挪了「市场」这一节"]);
-      expect(onDisk(dir)).toEqual(["开场 1 2 3", "打法 12 13 14 15 16 17 18 19 20 21", "市场 4 5 6 7 8 9 10 11", "预算 22 23 24 25 26 27 28 29 30"]);
+      expect(onDisk(dir)).toEqual([
+        "开场 1 2 3",
+        "打法 12 13 14 15 16 17 18 19 20 21",
+        "市场 4 5 6 7 8 9 10 11",
+        "预算 22 23 24 25 26 27 28 29 30",
+      ]);
       await undoSaved("市场");
       expect(files(dir)).toEqual(before);
     }));
@@ -170,11 +239,16 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       await hands.key("ArrowUp", META);
       expect(await compact()).toBe("1 市场 2 3 4 打法 5 6");
       await tapPage("p05");
-      await hands.run(`${rowJs("p06")}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true }))`);
+      await hands.run(
+        `${rowJs("p06")}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true }))`,
+      );
       await hands.key("ArrowUp", META);
       expect(await compact()).toBe("1 打法 5 6 市场 2 3 4");
       await hands.key("ArrowUp", META);
-      expect([await compact(), await said()]).toEqual(["1 打法 5 6 市场 2 3 4", "这一节已经在最前面了"]);
+      expect([await compact(), await said()]).toEqual([
+        "1 打法 5 6 市场 2 3 4",
+        "这一节已经在最前面了",
+      ]);
     }));
 
   test("新开、改名、删节各记一条，页都留着，从历史里撤三次回到原样", () =>
@@ -211,7 +285,11 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
     withDeck({}, async () => {
       await tapHead("打法");
       await hands.ui.command("view-overview");
-      expect(await hands.run(`[...document.querySelector('#fe-over').children].map(n => n.matches('.fe-over-section') ? n.firstChild.textContent : '页').join(' ')`)).toBe("页 市场 页 页 页 打法 页 页");
+      expect(
+        await hands.run(
+          `[...document.querySelector('#fe-over').children].map(n => n.matches('.fe-over-section') ? n.firstChild.textContent : '页').join(' ')`,
+        ),
+      ).toBe("页 市场 页 页 页 打法 页 页");
     }));
 
   test("放映里开总览、别的电脑打开开总览，也按节隔开", async () => {
@@ -234,10 +312,16 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
     layDeck(dir, 7, { 1: "市场", 4: "底价", 6: "打法" });
     for (const page of ["02-p02", "05-p05", "06-p06"]) {
       const file = `pages/${page}.forge`;
-      writeFileSync(join(dir, file), JSON.stringify({ ...JSON.parse(text(dir, file)), for: ["internal"] }));
+      writeFileSync(
+        join(dir, file),
+        JSON.stringify({ ...JSON.parse(text(dir, file)), for: ["internal"] }),
+      );
     }
     const build = (...args: string[]) => {
-      const done = spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "build", dir, ...args], dir);
+      const done = spawn(
+        [process.execPath, join(REPO, "src", "forge", "cli.ts"), "build", dir, ...args],
+        dir,
+      );
       expect([done.code, done.err]).toEqual([0, ""]);
       return /已拼好 (\S+)：/.exec(done.out)![1]!;
     };
@@ -246,8 +330,14 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
     await shown(asUri(join(dir, out)));
     await hands.key("o");
     expect(await inOverview()).toBe("p01 市场(2) p03 p04 打法(1) p07");
-    const [head, first, second] = await hands.run(`[...document.querySelectorAll('#ov h3, #ov .thumb')].slice(1, 4).map(n => n.getBoundingClientRect()).map(r => [r.left, r.top, r.bottom].map(Math.round))`);
-    expect([head[2] <= first[1], first[1] === second[1], head[0] === first[0]]).toEqual([true, true, true]);
+    const [head, first, second] = await hands.run(
+      `[...document.querySelectorAll('#ov h3, #ov .thumb')].slice(1, 4).map(n => n.getBoundingClientRect()).map(r => [r.left, r.top, r.bottom].map(Math.round))`,
+    );
+    expect([head[2] <= first[1], first[1] === second[1], head[0] === first[0]]).toEqual([
+      true,
+      true,
+      true,
+    ]);
     await hands.click("#ov .thumb:nth-of-type(3)");
     expect(await hands.here()).toBe("p04");
     build();
@@ -258,7 +348,10 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
 
   test("⇧⌘F 打一部分标题，列出对得上的页，选中第二条再存一次也不跳回第一条，回车就过去；页名也能找", () =>
     withDeck({ titles: { 2: "市场规模 Size", 5: "预算规模" } }, async () => {
-      const hits = (): Promise<string[]> => hands.run(`[...document.querySelectorAll('#fe-goto.open .fe-hits > *')].map(n => n.textContent.replace(/\\s+/g, ' '))`);
+      const hits = (): Promise<string[]> =>
+        hands.run(
+          `[...document.querySelectorAll('#fe-goto.open .fe-hits > *')].map(n => n.textContent.replace(/\\s+/g, ' '))`,
+        );
       await hands.ui.command("page-hide");
       await tapHead("打法");
       await hands.key("f", META | SHIFT);
@@ -268,7 +361,11 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       await hands.key("s", META);
       await hands.saved();
       await hands.key("Enter");
-      expect([await hands.here(), await compact(), await hits()]).toEqual(["p06", "1 市场 2 3 4 打法 5 6", []]);
+      expect([await hands.here(), await compact(), await hits()]).toEqual([
+        "p06",
+        "1 市场 2 3 4 打法 5 6",
+        [],
+      ]);
       await hands.key("f", META | SHIFT);
       await write("size");
       expect(await hits()).toEqual(["市场", "第 3 页 市场规模 Size"]);
@@ -277,19 +374,25 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       expect(await hands.here()).toBe("p02");
       await hands.key("f", META | SHIFT);
       await write("没有这一页");
-      expect(await hands.run(`document.querySelector('#fe-goto .fe-none:not([hidden])').textContent`)).toBe("没找到");
+      expect(
+        await hands.run(`document.querySelector('#fe-goto .fe-none:not([hidden])').textContent`),
+      ).toBe("没找到");
       await hands.key("Escape");
       expect(await hands.run(`!!document.querySelector('#fe-goto.open')`)).toBe(false);
     }));
 
   test("装着会在输入框里接管方向键的密码管理器：⇧⌘F 的向下键照样到结果列表", () =>
     withDeck({ titles: { 2: "市场规模", 5: "预算规模" } }, async () => {
-      await hands.run(`addEventListener('keydown', e => { const at = document.activeElement; if (/^Arrow/.test(e.key) && at.matches('input') && at.autocomplete !== 'off' && !at.matches('[data-1p-ignore]')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true)`);
+      await hands.run(
+        `addEventListener('keydown', e => { const at = document.activeElement; if (/^Arrow/.test(e.key) && at.matches('input') && at.autocomplete !== 'off' && !at.matches('[data-1p-ignore]')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true)`,
+      );
       for (let again = 0; again < 5; again++) {
         await hands.key("f", META | SHIFT);
         await write("规模");
         await hands.key("ArrowDown");
-        expect(await hands.run(`document.querySelector('#fe-goto .fe-hit.on').textContent`)).toContain("预算规模");
+        expect(
+          await hands.run(`document.querySelector('#fe-goto .fe-hit.on').textContent`),
+        ).toContain("预算规模");
         await hands.key("Escape");
       }
     }));

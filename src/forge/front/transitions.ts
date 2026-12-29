@@ -27,13 +27,20 @@ export function transitionLabel(): string {
 }
 export function transitionMenu(at: Spot): void {
   const now = ownNow();
-  openMenu(at, [null, ...Object.keys(TRANSITION_NAMES)].map((own): Choice => ({
-    label: labelOf(own),
-    ticked: own === now,
-    run: () => {
-      if (own === now) return;
-      act(files().filter(file => ownOf(file) !== own).map(file => ({ file, op: "transition", value: own })));
-      say(`切换改成${labelOf(own)}，⌘Z 能撤销`);
-    },
-  })));
+  openMenu(
+    at,
+    [null, ...Object.keys(TRANSITION_NAMES)].map((own): Choice => ({
+      label: labelOf(own),
+      ticked: own === now,
+      run: () => {
+        if (own === now) return;
+        act(
+          files()
+            .filter(file => ownOf(file) !== own)
+            .map(file => ({ file, op: "transition", value: own })),
+        );
+        say(`切换改成${labelOf(own)}，⌘Z 能撤销`);
+      },
+    })),
+  );
 }

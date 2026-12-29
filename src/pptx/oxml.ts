@@ -4,7 +4,14 @@ import { roundInt, UnicodeEncodeError, ValueError } from "../python.ts";
 
 export const EMU_PER_PT = 12700;
 
-export const FILL_TAGS = ["a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill"] as const;
+export const FILL_TAGS = [
+  "a:noFill",
+  "a:solidFill",
+  "a:gradFill",
+  "a:blipFill",
+  "a:pattFill",
+  "a:grpFill",
+] as const;
 
 type Prefix = keyof typeof NS;
 export type Tag = `${Prefix}:${string}`;
@@ -23,7 +30,10 @@ export function encodable(value: string): string {
   if (start >= 0) {
     let end = start + 1;
     while (end < chars.length && SURROGATE.test(chars[end]!)) end += 1;
-    const what = end - start === 1 ? `character '\\u${chars[start]!.charCodeAt(0).toString(16)}' in position ${start}` : `characters in position ${start}-${end - 1}`;
+    const what =
+      end - start === 1
+        ? `character '\\u${chars[start]!.charCodeAt(0).toString(16)}' in position ${start}`
+        : `characters in position ${start}-${end - 1}`;
     throw new UnicodeEncodeError(`'utf-8' codec can't encode ${what}: surrogates not allowed`);
   }
   return value;
@@ -35,13 +45,18 @@ export function isXmlText(value: string): boolean {
 
 export function xmlCompatible(value: string): string {
   encodable(value);
-  if (!isXmlText(value)) throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
+  if (!isXmlText(value))
+    throw new ValueError(
+      "All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters",
+    );
   return value;
 }
 
 export function xmlValue(value: string | number | bigint): string {
   if (typeof value === "string") return xmlCompatible(value);
-  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : String(value);
+  return typeof value === "number" && Number.isInteger(value)
+    ? BigInt(value).toString()
+    : String(value);
 }
 
 export function setText(element: Element, value: string): void {
@@ -80,7 +95,8 @@ export function sub(parent: Element, tag: Tag, attrs: Attrs = {}): Element {
 
 export function elements(parent: Element): Element[] {
   const found: Element[] = [];
-  for (let node = parent.firstChild; node; node = node.nextSibling) if (node.nodeType === node.ELEMENT_NODE) found.push(node as Element);
+  for (let node = parent.firstChild; node; node = node.nextSibling)
+    if (node.nodeType === node.ELEMENT_NODE) found.push(node as Element);
   return found;
 }
 
@@ -100,9 +116,10 @@ export function* walk(root: Element): Generator<Element> {
 export function dropBlankText(root: Element): Element {
   for (const element of walk(root)) {
     if (!elements(element).length) continue;
-    for (let node = element.firstChild; node; ) {
+    for (let node = element.firstChild; node;) {
       const next = node.nextSibling;
-      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? "")) element.removeChild(node);
+      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? ""))
+        element.removeChild(node);
       node = next;
     }
   }
@@ -114,7 +131,11 @@ export function* iter(root: Element, tags: readonly Tag[]): Generator<Element> {
 }
 
 function declared(element: Element, attribute: string): string | null {
-  for (let node: Element | null = element; node; node = node.parentNode?.nodeType === node.ELEMENT_NODE ? (node.parentNode as Element) : null) {
+  for (
+    let node: Element | null = element;
+    node;
+    node = node.parentNode?.nodeType === node.ELEMENT_NODE ? (node.parentNode as Element) : null
+  ) {
     if (node.hasAttribute(attribute)) return node.getAttribute(attribute);
   }
   return null;
@@ -123,7 +144,11 @@ function declared(element: Element, attribute: string): string | null {
 export function adopt(node: Element): Element {
   const parent = node.parentNode as Element;
   for (const attribute of Array.from(node.attributes)) {
-    if ((attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) && declared(parent, attribute.name) === attribute.value) node.removeAttributeNode(attribute);
+    if (
+      (attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) &&
+      declared(parent, attribute.name) === attribute.value
+    )
+      node.removeAttributeNode(attribute);
   }
   return node;
 }
@@ -144,7 +169,10 @@ export function insert(parent: Element, index: number, node: Element): void {
 }
 
 export function insertBefore(parent: Element, node: Element, successors: readonly Tag[]): Element {
-  parent.insertBefore(node, elements(parent).find(sibling => successors.some(tag => is(sibling, tag))) ?? null);
+  parent.insertBefore(
+    node,
+    elements(parent).find(sibling => successors.some(tag => is(sibling, tag))) ?? null,
+  );
   return adopt(node);
 }
 

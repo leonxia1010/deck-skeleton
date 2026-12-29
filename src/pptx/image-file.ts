@@ -2,9 +2,18 @@ import { OSError, roundInt } from "../python.ts";
 
 export type ImageFormat = "PNG" | "JPEG" | "MPO" | "GIF" | "BMP" | "TIFF" | "WEBP";
 export type MetafileKind = "emf" | "wmf";
-export type ImageInfo = Readonly<{ format: ImageFormat; width: number; height: number; dpi: readonly [number, number] | null }>;
+export type ImageInfo = Readonly<{
+  format: ImageFormat;
+  width: number;
+  height: number;
+  dpi: readonly [number, number] | null;
+}>;
 
-type Reader = Readonly<{ u8: (at: number) => number; u16: (at: number) => number; u32: (at: number) => number }>;
+type Reader = Readonly<{
+  u8: (at: number) => number;
+  u16: (at: number) => number;
+  u32: (at: number) => number;
+}>;
 type IfdValue = number | readonly number[] | Readonly<{ numerator: number; denominator: number }>;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -32,10 +41,15 @@ function reader(bytes: Uint8Array, little: boolean): Reader {
   };
   return {
     u8: at => (need(at, 1), bytes[at]!),
-    u16: at => (need(at, 2), little ? bytes[at]! | (bytes[at + 1]! << 8) : (bytes[at]! << 8) | bytes[at + 1]!),
+    u16: at => (
+      need(at, 2),
+      little ? bytes[at]! | (bytes[at + 1]! << 8) : (bytes[at]! << 8) | bytes[at + 1]!
+    ),
     u32: at => {
       need(at, 4);
-      const [a, b, c, d] = little ? [bytes[at + 3]!, bytes[at + 2]!, bytes[at + 1]!, bytes[at]!] : [bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!];
+      const [a, b, c, d] = little
+        ? [bytes[at + 3]!, bytes[at + 2]!, bytes[at + 1]!, bytes[at]!]
+        : [bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!];
       return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
     },
   };
@@ -51,13 +65,14 @@ function png(bytes: Uint8Array): ImageInfo {
   const read = reader(bytes, false);
   let size: readonly [number, number] | null = null;
   let dpi: readonly [number, number] | null = null;
-  for (let at = 8; ; ) {
+  for (let at = 8; ;) {
     const length = read.u32(at);
     const id = ascii(bytes, at + 4, at + 8);
     if (!CHUNK_ID.test(id)) throw new Unidentified();
     if (id === "IDAT" || id === "IEND" || id === "fdAT") break;
     const data = safeRead(bytes, at + 8, length);
-    if (Bun.hash.crc32(bytes.subarray(at + 4, at + 8 + length)) !== read.u32(at + 8 + length)) throw new Unidentified();
+    if (Bun.hash.crc32(bytes.subarray(at + 4, at + 8 + length)) !== read.u32(at + 8 + length))
+      throw new Unidentified();
     const chunk = reader(data, false);
     if (id === "IHDR") size = [chunk.u32(0), chunk.u32(4)];
     if (id === "pHYs" && chunk.u8(8) === 1) dpi = [chunk.u32(0) * 0.0254, chunk.u32(4) * 0.0254];
@@ -99,7 +114,8 @@ function tiffDirectory(data: Uint8Array): Map<number, IfdValue> {
 
 function asFloat(value: IfdValue): number {
   if (typeof value === "number") return value;
-  if ("numerator" in value) return value.denominator === 0 ? NaN : value.numerator / value.denominator;
+  if ("numerator" in value)
+    return value.denominator === 0 ? NaN : value.numerator / value.denominator;
   return NaN;
 }
 
@@ -123,7 +139,12 @@ function multiPicture(mp: Uint8Array): boolean {
     const tags = tiffDirectory(mp);
     const count = tags.get(0xb001);
     const entries = tags.get(0xb002);
-    return typeof count === "number" && count > 1 && Array.isArray(entries) && entries.length >= count * 16;
+    return (
+      typeof count === "number" &&
+      count > 1 &&
+      Array.isArray(entries) &&
+      entries.length >= count * 16
+    );
   } catch {
     return false;
   }
@@ -199,19 +220,27 @@ function bmp(bytes: Uint8Array): ImageInfo {
   const headerSize = read.u32(14);
   const header = safeRead(bytes, 18, headerSize - 4);
   const fields = reader(header, true);
-  if (headerSize === 12) return { format: "BMP", width: fields.u16(0), height: fields.u16(2), dpi: null };
-  if (!BMP_HEADERS.has(headerSize)) throw new OSError(`Unsupported BMP header type (${headerSize})`);
+  if (headerSize === 12)
+    return { format: "BMP", width: fields.u16(0), height: fields.u16(2), dpi: null };
+  if (!BMP_HEADERS.has(headerSize))
+    throw new OSError(`Unsupported BMP header type (${headerSize})`);
   const flipped = header[7] === 0xff;
   const height = flipped ? 2 ** 32 - fields.u32(4) : fields.u32(4);
   const dpi = [fields.u32(20) / 39.3701, fields.u32(24) / 39.3701] as const;
-  return { format: "BMP", width: fields.u32(0), height, dpi: dpi[0] === 0 && dpi[1] === 0 ? null : dpi };
+  return {
+    format: "BMP",
+    width: fields.u32(0),
+    height,
+    dpi: dpi[0] === 0 && dpi[1] === 0 ? null : dpi,
+  };
 }
 
 function tiff(bytes: Uint8Array): ImageInfo {
   const tags = tiffDirectory(bytes);
   const width = tags.get(256);
   const height = tags.get(257);
-  if (typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0) throw new Unidentified();
+  if (typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0)
+    throw new Unidentified();
   const xres = asFloat(tags.get(282) ?? 1);
   const yres = asFloat(tags.get(283) ?? 1);
   const unit = tags.get(296);
@@ -226,10 +255,21 @@ function tiff(bytes: Uint8Array): ImageInfo {
 function webp(bytes: Uint8Array): ImageInfo {
   const read = reader(bytes, true);
   const kind = ascii(bytes, 12, 16);
-  if (kind === "VP8 ") return { format: "WEBP", width: read.u16(26) & 0x3fff, height: read.u16(28) & 0x3fff, dpi: null };
+  if (kind === "VP8 ")
+    return {
+      format: "WEBP",
+      width: read.u16(26) & 0x3fff,
+      height: read.u16(28) & 0x3fff,
+      dpi: null,
+    };
   if (kind === "VP8L") {
     const bits = read.u32(21);
-    return { format: "WEBP", width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, dpi: null };
+    return {
+      format: "WEBP",
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >>> 14) & 0x3fff) + 1,
+      dpi: null,
+    };
   }
   if (kind === "VP8X") {
     const width = (read.u16(24) | (read.u8(26) << 16)) + 1;
@@ -243,7 +283,8 @@ function detect(bytes: Uint8Array): ((bytes: Uint8Array) => ImageInfo) | null {
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return jpeg;
   if (ascii(bytes, 0, 6) === "GIF87a" || ascii(bytes, 0, 6) === "GIF89a") return gif;
   if (startsWith(bytes, [0x42, 0x4d])) return bmp;
-  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) return tiff;
+  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a]))
+    return tiff;
   if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return webp;
   return null;
 }
@@ -261,9 +302,13 @@ export function identify(bytes: Uint8Array): ImageInfo | null {
 }
 
 export function metafileKind(bytes: Uint8Array): MetafileKind | null {
-  if (bytes.length >= 88 && startsWith(bytes, [1, 0, 0, 0]) && startsWith(bytes, EMF_SIGNATURE, 40)) return "emf";
+  if (bytes.length >= 88 && startsWith(bytes, [1, 0, 0, 0]) && startsWith(bytes, EMF_SIGNATURE, 40))
+    return "emf";
   const start = startsWith(bytes, PLACEABLE_WMF) ? 22 : 0;
-  return bytes.length >= start + 18 && [1, 2].some(type => startsWith(bytes, [type, 0, 9, 0], start)) ? "wmf" : null;
+  return bytes.length >= start + 18 &&
+    [1, 2].some(type => startsWith(bytes, [type, 0, 9, 0], start))
+    ? "wmf"
+    : null;
 }
 
 function intDpi(value: number): number {
@@ -273,5 +318,7 @@ function intDpi(value: number): number {
 }
 
 export function dotsPerInch(info: ImageInfo): readonly [number, number] {
-  return info.dpi === null ? [DEFAULT_DPI, DEFAULT_DPI] : [intDpi(info.dpi[0]), intDpi(info.dpi[1])];
+  return info.dpi === null
+    ? [DEFAULT_DPI, DEFAULT_DPI]
+    : [intDpi(info.dpi[0]), intDpi(info.dpi[1])];
 }

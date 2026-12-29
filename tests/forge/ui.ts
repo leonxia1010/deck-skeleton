@@ -3,13 +3,16 @@ const one = (css: string) => `document.querySelector(${js(css)})`;
 const all = (css: string) => `[...document.querySelectorAll(${js(css)})]`;
 const bodyHas = (name: string) => `document.body.classList.contains(${js(name)})`;
 const named = (list: string, label: string) => `${list}.find(b => b.textContent === ${js(label)})`;
-const centreOf = (node: string) => `(() => { const r = ${node}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
-const inside = (node: string, box: string) => `(() => { const a = ${node}.getBoundingClientRect(), b = ${box}.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`;
+const centreOf = (node: string) =>
+  `(() => { const r = ${node}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
+const inside = (node: string, box: string) =>
+  `(() => { const a = ${node}.getBoundingClientRect(), b = ${box}.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`;
 
 const RAIL = all("#fe-rail .fe-th");
 const CURRENT_THUMB = one("#fe-rail .fe-th.cur");
 const MENU = all("#fe-pop.open .fe-mi");
-const DIALOG = all("#fe-modal.open .fe-layouts > button"), SAMPLES = all("#fe-modal.open .fe-samples > button");
+const DIALOG = all("#fe-modal.open .fe-layouts > button"),
+  SAMPLES = all("#fe-modal.open .fe-samples > button");
 const CLASH = all("#fe-modal.open .fe-foot .fe-b");
 const CHANGES = all("#rv .fe-changes > .fe-change");
 const MARKS = `${CHANGES}.filter(r => !r.matches('.fe-batch'))`;
@@ -30,7 +33,10 @@ export const presenterNextSlide = one(".pv-next .slide");
 export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`;
 
 type Way = "bar" | "near" | readonly [opener: string, sub?: string];
-const EDIT = ["menu-more", "编辑"] as const, VIEW = ["menu-view"] as const, PAGE = ["page-context-menu"] as const, LAYOUT = ["layout-context-menu"] as const;
+const EDIT = ["menu-more", "编辑"] as const,
+  VIEW = ["menu-view"] as const,
+  PAGE = ["page-context-menu"] as const,
+  LAYOUT = ["layout-context-menu"] as const;
 const WAY_TO = {
   "undo": EDIT,
   "redo": EDIT,
@@ -142,13 +148,20 @@ const FIND = `(id, way) => {
   return document.querySelector((sub ? '#fe-sub' : '#fe-pop') + '.open [data-cmd=' + id + ']');
 }`;
 const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
-const looked = (id: ButtonId, see: string) => `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
-const menuItem = (menu: ButtonId, label: string) => `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
+const looked = (id: ButtonId, see: string) =>
+  `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
+const menuItem = (menu: ButtonId, label: string) =>
+  `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
 const CHOICE = `b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : '')`;
-const dialogItem = (label: string) => `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
-const itemButton = (title: string) => (row = 0) => `${all("#rv .fe-item")}[${row}].querySelector('[title^="${title}"]')`;
+const dialogItem = (label: string) =>
+  `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
+const itemButton =
+  (title: string) =>
+  (row = 0) =>
+    `${all("#rv .fe-item")}[${row}].querySelector('[title^="${title}"]')`;
 const addItem = () => one('#rv .fe-sec h4 [title^="加一"]');
-const rowButton = (title: string) => (row: number) => `(() => {
+const rowButton = (title: string) => (row: number) =>
+  `(() => {
   const r = window.DECK.shell.sel().querySelectorAll('tr')[${row}].getBoundingClientRect();
   document.elementFromPoint(r.left + 4, r.top + r.height / 2).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 4, clientY: r.top + r.height / 2 }));
   return ${one(`#sh-box .sh-rowbtn [title="${title}"]`)};
@@ -163,7 +176,8 @@ const ELSEWHERE = {
   "page-layout-change": (layout: string) => menuItem("page-layout-menu", layout),
   "page-new-dialog-layout": (layout: string) => dialogItem(layout),
   "page-new-dialog-copy": () => dialogItem("复制这一页"),
-  "page-new-dialog-sample": (sample: string) => `${SAMPLES}.find(b => b.lastChild.textContent === ${js(sample)})`,
+  "page-new-dialog-sample": (sample: string) =>
+    `${SAMPLES}.find(b => b.lastChild.textContent === ${js(sample)})`,
   "page-new-dialog-create": () => one("#fe-modal .fe-main"),
   "page-hide-panel": () => one("#rv [data-cmd=page-hide]"),
   "para-panel-add": addItem,
@@ -189,7 +203,8 @@ const ELSEWHERE = {
   "find-close": () => one("#fe-find [data-cmd=find-close]"),
   "find-replace-one": () => one("#fe-find [data-cmd=find-replace-one]"),
   "find-replace-all": () => one("#fe-find [data-cmd=find-replace-all]"),
-  "history-undo-one": (which: number | string) => `${typeof which === "number" ? `${MARKS}[${which}]` : `${MARKS}.find(r => r.textContent.includes(${js(which)}))`}.querySelector('.fe-back')`,
+  "history-undo-one": (which: number | string) =>
+    `${typeof which === "number" ? `${MARKS}[${which}]` : `${MARKS}.find(r => r.textContent.includes(${js(which)}))`}.querySelector('.fe-back')`,
   "history-undo-batch": () => one("#rv .fe-batch .fe-back"),
   "history-batch-group": () => one("#rv .fe-batch"),
   "history-jump": (which: number) => `${MARKS}[${which}]`,
@@ -206,24 +221,49 @@ type ElsewhereId = keyof typeof ELSEWHERE;
 export type CommandId = ButtonId | ElsewhereId;
 type Which<K extends CommandId> = K extends ElsewhereId ? Parameters<(typeof ELSEWHERE)[K]> : [];
 
-const PAGE_MENU = ["show-from-current", "page-new-quick", "page-duplicate", "page-hide", "page-delete"];
+const PAGE_MENU = [
+  "show-from-current",
+  "page-new-quick",
+  "page-duplicate",
+  "page-hide",
+  "page-delete",
+];
 const OLD_WORDS: Record<string, string> = { "新建一页": "新建页" };
 
-type Field = "x" | "y" | "w" | "h" | "font_size" | "line_spacing" | "corner_radius" | "opacity" | "line_width";
+type Field =
+  | "x"
+  | "y"
+  | "w"
+  | "h"
+  | "font_size"
+  | "line_spacing"
+  | "corner_radius"
+  | "opacity"
+  | "line_width";
 const PANELS = { comments: "批注", format: "属性", history: "历史" };
-const PANEL_BY = { comments: "comment-panel-toggle", format: "view-right-toggle", history: "history-open" } as const;
+const PANEL_BY = {
+  comments: "comment-panel-toggle",
+  format: "view-right-toggle",
+  history: "history-open",
+} as const;
 
 export class Ui {
   constructor(private readonly run: (js: string) => Promise<any>) {}
 
   private button<K extends CommandId>(id: K, which: Which<K>): string {
-    return id in WAY_TO ? button(id as ButtonId) : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
+    return id in WAY_TO
+      ? button(id as ButtonId)
+      : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
   }
   command<K extends CommandId>(id: K, ...which: Which<K>): Promise<void> {
     return this.run(`${this.button(id, which)}.click()`);
   }
   isOn(id: ButtonId | "page-hide-panel"): Promise<boolean> {
-    return this.run(id === "page-hide-panel" ? `${this.button(id, [])}.classList.contains('on')` : looked(id, `b => b.classList.contains('on')`));
+    return this.run(
+      id === "page-hide-panel"
+        ? `${this.button(id, [])}.classList.contains('on')`
+        : looked(id, `b => b.classList.contains('on')`),
+    );
   }
   isOff(id: ButtonId | "view-show"): Promise<boolean> {
     return this.run(looked(id === "view-show" ? "show-from-current" : id, `b => !b || b.disabled`));
@@ -235,10 +275,14 @@ export class Ui {
     return this.run(`void ${button(id)}`);
   }
   revealed(id: ButtonId): Promise<{ on: boolean; off: boolean }> {
-    return this.run(`(() => { const b = ${button(id)}; return { on: b.classList.contains('on'), off: b.disabled }; })()`);
+    return this.run(
+      `(() => { const b = ${button(id)}; return { on: b.classList.contains('on'), off: b.disabled }; })()`,
+    );
   }
   reaches(id: ButtonId): Promise<boolean> {
-    return this.run(looked(id, `b => !!b && b.dataset.cmd === ${js(id)} && b.getBoundingClientRect().width > 0`));
+    return this.run(
+      looked(id, `b => !!b && b.dataset.cmd === ${js(id)} && b.getBoundingClientRect().width > 0`),
+    );
   }
   async commands(): Promise<ButtonId[]> {
     const found: ButtonId[] = [];
@@ -259,42 +303,70 @@ export class Ui {
     return this.run(`!!${one("#fe")}`);
   }
   async viewButtons(): Promise<string[]> {
-    const old = [["▶ 放映", "show-from-current"], ["编辑", "view-edit"], ["总览", "view-overview"], ["放映", "show-from-current"]] as const, seen: string[] = [];
+    const old = [
+        ["▶ 放映", "show-from-current"],
+        ["编辑", "view-edit"],
+        ["总览", "view-overview"],
+        ["放映", "show-from-current"],
+      ] as const,
+      seen: string[] = [];
     for (const [name, id] of old) seen.push(name + ((await this.isOff(id)) ? "灰" : ""));
     return seen;
   }
 
   status(): Promise<string> {
-    return this.run(`(() => { const said = ${one("#fe-banner.open:not(.fe-warning) .fe-said")}; return said ? '母版视图　' + said.textContent.slice(2).split('，')[0] : '第 ' + (${RAIL}.findIndex(r => r.classList.contains('cur')) + 1) + ' 页，共 ' + ${RAIL}.length + ' 页'; })()`);
+    return this.run(
+      `(() => { const said = ${one("#fe-banner.open:not(.fe-warning) .fe-said")}; return said ? '母版视图　' + said.textContent.slice(2).split('，')[0] : '第 ' + (${RAIL}.findIndex(r => r.classList.contains('cur')) + 1) + ' 页，共 ' + ${RAIL}.length + ' 页'; })()`,
+    );
   }
   tip(): Promise<string> {
     return this.toast();
   }
   toast(): Promise<string> {
-    return this.run(`(${one("#fe-banner.open.fe-warning .fe-said")} || ${one("#toast")}).textContent`);
+    return this.run(
+      `(${one("#fe-banner.open.fe-warning .fe-said")} || ${one("#toast")}).textContent`,
+    );
   }
   shownToast(): Promise<string | false> {
-    return this.run(`(() => { const t = ${one("#toast")}; return !!t && t.classList.contains('open') && t.textContent; })()`);
+    return this.run(
+      `(() => { const t = ${one("#toast")}; return !!t && t.classList.contains('open') && t.textContent; })()`,
+    );
   }
   saveState(): Promise<string> {
-    return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}, words = s.textContent, n = /^保存 (\\d+) 处$/.exec(words); return s.closest('[hidden]') ? '已保存' : n ? '有 ' + n[1] + ' 处没保存' : words; })()`);
+    return this.run(
+      `(() => { const s = ${one("#fe-top [data-cmd=save]")}, words = s.textContent, n = /^保存 (\\d+) 处$/.exec(words); return s.closest('[hidden]') ? '已保存' : n ? '有 ' + n[1] + ' 处没保存' : words; })()`,
+    );
   }
   saveButton(): Promise<string | null> {
-    return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}; return s.closest('[hidden]') ? null : s.textContent; })()`);
+    return this.run(
+      `(() => { const s = ${one("#fe-top [data-cmd=save]")}; return s.closest('[hidden]') ? null : s.textContent; })()`,
+    );
   }
 
-  exportDialog(): Promise<{ title: string; facts: string[]; notes: boolean; said: string[]; go: string } | null> {
-    return this.run(`(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`);
+  exportDialog(): Promise<{
+    title: string;
+    facts: string[];
+    notes: boolean;
+    said: string[];
+    go: string;
+  } | null> {
+    return this.run(
+      `(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`,
+    );
   }
   exportEnd(): Promise<string[]> {
     return this.run(`${all("#fe-exported > *")}.map(n => n.textContent)`);
   }
 
   buttonsSeen(): Promise<string[]> {
-    return this.run(`[...document.querySelectorAll('button[data-cmd]')].filter(b => b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== 'hidden').map(b => b.dataset.cmd)`);
+    return this.run(
+      `[...document.querySelectorAll('button[data-cmd]')].filter(b => b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== 'hidden').map(b => b.dataset.cmd)`,
+    );
   }
   shortcutsListed(): Promise<string[]> {
-    return this.run(`[...document.querySelectorAll('#fe-modal.open .fe-shortcuts [data-cmd]')].flatMap(p => p.dataset.cmd.split(' '))`);
+    return this.run(
+      `[...document.querySelectorAll('#fe-modal.open .fe-shortcuts [data-cmd]')].flatMap(p => p.dataset.cmd.split(' '))`,
+    );
   }
   shortcutsOpen(): Promise<boolean> {
     return this.run(`!!${one("#fe-modal.open .fe-shortcuts")}`);
@@ -309,20 +381,30 @@ export class Ui {
     return this.run(`(${js(PANELS)})[${SIDE}] || null`);
   }
   masterBanner(): Promise<string | null> {
-    return this.run(`(${one("#fe-banner.open:not(.fe-warning) .fe-said")} || { textContent: null }).textContent`);
+    return this.run(
+      `(${one("#fe-banner.open:not(.fe-warning) .fe-said")} || { textContent: null }).textContent`,
+    );
   }
   warning(): Promise<string | null> {
-    return this.run(`(${one("#fe-banner.open.fe-warning .fe-said")} || { textContent: null }).textContent`);
+    return this.run(
+      `(${one("#fe-banner.open.fe-warning .fe-said")} || { textContent: null }).textContent`,
+    );
   }
 
   railShown(): Promise<boolean> {
-    return this.run(`(() => { const rail = ${one("#fe-rail")}; return rail.offsetWidth > 0 && getComputedStyle(rail).visibility !== 'hidden'; })()`);
+    return this.run(
+      `(() => { const rail = ${one("#fe-rail")}; return rail.offsetWidth > 0 && getComputedStyle(rail).visibility !== 'hidden'; })()`,
+    );
   }
   railScrolls(): Promise<boolean> {
-    return this.run(`(() => { const l = ${one("#fe-ths")}; return l.scrollHeight > l.clientHeight; })()`);
+    return this.run(
+      `(() => { const l = ${one("#fe-ths")}; return l.scrollHeight > l.clientHeight; })()`,
+    );
   }
   railNames(): Promise<string[]> {
-    return this.run(`${RAIL}.map(r => (r.querySelector('.fe-ln') || r.querySelector('.fe-no b')).textContent)`);
+    return this.run(
+      `${RAIL}.map(r => (r.querySelector('.fe-ln') || r.querySelector('.fe-no b')).textContent)`,
+    );
   }
   thumbCount(): Promise<number> {
     return this.run(`${RAIL}.length`);
@@ -334,10 +416,14 @@ export class Ui {
     return this.run(`${CURRENT_THUMB}.querySelector('.fe-no b').textContent`);
   }
   pressThumb(k: number): Promise<void> {
-    return this.run(`${RAIL}[${k}].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
+    return this.run(
+      `${RAIL}[${k}].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`,
+    );
   }
   thumbBox(k: number): Promise<{ x: number; y: number; height: number }> {
-    return this.run(`(() => { const row = ${RAIL}[${k}]; row.scrollIntoView({ block: 'nearest' }); const r = row.querySelector('.fe-bx').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: r.height }; })()`);
+    return this.run(
+      `(() => { const row = ${RAIL}[${k}]; row.scrollIntoView({ block: 'nearest' }); const r = row.querySelector('.fe-bx').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: r.height }; })()`,
+    );
   }
   thumbInView(k: number): Promise<boolean> {
     return this.run(inside(`${RAIL}[${k}]`, one("#fe-ths")));
@@ -377,31 +463,56 @@ export class Ui {
     return this.run(`document.elementFromPoint(${x}, ${y}).closest('.fe-th').title`);
   }
   layoutNameTyped(): Promise<string | null> {
-    return this.run(`(() => { const i = ${one("#fe-rail .fe-ln > input")}; return i && document.activeElement === i ? i.value : null; })()`);
+    return this.run(
+      `(() => { const i = ${one("#fe-rail .fe-ln > input")}; return i && document.activeElement === i ? i.value : null; })()`,
+    );
   }
   fillLayoutName(name: string): Promise<void> {
-    return this.run(`(() => { const i = ${one("#fe-rail .fe-ln > input")}; i.value = ${js(name)}; i.blur(); })()`);
+    return this.run(
+      `(() => { const i = ${one("#fe-rail .fe-ln > input")}; i.value = ${js(name)}; i.blur(); })()`,
+    );
   }
 
   async menu(): Promise<string[]> {
-    const rows = await this.menuRows(), old = js(OLD_WORDS);
-    if (!rows.some(row => row.id === "page-delete")) return rows.map(row => (row.id ? row.label : (row.ticked ? "✓ " : "　") + row.label));
-    return PAGE_MENU.map(id => rows.find(row => row.id === id)!.label).map(label => JSON.parse(old)[label] ?? label);
+    const rows = await this.menuRows(),
+      old = js(OLD_WORDS);
+    if (!rows.some(row => row.id === "page-delete"))
+      return rows.map(row => (row.id ? row.label : (row.ticked ? "✓ " : "　") + row.label));
+    return PAGE_MENU.map(id => rows.find(row => row.id === id)!.label).map(
+      label => JSON.parse(old)[label] ?? label,
+    );
   }
   menuRows(): Promise<{ id: string | null; label: string; ticked: boolean }[]> {
-    return this.run(`${MENU}.map(b => ({ id: b.dataset.cmd || null, label: b.querySelector('.fe-ml').textContent, ticked: b.classList.contains('fe-ticked') }))`);
+    return this.run(
+      `${MENU}.map(b => ({ id: b.dataset.cmd || null, label: b.querySelector('.fe-ml').textContent, ticked: b.classList.contains('fe-ticked') }))`,
+    );
   }
   menuWords(): Promise<string[]> {
-    return this.run(`[...document.querySelectorAll('#fe-pop.open > *')].map(n => n.tagName === 'HR' ? '-' : n.matches('.fe-mi') ? [n.querySelector('.fe-ml'), n.querySelector('kbd')].filter(Boolean).map(x => x.textContent).join(' ') : n.textContent)`);
+    return this.run(
+      `[...document.querySelectorAll('#fe-pop.open > *')].map(n => n.tagName === 'HR' ? '-' : n.matches('.fe-mi') ? [n.querySelector('.fe-ml'), n.querySelector('kbd')].filter(Boolean).map(x => x.textContent).join(' ') : n.textContent)`,
+    );
   }
-  contextCommand(id: "page-new-quick" | "page-hide" | "layout-new" | "layout-duplicate" | "layout-rename" | "layout-delete"): Promise<void> {
+  contextCommand(
+    id:
+      | "page-new-quick"
+      | "page-hide"
+      | "layout-new"
+      | "layout-duplicate"
+      | "layout-rename"
+      | "layout-delete",
+  ): Promise<void> {
     return this.run(`${one(`#fe-pop.open [data-cmd=${id}]`)}.click()`);
   }
   menuOnScreen(): Promise<boolean> {
     return this.run(`${one("#fe-pop")}.getBoundingClientRect().bottom <= innerHeight`);
   }
   tickedLayoutInView(layout: string): Promise<boolean> {
-    return this.run(inside(`${MENU}.find(b => b.classList.contains('fe-ticked') && b.querySelector('.fe-ml').textContent === ${js(layout)})`, one("#fe-pop")));
+    return this.run(
+      inside(
+        `${MENU}.find(b => b.classList.contains('fe-ticked') && b.querySelector('.fe-ml').textContent === ${js(layout)})`,
+        one("#fe-pop"),
+      ),
+    );
   }
 
   dialogChoices(): Promise<string[]> {
@@ -411,10 +522,14 @@ export class Ui {
     return this.run(`${SAMPLES}.map(${CHOICE})`);
   }
   samplesDrawn(): Promise<string[]> {
-    return this.run(`${SAMPLES}.filter(b => b.querySelector('.slide')).map(b => b.lastChild.textContent)`);
+    return this.run(
+      `${SAMPLES}.filter(b => b.querySelector('.slide')).map(b => b.lastChild.textContent)`,
+    );
   }
   dialogPicturesFit(): Promise<boolean> {
-    return this.run(`${all("#fe-modal .fe-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.fe-new-page').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 5 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`);
+    return this.run(
+      `${all("#fe-modal .fe-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.fe-new-page').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 5 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`,
+    );
   }
 
   picked(): Promise<string | null> {
@@ -440,10 +555,14 @@ export class Ui {
     return this.run(`(${OPEN_FORMAT}, ${one(`#rv .fe-layer[data-of="${id}"]`)}.click())`);
   }
   layerNames(): Promise<string[]> {
-    return this.run(`(${OPEN_FORMAT}, [...document.querySelectorAll('#rv .fe-layers > *')].map(n => n.textContent))`);
+    return this.run(
+      `(${OPEN_FORMAT}, [...document.querySelectorAll('#rv .fe-layers > *')].map(n => n.textContent))`,
+    );
   }
   floating(): Promise<string[][] | null> {
-    return this.run(`(() => { const bar = ${one("#fe-float")}; return bar.hidden ? null : [...bar.children].reduce((groups, n) => (n.matches('.fe-vr') ? groups.push([]) : groups.at(-1).push(n.dataset.cmd), groups), [[]]); })()`);
+    return this.run(
+      `(() => { const bar = ${one("#fe-float")}; return bar.hidden ? null : [...bar.children].reduce((groups, n) => (n.matches('.fe-vr') ? groups.push([]) : groups.at(-1).push(n.dataset.cmd), groups), [[]]); })()`,
+    );
   }
   floatingCovers(block: string): Promise<{ words: boolean; frame: boolean }> {
     return this.run(`(() => {
@@ -468,16 +587,24 @@ export class Ui {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
   }
   chartGrid(): Promise<string[][]> {
-    return this.run(`${all("#rv .fe-chart-row")}.map(r => [...r.querySelectorAll('.fe-chart-corner, input')].map(n => n.value ?? n.textContent))`);
+    return this.run(
+      `${all("#rv .fe-chart-row")}.map(r => [...r.querySelectorAll('.fe-chart-corner, input')].map(n => n.value ?? n.textContent))`,
+    );
   }
   chartColumns(): Promise<[left: number, width: number][][]> {
-    return this.run(`${all("#rv .fe-chart-row")}.map(r => [...r.children].filter(n => !n.matches('.fe-chart-end')).map(n => n.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]))`);
+    return this.run(
+      `${all("#rv .fe-chart-row")}.map(r => [...r.children].filter(n => !n.matches('.fe-chart-end')).map(n => n.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]))`,
+    );
   }
-  focusChart(field: readonly [row: number, column: number] | "unit" | "min" | "max"): Promise<void> {
+  focusChart(
+    field: readonly [row: number, column: number] | "unit" | "min" | "max",
+  ): Promise<void> {
     return this.run(`${one(`#rv [data-field="chart ${field}"]`)}.focus()`);
   }
   chartScale(): Promise<string[]> {
-    return this.run(`${all('#rv :is([data-field="chart min"], [data-field="chart max"])')}.map(n => n.value || n.placeholder)`);
+    return this.run(
+      `${all('#rv :is([data-field="chart min"], [data-field="chart max"])')}.map(n => n.value || n.placeholder)`,
+    );
   }
   chartFocus(): Promise<string | null> {
     return this.run(`document.activeElement.dataset.field ? document.activeElement.value : null`);
@@ -486,25 +613,37 @@ export class Ui {
     return this.run(`${one(`#rv .fe-facts [title="${title}"]`)}.click()`);
   }
   chartButtons(): Promise<string[]> {
-    return this.run(`${all("#rv .fe-facts :is(.fe-seg .fe-choice, .fe-switch, .fe-sec:has(.fe-chart-grid) .fe-b)")}.map(b => b.title + (b.classList.contains('on') ? ' ✓' : ''))`);
+    return this.run(
+      `${all("#rv .fe-facts :is(.fe-seg .fe-choice, .fe-switch, .fe-sec:has(.fe-chart-grid) .fe-b)")}.map(b => b.title + (b.classList.contains('on') ? ' ✓' : ''))`,
+    );
   }
   chartRefusal(): Promise<{ says: string; under: string[] } | null> {
-    return this.run(`(() => { const p = ${one("#rv .fe-wrong")}; return p && { says: p.textContent, under: [...p.previousElementSibling.querySelectorAll('input, span')].map(n => n.value ?? n.textContent).filter(Boolean) }; })()`);
+    return this.run(
+      `(() => { const p = ${one("#rv .fe-wrong")}; return p && { says: p.textContent, under: [...p.previousElementSibling.querySelectorAll('input, span')].map(n => n.value ?? n.textContent).filter(Boolean) }; })()`,
+    );
   }
   dockSpare(): Promise<number> {
-    return this.run(`(${OPEN_FORMAT}, Math.floor(${one("#fe-foot")}.getBoundingClientRect().width - ${one("#fe-dock")}.getBoundingClientRect().width))`);
+    return this.run(
+      `(${OPEN_FORMAT}, Math.floor(${one("#fe-foot")}.getBoundingClientRect().width - ${one("#fe-dock")}.getBoundingClientRect().width))`,
+    );
   }
   styleSets(): Promise<string[]> {
-    return this.run(`(${OPEN_FORMAT}, ${all("#rv .fe-choice:has(>.fe-dot)")}.map(b => b.textContent + (b.classList.contains('on') ? ' ✓' : '')))`);
+    return this.run(
+      `(${OPEN_FORMAT}, ${all("#rv .fe-choice:has(>.fe-dot)")}.map(b => b.textContent + (b.classList.contains('on') ? ' ✓' : '')))`,
+    );
   }
   putStyleSet(name: string): Promise<void> {
-    return this.run(`${all("#rv .fe-choice:has(>.fe-dot)")}.find(b => b.textContent === ${js(name)}).click()`);
+    return this.run(
+      `${all("#rv .fe-choice:has(>.fe-dot)")}.find(b => b.textContent === ${js(name)}).click()`,
+    );
   }
   transition(): Promise<string | null> {
     return this.faceOf("page-transition-menu");
   }
   transitionChoices(): Promise<string[]> {
-    return this.run(`(() => { const b = ${button("page-transition-menu")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+    return this.run(
+      `(() => { const b = ${button("page-transition-menu")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`,
+    );
   }
   setTransition(name: string): Promise<void> {
     return this.run(`${menuItem("page-transition-menu", name)}.click()`);
@@ -513,7 +652,9 @@ export class Ui {
     return this.faceOf("audience-mark");
   }
   readerChoices(): Promise<string[]> {
-    return this.run(`(() => { const b = ${button("audience-mark")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+    return this.run(
+      `(() => { const b = ${button("audience-mark")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`,
+    );
   }
   setReaders(who: string): Promise<void> {
     return this.run(`${menuItem("audience-mark", who)}.click()`);
@@ -522,7 +663,9 @@ export class Ui {
     return this.run(`${all("#sh-marks .fe-readers")}.map(n => n.textContent)`);
   }
   thumbReaders(): Promise<(string | null)[]> {
-    return this.run(`${RAIL}.map(r => (r.querySelector('.fe-for') || { textContent: null }).textContent)`);
+    return this.run(
+      `${RAIL}.map(r => (r.querySelector('.fe-for') || { textContent: null }).textContent)`,
+    );
   }
   noteTexts(): Promise<string[]> {
     return this.run(`(${OPEN_FORMAT}, ${NOTES}.map(n => n.value))`);
@@ -531,7 +674,9 @@ export class Ui {
     return this.run(`${all("#rv .fe-note-for")}.map(b => b.textContent)`);
   }
   noteCentre(row: number): Promise<[number, number]> {
-    return this.run(`(${OPEN_FORMAT}, ${NOTES}[${row}].scrollIntoView({ block: 'nearest' }), ${centreOf(`${NOTES}[${row}]`)})`) as Promise<[number, number]>;
+    return this.run(
+      `(${OPEN_FORMAT}, ${NOTES}[${row}].scrollIntoView({ block: 'nearest' }), ${centreOf(`${NOTES}[${row}]`)})`,
+    ) as Promise<[number, number]>;
   }
   selectNote(): Promise<void> {
     return this.run(`document.activeElement.select()`);
@@ -543,10 +688,14 @@ export class Ui {
     return this.run(`${all('#rv [title="删掉这一条"]')}[${row}].click()`);
   }
   setNoteReaders(row: number, who: string): Promise<void> {
-    return this.run(`(${all("#rv .fe-note-for")}[${row}].click(), ${MENU}.find(b => b.querySelector('.fe-ml').textContent === ${js(who)}).click())`);
+    return this.run(
+      `(${all("#rv .fe-note-for")}[${row}].click(), ${MENU}.find(b => b.querySelector('.fe-ml').textContent === ${js(who)}).click())`,
+    );
   }
   noteReaderChoices(row: number): Promise<string[]> {
-    return this.run(`(() => { const b = ${all("#rv .fe-note-for")}[${row}]; b.click(); const seen = ${MENU}.map(m => m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+    return this.run(
+      `(() => { const b = ${all("#rv .fe-note-for")}[${row}]; b.click(); const seen = ${MENU}.map(m => m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`,
+    );
   }
   fixedCard(): Promise<string | null> {
     return this.run(`(${one("#fe-fixed:not([hidden])")} || { textContent: null }).textContent`);
@@ -556,10 +705,14 @@ export class Ui {
     return this.run(`${ELSEWHERE["page-hide-panel"]()}.title`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
-    return this.run(`${SIDE} === ${js(panel)} || ${button(PANEL_BY[panel])}.click()`).then(() => undefined);
+    return this.run(`${SIDE} === ${js(panel)} || ${button(PANEL_BY[panel])}.click()`).then(
+      () => undefined,
+    );
   }
   historyTexts(): Promise<string[]> {
-    return this.run(`${MARKS}.map(r => { const [was, now] = [...r.querySelector('.fe-words').children].map(n => n.textContent); return now === undefined ? was : \`「\${was}」→「\${now}」\`; })`);
+    return this.run(
+      `${MARKS}.map(r => { const [was, now] = [...r.querySelector('.fe-words').children].map(n => n.textContent); return now === undefined ? was : \`「\${was}」→「\${now}」\`; })`,
+    );
   }
   historyHas(what: string): Promise<boolean> {
     return this.run(`${MARKS}.some(r => r.textContent.includes(${js(what)}))`);
@@ -571,13 +724,17 @@ export class Ui {
     return this.run(`${one("#rv .fe-change .fe-at")}.textContent`);
   }
   historyStates(): Promise<string[]> {
-    return this.run(`${CHANGES}.map(r => (r.querySelector(':scope > .fe-at > span + span') || { textContent: '' }).textContent)`);
+    return this.run(
+      `${CHANGES}.map(r => (r.querySelector(':scope > .fe-at > span + span') || { textContent: '' }).textContent)`,
+    );
   }
   historyBy(): Promise<string[]> {
     return this.run(`${CHANGES}.map(r => r.querySelector('.fe-by b').textContent)`);
   }
   historyBatch(): Promise<string | null> {
-    return this.run(`(() => { const b = ${one("#rv .fe-batch")}; return b && [b.querySelector('.fe-words'), b.querySelector('.fe-at')].map(n => n.textContent).join('，'); })()`);
+    return this.run(
+      `(() => { const b = ${one("#rv .fe-batch")}; return b && [b.querySelector('.fe-words'), b.querySelector('.fe-at')].map(n => n.textContent).join('，'); })()`,
+    );
   }
   historyInBatch(): Promise<number> {
     return this.run(`${all("#rv .fe-kids > .fe-change")}.length`);
@@ -586,7 +743,9 @@ export class Ui {
     return this.run(`(${one("#rv .fe-nothing")} || { textContent: null }).textContent`);
   }
   replaceAllLabel(): Promise<string | null> {
-    return this.run(`(() => { const b = ${ELSEWHERE["find-replace-all"]()}; return b.offsetWidth ? b.textContent : null; })()`);
+    return this.run(
+      `(() => { const b = ${ELSEWHERE["find-replace-all"]()}; return b.offsetWidth ? b.textContent : null; })()`,
+    );
   }
   findShown(): Promise<boolean> {
     return this.run(`!!${one("#fe-find.open")}`);
@@ -595,7 +754,9 @@ export class Ui {
     return this.run(`${all("#fe-find.open .fe-hit")}.map(n => n.textContent)`);
   }
   findSaid(): Promise<string | null> {
-    return this.run(`(${one("#fe-find.open .fe-none:not([hidden])")} || { textContent: null }).textContent`);
+    return this.run(
+      `(${one("#fe-find.open .fe-none:not([hidden])")} || { textContent: null }).textContent`,
+    );
   }
   findEverywhere(): Promise<void> {
     return this.run(`${one("#fe-find input[type=checkbox]")}.click()`);
@@ -604,11 +765,15 @@ export class Ui {
     return this.run(`${all("#fe-find input")}[1].focus()`);
   }
   fillFind(find: string, to: string): Promise<void> {
-    return this.run(`(() => { const [find, to] = ${all("#fe-find input")}; to.value = ${js(to)}; find.value = ${js(find)}; find.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    return this.run(
+      `(() => { const [find, to] = ${all("#fe-find input")}; to.value = ${js(to)}; find.value = ${js(find)}; find.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
   }
 
   clashText(): Promise<string | false> {
-    return this.run(`(() => { const b = ${one("#fe-modal.open .fe-clash")}; return !!b && b.closest('.fe-box').textContent; })()`);
+    return this.run(
+      `(() => { const b = ${one("#fe-modal.open .fe-clash")}; return !!b && b.closest('.fe-box').textContent; })()`,
+    );
   }
   clashShown(): Promise<boolean> {
     return this.run(`!!${one("#fe-modal.open .fe-clash")}`);
@@ -618,7 +783,9 @@ export class Ui {
   }
 
   canComment(): Promise<boolean> {
-    return this.run(`${one("#fe-bar [data-cmd=comment-panel-toggle]")}.getBoundingClientRect().width > 0`);
+    return this.run(
+      `${one("#fe-bar [data-cmd=comment-panel-toggle]")}.getBoundingClientRect().width > 0`,
+    );
   }
   placingComment(): Promise<boolean> {
     return this.run(bodyHas("rv-pick"));
@@ -639,7 +806,9 @@ export class Ui {
     return this.run(`[${one("#rv .fe-whole")}.disabled, ${one(".fe-side-head .fe-new")}.disabled]`);
   }
   commentRow(): Promise<number[]> {
-    return this.run(`(() => { const r = ${one("#rv .fe-cc-main")}.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    return this.run(
+      `(() => { const r = ${one("#rv .fe-cc-main")}.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`,
+    );
   }
   commentCard(): Promise<string | null> {
     return this.run(`(${one("#rv .fe-cc.on")} || { textContent: null }).textContent`);
@@ -659,10 +828,14 @@ export class Ui {
     return this.run(bodyHas("fe-overview"));
   }
   closeOverview(): Promise<void> {
-    return this.run(`void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    return this.run(
+      `void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`,
+    );
   }
   overviewCovers(): Promise<boolean[]> {
-    return this.run(`(() => { const r = ${one("#fe-room")}.getBoundingClientRect(), covers = (x, y) => document.elementFromPoint(x, y).closest('#fe-over') !== null; return [covers(r.left + 100, r.top + r.height / 2), covers(r.left + r.width / 2, r.top + r.height / 2), ...['#fe-top', '#fe-r2', '#fe-dock'].map(css => { const b = document.querySelector(css).getBoundingClientRect(); return covers(b.left + b.width / 2, b.top + b.height / 2); })]; })()`);
+    return this.run(
+      `(() => { const r = ${one("#fe-room")}.getBoundingClientRect(), covers = (x, y) => document.elementFromPoint(x, y).closest('#fe-over') !== null; return [covers(r.left + 100, r.top + r.height / 2), covers(r.left + r.width / 2, r.top + r.height / 2), ...['#fe-top', '#fe-r2', '#fe-dock'].map(css => { const b = document.querySelector(css).getBoundingClientRect(); return covers(b.left + b.width / 2, b.top + b.height / 2); })]; })()`,
+    );
   }
   presenterReady(): Promise<boolean> {
     return this.run(`!!${one("#pv")}`);

@@ -1,6 +1,10 @@
 import type { Live, Start, Stop } from "./live.ts";
 
-type Deck = Live & { web?: Record<string, string>; repaint: () => void; stillOf?: (node: Element) => Element };
+type Deck = Live & {
+  web?: Record<string, string>;
+  repaint: () => void;
+  stillOf?: (node: Element) => Element;
+};
 type Page = {
   when: (id: string, start: Start) => void;
   block: (id: string) => HTMLElement | null;
@@ -18,15 +22,21 @@ function forgeEffects(given: readonly string[]): void {
   D.stillOf = node => stills.get(node) ?? node;
 
   function copyOf<T extends Node>(still: T): T {
-    const made = still.cloneNode(true) as T, [news, olds] = [made, still].map(node => (node instanceof Element ? [node, ...node.querySelectorAll("*")] : []));
+    const made = still.cloneNode(true) as T,
+      [news, olds] = [made, still].map(node =>
+        node instanceof Element ? [node, ...node.querySelectorAll("*")] : [],
+      );
     news!.forEach((node, k) => stills.set(node, olds![k]!));
     return made;
   }
 
   D.dress = slide => {
-    const { css = "", js = "" } = slide.dataset, style = D.web?.[css], script = D.web?.[js];
+    const { css = "", js = "" } = slide.dataset,
+      style = D.web?.[css],
+      script = D.web?.[js];
     if (style === undefined && script === undefined) return;
-    const still = [...slide.childNodes], sheet = document.createElement("style");
+    const still = [...slide.childNodes],
+      sheet = document.createElement("style");
     slide.replaceChildren(...still.map(copyOf), sheet);
     sheet.textContent = `@scope{${style ?? ""}\n}`;
     const acting = () => sheet.parentNode === slide;
@@ -35,7 +45,10 @@ function forgeEffects(given: readonly string[]): void {
       if (deep && acting()) copy.append(...still.map(node => node.cloneNode(true)));
       return copy;
     };
-    const numbers = (nodes: readonly ChildNode[]) => nodes.flatMap(node => (node instanceof Element ? [...node.querySelectorAll('[data-field="page"]')] : []));
+    const numbers = (nodes: readonly ChildNode[]) =>
+      nodes.flatMap(node =>
+        node instanceof Element ? [...node.querySelectorAll('[data-field="page"]')] : [],
+      );
     const renumber = () => {
       const now = numbers([...slide.childNodes]);
       numbers(still).forEach((field, k) => (field.textContent = now[k]?.textContent ?? ""));
@@ -73,14 +86,17 @@ function forgeEffects(given: readonly string[]): void {
     const page: Page = {
       when: (id, job) => {
         if (life.over) return;
-        life.ends.push(D.whenLive(own(id), block => {
-          const showing: Life = { over: false, ends: [] }, stop = within(showing, () => tried(() => job(block)));
-          if (typeof stop === "function") showing.ends.push(stop);
-          return () => {
-            end(showing);
-            restore(block);
-          };
-        }));
+        life.ends.push(
+          D.whenLive(own(id), block => {
+            const showing: Life = { over: false, ends: [] },
+              stop = within(showing, () => tried(() => job(block)));
+            if (typeof stop === "function") showing.ends.push(stop);
+            return () => {
+              end(showing);
+              restore(block);
+            };
+          }),
+        );
       },
       block: id => slide.querySelector<HTMLElement>(own(id)),
       runs: id => [...slide.querySelectorAll<HTMLElement>(`${own(id)} [data-r]`)],
@@ -92,13 +108,19 @@ function forgeEffects(given: readonly string[]): void {
         if (!mine.over) within(mine, () => job(...given));
       };
     }
-    const later = <A extends unknown[]>(job: (...given: A) => void, ms?: number, ...given: A) => setTimeout(during(job), ms, ...given);
+    const later = <A extends unknown[]>(job: (...given: A) => void, ms?: number, ...given: A) =>
+      setTimeout(during(job), ms, ...given);
     const every = <A extends unknown[]>(job: (...given: A) => void, ms?: number, ...given: A) => {
-      const mine = life, run = during(job), timer = setInterval(() => (mine.over ? clearInterval(timer) : run(...given)), ms);
+      const mine = life,
+        run = during(job),
+        timer = setInterval(() => (mine.over ? clearInterval(timer) : run(...given)), ms);
       return timer;
     };
     const frame = (job: FrameRequestCallback) => requestAnimationFrame(during(job));
-    if (script !== undefined) tried(() => new Function(...given, `${script}\n//# sourceURL=${js}`)(page, later, every, frame));
+    if (script !== undefined)
+      tried(() =>
+        new Function(...given, `${script}\n//# sourceURL=${js}`)(page, later, every, frame),
+      );
     return () => {
       end(visit);
       document.removeEventListener("deck:version", renumber);

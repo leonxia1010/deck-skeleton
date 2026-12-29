@@ -5,26 +5,89 @@ import { parseSvgPath, type Segment } from "../../pptx/blocks/geometry.ts";
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
 import { opacityOf } from "../../pptx/blocks/shapes.ts";
 import { type Gradient, isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
-import { type BBox, type Context, child, get, paint, resolveBbox, warn } from "../../pptx/context.ts";
-import { decodeUtf8, KeyError, mod, OSError, PythonTypeError, repr, splitWhitespace, str, toFloat, truthy, ValueError } from "../../python.ts";
-import { type Block, blockType, isObject, type Json, type JsonObject, SOURCE_KEY } from "../../pptx/schema.ts";
-import { ARROW_DIRECTIONS, outlineSvg, presetName, segmentsPath, shapeOutline } from "./geometry.ts";
+import {
+  type BBox,
+  type Context,
+  child,
+  get,
+  paint,
+  resolveBbox,
+  warn,
+} from "../../pptx/context.ts";
+import {
+  decodeUtf8,
+  KeyError,
+  mod,
+  OSError,
+  PythonTypeError,
+  repr,
+  splitWhitespace,
+  str,
+  toFloat,
+  truthy,
+  ValueError,
+} from "../../python.ts";
+import {
+  type Block,
+  blockType,
+  isObject,
+  type Json,
+  type JsonObject,
+  SOURCE_KEY,
+} from "../../pptx/schema.ts";
+import {
+  ARROW_DIRECTIONS,
+  outlineSvg,
+  presetName,
+  segmentsPath,
+  shapeOutline,
+} from "./geometry.ts";
 import { colorCss, escapeHtml, fileMark, gradientStops, num, px } from "./paint.ts";
 import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
 
-export type Web = Readonly<{ look: Look; assetUrl: (path: string) => string; ids: { next: number }; prefix: string; mirror: readonly [x: number, y: number]; spare: Readonly<Record<string, string>> }>;
+export type Web = Readonly<{
+  look: Look;
+  assetUrl: (path: string) => string;
+  ids: { next: number };
+  prefix: string;
+  mirror: readonly [x: number, y: number];
+  spare: Readonly<Record<string, string>>;
+}>;
 export type Part = Readonly<{ rect: BBox | null; inner: string; transform?: string }>;
 
-const MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
+const MIME: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+};
 const DASHES: Readonly<Record<string, readonly number[]>> = { dashed: [4, 3], dotted: [1, 1] };
 const ENDS = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 const DEFAULT_LINE_WIDTH = 0.75;
 const MARKER = 3;
 const MARKER_FLOOR = 2;
 const TUCK: Readonly<Record<string, number>> = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
-const SHAPES = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+const SHAPES = new Set([
+  "tbox",
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset",
+]);
 
 export function nextId(web: Web, kind: string): string {
   web.ids.next += 1;
@@ -40,7 +103,12 @@ export function renderBlocks(blocks: readonly Block[], ctx: Context, web: Web): 
   return blocks
     .map((block, index) => {
       const source = block[SOURCE_KEY];
-      return renderBlock(block, ctx, web, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+      return renderBlock(
+        block,
+        ctx,
+        web,
+        source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`,
+      );
     })
     .join("");
 }
@@ -53,8 +121,19 @@ function renderBlock(block: Block, ctx: Context, web: Web, path: string): string
     const part = draw(kind, block, inner, web);
     return part === null ? "" : wrap(block, kind ?? "unknown", part);
   } catch (error) {
-    if (!(error instanceof ValueError || error instanceof PythonTypeError || error instanceof KeyError || error instanceof OSError)) throw error;
-    warn(here, `${kind} could not be drawn on the web page (${error.name}: ${error.message}); a placeholder was drawn instead`);
+    if (
+      !(
+        error instanceof ValueError ||
+        error instanceof PythonTypeError ||
+        error instanceof KeyError ||
+        error instanceof OSError
+      )
+    )
+      throw error;
+    warn(
+      here,
+      `${kind} could not be drawn on the web page (${error.name}: ${error.message}); a placeholder was drawn instead`,
+    );
     const bbox = resolveBbox(block);
     return bbox === null ? "" : wrap(block, kind ?? "unknown", placeholder(bbox, str(kind)));
   }
@@ -66,14 +145,19 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
   if (kind === "image") return webHost(block, image(block, ctx, web));
   if (kind === "line") return line(block, ctx, web);
   if (kind === "lines") return lines(block, ctx, web);
-  if (kind === "path") return freeform(block, "path", parseSvgPath(str(block.path!)), ctx, web, true);
+  if (kind === "path")
+    return freeform(block, "path", parseSvgPath(str(block.path!)), ctx, web, true);
   if (kind === "group") return group(block, ctx, web);
   if (kind === "table") return renderTable(block, ctx, web);
   if (kind === "chart") return renderChart(block, ctx, web);
   if (kind === "keep") return keep(block);
   const bbox = resolveBbox(block);
-  const keys = Object.keys(block).filter(key => key !== SOURCE_KEY).sort();
-  const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
+  const keys = Object.keys(block)
+    .filter(key => key !== SOURCE_KEY)
+    .sort();
+  const reason = kind
+    ? `block type ${repr(kind)} is not supported yet`
+    : `no known block type among ${repr(keys)}`;
   if (bbox === null) {
     warn(ctx, `${reason}; skipped`);
     return null;
@@ -89,28 +173,42 @@ function stillMissing(block: Block): Part | null {
 
 function webHost(block: Block, still: Part | null): Part | null {
   if (still === null || typeof block._web !== "string") return still;
-  return { ...still, inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>` };
+  return {
+    ...still,
+    inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>`,
+  };
 }
 
 function wrap(block: Block, kind: string, part: Part): string {
   const id = block.id;
-  const attributes = [`class="b"`, `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`];
+  const attributes = [
+    `class="b"`,
+    `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`,
+  ];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._off === true) attributes.push(`data-off=""`);
   if (block._master === true) attributes.push("data-master");
-  if (typeof block._layout === "string") attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
-  const step = readStep(block.step), enter = readEnter(block.enter);
+  if (typeof block._layout === "string")
+    attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
+  const step = readStep(block.step),
+    enter = readEnter(block.enter);
   if (step !== null) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
     if (enter?.from) attributes.push(`data-from="${enter.from}"`);
     if (readBuild(block)) attributes.push(`data-build="paragraph"`);
   }
   const audience = block.for;
-  if (Array.isArray(audience) && audience.length) attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
+  if (Array.isArray(audience) && audience.length)
+    attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
   const css = [part.rect === null ? "left:0;top:0" : rectCss(part.rect)];
   const rotation = block.rot;
   const turns: string[] = [];
-  if (part.rect !== null && (typeof rotation === "number" || typeof rotation === "boolean") && Number(rotation)) turns.push(`rotate(${num(mod(Number(rotation), 360))}deg)`);
+  if (
+    part.rect !== null &&
+    (typeof rotation === "number" || typeof rotation === "boolean") &&
+    Number(rotation)
+  )
+    turns.push(`rotate(${num(mod(Number(rotation), 360))}deg)`);
   if (part.transform) turns.push(part.transform);
   if (turns.length) css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
@@ -120,11 +218,17 @@ export const PLACEHOLDER_LABEL = /<div class="ph"[^>]*>[^<]*<\/div>/g;
 
 function keep(block: Block): Part | null {
   const bbox = resolveBbox(block);
-  return bbox === null ? null : placeholder(bbox, typeof block.name === "string" && block.name ? block.name : `原件 ${str(block.keep!)}`);
+  return bbox === null
+    ? null
+    : placeholder(
+        bbox,
+        typeof block.name === "string" && block.name ? block.name : `原件 ${str(block.keep!)}`,
+      );
 }
 
 export function placeholder(bbox: BBox, label: string): Part {
-  const css = "position:absolute;inset:0;background:#F2F2F2;border:1.5px dashed #999999;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font:20px Arial;color:#666666;overflow:hidden";
+  const css =
+    "position:absolute;inset:0;background:#F2F2F2;border:1.5px dashed #999999;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font:20px Arial;color:#666666;overflow:hidden";
   return { rect: bbox, inner: `<div class="ph" style="${css}">${escapeHtml(label)}</div>` };
 }
 
@@ -133,7 +237,11 @@ function local(bbox: BBox): BBox {
 }
 
 function flipCss(block: Block): string {
-  return block.flip === "h" ? "transform:scaleX(-1);" : block.flip === "v" ? "transform:scaleY(-1);" : "";
+  return block.flip === "h"
+    ? "transform:scaleX(-1);"
+    : block.flip === "v"
+      ? "transform:scaleY(-1);"
+      : "";
 }
 
 function textTurn(block: Block, web: Web): string {
@@ -145,31 +253,61 @@ function textTurn(block: Block, web: Web): string {
 function shadowCss(block: Block): string {
   const shadow = block.shadow;
   if (!isObject(shadow)) return "";
-  const at = (key: string, fallback: number) => (Object.hasOwn(shadow, key) ? toFloat(shadow[key]!) : fallback);
+  const at = (key: string, fallback: number) =>
+    Object.hasOwn(shadow, key) ? toFloat(shadow[key]!) : fallback;
   const [blur, distance, angle] = [at("blur", 4), at("dist", 3), (at("angle", 90) * Math.PI) / 180];
   const color = parseColor(str(Object.hasOwn(shadow, "color") ? shadow.color! : "#40000000"));
   if (color === null) return "";
   return `filter:drop-shadow(${px(distance * Math.cos(angle))} ${px(distance * Math.sin(angle))} ${px(blur / 2)} ${colorCss(color)});`;
 }
 
-function gradientDef(gradient: Gradient, width: number, height: number, ctx: Context, web: Web, opacity: number): readonly [string, string] {
+function gradientDef(
+  gradient: Gradient,
+  width: number,
+  height: number,
+  ctx: Context,
+  web: Web,
+  opacity: number,
+): readonly [string, string] {
   const id = nextId(web, "g");
   const stops = gradientStops(gradient, ctx.env.scheme, opacity)
-    .map(([offset, color, alpha]) => `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`)
+    .map(
+      ([offset, color, alpha]) =>
+        `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`,
+    )
     .join("");
   if (gradient.kind === "linear") {
     const angle = (gradient.angle * Math.PI) / 180;
     const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
     const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
     const [cx, cy] = [width / 2, height / 2];
-    return [`url(#${id})`, `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`];
+    return [
+      `url(#${id})`,
+      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`,
+    ];
   }
   const [cx, cy] = [(gradient.center[0] / 100) * width, (gradient.center[1] / 100) * height];
-  const radius = Math.max(Math.hypot(cx, cy), Math.hypot(width - cx, cy), Math.hypot(cx, height - cy), Math.hypot(width - cx, height - cy));
-  return [`url(#${id})`, `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(cx)}" cy="${num(cy)}" r="${num(radius)}">${stops}</radialGradient>`];
+  const radius = Math.max(
+    Math.hypot(cx, cy),
+    Math.hypot(width - cx, cy),
+    Math.hypot(cx, height - cy),
+    Math.hypot(width - cx, height - cy),
+  );
+  return [
+    `url(#${id})`,
+    `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(cx)}" cy="${num(cy)}" r="${num(radius)}">${stops}</radialGradient>`,
+  ];
 }
 
-function paintAttribute(given: Paint | null, width: number, height: number, ctx: Context, web: Web, opacity: number, defs: string[]): string {
+function paintAttribute(
+  given: Paint | null,
+  width: number,
+  height: number,
+  ctx: Context,
+  web: Web,
+  opacity: number,
+  defs: string[],
+): string {
   if (given === null) return "none";
   if (!isGradient(given)) return colorCss(given, opacity);
   const [reference, def] = gradientDef(given, width, height, ctx, web, opacity);
@@ -177,17 +315,32 @@ function paintAttribute(given: Paint | null, width: number, height: number, ctx:
   return reference;
 }
 
-function strokeAttributes(ctx: Context, width: number, height: number, web: Web, opacity: number, defs: string[]): string {
+function strokeAttributes(
+  ctx: Context,
+  width: number,
+  height: number,
+  web: Web,
+  opacity: number,
+  defs: string[],
+): string {
   const stroke = paint(ctx, "stroke");
   if (stroke === null) return ` stroke="none"`;
   const given = get(ctx, "line_width");
   const lineWidth = given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
   const dash = DASHES[str(get(ctx, "dash") ?? "")];
-  const dashText = dash ? ` stroke-dasharray="${dash.map(step => num(step * lineWidth)).join(" ")}"` : "";
+  const dashText = dash
+    ? ` stroke-dasharray="${dash.map(step => num(step * lineWidth)).join(" ")}"`
+    : "";
   return ` stroke="${escapeHtml(paintAttribute(stroke, width, height, ctx, web, opacity, defs))}" stroke-width="${num(lineWidth)}"${dashText}`;
 }
 
-function svg(width: number, height: number, defs: readonly string[], body: string, extra = ""): string {
+function svg(
+  width: number,
+  height: number,
+  defs: readonly string[],
+  body: string,
+  extra = "",
+): string {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
   return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
@@ -199,9 +352,15 @@ function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null 
     return null;
   }
   const [, , width, height] = bbox;
-  if (kind === "preset" && !PRESETS.has(presetName(block))) warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
-  if (kind === "arrow" && !ARROW_DIRECTIONS.includes(str(block.direction ?? "right"))) warn(ctx, `unknown arrow direction ${repr(block.direction!)}; drawn pointing right`);
-  const outline = (kind === "preset" && !PRESETS.has(presetName(block)) ? shapeOutline("rect", {}, width, height) : shapeOutline(kind, block, width, height))!;
+  if (kind === "preset" && !PRESETS.has(presetName(block)))
+    warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
+  if (kind === "arrow" && !ARROW_DIRECTIONS.includes(str(block.direction ?? "right")))
+    warn(ctx, `unknown arrow direction ${repr(block.direction!)}; drawn pointing right`);
+  const outline = (
+    kind === "preset" && !PRESETS.has(presetName(block))
+      ? shapeOutline("rect", {}, width, height)
+      : shapeOutline(kind, block, width, height)
+  )!;
   const opacity = opacityOf(block);
   const defs: string[] = [];
   const fill = paintAttribute(paint(ctx, "fill"), width, height, ctx, web, opacity, defs);
@@ -211,18 +370,29 @@ function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null 
   const geometry = body ? svg(width, height, defs, body, flipCss(block) + shadowCss(block)) : "";
   const content = kind === "preset" ? (block.text ?? null) : block[kind]!;
   const [l, t, r, b] = flipped(outline.insets, block);
-  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, outline.wrap === false ? child(ctx, { word_wrap: false }) : ctx, web.look, textTurn(block, web));
+  const text = textBoxHtml(
+    [l, t, width - l - r, height - t - b],
+    content,
+    block,
+    outline.wrap === false ? child(ctx, { word_wrap: false }) : ctx,
+    web.look,
+    textTurn(block, web),
+  );
   return { rect: bbox, inner: geometry + text };
 }
 
-function flipped([l, t, r, b]: readonly [number, number, number, number], block: Block): readonly [number, number, number, number] {
+function flipped(
+  [l, t, r, b]: readonly [number, number, number, number],
+  block: Block,
+): readonly [number, number, number, number] {
   if (block.flip === "h") return [r, t, l, b];
   if (block.flip === "v") return [l, b, r, t];
   return [l, t, r, b];
 }
 
 export function warnTiff(ctx: Context, path: string, named: string): void {
-  if (/\.tiff?$/i.test(path)) warn(ctx, `${named} is a TIFF, which browsers cannot draw; save it as PNG or JPEG`);
+  if (/\.tiff?$/i.test(path))
+    warn(ctx, `${named} is a TIFF, which browsers cannot draw; save it as PNG or JPEG`);
 }
 
 function image(block: Block, ctx: Context, web: Web): Part | null {
@@ -233,10 +403,20 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
   }
   const source = block.image!;
   const path = typeof source === "string" && source ? resolve(source, ctx) : null;
-  const label = truthy(block.desc ?? null) ? str(block.desc!) : str(source).slice(str(source).lastIndexOf("/") + 1);
-  const drawing = path === null ? web.spare[str(source)] : path.toLowerCase().endsWith(".svg") ? decodeUtf8(readFileSync(path)) : undefined;
+  const label = truthy(block.desc ?? null)
+    ? str(block.desc!)
+    : str(source).slice(str(source).lastIndexOf("/") + 1);
+  const drawing =
+    path === null
+      ? web.spare[str(source)]
+      : path.toLowerCase().endsWith(".svg")
+        ? decodeUtf8(readFileSync(path))
+        : undefined;
   if (path === null && drawing === undefined) {
-    warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
+    warn(
+      ctx,
+      `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`,
+    );
     return placeholder(bbox, label);
   }
   let src: string;
@@ -255,11 +435,14 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
   const frame = resolveBbox(clip) ?? bbox;
   const [width, height] = [frame[2], frame[3]];
   let shapeCss = "";
-  if (Object.hasOwn(clip, "circle") || Object.hasOwn(clip, "ellipse")) shapeCss = "border-radius:50%;";
-  else if (Object.hasOwn(clip, "path")) shapeCss = `clip-path:path('${scaledPath(parseSvgPath(str(clip.path!)))}');`;
+  if (Object.hasOwn(clip, "circle") || Object.hasOwn(clip, "ellipse"))
+    shapeCss = "border-radius:50%;";
+  else if (Object.hasOwn(clip, "path"))
+    shapeCss = `clip-path:path('${scaledPath(parseSvgPath(str(clip.path!)))}');`;
   else if (Object.hasOwn(clip, "rect")) {
     const radius = clip.corner_radius;
-    if ((typeof radius === "number" || typeof radius === "boolean") && Number(radius) > 0) shapeCss = `clip-path:path('${scaledPath(roundedClip(clip, width, height, Number(radius)))}');`;
+    if ((typeof radius === "number" || typeof radius === "boolean") && Number(radius) > 0)
+      shapeCss = `clip-path:path('${scaledPath(roundedClip(clip, width, height, Number(radius)))}');`;
   }
   const opacity = opacityOf(block);
   const offset = [bbox[0] - frame[0], bbox[1] - frame[1]] as const;
@@ -269,12 +452,24 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
 }
 
 function roundedClip(clip: JsonObject, width: number, height: number, radius: number): Segment[] {
-  const outline = shapeOutline("rect", { rect: "", corner_radius: radius, ...(Array.isArray(clip.rcorners) ? { rcorners: clip.rcorners } : {}) }, width, height)!;
+  const outline = shapeOutline(
+    "rect",
+    {
+      rect: "",
+      corner_radius: radius,
+      ...(Array.isArray(clip.rcorners) ? { rcorners: clip.rcorners } : {}),
+    },
+    width,
+    height,
+  )!;
   return parseSvgPath(outline.layers[0]!.d);
 }
 
 function scaledPath(segments: readonly Segment[]): string {
-  const scaled = segments.map(([command, points]): Segment => [command, points.map(([x, y]) => [x * 2, y * 2] as const)]);
+  const scaled = segments.map(([command, points]): Segment => [
+    command,
+    points.map(([x, y]) => [x * 2, y * 2] as const),
+  ]);
   return segmentsPath(scaled);
 }
 
@@ -310,7 +505,12 @@ function line(block: Block, ctx: Context, web: Web): Part {
   const [start, end] = [text.slice(0, at), text.slice(at + 2)].map(point);
   const bbox = resolveBbox(block);
   const [originX, originY] = bbox ? [bbox[0], bbox[1]] : [0, 0];
-  const [x1, y1, x2, y2] = [originX + start![0], originY + start![1], originX + end![0], originY + end![1]];
+  const [x1, y1, x2, y2] = [
+    originX + start![0],
+    originY + start![1],
+    originX + end![0],
+    originY + end![1],
+  ];
   const ends: readonly Json[] = Array.isArray(block.line_ends) ? block.line_ends : [];
   const rect: BBox = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   const lineCtx = stroked(ctx);
@@ -321,9 +521,14 @@ function line(block: Block, ctx: Context, web: Web): Part {
   const opacity = opacityOf(block);
   const strokeText = strokeAttributes(lineCtx, rect[2], rect[3], web, opacity, defs);
   const strokePaint = paint(lineCtx, "stroke");
-  const strokeColor = strokePaint === null ? "none" : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1)! : strokePaint, opacity);
+  const strokeColor =
+    strokePaint === null
+      ? "none"
+      : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1)! : strokePaint, opacity);
   const length = Math.hypot(x2 - x1, y2 - y1);
-  const backs = [0, 1].map(index => (ENDS.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]!), width, length) : 0));
+  const backs = [0, 1].map(index =>
+    ENDS.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]!), width, length) : 0,
+  );
   const markers = ["start", "end"].flatMap((side, index) => {
     const kind = str(ends[index] ?? "none");
     if (!ENDS.has(kind)) return [];
@@ -334,7 +539,10 @@ function line(block: Block, ctx: Context, web: Web): Part {
   const cap = ends.includes("round") ? ` stroke-linecap="round"` : "";
   const [l, t] = [rect[0] - pad, rect[1] - pad];
   const [ux, uy] = length ? [(x2 - x1) / length, (y2 - y1) / length] : [0, 0];
-  const [a, b] = [[x1 + ux * backs[0]!, y1 + uy * backs[0]!], [x2 - ux * backs[1]!, y2 - uy * backs[1]!]] as const;
+  const [a, b] = [
+    [x1 + ux * backs[0]!, y1 + uy * backs[0]!],
+    [x2 - ux * backs[1]!, y2 - uy * backs[1]!],
+  ] as const;
   const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
   const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
@@ -352,26 +560,48 @@ function lines(block: Block, ctx: Context, web: Web): Part | null {
     warn(ctx, "lines needs at least two points; skipped");
     return null;
   }
-  const segments: Segment[] = [["M", [points[0]!]], ...points.slice(1).map((item): Segment => ["L", [item]])];
+  const segments: Segment[] = [
+    ["M", [points[0]!]],
+    ...points.slice(1).map((item): Segment => ["L", [item]]),
+  ];
   return freeform(block, "lines", segments, stroked(ctx), web, Object.hasOwn(block, "fill"));
 }
 
-function freeform(block: Block, kind: string, segments: readonly Segment[], ctx: Context, web: Web, filled: boolean): Part | null {
+function freeform(
+  block: Block,
+  kind: string,
+  segments: readonly Segment[],
+  ctx: Context,
+  web: Web,
+  filled: boolean,
+): Part | null {
   if (!segments.length) {
     warn(ctx, `${kind} has no drawable commands; skipped`);
     return null;
   }
   const points = segments.flatMap(([, group]) => group);
-  const bbox = resolveBbox(block) ?? ([0, 0, Math.max(0, ...points.map(([x]) => x)), Math.max(0, ...points.map(([, y]) => y))] as const);
+  const bbox =
+    resolveBbox(block) ??
+    ([
+      0,
+      0,
+      Math.max(0, ...points.map(([x]) => x)),
+      Math.max(0, ...points.map(([, y]) => y)),
+    ] as const);
   const [, , width, height] = bbox;
   const opacity = opacityOf(block);
   const defs: string[] = [];
-  const fill = filled ? paintAttribute(paint(ctx, "fill"), width, height, ctx, web, opacity, defs) : "none";
+  const fill = filled
+    ? paintAttribute(paint(ctx, "fill"), width, height, ctx, web, opacity, defs)
+    : "none";
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
   const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
   const content: Json = Object.hasOwn(block, "text") ? block.text! : "";
   const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
-  return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
+  return {
+    rect: bbox,
+    inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text,
+  };
 }
 
 function group(block: Block, ctx: Context, web: Web): Part {
@@ -379,9 +609,14 @@ function group(block: Block, ctx: Context, web: Web): Part {
   if (!Array.isArray(members)) throw new PythonTypeError("group must be a list of blocks");
   const childCtx = { ...ctx, path: `${ctx.path}/group` };
   const bbox = truthy(block.local_coord ?? null) ? resolveBbox(block) : null;
-  if (truthy(block.local_coord ?? null) && bbox === null) warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
+  if (truthy(block.local_coord ?? null) && bbox === null)
+    warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
   const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];
   const mirror = [web.mirror[0] * (h ? -1 : 1), web.mirror[1] * (v ? -1 : 1)] as const;
   const inner = renderBlocks(members as readonly Block[], childCtx, { ...web, mirror });
-  return { rect: bbox, inner, ...(h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {}) };
+  return {
+    rect: bbox,
+    inner,
+    ...(h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {}),
+  };
 }

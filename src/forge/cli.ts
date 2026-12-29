@@ -60,8 +60,14 @@ function args<O extends Options>(argv: string[], options: O) {
 }
 
 function skillRoot(): string {
-  const skill = basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : join(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync(join(skill, "template"))) throw new DeckError(`新建、升级要用技能目录里的 cli.js。${skill} 不是技能目录（没有 template/）`);
+  const skill =
+    basename(import.meta.dir) === "skeleton"
+      ? dirname(import.meta.dir)
+      : join(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync(join(skill, "template")))
+    throw new DeckError(
+      `新建、升级要用技能目录里的 cli.js。${skill} 不是技能目录（没有 template/）`,
+    );
   return skill;
 }
 
@@ -70,7 +76,10 @@ function deckRoot(positionals: string[]): string {
   if (positionals.length) return realpathSync(positionals[0]!);
   if (basename(import.meta.dir) !== "skeleton") return realpathSync(process.cwd());
   const deck = dirname(import.meta.dir);
-  if (existsSync(join(deck, "template"))) throw new DeckError("技能目录里的 cli.js 只管新建和升级。别的命令用稿子里的：bun <稿子目录>/skeleton/cli.js");
+  if (existsSync(join(deck, "template")))
+    throw new DeckError(
+      "技能目录里的 cli.js 只管新建和升级。别的命令用稿子里的：bun <稿子目录>/skeleton/cli.js",
+    );
   return realpathSync(deck);
 }
 
@@ -91,13 +100,19 @@ function opened(positionals: string[]): Deck {
 
 function langsOf(deck: Deck, lang: string | undefined, output: string | undefined): string[] {
   const langs = lang ? [lang] : deck.langs;
-  if (output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
+  if (output !== undefined && langs.length > 1)
+    throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   return langs;
 }
 
 function fmt(argv: string[]): void {
   const deck = loadDeck(deckRoot(args(argv, {}).positionals));
-  const changed = [...save(deck, deckFiles(deck)), ...variantFiles(deck.root).flatMap(file => save(loadDeck(deck.root, true, new Map(), [basename(file)]), [file]))];
+  const changed = [
+    ...save(deck, deckFiles(deck)),
+    ...variantFiles(deck.root).flatMap(file =>
+      save(loadDeck(deck.root, true, new Map(), [basename(file)]), [file]),
+    ),
+  ];
   for (const file of changed) console.log(`整理好了：${file}`);
   if (!changed.length) console.log("都是整理好的，没有改文件");
 }
@@ -105,56 +120,115 @@ function fmt(argv: string[]): void {
 function kit(argv: string[]): void {
   const [wanted, ...rest] = args(argv, {}).positionals;
   if (wanted === undefined) {
-    for (const [what, all] of [["样页：一整页，存成 pages/ 里的一个新文件", SAMPLES], ["组件：一组东西，把它的块抄进页面的 blocks", COMPONENTS], ["风格：一套颜色，抄进 deck.forge 的 theme.colors 和 styles", LOOKS]] as const) {
+    for (const [what, all] of [
+      ["样页：一整页，存成 pages/ 里的一个新文件", SAMPLES],
+      ["组件：一组东西，把它的块抄进页面的 blocks", COMPONENTS],
+      ["风格：一套颜色，抄进 deck.forge 的 theme.colors 和 styles", LOOKS],
+    ] as const) {
       console.log(what);
       for (const { name, title } of all) console.log(`  ${name.padEnd(14)}${title.zh}`);
     }
     console.log("看某一个怎么写：kit 名字，如 kit columns 或 kit 三栏");
     return;
   }
-  const called = <T extends { name: string; title: { zh: string } }>(all: readonly T[]) => all.find(x => x.name === wanted || x.title.zh === wanted);
-  const sample = called(SAMPLES), component = called(COMPONENTS), look = called(LOOKS);
-  if (!sample && !component && !look) throw new DeckError(`没有叫「${wanted}」的样页、组件或风格。跑 kit 不写名字，看有哪些`);
-  const root = deckRoot(rest), deck = loadDeck(root, true, new Map(), []).raw;
+  const called = <T extends { name: string; title: { zh: string } }>(all: readonly T[]) =>
+    all.find(x => x.name === wanted || x.title.zh === wanted);
+  const sample = called(SAMPLES),
+    component = called(COMPONENTS),
+    look = called(LOOKS);
+  if (!sample && !component && !look)
+    throw new DeckError(`没有叫「${wanted}」的样页、组件或风格。跑 kit 不写名字，看有哪些`);
+  const root = deckRoot(rest),
+    deck = loadDeck(root, true, new Map(), []).raw;
   const photo = photoFor(root, sample?.name)?.src;
-  const pieces = component && Object.fromEntries(Object.entries(piecesFrom(deck, component)).map(([lang, blocks]) => [lang, { blocks }]));
-  process.stdout.write(formatForge(sample ? newPage(deck, null, sample.name, photo) : pieces ?? dressedIn(deck, look!)));
+  const pieces =
+    component &&
+    Object.fromEntries(
+      Object.entries(piecesFrom(deck, component)).map(([lang, blocks]) => [lang, { blocks }]),
+    );
+  process.stdout.write(
+    formatForge(
+      sample ? newPage(deck, null, sample.name, photo) : (pieces ?? dressedIn(deck, look!)),
+    ),
+  );
   if (photo) console.error(`占位的图存成了 ${photo}，等着换成自己的图`);
 }
 
 async function run(command: string | undefined, rest: string[]): Promise<number> {
-  if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter")) throw new UsageError(NO_PRESENTER[command]!);
+  if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter"))
+    throw new UsageError(NO_PRESENTER[command]!);
   if (command === "--version") console.log(version());
   else if (command === "new") await create(skillRoot(), rest);
   else if (command === "upgrade") await upgrade(skillRoot(), rest);
   else if (command === "build") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, ...NOTES_OPTION, final: { type: "boolean", default: false } });
-    const withNotes = values["with-notes"]!, vid = values.version || (values.final || withNotes ? "external" : null);
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      ...NOTES_OPTION,
+      final: { type: "boolean", default: false },
+    });
+    const withNotes = values["with-notes"]!,
+      vid = values.version || (values.final || withNotes ? "external" : null);
     if (vid === null) await build(deckRoot(positionals));
     else {
       const deck = opened(positionals);
       await web(deck, cutOf(deck, { vid, withNotes }), print);
     }
   } else if (command === "serve") {
-    const { values, positionals } = args(rest, { port: { type: "string" }, lan: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      port: { type: "string" },
+      lan: { type: "boolean", default: false },
+    });
     const port = Number(values.port ?? 8765);
-    if (!Number.isInteger(port) || port <= 0) throw new UsageError(`${USAGE}\n--port 要写端口号，如 --port 9000`);
+    if (!Number.isInteger(port) || port <= 0)
+      throw new UsageError(`${USAGE}\n--port 要写端口号，如 --port 9000`);
     await serve(deckRoot(positionals), port, values.lan!);
   } else if (command === "pptx") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, ...NOTES_OPTION, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
-    const deck = opened(positionals), view = cutOf(deck, { vid: values.version || "external", withNotes: values["with-notes"]! });
-    await pptx(deck, view, langsOf(deck, values.lang, values.output), print, values.output, values["asset-dir"] as string[]);
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      ...NOTES_OPTION,
+      lang: { type: "string" },
+      output: { type: "string", short: "o" },
+      "asset-dir": { type: "string", multiple: true, default: [] },
+    });
+    const deck = opened(positionals),
+      view = cutOf(deck, { vid: values.version || "external", withNotes: values["with-notes"]! });
+    await pptx(
+      deck,
+      view,
+      langsOf(deck, values.lang, values.output),
+      print,
+      values.output,
+      values["asset-dir"] as string[],
+    );
   } else if (command === "pdf") {
-    const { values, positionals } = args(rest, { version: { type: "string" }, lang: { type: "string" }, output: { type: "string", short: "o" }, keep: { type: "boolean", default: false } });
-    const deck = opened(positionals), view = cutOf(deck, { vid: values.version || "external" });
-    await pdf(deck, view, langsOf(deck, values.lang, values.output), print, values.output, values.keep!);
+    const { values, positionals } = args(rest, {
+      version: { type: "string" },
+      lang: { type: "string" },
+      output: { type: "string", short: "o" },
+      keep: { type: "boolean", default: false },
+    });
+    const deck = opened(positionals),
+      view = cutOf(deck, { vid: values.version || "external" });
+    await pdf(
+      deck,
+      view,
+      langsOf(deck, values.lang, values.output),
+      print,
+      values.output,
+      values.keep!,
+    );
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);
   } else if (command === "import-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
-    if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
-    const root = deckRoot(positionals.slice(1)), pictures = new Pictures(root), done = await importTemplate(root, positionals[0]!, values.replace!, pictures);
+    if (!positionals.length)
+      throw new UsageError(
+        `${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`,
+      );
+    const root = deckRoot(positionals.slice(1)),
+      pictures = new Pictures(root),
+      done = await importTemplate(root, positionals[0]!, values.replace!, pictures);
     for (const line of pictures.left()) print(line);
     await done.compare();
   } else if (command === "slim-template") {
@@ -162,24 +236,42 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     slimDeck(deckRoot(positionals), values.replace!);
   } else if (command === "kit") kit(rest);
   else if (command === "variant") {
-    const { values, positionals } = args(rest, { from: { type: "string" }, by: { type: "string" } });
-    const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "use" || verb === "delete" ? 2 : 1;
-    if (given.length < takes) throw new UsageError(`${USAGE}\nvariant ${verb === "list" ? "" : `${verb} `}要写${takes === 2 ? "哪一页和方案几，如 variant " + verb + " 3 2" : "哪一页，如 variant 3 或 variant add 3"}`);
-    variant(deckRoot(given.slice(takes)), verb as "list" | "add" | "use" | "delete", given[0]!, verb === "add" ? values.from : given[1], values.by ?? "", print);
-  }
-  else if (command === "fmt") fmt(rest);
+    const { values, positionals } = args(rest, {
+      from: { type: "string" },
+      by: { type: "string" },
+    });
+    const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "")
+        ? positionals
+        : ["list", ...positionals],
+      takes = verb === "use" || verb === "delete" ? 2 : 1;
+    if (given.length < takes)
+      throw new UsageError(
+        `${USAGE}\nvariant ${verb === "list" ? "" : `${verb} `}要写${takes === 2 ? "哪一页和方案几，如 variant " + verb + " 3 2" : "哪一页，如 variant 3 或 variant add 3"}`,
+      );
+    variant(
+      deckRoot(given.slice(takes)),
+      verb as "list" | "add" | "use" | "delete",
+      given[0]!,
+      verb === "add" ? values.from : given[1],
+      values.by ?? "",
+      print,
+    );
+  } else if (command === "fmt") fmt(rest);
   else if (command === "wait") {
     const { values, positionals } = args(rest, { by: { type: "string" } });
     const by = values.by?.replace(/\s+/g, " ").trim();
     if (!by) throw new UsageError(`${USAGE}\nwait 要写你是谁，如 wait --by Codex`);
     await wait(deckRoot(positionals), by, selfIn(positionals[0]));
   } else if (command === "reply") {
-    const { values, positionals } = args(rest, { by: { type: "string" }, failed: { type: "boolean", default: false } });
+    const { values, positionals } = args(rest, {
+      by: { type: "string" },
+      failed: { type: "boolean", default: false },
+    });
     const [id, said, ...deck] = positionals;
-    if (!id || !said?.trim()) throw new UsageError(`${USAGE}\nreply 要写编号和一两句话，如 reply a1b2c3 '标题缩成一行了'`);
+    if (!id || !said?.trim())
+      throw new UsageError(`${USAGE}\nreply 要写编号和一两句话，如 reply a1b2c3 '标题缩成一行了'`);
     reply(deckRoot(deck), id, said.trim(), values.by, values.failed!, selfIn(deck[0]));
-  }
-  else {
+  } else {
     console.error(USAGE);
     return 2;
   }
@@ -206,7 +298,9 @@ if (!isMainThread) await (workerData ? answerExport() : answerSubsets());
 else if (import.meta.main) {
   subsetInHelper(import.meta.path);
   if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
-    console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
+    console.error(
+      `Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`,
+    );
     process.exit(1);
   }
   process.exitCode = await main(process.argv.slice(2));

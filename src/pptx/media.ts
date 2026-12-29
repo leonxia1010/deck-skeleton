@@ -8,7 +8,15 @@ export class UnidentifiedImageError extends OSError {
   override name = "UnidentifiedImageError";
 }
 
-const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  BMP: "bmp",
+  GIF: "gif",
+  JPEG: "jpg",
+  MPO: "jpg",
+  PNG: "png",
+  TIFF: "tiff",
+  WMF: "wmf",
+};
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   bmp: "image/bmp",
   emf: "image/x-emf",
@@ -27,15 +35,20 @@ function sha1(bytes: Uint8Array): string {
 
 export function imageInfo(blob: Uint8Array): ImageInfo {
   const info = identify(blob);
-  if (info === null) throw new UnidentifiedImageError("cannot identify image file <_io.BytesIO object>");
+  if (info === null)
+    throw new UnidentifiedImageError("cannot identify image file <_io.BytesIO object>");
   return info;
 }
 
 function extension(info: ImageInfo): string {
   const ext = EXTENSIONS[info.format];
   if (ext === undefined) {
-    const expected = Object.keys(EXTENSIONS).map(key => `'${key}'`).join(", ");
-    throw new ValueError(`unsupported image format, expected one of: dict_keys([${expected}]), got '${info.format}'`);
+    const expected = Object.keys(EXTENSIONS)
+      .map(key => `'${key}'`)
+      .join(", ");
+    throw new ValueError(
+      `unsupported image format, expected one of: dict_keys([${expected}]), got '${info.format}'`,
+    );
   }
   return ext;
 }
@@ -44,7 +57,8 @@ function knownImages(pkg: Package): Map<string, PartName> {
   const cached = byDigest.get(pkg);
   if (cached) return cached;
   const targets = new Set<PartName>();
-  for (const { rel } of pkg.iterRels()) if (!rel.external && rel.type === REL.image) targets.add(rel.target as PartName);
+  for (const { rel } of pkg.iterRels())
+    if (!rel.external && rel.type === REL.image) targets.add(rel.target as PartName);
   const known = new Map<string, PartName>();
   for (const target of targets) {
     const digest = sha1(pkg.data(target));
@@ -54,7 +68,12 @@ function knownImages(pkg: Package): Map<string, PartName> {
   return known;
 }
 
-function placed(pkg: Package, slide: PartName, blob: Uint8Array, extensionOf: () => string): Omit<ImagePart, "info"> {
+function placed(
+  pkg: Package,
+  slide: PartName,
+  blob: Uint8Array,
+  extensionOf: () => string,
+): Omit<ImagePart, "info"> {
   const known = knownImages(pkg);
   const digest = sha1(blob);
   let part = known.get(digest);
@@ -72,13 +91,25 @@ export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): I
   return { ...at, info: imageInfo(pkg.data(at.part)) };
 }
 
-export function addMetafilePart(pkg: Package, slide: PartName, kind: MetafileKind, blob: Uint8Array): string {
+export function addMetafilePart(
+  pkg: Package,
+  slide: PartName,
+  kind: MetafileKind,
+  blob: Uint8Array,
+): string {
   return placed(pkg, slide, blob, () => kind).rId;
 }
 
-export function scaledSize(info: ImageInfo, width: number, height: number): readonly [number, number] {
+export function scaledSize(
+  info: ImageInfo,
+  width: number,
+  height: number,
+): readonly [number, number] {
   const [horizontal, vertical] = dotsPerInch(info);
-  const native = [Math.trunc((EMU_PER_INCH * info.width) / horizontal), Math.trunc((EMU_PER_INCH * info.height) / vertical)] as const;
+  const native = [
+    Math.trunc((EMU_PER_INCH * info.width) / horizontal),
+    Math.trunc((EMU_PER_INCH * info.height) / vertical),
+  ] as const;
   if (width && height) return [width, height];
   if (width) return [width, roundInt(native[1] * (width / native[0]))];
   if (height) return [roundInt(native[0] * (height / native[1])), height];

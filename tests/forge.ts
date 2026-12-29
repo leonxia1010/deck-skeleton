@@ -15,7 +15,12 @@ const NS: Readonly<Record<string, string>> = {
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart"]);
 export const FIXTURES = join(import.meta.dir, "fixtures", "forge");
 
-export type Rendered = Readonly<{ slides: Element[]; warnings: string[]; rels: (slide: number) => Record<string, { target: string; external: boolean }>; files: Record<string, Uint8Array> }>;
+export type Rendered = Readonly<{
+  slides: Element[];
+  warnings: string[];
+  rels: (slide: number) => Record<string, { target: string; external: boolean }>;
+  files: Record<string, Uint8Array>;
+}>;
 
 export function forge(args: readonly string[], cwd: string): Done {
   return spawn([process.execPath, CLI, "forge", ...args], cwd);
@@ -63,10 +68,20 @@ export function readRendered(output: string, done: Done): Rendered {
     .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
     .sort((a, b) => Number(/\d+/.exec(a)![0]) - Number(/\d+/.exec(b)![0]))
     .map(name => parse(files[name]!));
-  const warnings = done.err.split("\n").flatMap(line => (line.startsWith("warning: ") ? [line.slice("warning: ".length)] : []));
+  const warnings = done.err
+    .split("\n")
+    .flatMap(line => (line.startsWith("warning: ") ? [line.slice("warning: ".length)] : []));
   const rels = (slide: number) => {
     const root = parse(files[`ppt/slides/_rels/slide${slide}.xml.rels`]!);
-    return Object.fromEntries(children(root).map(rel => [rel.getAttribute("Id")!, { target: rel.getAttribute("Target")!, external: rel.getAttribute("TargetMode") === "External" }]));
+    return Object.fromEntries(
+      children(root).map(rel => [
+        rel.getAttribute("Id")!,
+        {
+          target: rel.getAttribute("Target")!,
+          external: rel.getAttribute("TargetMode") === "External",
+        },
+      ]),
+    );
   };
   return { slides, warnings, rels, files };
 }
@@ -75,15 +90,28 @@ export function renderFixture(name: string): Rendered {
   return renderSource(readFileSync(join(FIXTURES, name), "utf8"));
 }
 
-export function render(blocks: unknown[], header: Record<string, unknown> = {}, assets: Assets = {}): Rendered & { slide: Element } {
-  const document = { schema_version: "forge.v1", unit: "pt", width: 960, height: 540, margin: [0, 0, 0, 0], ...header, panels: [{ blocks }] };
+export function render(
+  blocks: unknown[],
+  header: Record<string, unknown> = {},
+  assets: Assets = {},
+): Rendered & { slide: Element } {
+  const document = {
+    schema_version: "forge.v1",
+    unit: "pt",
+    width: 960,
+    height: 540,
+    margin: [0, 0, 0, 0],
+    ...header,
+    panels: [{ blocks }],
+  };
   const rendered = renderSource(JSON.stringify(document), assets);
   return { ...rendered, slide: rendered.slides[0]! };
 }
 
 export function children(element: Element | undefined): Element[] {
   const found: Element[] = [];
-  for (let node = element?.firstChild; node; node = node.nextSibling) if (node.nodeType === node.ELEMENT_NODE) found.push(node as Element);
+  for (let node = element?.firstChild; node; node = node.nextSibling)
+    if (node.nodeType === node.ELEMENT_NODE) found.push(node as Element);
   return found;
 }
 
@@ -96,11 +124,17 @@ export function findAll(element: Element | undefined, path: string): Element[] {
   if (path.startsWith(".//")) {
     const step = path.slice(3);
     const found: Element[] = [];
-    const visit = (node: Element) => children(node).forEach(kid => (matches(kid, step) && found.push(kid), visit(kid)));
+    const visit = (node: Element) =>
+      children(node).forEach(kid => (matches(kid, step) && found.push(kid), visit(kid)));
     if (element) visit(element);
     return found;
   }
-  return path.split("/").reduce<Element[]>((current, step) => current.flatMap(node => children(node).filter(kid => matches(kid, step))), element ? [element] : []);
+  return path
+    .split("/")
+    .reduce<Element[]>(
+      (current, step) => current.flatMap(node => children(node).filter(kid => matches(kid, step))),
+      element ? [element] : [],
+    );
 }
 
 export function find(element: Element | undefined, path: string): Element | undefined {
@@ -112,11 +146,15 @@ export function names(element: Element | undefined): string[] {
 }
 
 export function attrs(element: Element | undefined): Record<string, string> {
-  return Object.fromEntries(Array.from(element?.attributes ?? []).map(attribute => [attribute.name, attribute.value]));
+  return Object.fromEntries(
+    Array.from(element?.attributes ?? []).map(attribute => [attribute.name, attribute.value]),
+  );
 }
 
 export function shapes(slide: Element): Element[] {
-  return children(find(slide, "p:cSld/p:spTree")).filter(kid => kid.namespaceURI === NS.p && SHAPES.has(kid.localName!));
+  return children(find(slide, "p:cSld/p:spTree")).filter(
+    kid => kid.namespaceURI === NS.p && SHAPES.has(kid.localName!),
+  );
 }
 
 export function groupShapes(group: Element): Element[] {
@@ -129,13 +167,28 @@ function transform(shape: Element): Element | undefined {
 
 export function box(shape: Element): number[] {
   const frame = transform(shape);
-  const numbers = [find(frame, "a:off")?.getAttribute("x"), find(frame, "a:off")?.getAttribute("y"), find(frame, "a:ext")?.getAttribute("cx"), find(frame, "a:ext")?.getAttribute("cy")];
+  const numbers = [
+    find(frame, "a:off")?.getAttribute("x"),
+    find(frame, "a:off")?.getAttribute("y"),
+    find(frame, "a:ext")?.getAttribute("cx"),
+    find(frame, "a:ext")?.getAttribute("cy"),
+  ];
   return numbers.map(value => Math.round((Number(value) / EMU) * 100) / 100);
 }
 
 export function text(shape: Element): string {
   return findAll(shape, "p:txBody/a:p")
-    .map(paragraph => children(paragraph).map(kid => (kid.localName === "br" ? "\v" : kid.localName === "r" || kid.localName === "fld" ? (find(kid, "a:t")?.textContent ?? "") : "")).join(""))
+    .map(paragraph =>
+      children(paragraph)
+        .map(kid =>
+          kid.localName === "br"
+            ? "\v"
+            : kid.localName === "r" || kid.localName === "fld"
+              ? (find(kid, "a:t")?.textContent ?? "")
+              : "",
+        )
+        .join(""),
+    )
     .join("\n");
 }
 

@@ -2,10 +2,20 @@ import { el, t } from "./dom.js";
 import { icon } from "./icons.ts";
 
 const TALLEST = 96;
-export type Field = { readonly area: HTMLTextAreaElement; readonly send: HTMLButtonElement; readonly composing: () => boolean };
+export type Field = {
+  readonly area: HTMLTextAreaElement;
+  readonly send: HTMLButtonElement;
+  readonly composing: () => boolean;
+};
 
-export function field(hint: string, value: string, hear: (text: string) => void, say: (text: string, at: HTMLElement) => void): Field {
-  const area = el("textarea") as HTMLTextAreaElement, send = el("button", "fe-b fe-square fe-send") as HTMLButtonElement;
+export function field(
+  hint: string,
+  value: string,
+  hear: (text: string) => void,
+  say: (text: string, at: HTMLElement) => void,
+): Field {
+  const area = el("textarea") as HTMLTextAreaElement,
+    send = el("button", "fe-b fe-square fe-send") as HTMLButtonElement;
   let composing = false;
   const fit = () => {
     area.style.height = "auto";
@@ -38,7 +48,12 @@ export function field(hint: string, value: string, hear: (text: string) => void,
   if (value) requestAnimationFrame(fit);
   return { area, send, composing: () => composing };
 }
-export function action(face: string | Node, run: (at: HTMLButtonElement) => void, title = "", look = ""): HTMLButtonElement {
+export function action(
+  face: string | Node,
+  run: (at: HTMLButtonElement) => void,
+  title = "",
+  look = "",
+): HTMLButtonElement {
   const button = el("button", `fe-b ${look}`) as HTMLButtonElement;
   button.type = "button";
   button.append(face);
