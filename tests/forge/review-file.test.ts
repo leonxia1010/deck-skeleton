@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { type Manifest, readParcel } from "../../src/forge/parcel.ts";
 import { builtConfig, cleanUp, spawn, tempDir, until } from "../harness.ts";
-import { COVER, Desk, NEXT, RECEIVED, SALES, served, STORES, SUMMARY } from "./desks.ts";
+import { COVER, Desk, NEXT, RECEIVED, SALES, served, STORES, SUMMARY, team } from "./desks.ts";
 import { bulky, cramped, deck, deckIn, GIVEN, put, refs, run, TITLE } from "./parcels.ts";
 import { type Block, DECK, idsOf, named, ownRepo, rewrite } from "./service.ts";
 
@@ -212,15 +212,35 @@ function secretive(dir: string): void {
       undone: [],
     }),
   );
-  put(dir, "review/from-whom.txt", LEAKS.给它稿子的人);
+  put(
+    dir,
+    "review/from.json",
+    JSON.stringify({
+      v: 1,
+      base: "a".repeat(40),
+      by: LEAKS.给它稿子的人,
+      ts: at(0),
+      title: TITLE,
+      tree: {},
+      comments: null,
+      sent: [],
+    }),
+  );
 }
+const packedIn = (html: string) =>
+  [...html.matchAll(/;base64,([A-Za-z0-9+/=]+)/g)].map(([, body]) =>
+    Buffer.from(body!, "base64").toString("utf8"),
+  );
+const readable = (html: string) =>
+  [html, ...packedIn(html)]
+    .join("\n")
+    .replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
+    .toLowerCase();
 const leaked = (html: string, but: readonly string[] = []) =>
   Object.entries(LEAKS)
     .filter(([what, words]) => {
-      const spelled = [words, Buffer.from(words).toString("base64").replace(/=+$/, "")];
-      return (
-        !but.includes(what) && spelled.some(one => html.toLowerCase().includes(one.toLowerCase()))
-      );
+      const spelled = [words, encodeURIComponent(words)];
+      return !but.includes(what) && spelled.some(one => readable(html).includes(one.toLowerCase()));
     })
     .map(([what]) => what);
 
@@ -243,6 +263,21 @@ describe("导出能写批注的网页", () => {
       old: [],
       anchor: "data-id",
     });
+  });
+
+  test("在改的那个网页里，只给内部看的都在；批注、AI 的回话、人名、改动历史和没在用的方案不在", () => {
+    const li = mine(secretive);
+    li.does("build");
+    const has = leaked(pageOf(li.dir, "index.html"));
+    expect(Object.keys(LEAKS).filter(what => !has.includes(what))).toEqual([
+      "另一个方案",
+      "批注",
+      "写批注的人",
+      "AI回的话",
+      "改动历史",
+      "给它稿子的人",
+      "存批注的旧编号",
+    ]);
   });
 
   test("带上讲稿、换一个版本：只多出那一版自己能看的", () => {
@@ -369,6 +404,14 @@ describe("导不出来的时候，什么都没写", () => {
         rewrite(at, file, raw => void (raw.for = ["internal"]));
     });
     refuses(hidden, [], "这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
+  });
+
+  test("拼出来的网页里还留着版本标记", () => {
+    const dir = deck(at => {
+      noIds(at);
+      rewrite(at, SUMMARY, raw => void (raw.zh.blocks[0].tbox = "这里写着 data-for=internal"));
+    });
+    refuses(dir, [], "这一版拼出来的网页里还留着版本标记（data-for）或页面外面的东西，没出文件");
   });
 
   test("稿子文件夹在另一个 git 仓库里面，或者仓库是 SHA-256 的", () => {
@@ -598,6 +641,17 @@ describe("把写好的批注收进来", () => {
       { by: `\\x1b[31m${"长".repeat(75)}…`, ts: at(1), text: "红字\\x1b[31m" },
     ]);
     expect(existsSync(join(li.dir, "..", "deck.forge"))).toBe(false);
+  });
+
+  test("手写的批注文件说自己接着同事发回的那一份：那一份还在等着收", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    li.does("take", wang.back(li));
+    const waits = li.does("take").out,
+      [ref] = refs(li.dir, RECEIVED);
+    expect(waits).toContain("summary");
+    li.does("take", sent(li, exported(li), five, { after: [ref!.slice(RECEIVED.length)] }));
+    expect(li.does("take").out).toBe(waits);
   });
 
   test("只有批注的那一份不会被当成一份改动：看不了、收不了页、不算没定的", async () => {
