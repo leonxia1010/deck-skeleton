@@ -28,7 +28,7 @@ import {
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { layOut } from "./archive.ts";
 import { build } from "./build.ts";
-import { DECK_FILE, type Deck, isRaw, type Raw } from "./deck.ts";
+import { DECK_FILE, type Deck, isRaw, type Page, type Raw } from "./deck.ts";
 import { effectsOf } from "./effects.ts";
 import { formatForge } from "./format.ts";
 import { hasGit, hold } from "./held.ts";
@@ -42,11 +42,13 @@ import {
   type Source,
   unread,
 } from "./importdeck.ts";
+import { spare } from "./links.ts";
 import { minute } from "./named.ts";
 import { signed, startFrom, standing } from "./pack.ts";
 import { newerThan, type Parcel, readParcel } from "./parcel.ts";
 import { Pictures } from "./pictures.ts";
 import { arrived } from "./threads.ts";
+import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 
 const NEW_USAGE =
@@ -206,13 +208,26 @@ function parcelFrom(skill: string, given: string): Parcel {
   return parcel;
 }
 
-function scriptsLine({ pages }: Deck): string {
-  const on = new Map<string, number[]>();
+function scriptsLine({ root, pages }: Deck): string {
+  const on = new Map<string, { used: number[]; aside: string[] }>(),
+    at = (path: string) => on.get(path) ?? on.set(path, { used: [], aside: [] }).get(path)!,
+    scripts = (page: Page) =>
+      effectsOf(page).flatMap(([kind, path]) => (kind === "js" ? [path] : []));
   for (const [k, page] of pages.entries())
-    for (const [kind, path] of effectsOf(page))
-      if (kind === "js") on.set(path, [...(on.get(path) ?? []), k + 1]);
+    for (const path of scripts(page)) at(path).used.push(k + 1);
+  for (const [file, page] of spare(root)) {
+    const { page: name, n } = variantIn(file)!,
+      number = pages.findIndex(own => own.name === name) + 1;
+    if (number)
+      for (const path of scripts(page)) at(path).aside.push(`第 ${number} 页的方案 ${n}（没在用）`);
+  }
   return on.size
-    ? `里面有 ${on.size} 段放映时会自己运行的程序：${[...on].map(([path, at]) => `第 ${at.join("、")} 页的 ${path}`).join("、")}`
+    ? `里面有 ${on.size} 段放映时会自己运行的程序：${[...on]
+        .map(
+          ([path, { used, aside }]) =>
+            `${[...(used.length ? [`第 ${used.join("、")} 页`] : []), ...aside].join("、")}的 ${path}`,
+        )
+        .join("；")}`
     : "";
 }
 

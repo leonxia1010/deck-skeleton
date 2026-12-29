@@ -167,6 +167,31 @@ describe("打开同事打包的稿子", () => {
     );
   });
 
+  test("几页都带着程序：每一页都点名；没在用的方案带着的也点名，写明没在用", () => {
+    const X = "assets/web/x.js",
+      parcel = gives(at => {
+        put(at, X, "const a = 1;\n");
+        rewrite(at, SUMMARY, raw => void (raw.web = { js: TARGETS }));
+        rewrite(at, SALES, raw => void (raw.web = { js: X }));
+        expect(run(at, ["variant", "add", "cover"]).code).toBe(0);
+        rewrite(at, "pages/cover~2.forge", raw => void (raw.web = { js: X }));
+      });
+    expect(opens(parcel, away()).out.split("\n")[1]).toBe(
+      `里面有 2 段放映时会自己运行的程序：第 2、8 页的 ${TARGETS}；第 4 页、第 1 页的方案 2（没在用）的 ${X}`,
+    );
+  });
+
+  test("只有没在用的方案带着程序：照样说，换上这个方案之前就知道", () => {
+    const parcel = gives(at => {
+      rewrite(at, "pages/08-targets.forge", raw => void delete raw.web);
+      expect(run(at, ["variant", "add", "cover"]).code).toBe(0);
+      rewrite(at, "pages/cover~2.forge", raw => void (raw.web = { js: TARGETS }));
+    });
+    expect(opens(parcel, away()).out.split("\n")[1]).toBe(
+      `里面有 1 段放映时会自己运行的程序：第 1 页的方案 2（没在用）的 ${TARGETS}`,
+    );
+  });
+
   test("记下从哪一份来的：编号、清单、批注；批注都在，全在留言里，不会自己交给 AI", () => {
     const parcel = gives(at => {
         put(at, COMMENTS, JSON.stringify(ASKED));
@@ -184,6 +209,7 @@ describe("打开同事打包的稿子", () => {
       comments: manifest.comments,
       sent: [],
     });
+    expect(refs(dir, "refs/deck-received/")).toEqual([`refs/deck-received/${id}`]);
     const [first] = ASKED.pages.summary.marks as [Block],
       [whole] = ASKED.all as [Block];
     expect(JSON.parse(readFileSync(join(dir, COMMENTS), "utf8"))).toEqual({
@@ -323,6 +349,19 @@ describe("打不开时说清楚为什么、怎么办，什么都不留下", () =
     expect(readdirSync(dir)).toEqual(["笔记.md"]);
   });
 
+  test("目录本来就在、是空的：打不开时不往里留东西，目录还在", () => {
+    const dir = tempDir("forge-copy-"),
+      parcel = remade(plain, (_, add) => {
+        const raw = textIn(parcelIn(plain), SUMMARY);
+        raw.layout = "没有的";
+        add(SUMMARY, JSON.stringify(raw));
+      });
+    const done = opens(parcel, dir);
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect(done.err).toStartWith("这个文件里的稿子拼不出来，没打开：");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   test("只有改动的、只有批注的，不是整份稿子", () => {
     const only = (what: string) =>
       `这个文件里只有${what}，不是整份稿子。在原来那份稿子里点「收稿」\n`;
@@ -391,15 +430,33 @@ describe("打不开时说清楚为什么、怎么办，什么都不留下", () =
     writeFileSync(odd, bytes.replaceAll("files/", "../../"), "latin1");
     const dir = away(),
       done = opens(odd, dir);
-    expect([done.code, done.err.startsWith("这个文件里有不该有的东西（../../")]).toEqual([1, true]);
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect(done.err).toMatch(
+      new RegExp(`^这个文件里有不该有的东西（\\.\\./\\.\\./[0-9a-f]{40}），没打开。${AGAIN}\n$`),
+    );
     expect(existsSync(dirname(dir))).toBe(false);
   });
 
   test.each([
-    ["网页图标写成列表", "deck.json", (raw: Block) => (raw.favicon = ["../../x"])],
-    ["导出名写成列表", "deck.json", (raw: Block) => (raw.output = ["../../x"])],
-    ["用着没有的版式", SUMMARY, (raw: Block) => (raw.layout = "没有的")],
-  ])("里面的稿子拼不出来，%s：不打开，说原因", (_, file, change) => {
+    [
+      "网页图标写成列表",
+      "deck.json",
+      (raw: Block) => (raw.favicon = ["../../x"]),
+      "deck.json 的 favicon 要写成文字",
+    ],
+    [
+      "导出名写成列表",
+      "deck.json",
+      (raw: Block) => (raw.output = ["../../x"]),
+      "deck.json 的 output 要写成文字",
+    ],
+    [
+      "用着没有的版式",
+      SUMMARY,
+      (raw: Block) => (raw.layout = "没有的"),
+      `${SUMMARY} 的 layout 写了「没有的」，deck.forge 的 layouts 里没有。有的是：（空）`,
+    ],
+  ])("里面的稿子拼不出来，%s：不打开，说原因", (_, file, change, why) => {
     const parcel = remade(plain, (manifest, add) => {
       const raw = textIn(parcelIn(plain), file);
       change(raw);
@@ -408,10 +465,11 @@ describe("打不开时说清楚为什么、怎么办，什么都不留下", () =
     });
     const dir = away(),
       done = opens(parcel, dir);
-    expect([done.code, done.out]).toEqual([1, ""]);
-    expect(done.err).toMatch(
-      new RegExp(`^这个文件里的稿子拼不出来，没打开：${file}.+。${AGAIN}\n$`),
-    );
+    expect([done.code, done.out, done.err]).toEqual([
+      1,
+      "",
+      `这个文件里的稿子拼不出来，没打开：${why}。${AGAIN}\n`,
+    ]);
     expect(existsSync(dirname(dir))).toBe(false);
   });
 
