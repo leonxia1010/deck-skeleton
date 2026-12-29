@@ -41,7 +41,7 @@ export type Layer = {
 };
 export type Deck = {
   root: string;
-  stillsFrom: string;
+  home: string;
   config: Config;
   width: number;
   height: number;
@@ -412,7 +412,7 @@ export function loadDeck(
   }
   const deck: Deck = {
     root,
-    stillsFrom: root,
+    home: root,
     config: configOf(root, langs, given.get(CONFIG_FILE)),
     width: size(raw.width, "width"),
     height: size(raw.height, "height"),

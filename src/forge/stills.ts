@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Chrome, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
@@ -46,20 +46,23 @@ export const folderOf = (root: string) =>
   join(stillsDir(), createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
+const shelvesOf = ({ root, home }: Deck): string[] =>
+  [...new Set([root, home])]
+    .map(folderOf)
+    .flatMap(folder => inside(folder).map(name => join(folder, name)));
 
 export function stillOf(deck: Deck, block: Raw, editing: boolean): string | null {
   const shelf = onDisk(deck.root),
     size = sizeOf(block);
   if (!size || typeof block.html !== "string" || !shelf.has(block.html)) return null;
   const { sha } = pack(shelf, block.html),
-    names = inside(folderOf(deck.stillsFrom)),
-    exact = nameOf(sha, size);
-  const name = names.includes(exact)
-    ? exact
-    : editing
-      ? names.find(near => near.startsWith(`${sha}-`))
-      : undefined;
-  return name === undefined ? null : join(folderOf(deck.stillsFrom), name);
+    exact = nameOf(sha, size),
+    taken = shelvesOf(deck);
+  return (
+    taken.find(still => basename(still) === exact) ??
+    (editing ? taken.find(still => basename(still).startsWith(`${sha}-`)) : undefined) ??
+    null
+  );
 }
 
 async function studio(chrome: Chrome): Promise<string> {
@@ -178,9 +181,12 @@ async function ready(deck: Deck): Promise<string[]> {
     if (name !== OWNER && !kept.has(join(folder, name)))
       rmSync(join(folder, name), { force: true });
   if (!kept.size) rmSync(folder, { recursive: true, force: true });
-  const missing = [
+  const taken = new Set(shelvesOf(deck).map(still => basename(still))),
+    missing = [
       ...new Map(
-        shots.filter(({ bare, out }) => bare && !existsSync(out)).map(shot => [shot.out, shot]),
+        shots
+          .filter(({ bare, out }) => bare && !taken.has(basename(out)))
+          .map(shot => [shot.out, shot]),
       ).values(),
     ],
     before = lostBefore.get(folder) ?? new Map<string, string>();

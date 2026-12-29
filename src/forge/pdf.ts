@@ -29,7 +29,7 @@ export async function pdf(
   const odd = langs.find(l => !deck.langs.includes(l)),
     made: Made[] = [];
   if (odd) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${odd}`);
-  if (output !== undefined) outTo(deck.root, purePath(output));
+  if (output !== undefined) outTo(deck.home, purePath(output));
   const scratch = workDir("deck-pdf-");
   try {
     const [html, info] = await assemble(deck, view, false);
@@ -64,14 +64,15 @@ export async function pdf(
         const out =
           output !== undefined
             ? purePath(output)
-            : join(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
+            : join(deck.home, exportName(deck.home, deck.config, view.id, l, ".pdf"));
         writeFileSync(out + ".tmp", Buffer.from(printed.data, "base64"));
         renameSync(out + ".tmp", out);
         const ours = oursInside(deck.config.versions, info.held.get(l)!);
         say(`已转好 ${out}：${count} 页（${l}）`);
         say(`版本：${versionName(view.id, view.name)}`);
         if (ours) say(`注意，${ours}`);
-        if (view.notes !== false) say(`讲稿不进 PDF。要带讲稿的用 pptx --version ${view.id}`);
+        if (view.notes !== false)
+          say(`讲稿不进 PDF。要带讲稿的用 pptx --version ${view.id}，别的参数照写`);
         made.push({ file: out, ours, warnings: info.warnings });
       }
     } finally {
