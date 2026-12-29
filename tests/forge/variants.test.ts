@@ -1,5 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { cleanUp, copyDemo, REPO, spawn, tempDir, until } from "../harness.ts";
@@ -764,6 +773,26 @@ describe("写坏的方案文件", () => {
       expect(checked.out).toContain("版面查完：1 处要看");
       expect(existsSync(join(dir, "index.html"))).toBe(true);
       expect(readFileSync(join(dir, RECORD), "utf8")).toBe(text);
+    },
+    60_000,
+  );
+
+  test.each([
+    ["不让读", "EACCES", (path: string) => chmodSync(path, 0)],
+    ["其实是个文件夹", "EISDIR", (path: string) => (rmSync(path), mkdirSync(path))],
+  ] as [string, string, (path: string) => void][])(
+    "记着用哪个方案的文件%s：build 和 check 都点名它，说系统报的是什么，都跑得完；文件照样出",
+    (_, code, spoil) => {
+      const dir = deckWith({ [RECORD]: '{"use":2}\n' });
+      spoil(join(dir, RECORD));
+      const said = [
+          `注意，${RECORD} 读不出来（${code}），要是一个能读的文件，写成 {"use": 2}，2 是这一页现在用的是方案几`,
+        ],
+        [built, checked] = [forge(dir, "build"), forge(dir, "check")];
+      expect([built.code, beside(built.out)]).toEqual([0, said]);
+      expect([checked.code, beside(checked.out)]).toEqual([0, said]);
+      expect(checked.out).toContain("版面查完：1 处要看");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
     },
     60_000,
   );
