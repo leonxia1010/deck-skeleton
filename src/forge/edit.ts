@@ -3312,13 +3312,10 @@ export function docFor(book: Book, { page = "", block, step }: Touch): Doc | und
     : doc;
 }
 
+export const sourceFiles = (root: string): string[] => [...forgeFiles(root), ...variantFiles(root)];
+
 export function sourceTexts(root: string): Map<string, string> {
-  return new Map(
-    [...forgeFiles(root), ...variantFiles(root)].map(file => [
-      file,
-      readFileSync(join(root, file), "utf8"),
-    ]),
-  );
+  return new Map(sourceFiles(root).map(file => [file, readFileSync(join(root, file), "utf8")]));
 }
 
 export function touch(
