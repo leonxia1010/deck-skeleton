@@ -258,6 +258,30 @@ describe("把稿子打包给同事", () => {
     expect(after).toEqual(before);
   });
 
+  test("批注没有 AI 回过话：照样原样带上", () => {
+    const state = {
+      v: 2,
+      deck: "",
+      pages: {
+        summary: {
+          marks: [
+            {
+              id: "m1",
+              kind: "page",
+              lang: "zh",
+              quote: "",
+              msgs: [{ by: "小李", ts: "2026-12-28T07:01:00.000Z", text: "改短一点" }],
+            },
+          ],
+        },
+      },
+      all: [],
+      choices: {},
+    };
+    const dir = deck(at => put(at, "review/comments.json", JSON.stringify(state)));
+    expect(packed(dir).manifest.comments).toEqual(state);
+  });
+
   test("留的底不在存档那条线上：存档没多，没多出名字，拿它的编号也导不出来", () => {
     const dir = deck(ownRepo),
       line = () => spawn(["git", "log", "--format=%H", "refs/deck-archive/main"], dir).out;
@@ -362,9 +386,13 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
         picture(at, SUMMARY, "assets/草图/新.png");
         rewrite(at, "deck.json", raw => void (raw.fonts = [{ file: FONT, family: "X" }]));
       });
-    const says = (path: string) =>
-      `${path} 被这份稿子的 .gitignore 排除了，带不过去。从 .gitignore 里去掉这一行再打包`;
-    refused(dir, [says(FONT), says("assets/草图/新.png")].join("\n"));
+    refused(
+      dir,
+      [
+        `${FONT} 被这份稿子的 .gitignore 排除了，带不过去。从 .gitignore 里去掉这一行再打包`,
+        "assets/草图/新.png 被 assets/草图/.gitignore 排除了，带不过去。从那个文件里去掉这一行再打包",
+      ].join("\n"),
+    );
   });
 
   test("一页、这一页在用哪个方案的记录、deck.json 被排除了：不悄悄少带", () => {

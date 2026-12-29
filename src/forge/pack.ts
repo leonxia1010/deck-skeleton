@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { gitBytes } from "../deck/archive.ts";
 import { inAssets, keepIn, linkedOut, linkLine, outTo } from "../deck/assets.ts";
 import { outputName } from "../deck/config.ts";
@@ -42,7 +42,7 @@ function whyLeft(root: string, path: string): string {
     list = said && /^(.*?):\d+:/.exec(said.toString())?.[1];
   if (!list)
     return `${path} 在一个链接后面，或者在另一个 git 仓库里，带不过去。把文件本身直接放进 assets/，改掉稿子里的路径再打包`;
-  return basename(list) === ".gitignore" && !isAbsolute(list)
+  return list === ".gitignore"
     ? `${path} 被这份稿子的 .gitignore 排除了，带不过去。从 .gitignore 里去掉这一行再打包`
     : `${path} 被 ${list} 排除了，带不过去。从那个文件里去掉这一行再打包`;
 }
