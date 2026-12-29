@@ -33,6 +33,7 @@ import {
   writeParcel,
 } from "./parcel.ts";
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
+import { inName } from "./shown.ts";
 import { rawIn } from "./standing.ts";
 import { arrived, carried, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
@@ -340,8 +341,6 @@ export function writtenIn(root: string): number {
   }
 }
 
-const inName = (by: string) => by.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-") || NOBODY;
-
 export async function pack(
   root: string,
   { by, output, back = false }: { by: string; output?: string | undefined; back?: boolean },
@@ -356,7 +355,7 @@ export async function pack(
   if (back && !origin) throw notCopy();
   const sender = senderIn(by),
     stem = outputName(root, deck.config, "external").slice(0, -".html".length),
-    own = `${stem}-${back ? `${inName(sender)}改的` : "给同事"}.deck`,
+    own = `${stem}-${back ? `${inName(sender) || NOBODY}改的` : "给同事"}.deck`,
     file = output === undefined ? join(root, own) : resolve(output),
     out = outputOf(output, join(root, own));
   if (output === undefined) keepIn(root, [own]);

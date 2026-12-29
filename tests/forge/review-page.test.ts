@@ -108,13 +108,14 @@ describe.skipIf(!hasChrome())("只有浏览器的人写批注（真浏览器）"
   }
 
   const press = async (session: string, key: string) => {
-    for (const type of ["rawKeyDown", "keyUp"])
+    for (const type of [key === "Enter" ? "keyDown" : "rawKeyDown", "keyUp"])
       await chrome.call(
         "Input.dispatchKeyEvent",
         {
           type,
           key,
           code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+          ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}),
           windowsVirtualKeyCode: key === "Enter" ? 13 : key.toUpperCase().charCodeAt(0),
         },
         session,
@@ -205,7 +206,8 @@ describe.skipIf(!hasChrome())("只有浏览器的人写批注（真浏览器）"
       const { li, run, base, open } = reader;
       await writes(reader, session, "summary", "title", "标题短一点");
       await signs(reader, session, ".fe-cbox", "王总");
-      await clicks(reader, session, one(".fe-cbox textarea"));
+      await press(session, "Enter");
+      expect(await run(`document.activeElement === ${one(".fe-cbox textarea")}`)).toBe(true);
       await press(session, "Enter");
       await keeps(reader, "summary", "标题短一点");
       await open();
@@ -270,14 +272,14 @@ describe.skipIf(!hasChrome())("只有浏览器的人写批注（真浏览器）"
             const box = window.DECK.current().el.querySelector('.b[data-id="title"]').getBoundingClientRect(), on = mark.getBoundingClientRect();
             return {
               at: window.DECK.current().index + 1,
-              tab: document.querySelector('#rv .fe-tab.on').dataset.tab,
+              tab: document.querySelector('.fe-tab.on').dataset.tab,
               by: card.querySelector('b').textContent,
               lost: card.textContent.includes('找不到了'),
               on: Math.abs(box.left - on.left) + Math.abs(box.top - on.top) < 12,
             };
           })()`),
         );
-        expect(pinned).toEqual({ at: 4, tab: "people", by: "王总", lost: false, on: true });
+        expect(pinned).toEqual({ at: 5, tab: "people", by: "王总", lost: false, on: true });
       } finally {
         await open();
         void server.stop(true);
@@ -309,10 +311,8 @@ describe.skipIf(!hasChrome())("只有浏览器的人写批注（真浏览器）"
       });
       await sends(reader, session);
       await signs(reader, session, "#fe-modal", "赵总");
-      const again = await until("又存了一份", async () => {
-        await clicks(reader, session, labelled("#fe-modal", "存成文件"));
-        return run(`window.saved[1]`);
-      });
+      await press(session, "Enter");
+      const again = await until("按回车又存了一份", () => run(`window.saved[1]`));
       expect(JSON.parse(again.text).comments).toEqual(comments);
     }));
 

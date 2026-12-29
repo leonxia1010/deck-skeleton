@@ -1213,7 +1213,7 @@ const COMMANDS = {
     name: ["出血线", "Bleed guides"],
     keys: ["G"],
     scope: "any",
-    when: () => ui.view.at !== "over" && mine(),
+    when: () => ui.view.at !== "over" && mine() && !host.deck.review,
     on: () => document.body.classList.contains("guides"),
     run: () => toggleGuides(),
   },
