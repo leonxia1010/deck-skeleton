@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
+import { textAt } from "../deck/read.ts";
 import type { Convert } from "../pptx/layer.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
@@ -187,7 +188,7 @@ export function importSlides(
   print: Say = line => console.log(line),
 ): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
-  const deck = JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Raw;
+  const deck = JSON.parse(textAt(join(root, DECK_FILE))) as Raw;
   const lang = (deck.langs as string[])[0]!;
   const named = new Map(
     Object.entries(isRaw(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [

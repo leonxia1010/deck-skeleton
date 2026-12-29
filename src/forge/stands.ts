@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import type { Config } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, Conflict } from "../deck/pages.ts";
+import { textAt } from "../deck/read.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { isPage, isText, swappedIn } from "./archive.ts";
@@ -67,10 +68,7 @@ export function stateNow(root: string): State {
   const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map(f => `pages/${f}`)].filter(f =>
     existsSync(resolve(root, f)),
   );
-  return stateOf(
-    root,
-    Object.fromEntries(files.map(f => [f, readFileSync(resolve(root, f), "utf8")])),
-  );
+  return stateOf(root, Object.fromEntries(files.map(f => [f, textAt(resolve(root, f))])));
 }
 
 export function swapped(state: State, files: Files): State {

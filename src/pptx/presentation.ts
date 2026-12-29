@@ -1,5 +1,4 @@
 import type { Document, Element } from "@xmldom/xmldom";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   append,
@@ -21,6 +20,7 @@ import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./packa
 import type { Convert } from "./layer.ts";
 import { formatG, PythonTypeError, ValueError } from "../python.ts";
 import { ForgeError } from "./schema.ts";
+import { textAt } from "../deck/read.ts";
 
 export type Layout = Readonly<{ part: PartName; name: string }>;
 export type Slide = Readonly<{ part: PartName; root: Element }>;
@@ -58,7 +58,7 @@ const SLIDE_XML =
   `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 
 function template(name: (typeof DEFAULT_PARTS)[number]): Document {
-  const doc = parseXml(readFileSync(join(DEFAULTS, name), "utf8"));
+  const doc = parseXml(textAt(join(DEFAULTS, name)));
   dropBlankText(doc.documentElement!);
   return doc;
 }

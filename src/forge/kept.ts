@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { textAt } from "../deck/read.ts";
 import { keep, treeNow } from "./archive.ts";
 import { noteKept } from "./asks.ts";
 import { HISTORY } from "./edit.ts";
@@ -8,7 +9,7 @@ export type Moment = { tree: string; history: string | undefined; ts: string };
 
 function historyText(root: string): string | undefined {
   const path = join(root, HISTORY);
-  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  return existsSync(path) ? textAt(path) : undefined;
 }
 
 export function moment(root: string): Moment {

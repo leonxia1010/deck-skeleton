@@ -13,6 +13,7 @@ import {
 import { parseArgs } from "./args.ts";
 import { keepIn } from "./assets.ts";
 import { DeckError } from "./error.ts";
+import { textAt } from "./read.ts";
 
 export const TOKENS_FILE = "tokens.css";
 export const COLOR_TOKENS: readonly (readonly [string, SchemeColor])[] = [
@@ -92,7 +93,7 @@ options:
 
 export function tokensText(root: string): string | null {
   const path = join(root, TOKENS_FILE);
-  return existsSync(path) ? readFileSync(path, "utf8").replace(/\r\n?/g, "\n") : null;
+  return existsSync(path) ? textAt(path).replace(/\r\n?/g, "\n") : null;
 }
 
 function blanked(text: string): string {

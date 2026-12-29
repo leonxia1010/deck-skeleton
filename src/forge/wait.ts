@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { BrokenFile, DeckError } from "../deck/error.ts";
+import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { isPage } from "./archive.ts";
 import {
@@ -27,7 +27,7 @@ import { bookNow, HISTORY, pageIn, parsed, walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
-import { snapshot, turnedFiles, unreadIn, worked } from "./worked.ts";
+import { readable, snapshot, turnedFiles, unreadIn, worked } from "./worked.ts";
 
 const POLL_MS = 300;
 
@@ -247,14 +247,14 @@ const leftLines = (left: readonly string[]): string[] =>
   left.length ? [`撤销这一句时退不回 ${left.join("、")}。用户要退回，就由你改回去`] : [];
 
 function brokenLines(root: string, left: readonly string[]): string[] {
-  const texts = snapshot(root);
-  return unreadIn(texts)
+  const { texts, unread } = readable(root);
+  return [...unread, ...unreadIn(texts)]
     .filter(
       ({ file }) => left.includes(file) || [DECK_FILE, HISTORY].includes(file) || isPage(file),
     )
     .map(({ file, why }) => {
       const said =
-        isRecord(file) || parsed(texts[file]!)
+        isRecord(file) || texts[file] === undefined || parsed(texts[file])
           ? why
           : `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}`;
       return `${said}。现在就改好，不用再回话${left.includes(file) ? "。改好以后，撤销还是退不回它" : ""}`;
@@ -311,8 +311,8 @@ function settle(root: string, failed: boolean): void {
   try {
     stampIds(loadDeck(root), line => console.log(line));
   } catch (e) {
+    if (failed && plainMessage(e) !== null) return;
     if (!(e instanceof DeckError)) throw e;
-    if (failed) return;
     throw new DeckError(`还没回话：稿子现在拼不出来，先改好再跑一次。${e.message}`);
   }
 }
@@ -326,9 +326,10 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
       left: [],
       lost: "这一句不是用 wait 接的，改了什么没记下来，网页上的「撤销这处」用不了。用户要退回，就由你改回去",
     };
+  const { texts: now, unread } = readable(root);
   try {
-    const { finished, busy, kept } = around(root, turn);
-    const now = snapshot(root),
+    if (unread[0]) throw new BrokenFile(unread[0].why);
+    const { finished, busy, kept } = around(root, turn),
       { patch, variants, own, left } = worked(root, before, now, ts, finished, busy, by!, kept);
     return {
       patch: {
@@ -344,7 +345,12 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
     const early = unreadIn(before).find(({ why }) => why === e.message);
     if (!failed && !early)
       throw new DeckError(`还没回话：这一句改了什么现在算不出来，先改好再跑一次。${e.message}`);
-    const left = turnedFiles(before, snapshot(root));
+    const left = [
+      ...new Set([
+        ...turnedFiles(before, now),
+        ...unread.map(({ file }) => file).filter(file => file !== HISTORY),
+      ]),
+    ];
     if (!left.length) return { patch: { touches: [], cuts: [] }, left };
     return {
       left,

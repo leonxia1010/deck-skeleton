@@ -41,11 +41,15 @@ function isSystemError(e: unknown): e is SystemError {
   );
 }
 
+const reasonFor = ({ code }: SystemError) => REASONS[code] ?? `出错了（${code}）`;
+
+export const reasonOf = (e: unknown): string | null => (isSystemError(e) ? reasonFor(e) : null);
+
 function systemMessage(e: SystemError): string {
   const path = e.path ?? "";
   if (!e.syscall && e.message.startsWith("Executable not found"))
     return `这台电脑上找不到程序 ${path}，装上再跑`;
-  const reason = REASONS[e.code] ?? `出错了（${e.code}）`;
+  const reason = reasonFor(e);
   const temp = tmpdir();
   if (path.startsWith(temp))
     return `临时目录 ${temp} 用不了：${path} ${reason}。检查环境变量 TMPDIR 指的目录在不在、能不能写`;

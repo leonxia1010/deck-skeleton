@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assetsIn } from "../deck/assets.ts";
 import { BrokenFile } from "../deck/error.ts";
+import { textAt } from "../deck/read.ts";
 import { CONFIG_FILE, type Json } from "./deck.ts";
 import { parseRaw, readHistory, sourceTexts } from "./edit.ts";
 import { folded, onDisk, pack } from "./webfile.ts";
@@ -68,7 +69,7 @@ export class Lent {
       return [
         ...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)),
         readHistory(this.root) as Json,
-        ...(existsSync(config) ? [parseRaw(readFileSync(config, "utf8"), CONFIG_FILE)] : []),
+        ...(existsSync(config) ? [parseRaw(textAt(config), CONFIG_FILE)] : []),
       ];
     } catch (e) {
       if (!(e instanceof BrokenFile)) throw e;

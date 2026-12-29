@@ -36,6 +36,7 @@ import {
   whoName,
   type PageOps,
 } from "./pages.ts";
+import { textAt } from "./read.ts";
 import { at as atOf, norm } from "./text.ts";
 
 type Colors = ReadonlyMap<string, string>;
@@ -1641,8 +1642,7 @@ export function settleNewPages(root: string, cfg: Config, made: ReadonlySet<stri
   const changes = opened(root);
   for (const c of [...changes]) {
     if (!made.has(c.page as string)) continue;
-    if (c.kind === "copy" || c.kind === "new")
-      c.new = readFileSync(pageFile(root, c.page as string), "utf8");
+    if (c.kind === "copy" || c.kind === "new") c.new = textAt(pageFile(root, c.page as string));
     else changes.splice(changes.indexOf(c), 1);
   }
   save(root, changes, cfg);
