@@ -502,7 +502,10 @@ describe("名字一直跟着那一份", () => {
       listed = async () => {
         const service = new ForgeService(dir);
         await service.start();
-        const res = await service.handle(new Request("http://127.0.0.1/api/archives"), "127.0.0.1"),
+        const res = await service.handle(
+            new Request("http://127.0.0.1/api/archives", { headers: { host: "127.0.0.1" } }),
+            "127.0.0.1",
+          ),
           { timeline } = (await res.json()) as { timeline: Block[] };
         return timeline.flatMap(k => k.name ?? []);
       };
