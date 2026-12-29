@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, tempDir, until } from "../harness.ts";
 import {
   answered,
@@ -309,27 +308,28 @@ describe("他加的页上的批注", () => {
     replies(wang, "summary", "m2", said("小王", 5, "对的"));
     adds(wang, "next", { id: "m10" });
     const file = readFileSync(join(li.dir, wang.back(li)));
-    const service = new ForgeService(li.dir);
-    await service.start();
-    const asks = async (path: string, body: string | Uint8Array) => {
-      const res = await service.handle(
-        new Request(`http://127.0.0.1:9900${path}`, { method: "POST", body: new Blob([body]) }),
-        "127.0.0.1",
-      );
-      return (await res.json()) as Block;
-    };
-    const came = await asks("/api/receive", file);
-    expect(came.comments).toEqual({ added: 1, pages: ["summary"], dropped: 1 });
-    expect((await asks("/api/receive", file)).comments).toEqual({
-      added: 0,
-      pages: [],
-      dropped: 0,
+    await served(li.dir, async ask => {
+      const posts = async (path: string, body: unknown) => {
+        const reply = await ask("POST", path, body);
+        expect([reply.status, reply.body.error]).toEqual([200, undefined]);
+        return reply.body;
+      };
+      const was = (await ask("GET", "/api/mtime")).body.review,
+        came = await posts("/api/receive", file);
+      expect(came.comments).toEqual({ added: 1, pages: ["summary"], dropped: 1 });
+      expect((await ask("GET", "/api/mtime")).body.review).not.toBe(was);
+      expect((await posts("/api/receive", file)).comments).toEqual({
+        added: 0,
+        pages: [],
+        dropped: 0,
+      });
+      const took = await posts("/api/take", {
+        id: came.id,
+        items: [{ item: "page/appendix" }],
+        by: "小李",
+      });
+      expect(took.comments).toEqual({ "page/appendix": 1 });
     });
-    const took = await asks(
-      "/api/take",
-      JSON.stringify({ id: came.id, items: [{ item: "page/appendix" }], by: "小李" }),
-    );
-    expect(took.comments).toEqual({ "page/appendix": 1 });
     expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
   });
 });
@@ -532,7 +532,7 @@ describe("没收成的时候", () => {
     const done = linked.take(parcel);
     expect([done.code, done.err]).toEqual([
       1,
-      "review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次\n",
+      "没写：review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次\n",
     ]);
     expect([existsSync(join(away, "c.json")), refs(linked.dir, RECEIVED)]).toEqual([false, []]);
   });

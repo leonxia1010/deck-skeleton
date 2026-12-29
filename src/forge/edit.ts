@@ -2588,7 +2588,12 @@ function returned(path: string, was: Buffer | null, now: Buffer | null): boolean
   }
 }
 
-export function allOrNothing<T>(root: string, shown: Shown, files: Files, job: () => T): T {
+export function allOrNothing<T>(
+  root: string,
+  shown: Shown,
+  files: readonly Pick<Files[number], "path">[],
+  job: () => T,
+): T {
   keepIn(root, [HISTORY, NOTES]);
   const review = join(root, "review"),
     probe = join(existsSync(review) ? review : root, ".changes.json.tmp");

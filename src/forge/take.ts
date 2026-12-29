@@ -9,21 +9,25 @@ import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "
 import { effectsOf } from "./effects.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
-import { type Chain, planned, srcIn, srcNow, usedIn } from "./merge.ts";
+import { type Chain, landingName, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
-import { newerThan, readParcel, shown as plain } from "./parcel.ts";
+import { newerThan, readParcel, shown as plain, sourcePath } from "./parcel.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
+import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
+  alike,
   countingIn,
   type Decision,
   isPageItem,
   type Item,
+  lastTaken,
   type Marks,
   listsIn,
+  mapped,
   marksIn,
   nameIn,
   nameOf,
@@ -32,11 +36,11 @@ import {
   replacedBy,
   type Row,
   rowsOf,
+  seatsOf,
   type Src,
   type Taken,
   wordOf,
 } from "./standing.ts";
-import { writtenSince } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
 import { fileMark } from "./web/paint.ts";
 import { webSources } from "./webblock.ts";
@@ -49,14 +53,15 @@ export type Standing = {
   title: string;
   whole: boolean;
   newer: string | null;
-  written: number;
   rows: Row[];
 };
+export type Received = Standing & { fresh: boolean; comments: Came };
 export type Stopped = { item: Item; why: string; untouched: Item[] };
 export type Took = {
   changes: Change[];
   rows: Row[];
   told: string[];
+  comments: Partial<Record<Item, number>>;
   stopped: Stopped | null;
 };
 export type Asked = { side?: Taken["side"] | undefined; scripts?: boolean | undefined };
@@ -76,6 +81,7 @@ export type Preview = {
 };
 type Case = {
   held: Held;
+  start: Held | null;
   base: Src | null;
   theirs: Src;
   chain: Chain;
@@ -141,13 +147,16 @@ export function countingFor(root: string, parcel: Held): Decision[] {
   return countingIn(readHistory(root).applied, lineOf(root), chainOf(parcel));
 }
 
+const startOf = (root: string, { header: { base } }: Held): Held | null =>
+  base === null ? null : heldAny(root, base);
+
 function caseOf(
   root: string,
   held: Held,
   tree: string,
-  known?: Pick<Case, "base" | "theirs" | "chain">,
+  known?: Pick<Case, "start" | "base" | "theirs" | "chain">,
 ): Case {
-  const start = known || held.header.base === null ? null : heldAny(root, held.header.base),
+  const start = known ? known.start : startOf(root, held),
     read = new Map<string, Uint8Array>(),
     { base, theirs } = known ?? {
       base: start && srcIn(root, start.tree, read),
@@ -158,6 +167,7 @@ function caseOf(
     mine = srcNow(root, tree);
   return {
     held,
+    start,
     base,
     theirs,
     chain: known?.chain ?? { ids: chainOf(held), told: [...applied, ...undone] },
@@ -178,19 +188,21 @@ export function treeSent(root: string, id: string): string {
   return received(root, id).tree;
 }
 
-function standing(root: string, held: Held, all: readonly Held[]): Standing {
-  const { id, header, comments } = held,
-    newer = replacedBy(id, all),
-    start = header.base === null ? null : heldAny(root, header.base);
+function standing(
+  root: string,
+  held: Held,
+  all: readonly Held[],
+  now = replacedBy(held.id, all) ? null : caseOf(root, held, treeNow(root)),
+): Standing {
+  const { id, header } = held;
   return {
     id,
     by: signed(header.by),
     ts: header.ts,
     title: plain(header.title),
-    whole: start === null,
-    newer: newer?.id ?? null,
-    written: newer ? 0 : writtenSince(comments, start?.comments ?? null),
-    rows: newer ? [] : caseOf(root, held, treeNow(root)).rows,
+    whole: (now ? now.start : startOf(root, held)) === null,
+    newer: replacedBy(id, all)?.id ?? null,
+    rows: now ? now.rows : [],
   };
 }
 
@@ -219,7 +231,45 @@ export const laterSaid = (
     ? null
     : `${by}后来又发过一份（${minute(received(root, newer).header.ts)}），这一份里有的那一份都有`;
 
-export function receive(root: string, file: Uint8Array): Standing & { fresh: boolean } {
+function namesHere({ base, theirs, mine, counting }: Case): (page: string) => string | null {
+  const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
+    at = mapped(was, own, counting),
+    among = (seats: typeof own, name: string) => seats.find(seat => alike(seat.name, name));
+  return page => {
+    const landed = lastTaken(pageItem(page), counting),
+      name = at(page)?.name ?? (landed ? pageName(landed.file) : among(was, page)?.name);
+    if (name !== undefined) return name;
+    if (among(his, page) || !sourcePath(`pages/${page}.forge`)) return null;
+    return landingName({
+      own: page,
+      inBase: false,
+      here: own.map(seat => seat.name),
+      used: [],
+      earlier: [],
+    });
+  };
+}
+
+const talkOf = ({ held, start }: Case) => ({
+  theirs: held.comments,
+  by: signed(held.header.by),
+  known: [start?.comments ?? null],
+});
+
+function heard(root: string, now: Case, all: readonly Held[]): Gathered {
+  if (!now.start) return NOTHING;
+  const { known, ...talk } = talkOf(now),
+    sent = all.filter(({ id }) => now.held.header.after.includes(id));
+  return gather(root, {
+    ...talk,
+    known: [...known, ...sent.map(({ comments }) => comments)],
+    nameOf: namesHere(now),
+  });
+}
+
+export const receive = (root: string, file: Uint8Array): Received => arrive(root, file).received;
+
+export function arrive(root: string, file: Uint8Array): { received: Received; back: () => void } {
   ownRepo(root, "收稿", false);
   const parcel = readParcel(file),
     { kind, skeleton, base, baseBy } = parcel.manifest.header,
@@ -238,9 +288,18 @@ export function receive(root: string, file: Uint8Array): Standing & { fresh: boo
     );
   ownRepo(root, "收稿");
   const fresh = heldIn(root, "received", parcel.id) === null,
-    { id } = hold(root, "received", parcel);
+    held = hold(root, "received", parcel),
+    { id } = held;
   try {
-    return { ...standingOf(root, id), fresh };
+    const all = allHeld(root, "received"),
+      now = replacedBy(id, all) ? null : caseOf(root, held, treeNow(root)),
+      { came, back } = fresh && now ? heard(root, now, all) : NOTHING;
+    return {
+      received: { ...standing(root, held, all, now), fresh, comments: came },
+      back: () => {
+        if (fresh && back()) drop(root, id);
+      },
+    };
   } catch (e) {
     if (fresh) drop(root, id);
     throw e;
@@ -430,7 +489,8 @@ export async function take(
     ).values(),
   ];
   const changes: Change[] = [],
-    told: string[] = [];
+    told: string[] = [],
+    comments: Took["comments"] = {};
   let kept: string | null | undefined,
     stopped: Stopped | null = null;
   const due = new Map(rows.map(row => [row.item, row.seen])),
@@ -452,13 +512,16 @@ export async function take(
       ready = await landTree(root, past, seen.tree, plan.tree, "收");
     still(treeNow(root) === seen.tree, "收", voice.again);
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
-    const change = allOrNothing(root, shown, ready.files, () => {
+    const waits =
+        now.start !== null && isPageItem(row.item) && namesHere(now)(nameIn(row.item)) === null,
+      files = [...ready.files, ...(waits ? REVIEW_FILES.map(path => ({ path })) : [])];
+    const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
         [there, after] = [now.theirs, srcNow(root, plan.tree)].map(src => marksIn(src)) as [
           Marks,
           Marks,
         ];
-      return recordTurn(
+      const { change: made } = recordTurn(
         root,
         shown,
         by,
@@ -486,7 +549,16 @@ export async function take(
           },
         },
         moves,
-      ).change!;
+      );
+      if (waits) {
+        const { added } = gather(root, {
+          ...talkOf(now),
+          nameOf: () => pageName(plan.file),
+          only: [nameIn(row.item)],
+        }).came;
+        if (added) comments[row.item] = added;
+      }
+      return made!;
     });
     told.push(...plan.told);
     for (const item of plan.came) came.add(item);
@@ -508,5 +580,11 @@ export async function take(
     }
   }
   const left = standingOf(root, id).rows;
-  return { changes, rows: left, told: [...told, ...besides(now, changes, left)], stopped };
+  return {
+    changes,
+    rows: left,
+    told: [...told, ...besides(now, changes, left)],
+    comments,
+    stopped,
+  };
 }

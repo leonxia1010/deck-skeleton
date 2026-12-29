@@ -4,20 +4,20 @@ import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { type Change, Shown } from "./edit.ts";
-import { drop } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
 import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
 import {
+  arrive,
   BY_COMMAND,
   checked,
   EVERY,
   isOpen,
   laterSaid,
   placeOf,
-  receive,
+  type Received,
   type Standing,
   take,
   type Took,
@@ -55,11 +55,30 @@ function headOf({ by, ts, whole }: Standing): string {
   return `${by}${whole ? "打包的" : "发回的"}，${minute(ts)}`;
 }
 
-function shows(standing: Standing, say: (line: string) => void): void {
-  const { rows, by, written } = standing,
+function brings(root: string, { added, pages }: Received["comments"]): string[] {
+  if (!added) return [];
+  const here = pagesNow(root).map(pageName),
+    at = pages.map(name => here.indexOf(name) + 1),
+    numbers = at.filter(Boolean).sort((a, b) => a - b),
+    places = [
+      ...(numbers.length ? [`第 ${numbers.join("、")} 页`] : []),
+      ...(at.includes(0) ? ["删掉的页"] : []),
+    ];
+  return [`带来 ${added} 条批注${places.length ? `，在${places.join("和")}` : ""}`];
+}
+const torn = ({ dropped }: Received["comments"]) =>
+  dropped ? [`有 ${dropped} 串批注写坏了，没收进来`] : [];
+
+function shows(
+  standing: Standing,
+  say: (line: string) => void,
+  came: readonly string[] = [],
+  broken: readonly string[] = [],
+): void {
+  const { rows } = standing,
     open = rows.filter(isOpen);
-  say(headOf(standing));
-  if (written) say(`${by}新写了 ${written} 条批注，这一版还收不进来`);
+  say([headOf(standing), ...came].join("。"));
+  for (const line of broken) say(line);
   for (const row of [...open, ...rows.filter(row => !isOpen(row))]) say(lineOf(row));
   if (!rows.length) say("没有要收的，页和设置都和这份稿子里的一样，或者对方没动过");
   else if (!open.length) say("都定了");
@@ -75,7 +94,7 @@ function hints(file: string, { rows, by }: Standing, say: (line: string) => void
     say(`两边都改了的，写明用谁的：--theirs 用${by}的，--mine 留我的`);
 }
 
-function told(root: string, { file, take: taken }: Change): string {
+function told(root: string, { file, take: taken }: Change, comments = 0): string {
   const { how, side, number, title = null } = taken!,
     item = taken!.item as Item,
     word = nameOf({ item, title });
@@ -85,7 +104,7 @@ function told(root: string, { file, take: taken }: Change): string {
   if (how === "dropped") return `收了 ${word}（删掉了第 ${number} 页）`;
   const name = pageName(file),
     at = pagesNow(root).findIndex(path => pageName(path) === name) + 1;
-  return `收了 ${word}（第 ${at} 页${name === nameIn(item) ? "" : `，在这里叫 ${name}`}）`;
+  return `收了 ${word}（第 ${at} 页${name === nameIn(item) ? "" : `，在这里叫 ${name}`}）${comments ? `，带着 ${comments} 条批注` : ""}`;
 }
 
 function stopLine({ changes, rows, stopped }: Took): string {
@@ -162,28 +181,30 @@ export async function taking(
   }
   if (!existsSync(file) || !statSync(file).isFile())
     throw new DeckError(`找不到要收的文件：${file}`);
-  const standing = receive(root, readFileSync(file)),
-    { id, fresh } = standing;
+  const { received, back } = arrive(root, readFileSync(file)),
+    { id, by, comments } = received;
   if (!what.length) {
-    const later = laterSaid(root, standing);
+    const later = laterSaid(root, received);
     if (later) return say(later);
-    shows(standing, say);
-    return hints(file, standing, say);
+    shows(received, say, brings(root, comments), torn(comments));
+    return hints(file, received, say);
   }
   let landed = 0;
   try {
-    const rows = chosen(root, standing, what, wanted);
-    if (!rows.length) {
-      say(`${standing.by}改的和加的页里，没有能直接收的`);
-      return;
-    }
-    const took = await takes(root, id, rows, wanted);
-    landed = took.changes.length;
-    for (const change of took.changes) say(told(root, change));
-    for (const line of took.told) say(line);
-    if (took.stopped) throw new DeckError(stopLine(took));
+    const rows = chosen(root, received, what, wanted),
+      took = rows.length ? await takes(root, id, rows, wanted) : null;
+    landed = took?.changes.length ?? 0;
+    if (took?.stopped && !landed) throw new DeckError(stopLine(took));
+    const lines = took
+      ? [
+          ...took.changes.map(one => told(root, one, took.comments[one.take!.item as Item])),
+          ...took.told,
+        ]
+      : [`${by}改的和加的页里，没有能直接收的`];
+    for (const line of [...lines, ...brings(root, comments), ...torn(comments)]) say(line);
+    if (took?.stopped) throw new DeckError(stopLine(took));
   } catch (e) {
-    if (fresh && !landed) drop(root, id);
+    if (!landed) back();
     throw e;
   }
 }
