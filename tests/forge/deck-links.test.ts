@@ -410,6 +410,18 @@ describe("用 -o 点名的输出文件", () => {
     expect(named(dir, join(dir, "other.pptx")).code).toBe(0);
   });
 
+  test("链接指到稿子外面、那边还没有这个文件：一样不写，那边不多出文件，链接留着", () => {
+    const away = outside(),
+      dir = demo();
+    for (const at of [join(dir, "out.pptx"), join(tempDir("forge-desk-"), "out.pptx")]) {
+      symlinkSync(join(away, "new.pptx"), at);
+      const done = named(dir, at);
+      expect([at, done.code, done.err]).toEqual([at, 1, refused]);
+      expect(lstatSync(at).isSymbolicLink()).toBe(true);
+    }
+    expect(readdirSync(away)).toEqual(["theirs.png"]);
+  });
+
   test("PDF 也一样：不写，也不把链接换掉", () => {
     const dir = demo(),
       at = join(dir, "out.pdf"),

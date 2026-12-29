@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -241,6 +242,74 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
     expect(readdirSync(place.desk).sort()).toEqual(
       [`old${ext}`, `${"长".repeat(83)}${ext}`].sort(),
     );
+  });
+
+  test("是链接，它指的文件还没有：建在它指的地方，链接留着", () => {
+    const place = made.place(),
+      at = (...names: string[]) => join(place.dir, "交付", ...names),
+      real = join(place.dir, "真的", "里面");
+    mkdirSync(at(), { recursive: true });
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, at("别处"));
+    for (const [link, target, file] of [
+      [at(`直接${ext}`), at(`甲${ext}`), at(`甲${ext}`)],
+      [at(`相对${ext}`), `../乙${ext}`, join(place.dir, `乙${ext}`)],
+      [at("别处", `隔一层${ext}`), `../丙${ext}`, join(place.dir, "真的", `丙${ext}`)],
+      [at(`文件夹还没有${ext}`), at("新的", "一层", `丁${ext}`), at("新的", "一层", `丁${ext}`)],
+    ] as const) {
+      symlinkSync(target, link);
+      expect(to(place, link)).toMatchObject({ code: 0, err: "" });
+      expect([isNew(file), readlinkSync(link)]).toEqual([true, target]);
+    }
+    symlinkSync(at(`戊${ext}`), at("一环"));
+    symlinkSync("一环", at("两环"));
+    expect(to(place, at("两环"))).toMatchObject({ code: 0, err: "" });
+    expect([isNew(at(`戊${ext}`)), readlinkSync(at("一环")), readlinkSync(at("两环"))]).toEqual([
+      true,
+      at(`戊${ext}`),
+      "一环",
+    ]);
+    expect(Object.keys(place.files()).filter(path => path.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("是链接，它指的地方写不了：和直接写那个地方说的一样，绕成一圈的也说清楚；链接不动，什么也不留下", () => {
+    const place = made.place(),
+      at = (...names: string[]) => join(place.dir, "交付", ...names);
+    for (const folder of ["folder", "locked"]) mkdirSync(at(folder), { recursive: true });
+    writeFileSync(at("file"), "旧的");
+    symlinkSync(at("没有的"), at("断的"));
+    const same = [
+        ["甲", at("folder"), "这是一个文件夹"],
+        ["乙", `${at("还没有")}/`, "这是一个文件夹"],
+        ["丙", at("file", "x"), "上级路径里有一段是文件"],
+        ["丁", at("断的", "x"), "链接"],
+        ["戊", at("locked", "x"), "没有写权限"],
+      ] as const,
+      round = [
+        ["己", at("庚")],
+        ["庚", at("己")],
+        ["辛", "辛"],
+      ] as const;
+    for (const [name, target] of [...same, ...round]) symlinkSync(target, at(name));
+    const files = place.files();
+    locked(at("locked"), () => {
+      for (const [name, target, why] of same) {
+        const plain = to(place, target);
+        expect([plain.code, plain.err.includes(why)]).toEqual([1, true]);
+        expect(to(place, at(name))).toEqual({
+          ...plain,
+          err: plain.err.replace(target, at(name)),
+        });
+      }
+      for (const [name] of round)
+        expect(to(place, at(name))).toMatchObject({
+          code: 1,
+          err: `${before}写不了 ${at(name)}：链接绕成了一圈，换一个输出路径\n`,
+        });
+    });
+    const links = [...same, ...round];
+    expect(links.map(([name]) => readlinkSync(at(name)))).toEqual(links.map(([, to]) => to));
+    expect([place.browsed, place.files()]).toEqual([false, files]);
   });
 });
 
