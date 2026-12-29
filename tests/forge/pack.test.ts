@@ -511,6 +511,22 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
     for (const PATH of [none, stub]) refused(deck(), NO_GIT, { PATH });
   });
 
+  test("批注还是以前的格式、里面写着东西：不悄悄丢下它去打包，说怎么换成新格式；里面是空的照常打包", () => {
+    for (const old of [
+      { pages: { summary: { status: "revise", note: "太满" } } },
+      { deck: "整体再压一压", pages: {} },
+      { pages: { summary: { marks: [{ id: "m1", tag: "fix", note: "数不对", lang: "zh" }] } } },
+    ])
+      refused(
+        deck(dir => put(dir, "review/comments.json", JSON.stringify(old))),
+        "这份稿子的批注还是旧格式，带不过去。先在网页上打开这份稿子，批注会换成新格式，再打包",
+      );
+    const empty = deck(dir =>
+      put(dir, "review/comments.json", JSON.stringify({ pages: { summary: { status: "keep" } } })),
+    );
+    expect(run(empty, ["pack", "--by", "小李"]).code).toBe(0);
+  });
+
   test("批注的文件写坏了：说是哪个文件，不丢掉批注去打包", () =>
     refused(
       deck(dir => put(dir, "review/comments.json", "{")),
