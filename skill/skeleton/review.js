@@ -9,7 +9,8 @@
   var state = { v: 2, deck: "", pages: {}, all: [], choices: {} },
     doneIds = [],
     replies = {},
-    dirty = false;
+    dirty = false,
+    unsent = false;
   var served = false,
     isOpen = false,
     mode = false,
@@ -249,6 +250,7 @@
   }
   function save() {
     dirty = true;
+    unsent = false;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 300);
     changed();
@@ -261,9 +263,15 @@
         .then(function () {
           return sync(force === true);
         })
-        .catch(function (e) {
-          D.toast(unsaved(e), 6000);
-        }));
+        .then(
+          function () {
+            unsent = false;
+          },
+          function (e) {
+            if (!unsent) D.toast(unsaved(e), 6000);
+            unsent = canon(state) !== canon(base);
+          },
+        ));
     }
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
@@ -343,7 +351,7 @@
       })
       .catch(function () {
         try {
-          if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) flush();
+          if (adopt(JSON.parse(localStorage.getItem(KEY) || "{}"))) void flush();
         } catch (e) {}
         done();
       });
@@ -548,7 +556,7 @@
   }
   function refreshWhere() {
     if (served)
-      flush().then(function () {
+      void flush().then(function () {
         redraw();
         changed();
       });
@@ -1614,7 +1622,7 @@
     else drawPins();
     changed();
     if (!served) return;
-    flush(true);
+    void flush(true);
     setInterval(function () {
       fetch("api/mtime")
         .then(function (r) {
@@ -1634,21 +1642,19 @@
             D.toast(t("写进去了，但重拼失败：", "Saved, but the rebuild failed: ") + j.error, 8000);
           D.buildError = j.error;
           if (needReload) {
-            if (!editing())
-              (dirty ? flush() : Promise.resolve()).then(function () {
-                location.reload();
-              });
-            return;
+            if (editing()) return;
+            return flush().then(function () {
+              if (!unsent && !editing()) location.reload();
+            });
           }
-          if (j.review !== rev && !dirty) flush();
+          if (unsent || (j.review !== rev && !dirty)) void flush();
           else if (drawLater && !busyTyping()) {
             drawLater = false;
             redraw();
             changed();
           }
           if (j.fonts !== fonts) {
-            fonts = j.fonts;
-            fetch("api/fonts")
+            return fetch("api/fonts")
               .then(function (r) {
                 return r.text();
               })
@@ -1658,6 +1664,7 @@
                   document.head.appendChild(document.createElement("style"));
                 s.id = "live-fonts";
                 s.textContent = css;
+                fonts = j.fonts;
               });
           }
         })
