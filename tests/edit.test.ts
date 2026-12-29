@@ -1239,9 +1239,9 @@ describe("Served", () => {
     expect(deck.read("review/review.md")).toBe("# 批注\n");
   });
 
-  test("网址不是 127.0.0.1、localhost、[::1]（别的域名指到本机）：改稿、撤销、页面操作、出血线、导出回 403，文件不动；批注照写", async () => {
+  test("开了 --lan，网址不是 127.0.0.1、localhost、[::1]：改稿、撤销、页面操作、出血线、导出回 403，文件不动；局域网里的名字能写批注，外面的域名不能", async () => {
     await using deck = newDeck();
-    const s = await deck.serve();
+    const s = await deck.serve({ lan: true });
     const page = deck.page("text"),
       cfg = deck.read("deck.json"),
       pages = pagesNow(deck);
@@ -1267,17 +1267,18 @@ describe("Served", () => {
         host,
         { save: 403, undo: 403, pages: 403, replace: 403, export: 403, grid: 403, master: 403 },
       ]);
-      expect((await s.get("/api/changes", how)).body.local).toBe(false);
+      expect((await s.get("/api/changes", how)).body.local).toBe(
+        host.startsWith("notes.local") ? false : undefined,
+      );
+      expect((await s.put("/api/review", { state: {}, md: `# ${host}\n` }, how)).status).toBe(
+        host.startsWith("notes.local") ? 200 : 403,
+      );
     }
     expect(deck.page("text")).toBe(page);
     expect(deck.read("deck.json")).toBe(cfg);
     expect(pagesNow(deck)).toEqual(pages);
     expect(deck.has("review/changes.json")).toBe(false);
-    expect(
-      (await s.put("/api/review", { state: {}, md: "# 批注\n" }, via(`notes.local:${s.port}`)))
-        .status,
-    ).toBe(200);
-    expect(deck.read("review/review.md")).toBe("# 批注\n");
+    expect(deck.read("review/review.md")).toBe(`# notes.local:${s.port}\n`);
     let text = LINE;
     for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `[::1]:${s.port}`]) {
       expect((await s.get("/api/changes", via(host))).body.local).toBe(true);
