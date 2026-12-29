@@ -35,7 +35,7 @@ const editions = [
 const at = (s: Server, name: string) => ({
   headers: {
     Host: `${name}:${s.port}`,
-    Origin: `http://${name}:${s.port}`,
+    Origin: `http://${name.toLowerCase()}:${s.port}`,
     "Sec-Fetch-Site": "same-origin",
   },
 });

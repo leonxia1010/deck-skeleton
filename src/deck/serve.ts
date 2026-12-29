@@ -12,7 +12,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { isIP } from "node:net";
+import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
@@ -39,6 +40,7 @@ import { textAt } from "./read.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
+type Asked = "loopback" | "network" | "elsewhere";
 type State = {
   seen: Stamp;
   builds: Map<string, Token[] | null>;
@@ -67,7 +69,10 @@ class ExportRefused extends DeckError {}
 
 export const WRONG_ADDRESS = "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/";
 export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+const PLAIN = ["/api/fonts", "/api/archive/view", "/api/grid", "/api/master"];
+const ELSEWHERE =
+  "用这个地址打不开这份稿子。在开着这个服务的那台电脑上用 127.0.0.1 或 localhost 打开；别的设备用 serve --lan 打印的那个地址打开";
 const NEAR_ONLY = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -94,6 +99,26 @@ export function reply(status: number, body: BodyInit, kind: string): Response {
 
 export function json(status: number, body: Body): Response {
   return reply(status, dump(body), "application/json");
+}
+
+const bare = (name: string) => name.toLowerCase().replace(/\.$/, "");
+
+export function askedAs(req: Request, lan: boolean): Asked {
+  const host = /^(\[[^\]]*\]|[^:]*)(:\d+)?$/.exec(req.headers.get("host") ?? ""),
+    name = bare(host?.[1] ?? "");
+  if (LOOPBACK.includes(name)) return "loopback";
+  const network =
+    isIP(name.replace(/^\[|\]$/g, "")) > 0 ||
+    /^[^.]+$/.test(name) ||
+    name.endsWith(".local") ||
+    (name !== "" && name === bare(hostname()));
+  return lan && network ? "network" : "elsewhere";
+}
+
+export function elsewhere(path: string): Response {
+  return path.startsWith("/api/") && !PLAIN.includes(path)
+    ? json(403, { error: ELSEWHERE })
+    : reply(403, ELSEWHERE, "text/plain; charset=utf-8");
 }
 
 function failed(e: unknown): Response {
@@ -882,10 +907,12 @@ export class Service {
     });
   }
 
-  handle(req: Request, ip: string): Promise<Response> | Response {
+  handle(req: Request, ip: string, lan = false): Promise<Response> | Response {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url);
-    const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
+    const url = new URL(req.url),
+      asked = askedAs(req, lan);
+    if (asked === "elsewhere") return elsewhere(url.pathname);
+    const local = LOCAL.has(ip) && asked === "loopback";
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
@@ -930,7 +957,7 @@ export async function serve(root: string, argv: string[]): Promise<void> {
       port,
       idleTimeout: 0,
       development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
       error: e => {
         const said = plainMessage(e);
         console.error(said ?? e);
