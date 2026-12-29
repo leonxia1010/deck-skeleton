@@ -413,6 +413,39 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect([(await names())[0], (await named(desk))[0]]).toEqual([FIRST, FIRST]);
     }, older));
 
+  test("英文页面上起名、改名、拿掉名字、服务停了：说的话都是英文", () =>
+    withDeck(async desk => {
+      const heard = async (did: Promise<unknown>) => {
+        await did;
+        const said = await until("说了话", async () => {
+          const now = await tab.ui.shownToast();
+          return now && now !== last && now;
+        });
+        return (last = said);
+      };
+      let last = "";
+      await tab.ui.command("language", "EN");
+      await until("标题换了", async () => (await wording()).includes("History"));
+      await click(-1, "Name");
+      await insert("First");
+      expect(await heard(enter())).toBe("Named “First”");
+      await until("名字在列表里", async () => (await names()).at(-1) === "First");
+      await click(-1, "Rename");
+      await insert("Final");
+      expect(await heard(enter())).toBe("Named “Final”");
+      await until("换成新名字", async () => (await names()).at(-1) === "Final");
+      await click(-1, "Rename");
+      await tab.run(`document.execCommand('delete')`);
+      expect(await heard(enter())).toBe("Removed the name “Final”");
+      expect((await named(desk)).join("")).toBe("");
+      await tab.run(
+        `(real => void (window.fetch = (path, how) => (path === 'api/archive/name' ? Promise.reject(new TypeError('Failed to fetch')) : real(path, how))))(window.fetch)`,
+      );
+      await click(-1, "Name");
+      await insert("Last");
+      expect(await heard(enter())).toBe("Not named: the local server stopped");
+    }, older));
+
   const SWAPPED = "这份存档刚被叫成「命令起的」了，名字没换。要换就再改一次";
   const face = () =>
     tab.run(
