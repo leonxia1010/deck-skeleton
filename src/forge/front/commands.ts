@@ -27,9 +27,9 @@ import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
-import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, saveHere, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
+import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, saveHere, splitPara, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
 import { transitionMenu } from "./transitions.ts";
-import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
+import { backToEdit, closeOverview, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
 export type Scope = "menu" | "dialog" | "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "X" | "Y" | "Z";
@@ -67,7 +67,6 @@ const dragging = () => cancelDrag as (() => void) | null;
 const picking = () => ui.mode.is === "pick" && ui.mode.for === "comment";
 const pointing = () => ui.mode.is === "pick" && ui.mode.for === "ask";
 const mine = () => !host.isPresenter;
-const open = (node: Element) => node.classList.contains("open");
 const onLayout = () => inMaster() && host.current().el.getAttribute("data-layer") === "layout";
 const wholeList = () => {
   const now = held();

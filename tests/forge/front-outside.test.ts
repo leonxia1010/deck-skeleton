@@ -3,7 +3,7 @@ import { copyFileSync, readFileSync, renameSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
-import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
+import { block, blockIn, Hands, META, outside } from "./hands.ts";
 import { ownRepo } from "./service.ts";
 
 let hands: Hands;

@@ -38,7 +38,7 @@ describe("Archive", () => {
     deck.swap("text", OLD_LINE, "改过的一条");
     expect(deck.runOk("build")).toContain("留了一份");
     expect(deck.git("log", "--oneline")).toBe(log);
-    expect(deck.git("status", "--porcelain").replace(" M index.html\n", "").replace(" M pages/02-text.html\n", "")).toBe(status);
+    expect(deck.git("status", "--porcelain").replace(" M pages/02-text.html\n", "")).toBe(status);
     expect(deck.git("diff", "--cached", "--name-only")).toBe("");
     expect(deck.git("branch", "--format=%(refname)").split(/\s+/)).toEqual(deck.git("for-each-ref", "--format=%(refname)", "refs/heads").split(/\s+/));
   });

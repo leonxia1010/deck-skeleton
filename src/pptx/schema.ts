@@ -118,7 +118,7 @@ function rustFloat(text: string): number | null {
   if (!RUST_FLOAT.test(text)) return null;
   const lowered = text.toLowerCase().replace(/^\+/, "");
   if (/^-?inf(inity)?$/.test(lowered)) return lowered.startsWith("-") ? -Infinity : Infinity;
-  return /nan$/.test(lowered) ? NaN : Number(text);
+  return lowered.endsWith("nan") ? NaN : Number(text);
 }
 
 const text: Read<string> = (value, loc) => {

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { sectionsOf } from "../../src/forge/sections.ts";
@@ -37,7 +37,7 @@ async function withDeck(count: number, starts: Record<number, string>, run: (dec
   try {
     await run({ dir, get: path => call("GET", path), post: (path, body) => call("POST", path, body) });
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

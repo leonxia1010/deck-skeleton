@@ -90,7 +90,7 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       for (let k = 0; k < count; k++) tabs.push(await openTab(`http://127.0.0.1:${server.port}/`));
       await body({ dir, tabs, stop: () => void server.stop(true), state: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 2, all: [], pages: {} }) });
     } finally {
-      server.stop(true);
+      void server.stop(true);
       for (const id of await pages()) if (!had.includes(id)) await chrome.call("Target.closeTarget", { targetId: id });
     }
   }

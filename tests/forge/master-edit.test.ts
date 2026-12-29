@@ -37,7 +37,7 @@ async function withDeck(run: (deck: Deck) => Promise<void>): Promise<void> {
   try {
     await run({ dir, call });
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

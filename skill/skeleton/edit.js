@@ -1,7 +1,6 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
-  var presenter = window.name === 'deck-pv:' + D.id;
   var NAME = 'deck-editor-name';
   var served = false, local = false, mode = false, sending = false;
   var cur = null;
@@ -1003,7 +1002,7 @@
   function history(into) {
     into.innerHTML = '';
     if (!served || !local) { into.appendChild(el('p', 'rv-hint', why())); return; }
-    into.appendChild(replaceForm(into));
+    into.appendChild(replaceForm());
     var list = el('div', 'rv-marks');
     into.appendChild(list);
     Promise.all([fetch('api/changes').then(function (r) { return r.json(); }), D.archiveEntries ? D.archiveEntries() : { entries: [] }]).then(function (got) {
@@ -1057,7 +1056,7 @@
       more();
     }).catch(function () {});
   }
-  function replaceForm(into) {
+  function replaceForm() {
     var form = el('div', 'ed-replace'), find = el('input'), to = el('input'), all = el('input'), go = el('button', 'rv-btn', t('查一下会改到哪', 'Find what would change')), out = el('div', 'rv-marks');
     find.placeholder = t('全部替换：查找', 'Replace all: find');
     to.placeholder = t('替换为', 'Replace with');
@@ -1122,7 +1121,7 @@
     pages: { now: pagesNow, set: setPages, fresh: fresh, unsaved: unsavedOn, name: newName, noArchive: function () { return noArchive; } },
     audiences: audiences, mark: mark, split: split };
 
-  if (presenter) return;
+  if (D.presenter) return;
 
   document.addEventListener('click', function (e) {
     var body = e.target.closest && e.target.closest('#nt .nt-body');

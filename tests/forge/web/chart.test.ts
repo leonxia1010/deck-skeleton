@@ -156,7 +156,7 @@ describe("forge 画成网页：图表", () => {
   });
 
   test("标签写 show: false 就不标数，别的写法留在原处", () => {
-    const words = (type: string, labels: JsonObject) => drawn({ type, legend: { show: false }, axes: { y: { show: false } }, series: [{ value: "A", labels }], data: { table: [["k", "A"], ["x", 41], ["y", 42]] } }).texts.map(({ text }) => text).filter(text => /^4/.test(text));
+    const words = (type: string, labels: JsonObject) => drawn({ type, legend: { show: false }, axes: { y: { show: false } }, series: [{ value: "A", labels }], data: { table: [["k", "A"], ["x", 41], ["y", 42]] } }).texts.map(({ text }) => text).filter(text => text.startsWith("4"));
     for (const type of ["bar", "line", "area", "pie", "doughnut"]) expect([type, words(type, { st: "9pt" }), words(type, { st: "9pt", show: false })]).toEqual([type, ["41", "42"], []]);
   });
 

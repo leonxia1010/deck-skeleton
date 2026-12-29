@@ -87,6 +87,24 @@
     if (ov.classList.contains('open')) openOv();
   }
 
+  var pieces = 0;
+  function apart(piece) {
+    var named = piece.querySelectorAll('[id]'), own = Object.create(null), tail = '~' + (pieces += 1);
+    [].forEach.call(named, function (n) { own[n.id] = n; });
+    if (named.length) [piece].concat([].slice.call(piece.querySelectorAll('*'))).forEach(function (n) {
+      [].forEach.call(n.attributes, function (a) {
+        if (a.value.indexOf('url(') < 0) return;
+        var said = a.value.replace(/url\((["']?)#([^)"']+)\1\)/g, function (all, q, id) {
+          if (!own[id]) return all;
+          own[id].id = id + tail;
+          return 'url(' + q + '#' + id + tail + q + ')';
+        });
+        if (said !== a.value) a.value = said;
+      });
+    });
+    return piece;
+  }
+
   function openOv() {
     ov.innerHTML = '';
     var hint = document.createElement('p');
@@ -94,7 +112,7 @@
     hint.textContent = ui().ov;
     ov.appendChild(hint);
     live[lang].forEach(function (s, k) {
-      var w = document.createElement('div'), c = s.cloneNode(true), b = document.createElement('b');
+      var w = document.createElement('div'), c = apart(s.cloneNode(true)), b = document.createElement('b');
       w.className = 'thumb' + (k === i ? ' cur' : '');
       c.removeAttribute('id');
       c.classList.add('on');
@@ -268,6 +286,7 @@
   D.fromHash = fromHash;
   D.current = current;
   D.show = show;
+  D.apart = apart;
   D.go = go;
   D.toast = toast;
   D.fit = fit;

@@ -671,7 +671,7 @@ async function glyphsOf(sides: Side[]): Promise<Map<string, Glyphs>> {
 
 function compare(key: string, a: Side, b: Side, glyphs: Map<string, Glyphs>): { rows: Row[]; details: string[] } {
   const groups = new Map<string, { count: number; diffs: string[]; notes: Set<string> }>();
-  for (const id of [...new Set([...a.items.keys(), ...b.items.keys()])]) {
+  for (const id of new Set([...a.items.keys(), ...b.items.keys()])) {
     const x = a.items.get(id), y = b.items.get(id);
     const group = (x ?? y)!.group, name = id.split("\u0000")[1]!;
     const g = groups.get(group) ?? { count: 0, diffs: [], notes: new Set() };

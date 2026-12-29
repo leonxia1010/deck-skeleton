@@ -195,7 +195,7 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
     test.each(VERSIONS)("%s 版 %s", (version, ...flags) => {
       const { files } = exportDeck(dir, version, ...flags);
       clean(files, JSON.parse(readFileSync(join(dir, "deck.json"), "utf8")).title);
-      expect(carrying(files, `${SLIDE} hidden`).filter(name => !/^ppt\/slides\//.test(name))).toEqual([]);
+      expect(carrying(files, `${SLIDE} hidden`).filter(name => !name.startsWith("ppt/slides/"))).toEqual([]);
       expect(carrying(files, `${SLIDE} memo`)).toEqual(version !== "external" || flags.length ? ["ppt/notesSlides/notesSlide1.xml"] : []);
       expect(carrying(files, KEPT)).toEqual(["ppt/fonts/font1.fntdata"]);
       valid(join(dir, `${[version, ...flags].join("")}.pptx`));

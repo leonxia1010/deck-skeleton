@@ -63,7 +63,7 @@ function regroup(dir: string): void {
   writeFileSync(file, JSON.stringify(page));
 }
 
-async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
+async function withDeck(body: (dir: string) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
   const dir = tempDir("forge-props-");
   copyDemo(dir);
   prep(dir);
@@ -77,7 +77,7 @@ async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string)
     await body(dir);
   } finally {
     await run(`window.DECK.ed.discard()`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

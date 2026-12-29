@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true, "varsIgnorePattern": "^_$" }]
+  },
+  "ignorePatterns": ["skill/skeleton/cli.js", "skill-forge/skeleton/**"],
+  "overrides": [
+    {
+      "files": ["skill/skeleton/*.js", "src/forge/front/*.js"],
+      "rules": {
+        "no-unused-vars": ["error", { "caughtErrors": "none" }],
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    },
+    {
+      "files": ["src/forge/front/menus.ts"],
+      "rules": {
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    },
+    {
+      "files": [".claude/skills/verify-deck-skeleton/scripts/prelude.js"],
+      "rules": {
+        "no-unused-vars": "off"
+      }
+    },
+    {
+      "files": ["src/deck/json.ts", "src/deck/topptx.ts", "src/forge/archive.ts", "src/forge/web/text.ts", "src/pptx/presentation.ts", "src/pptx/text.ts", "src/pptx/xlsx.ts"],
+      "rules": {
+        "no-control-regex": "off"
+      }
+    },
+    {
+      "files": ["src/forge/front/outside.ts", "src/forge/front/ui.ts"],
+      "rules": {
+        "no-unused-expressions": "off"
+      }
+    },
+    {
+      "files": ["skill/skeleton/layout.js", "src/forge/web/linebreak.ts"],
+      "rules": {
+        "no-useless-escape": "off"
+      }
+    },
+    {
+      "files": ["src/forge/archive.ts", "src/forge/front/doc.js", "src/forge/front/pages.js", "tests/forge/archive.test.ts"],
+      "rules": {
+        "unicorn/no-thenable": "off"
+      }
+    },
+    {
+      "files": ["src/deck/edit.ts", "src/forge/front/props.ts", "src/forge/web/live.ts", "src/forge/web/morph.ts", "src/pptx/shell.ts", "src/pptx/text.ts"],
+      "rules": {
+        "unicorn/no-useless-spread": "off"
+      }
+    }
+  ]
+}

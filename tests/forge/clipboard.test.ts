@@ -16,7 +16,6 @@ const run = (js: string) => evaluate(chrome, session, js);
 const ui = new Ui(run);
 const settled = () => until("画完", () => run(`!window.DECK.ed.waiting() && !window.DECK.busy()`));
 const go = (page: string) => run(`window.DECK.show(window.DECK.list().findIndex(s => s.dataset.page === '${page}'))`);
-const speak = (lang: string) => run(`window.DECK.show(window.DECK.current().index, '${lang}')`);
 const node = (id: string) => `window.DECK.current().el.querySelector('.b[data-id="${id}"]')`;
 const pick = (...ids: string[]) => run(`window.DECK.shell.select([${ids.map(node)}])`);
 const drawn = (id: string) => run(`(${node(id)} || {}).textContent ?? null`) as Promise<string | null>;

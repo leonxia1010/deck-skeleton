@@ -735,6 +735,7 @@
   D.compareOld = compare;
 
   addEventListener('keydown', function (e) {
+    if (D.presenter) return;
     var field = e.target.closest && e.target.closest('input,textarea,select,[contenteditable]');
     function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { stop(); newComment(); return; }
@@ -781,7 +782,7 @@
   load(function () {
     var was = '';
     try { was = sessionStorage.getItem('rv-open'); } catch (e) {}
-    if (was) toggle(); else drawPins();
+    if (was && !D.presenter) toggle(); else drawPins();
     changed();
     if (!served) return;
     flush(true);

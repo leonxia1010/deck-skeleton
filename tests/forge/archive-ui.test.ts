@@ -89,7 +89,7 @@ async function withDeck(body: (dir: string, first: Record<string, string>) => Pr
     await body(dir, first);
   } finally {
     await run(`window.DECK.ed.discard()`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 

@@ -9,11 +9,11 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
-import { type Asked, askStands, cellsOf, type Change, HISTORY, historyIn, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
+import { type Asked, askStands, cellsOf, CHANGE, type Change, HISTORY, historyIn, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
 import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
-import { json, list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
+import { list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
 import { keyInHistory, placeOfKey } from "./variants.ts";
-import type { Finished, Kept, Texts } from "./worked.ts";
+import type { Finished, Kept, Records, Texts } from "./worked.ts";
 
 const AI = join("review", "ai");
 const COMMENTS = join("review", "comments.json");
@@ -222,6 +222,15 @@ function dropKept(root: string, ask: string): void {
 
 const keyed = (history: string | undefined): [string, Change][] => historyIn(history).applied.map(c => [sha1(JSON.stringify({ ...c, file: keyInHistory(c.file) })), c]);
 
+function noteIn<T>(root: string, folder: Folder, id: string, shape: Shape<T>): T | null {
+  try {
+    return get(root, folder, id, shape);
+  } catch (e) {
+    if (!(e instanceof BrokenFile)) throw e;
+    return null;
+  }
+}
+
 function turnedList(was: readonly string[], now: readonly string[]): { keep: number; drop: number; add: string[] } {
   const most = Math.min(was.length, now.length);
   let keep = 0, tail = 0;
@@ -238,7 +247,7 @@ export function noteKept(root: string, snapshot: string, history: string | undef
     for (const { ask, take } of open) {
       if (take!.ts > ts) continue;
       const folder = `kept/${ask.id}` as const, start = keyed(take!.before![HISTORY]).map(([key]) => key);
-      const last = get(root, folder, "latest", LATEST) ?? { snapshot: null, changes: start }, stored = new Set([...start, ...last.changes]);
+      const last = noteIn(root, folder, "latest", LATEST) ?? { snapshot: null, changes: start }, stored = new Set([...start, ...last.changes]);
       for (const [key, change] of changes) if (!stored.has(key)) putNew(root, `${folder}/changes`, key, change);
       if (putNew(root, folder, snapshot, { ts, after: last.snapshot, ...turnedList(last.changes, now) })) put(root, folder, "latest", { snapshot, changes: now });
       if (doneOf(root, ask.id)) dropKept(root, ask.id);
@@ -248,22 +257,36 @@ export function noteKept(root: string, snapshot: string, history: string | undef
   }
 }
 
-function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): (snapshot: string) => Kept | undefined {
+function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): Records {
   const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY]));
-  return snapshot => {
+  const once = <T>(read: (name: string) => T) => {
+    const known = new Map<string, T>();
+    return (name: string): T => {
+      if (!known.has(name)) known.set(name, read(name));
+      return known.get(name)!;
+    };
+  };
+  const noteOf = once(snapshot => noteIn(root, folder, snapshot, KEPT)), changeOf = once(key => noteIn(root, `${folder}/changes`, key, CHANGE));
+  const of = once((snapshot): Kept | undefined => {
     const notes: Shaped<typeof KEPT>[] = [];
     for (let at: string | null = snapshot; at !== null; at = notes.at(-1)!.after) {
-      const note = get(root, folder, at, KEPT);
+      const note = noteOf(at);
       if (!note) return undefined;
       notes.push(note);
     }
     const keys = notes.reduceRight((list, { keep, drop, add }) => list.toSpliced(keep, drop, ...add), [...start.keys()]);
-    const applied = keys.flatMap(key => start.get(key) ?? get(root, `${folder}/changes`, key, json as Shape<Change>) ?? []);
+    const applied = keys.flatMap(key => start.get(key) ?? changeOf(key) ?? []);
     return applied.length === keys.length ? { ts: notes[0]!.ts, applied } : undefined;
+  });
+  const beside = (moment: number): (Kept | undefined)[] => {
+    let last = noteIn(root, folder, "latest", LATEST)?.snapshot ?? null, next: string | null = null;
+    while (last !== null && Date.parse(noteOf(last)?.ts ?? "") > moment) [next, last] = [last, noteOf(last)!.after];
+    return [last, next].map(snapshot => (snapshot === null ? undefined : of(snapshot)));
   };
+  return { of, beside };
 }
 
-export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: (snapshot: string) => Kept | undefined } {
+export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: Records } {
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
     kept: keptFor(root, { ask, take }),

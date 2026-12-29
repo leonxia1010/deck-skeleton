@@ -10,8 +10,8 @@ import { svgToPng, tiffToPng } from "../../src/pptx/raster.ts";
 import { spawn, tempDir } from "../harness.ts";
 import { pixels } from "../png.ts";
 import { exportDeck, FORGE_CLI, importDeck, type Imported, type Raw } from "../roundtrip.ts";
-import { picture, rel, type SlideXml, sp, withSlides, words, xfrm } from "../slides.ts";
-import { BRAND, editTemplate, EXTRAS, makeTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
+import { picture, rel, type SlideXml, sp, withSlides, xfrm } from "../slides.ts";
+import { BRAND, editTemplate, makeTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 import { lzw, type Order, type Packing, type Picture, profile, tiff } from "../tiff.ts";
 
 type Rgba = readonly [r: number, g: number, b: number, a: number];

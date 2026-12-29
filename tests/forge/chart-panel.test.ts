@@ -214,7 +214,7 @@ describe.skipIf(!hasChrome())("在属性面板里改图表（真浏览器）", (
     }, dir => put(dir, plain())));
 
   test("双击图表，右边打开它的属性；正在打的数还没确认就点别的按钮，先记下这个数", () =>
-    withChart(async desk => {
+    withChart(async () => {
       await tab.go("sales");
       await tab.run(`window.DECK.current().el.querySelector('.b[data-id="chart"] rect').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
       expect([await tab.ui.picked(), await tab.ui.tabOn(), (await tab.ui.chartGrid()).length]).toEqual(["chart", "属性", 4]);

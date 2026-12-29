@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
-  if (window.name === 'deck-pv:' + D.id) return;
+  D.presenter = window.name === 'deck-pv:' + D.id;
+  if (D.presenter) return;
   var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
   var view = 'show', cameFromEdit = false, sels = [], picked = [], pickedOn = null, anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
   function $(id) { return document.getElementById(id); }
@@ -1057,7 +1058,7 @@
     });
   }
   function handDlg() {
-    dialog('交给同事', function (body, foot) {
+    dialog('交给同事', function (body) {
       var out = el('div'), back = el('div'), seg = pick(['交出去', '同事发回']);
       seg.onclick = function () { var k = seg.firstChild.classList.contains('on'); out.style.display = k ? '' : 'none'; back.style.display = k ? 'none' : ''; };
       body.appendChild(seg);
@@ -1200,7 +1201,7 @@
     items.forEach(function (it) { if (it.isIntersecting && !it.target._done) paint(it.target); });
   }, { root: left, rootMargin: '400px' }) : null;
   function paint(row) {
-    var box = row.lastChild, c = row._s.cloneNode(true);
+    var box = row.lastChild, c = D.apart(row._s.cloneNode(true));
     c.removeAttribute('id');
     c.classList.remove('on');
     [].forEach.call(c.querySelectorAll('[contenteditable],.sh-sel,.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('sh-sel', 'ed-cur'); });

@@ -174,3 +174,8 @@ export function outputName(root: string, cfg: Config, vid: string): string {
 export function exportName(root: string, cfg: Config, vid: string, lang: string, ext: string): string {
   return outputName(root, cfg, "external").slice(0, -5) + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
 }
+
+export function isBuiltPage(root: string, cfg: Config, file: string): boolean {
+  const page = file.normalize(), stem = outputName(root, cfg, "external").slice(0, -5).normalize();
+  return page === "index.html" || page === `${stem}.html` || (page.startsWith(`${stem}-`) && page.endsWith(".html"));
+}

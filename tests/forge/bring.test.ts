@@ -32,7 +32,7 @@ const fake = async (answer: (url: URL) => Response | Promise<Response>, run: (at
   try {
     await run(`http://127.0.0.1:${server.port}`);
   } finally {
-    server.stop(true);
+    void server.stop(true);
   }
 };
 

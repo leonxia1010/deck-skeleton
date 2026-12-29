@@ -30,7 +30,7 @@ export class Service {
     try {
       await run(new Service(dir, server));
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }
 

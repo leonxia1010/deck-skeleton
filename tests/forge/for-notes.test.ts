@@ -47,7 +47,7 @@ const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, "p
 const write = (dir: string, file: string, page: object) => writeFileSync(join(dir, "pages", file), JSON.stringify(page, null, 1));
 const marked = (dir: string, file: string, lang: string, id: string) => read(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id).for;
 
-async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
+async function withDeck(body: (dir: string) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
   const dir = tempDir("forge-for-notes-");
   copyDemo(dir);
   prep(dir);
@@ -61,7 +61,7 @@ async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string)
     await body(dir);
   } finally {
     await run(`window.DECK.ed.discard()`);
-    server.stop(true);
+    void server.stop(true);
   }
 }
 
@@ -364,7 +364,7 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await version("internal");
       return shown;
     };
-    return withDeck(async dir => {
+    return withDeck(async () => {
       const together: [string, boolean][] = [["对外", true], ["对内、讲者", true], ["对外", true]], apart: [string, boolean][] = [["对外", false], ["讲者", false], ["对内", true]];
       await go("summary");
       expect(await turns()).toEqual(together);

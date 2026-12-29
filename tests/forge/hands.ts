@@ -76,7 +76,7 @@ export class Hands {
       await body(dir, base, restart);
     } finally {
       await until("放弃改动", () => this.run(`(window.DECK.ed.discard(), true)`).catch(() => false));
-      server.stop(true);
+      void server.stop(true);
     }
   }
 }

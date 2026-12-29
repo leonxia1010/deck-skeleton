@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { isDeepStrictEqual } from "node:util";
 import { fillElement, isGradient, parsePaint, rgbOf } from "./color.ts";
-import { type Draft, type Fill, type FontRef, isBlank, label, lose, number, paragraphsIn, placed, type Reader, readFill, ROOT, runSt, type Scope, sharedIndent, strokeOf, styleEntry, toneIn, Unreadable, unreadStroke, warnOnce } from "./layer.ts";
+import { type Draft, type Fill, isBlank, label, lose, number, paragraphsIn, placed, type Reader, readFill, ROOT, runSt, type Scope, sharedIndent, strokeOf, styleEntry, toneIn, Unreadable, unreadStroke, warnOnce } from "./layer.ts";
 import { elements, EMU_PER_PT, find, findAll, make, sub, type Tag } from "./oxml.ts";
 import { NS, parseXml, REL } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
