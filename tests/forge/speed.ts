@@ -125,7 +125,7 @@ for (const name of wanted) {
   await Bun.sleep(400);
   await service.fresh();
   rmSync(root, { recursive: true, force: true });
-  for (const step of [...new Set(samples.filter(s => s.deck === name).map(s => s.step))]) {
+  for (const step of new Set(samples.filter(s => s.deck === name).map(s => s.step))) {
     const mine = samples.filter(s => s.deck === name && s.step === step), of = (key: string) => mine.map(s => Number(s[key])).sort((a, b) => a - b), mid = (key: string) => of(key)[Math.floor((mine.length - 1) / 2)]!;
     const spread = (key: string) => `${Math.round(mid(key))} (${Math.round(of(key)[0]!)}–${Math.round(of(key).at(-1)!)})`;
     console.log(`${name.padEnd(12)} ${step.padEnd(7)} ${spread("ms").padEnd(22)} ms  load ${of("load")[0]!.toFixed(0)}–${of("load").at(-1)!.toFixed(0)}${step === "serve" ? "" : `  layouts ${spread("LayoutCount")}  styles ${spread("RecalcStyleCount")}  ms in layout ${mid("LayoutDuration")}, style ${mid("RecalcStyleDuration")}, script ${mid("ScriptDuration")}, all ${mid("TaskDuration")}`}`);

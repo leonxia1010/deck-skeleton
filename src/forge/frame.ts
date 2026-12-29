@@ -2,7 +2,7 @@ import { parseSvgPath } from "../pptx/blocks/geometry.ts";
 import { truthy, ValueError } from "../python.ts";
 import { segmentsPath } from "./web/geometry.ts";
 import type { Json, Raw } from "./deck.ts";
-import { type Box, offPage, type Size, turnedBox } from "./offpage.ts";
+import { offPage, type Size, turnedBox } from "./offpage.ts";
 
 export type Frame = [left: number, top: number, width: number, height: number];
 type Point = [number, number];

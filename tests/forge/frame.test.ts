@@ -28,7 +28,7 @@ async function mouse(x: number, y: number, button: "left" | "right" = "left"): P
 }
 const middleOf = (id: string) => run(`(() => { const r = window.DECK.current().el.querySelector('.b[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`) as Promise<[number, number]>;
 
-async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1", prep = (_: string) => {} } = {}): Promise<void> {
+async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1", prep = () => {} }: { ip?: string; prep?: (dir: string) => void } = {}): Promise<void> {
   const dir = tempDir("forge-frame-");
   copyDemo(dir);
   prep(dir);

@@ -290,7 +290,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
 
 function drawLying(categories: readonly string[], values: readonly number[], limits: JsonObject, format: string, xSpec: JsonObject, ySpec: JsonObject, xStyle: Style, yStyle: Style, area: Box, outer: Box, draw: Draw, gridLine: (x1: number, y1: number, x2: number, y2: number) => void): Axes {
   const [xShown, yShown] = [shown(xSpec), shown(ySpec)];
-  const [xSize, ySize] = [xStyle.sizePt ?? DEFAULT_SIZE, yStyle.sizePt ?? DEFAULT_SIZE];
+  const ySize = yStyle.sizePt ?? DEFAULT_SIZE;
   const widest = Math.max(0, ...categories.map(name => textWidth(name, xStyle)));
   const [left, bottom] = [xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left, yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom];
   const tickWidth = (ticks: readonly number[]) => Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle)));
@@ -342,7 +342,7 @@ function drawCartesian(kind: string, series: readonly Series[], categories: read
   draw.out.push(...front);
 }
 
-function drawBars(series: readonly Series[], spec: JsonObject, { horizontal, stacked }: Bars, stacks: Laid["stacks"], style: Style, { plot, at, x, slot }: Axes, draw: Draw): void {
+function drawBars(series: readonly Series[], spec: JsonObject, { horizontal }: Bars, stacks: Laid["stacks"], style: Style, { plot, at, x, slot }: Axes, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
   const clamp = (value: number) => (horizontal ? Math.max(plot.left, Math.min(plot.right, value)) : Math.max(plot.top, Math.min(plot.bottom, value)));
   const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP;

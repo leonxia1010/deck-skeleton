@@ -127,7 +127,7 @@ function zipDiff(a: Buffer, b: Buffer, where = ""): string[] {
       const d = textDiff(canonXml(x.toString("utf8")), canonXml(y.toString("utf8")));
       return d ? [`${where}${name} ${d}`] : [];
     }
-    if (/\.xlsx$/.test(name)) return zipDiff(x, y, `${where}${name}!`);
+    if (name.endsWith(".xlsx")) return zipDiff(x, y, `${where}${name}!`);
     return x.equals(y) ? [] : [`${where}${name}：字节不同（A ${x.length}，B ${y.length}）`];
   });
 }

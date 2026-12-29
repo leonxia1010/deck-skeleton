@@ -64,7 +64,7 @@ async function fresh(load: () => unknown): Promise<void> {
   await load();
   await until("页面开好", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
 }
-async function withDeck(body: (dir: string, base: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
+async function withDeck(body: (dir: string, base: string) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
   const dir = tempDir("forge-saved-");
   copyDemo(dir);
   prep(dir);

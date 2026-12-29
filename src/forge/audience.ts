@@ -56,7 +56,10 @@ function putReaders(node: Raw, who: Readers): void {
   else delete node.for;
 }
 export function eachBlock(list: Json | undefined, id: string, run: (block: Raw) => void): void {
-  if (Array.isArray(list)) for (const b of list) if (isRaw(b)) b.id === id ? run(b) : eachBlock(b.group, id, run);
+  if (Array.isArray(list)) for (const b of list) if (isRaw(b)) {
+    if (b.id === id) run(b);
+    else eachBlock(b.group, id, run);
+  }
 }
 
 type Ask = { readonly page: Raw; readonly langs: readonly string[]; readonly id: string | null; readonly who: Readers; readonly versions: readonly Version[]; readonly place: string; readonly langName: (lang: string) => string };

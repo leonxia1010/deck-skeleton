@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
+import { Chrome, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { sizeOf, webBlocks } from "./uses.ts";

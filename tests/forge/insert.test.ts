@@ -64,7 +64,7 @@ const source = (dir: string, file = PAGE) => readFileSync(join(dir, "pages", fil
 const blocks = (dir: string, lang = "zh"): Block[] => JSON.parse(source(dir))[lang].blocks;
 const block = (dir: string, id: string, lang = "zh") => blocks(dir, lang).find(b => b.id === id)!;
 
-async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
+async function withDeck(body: (dir: string) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
   const dir = tempDir("forge-insert-");
   copyDemo(dir);
   prep(dir);

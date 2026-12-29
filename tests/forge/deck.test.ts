@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadDeck, saveIds } from "../../src/forge/deck.ts";
 import { cutOf, flatten } from "../../src/forge/flatten.ts";
-import { REPO, tempDir } from "../harness.ts";
+import { tempDir } from "../harness.ts";
 
 type Files = Record<string, unknown>;
 type Panel = { title?: string; blocks: { id: string; st?: string; group?: { id: string }[]; [key: string]: unknown }[]; memo?: string; layout?: string; bg_color?: string; master?: boolean };

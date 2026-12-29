@@ -89,7 +89,7 @@ describe("kit 命令", () => {
     for (const name of [...SAMPLES, ...COMPONENTS]) {
       const out = printed(dir, name), page = JSON.parse(out);
       expect([name, out.match(/#[0-9A-Fa-f]{3,8}\b(?![0-9a-z])/g)]).toEqual([name, null]);
-      expect([...new Set([...out.matchAll(/#(?:[0-9A-Fa-f]{2})?(tx\d|bg\d|accent\d)\b/g)].map(m => m[0]))].length).toBeGreaterThan(0);
+      expect(new Set([...out.matchAll(/#(?:[0-9A-Fa-f]{2})?(tx\d|bg\d|accent\d)\b/g)].map(m => m[0])).size).toBeGreaterThan(0);
       expect(idsOf(page.en.blocks)).toEqual(idsOf(page.zh.blocks));
       expect(JSON.stringify(page.en)).not.toMatch(/\p{Script=Han}/u);
       expect(JSON.stringify(page.zh)).toMatch(/\p{Script=Han}/u);

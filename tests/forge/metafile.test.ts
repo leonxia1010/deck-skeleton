@@ -463,7 +463,11 @@ describe("原来的 EMF、WMF 留着，PPTX 里还是它", () => {
     writeFileSync(outside, whole);
     mkdirSync(join(dir, "assets", "p"), { recursive: true });
     const put = (name: string, bytes: Uint8Array) => writeFileSync(join(dir, "assets", "p", name), bytes);
-    put("旧.png", old), put("盖掉.png", fresh), put("另一张.png", fresh), put("真.emf", whole), put("假.emf", PNG);
+    put("旧.png", old);
+    put("盖掉.png", fresh);
+    put("另一张.png", fresh);
+    put("真.emf", whole);
+    put("假.emf", PNG);
     symlinkSync(outside, join(dir, "assets", "p", "链接.emf"));
     const of = digest(old), real = "assets/p/真.emf", lost = (file: string, why: string) => `the original of image 'assets/p/旧.png' ${why}: '${file}'; the image itself was written instead`;
     const missing = "was not found", away = "is not a path inside the deck folder";

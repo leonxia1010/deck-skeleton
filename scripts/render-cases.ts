@@ -291,7 +291,7 @@ const CHART_PAYLOADS: unknown[] = [
   { data: { table: [["x", "A"], { tr: null }] } }, { data: { table: [["x", "A"], 5] } }, { data: { table: [["x", "A"], "ab"] } }, { data: { table: [["x", "A", "B"], ["a"], [], ["b", 1, 2, 3]] } },
   { data: { table: [[1.5, 2, 1e20, true, null, { a: 1 }, [1]], ["a", 1, 2, 3, 4, 5, 6]] } }, { data: { table: [["x", "A"], [1.5, 1], [2, 2], [1e20, 3], [true, 4], [null, 5], [{ a: 1 }, 6], [-0.5, 7]] } },
   { data: { table: [["x", "A"], ["a", true], ["b", "5"], ["c", null], ["d", { a: 1 }], ["e", 1e300], ["f", 1e-300], ["g", 0.1]] } },
-  { data: { table: [["x", "A"], ["a", 1 / 3], ["b", 1234567.890123456], ["c", 0.1 + 0.2], ["d", 2e-7 / 3], ["e", 9007199254740993], ["f", 123456789012345680000]] } },
+  { data: { table: [["x", "A"], ["a", 1 / 3], ["b", 1234567.890123456], ["c", 0.1 + 0.2], ["d", 2e-7 / 3], ["e", 9007199254740992], ["f", 123456789012345680000]] } },
   { type: "pie", data: { table: [["x"], ["a"]] } }, { type: "doughnut", data: { table: [["x"], ["a"]] } }, { type: "line", data: { table: [["x"], ["a"]] } },
   { type: "pie", data: { table: CHART_TABLE }, series: ["B", "A"] }, { data: { table: [["x", ...Array.from({ length: 30 }, (_, k) => `S${k}`)], ["a", ...Array.from({ length: 30 }, (_, k) => k)]] } },
   { data: { table: [["x", "A"], ...Array.from({ length: 40 }, (_, k) => [`c${k}`, k * 1.5])] } },

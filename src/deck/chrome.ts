@@ -168,7 +168,7 @@ export class Chrome {
 }
 
 function quote(text: string): string {
-  return [...Buffer.from(text, "utf8")].map(b => (/[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
+  return [...Buffer.from(text, "utf8")].map(b => (/[A-Za-z0-9_.~/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
 }
 
 export function asUri(path: string): string {
