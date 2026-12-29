@@ -420,13 +420,15 @@ export async function take(
     held = currentOf(root, id);
   let now = caseOf(root, held, treeNow(root));
   const rowOf = (item: string) => now.rows.find(row => row.item === item);
-  const rows = [...new Map(asked.items.map(one => [one.item, one])).values()].map(
-    ({ item, seen }) => {
-      const row = checked(rowOf(item), asked, signed(held.header.by), voice);
-      if (seen !== undefined && seen !== row.seen) throw new Conflict(voice.stale(row));
-      return row;
-    },
-  );
+  const rows = [
+    ...new Map(
+      asked.items.map(({ item, seen }) => {
+        const row = checked(rowOf(item), asked, signed(held.header.by), voice);
+        if (seen !== undefined && seen !== row.seen) throw new Conflict(voice.stale(row));
+        return [item, row];
+      }),
+    ).values(),
+  ];
   const changes: Change[] = [],
     told: string[] = [];
   let kept: string | null | undefined,

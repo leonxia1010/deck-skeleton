@@ -631,7 +631,7 @@ describe("看他的一页、他的整份", () => {
 });
 
 describe("收下几样", () => {
-  test("清单读过以后我又改了：没收，什么都不写；一次收两样，第二样过时了，第一样也不收", async () => {
+  test("清单读过以后我又改了：没收，什么都不写；一次收两样，第二样过时了，第一样也不收；同一样写了两次，有一次过时也不收", async () => {
     const { li, wang } = await team();
     wang.writes(SUMMARY, "小王的三件事");
     wang.writes(SALES, "小王的销售额");
@@ -648,6 +648,12 @@ describe("收下几样", () => {
       await li.refuses("/api/take", { id, items: [items[1]], side, by: "小李" }, stale);
       await li.refuses("/api/take", { id, items, side, by: "小李" }, stale);
     }
+    const [now] = await li.sees(id, page("sales"));
+    await li.refuses(
+      "/api/take",
+      { id, items: [items[1], now], side: "theirs", by: "小李" },
+      stale,
+    );
     expect([li.title(SALES), await li.changes()]).toEqual(["我刚改的销售额", []]);
     await li.takes(id, [page("summary"), page("sales")], { side: "theirs" });
     expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的三件事", "小王的销售额"]);
