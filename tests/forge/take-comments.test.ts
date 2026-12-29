@@ -20,7 +20,10 @@ import {
   team,
 } from "./desks.ts";
 import { CLI, deckIn, PARCEL, picture, put, refs, run, TITLE } from "./parcels.ts";
+import { spokenIn } from "../../src/forge/threads.ts";
 import type { Block } from "./service.ts";
+
+type Spoken = Parameters<typeof spokenIn>[0];
 
 afterAll(cleanUp);
 
@@ -169,6 +172,24 @@ describe("同事的批注跟着发回来的稿子进来", () => {
     expect(marksOf(li, "sales")[0]!.msgs.at(-1)).toEqual(said("AI", 7, "换好了"));
   });
 
+  test("我删掉的一串里有我的 AI 回过的话，他回了话整串回来：AI 那一句在页面上只有一次", () => {
+    const { li, wang } = handedOut(dir => {
+      put(dir, COMMENTS, JSON.stringify(onPages(THREE)));
+      put(dir, "review/replies.json", JSON.stringify({ m1: [said("Codex", 4, "改短了")] }));
+    });
+    removes(li, "summary", "m1");
+    replies(wang, "summary", "m1", said("小王", 8, "还是长"));
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在第 2 页"));
+    const back = marksOf(li, "summary").find(({ id }) => id === "m1")!;
+    expect(
+      spokenIn(back as Spoken, li.json("review/replies.json")).map(({ by, text }) => [by, text]),
+    ).toEqual([
+      ["小李", "标题短一点"],
+      ["Codex", "改短了"],
+      ["小王", "还是长"],
+    ]);
+  });
+
   test("两边各新写了一串，编号碰巧一样：两串都在；他在他那一串里再补一句，接在他那一串后面", () => {
     const { li, wang } = talking();
     adds(li, "summary", thread("m9", said("小李", 5, "我后写的")));
@@ -279,6 +300,23 @@ describe("他加的页上的批注", () => {
       "收了 summary（第 2 页）\n收了 appendix（第 6 页），带着 1 条批注",
     );
     expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
+  });
+
+  test("没收那一页，他后来把那一页删了再发回：那一串还是进来，记在那一页的名下，说一声；再收一次不多，我删掉以后他再发回也不回来", () => {
+    const { li, wang } = added(talking());
+    li.does("take", wang.back(li));
+    expect(threads(li)["appendix/m9"]).toBeUndefined();
+    wang.drops(APPENDIX);
+    wang.writes(SALES, "小王的");
+    const second = wang.back(li);
+    expect(first(li, second)).toMatch(with2("带来 1 条批注，在删掉的页"));
+    expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
+    expect(first(li, second)).toMatch(bare);
+    expect(threads(li)["appendix/m9"]).toEqual(["这页要不要"]);
+    removes(li, "appendix", "m9");
+    wang.writes(SUMMARY, "小王再改");
+    expect(first(li, wang.back(li))).toMatch(bare);
+    expect(threads(li)["appendix/m9"]).toBeUndefined();
   });
 
   test("那一页在这里叫 appendix-2：跟着来的、以后再写的，都挂在 appendix-2 上", () => {
