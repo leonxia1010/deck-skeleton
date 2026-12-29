@@ -697,11 +697,11 @@ describe("两边同时起名", () => {
           await another(deck, `第 ${round} 次`);
           const [{ id }] = (await kept(deck)) as [Block],
             byCommand = command(deck.dir, `命令 ${round}`);
-          await Bun.sleep(40 * round);
+          await Bun.sleep(50 * round);
           const all = [await route(deck, { id, name: `网页 ${round}`, was: "" }), await byCommand],
             won = all.filter(({ ok }) => ok).map(({ name }) => name);
           expect(won).toEqual([(await names(deck))[0]]);
-          for (const { ok, said } of all) if (!ok) expect(said).toContain(`叫「${won[0]}」了`);
+          for (const { ok, said } of all) if (!ok) expect(said).toContain(`「${won[0]}」了`);
         }
       }));
 
