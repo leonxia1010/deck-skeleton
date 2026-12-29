@@ -18835,7 +18835,7 @@ function setText(element, value) {
 function clear(element) {
   while (element.firstChild)
     element.removeChild(element.firstChild);
-  for (const attribute of [...Array.from(element.attributes)])
+  for (const attribute of Array.from(element.attributes))
     element.removeAttributeNode(attribute);
 }
 function namespace(tag) {
@@ -19349,7 +19349,7 @@ class Chrome {
   }
 }
 function quote2(text) {
-  return [...Buffer.from(text, "utf8")].map((b) => /[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
+  return [...Buffer.from(text, "utf8")].map((b) => /[A-Za-z0-9_.~/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
 }
 function asUri(path) {
   return "file://" + quote2(path);
@@ -19752,7 +19752,7 @@ function rustFloat(text) {
   const lowered = text.toLowerCase().replace(/^\+/, "");
   if (/^-?inf(inity)?$/.test(lowered))
     return lowered.startsWith("-") ? -Infinity : Infinity;
-  return /nan$/.test(lowered) ? NaN : Number(text);
+  return lowered.endsWith("nan") ? NaN : Number(text);
 }
 var text2 = (value, loc) => {
   if (typeof value !== "string")
@@ -20069,8 +20069,12 @@ function putReaders(node, who) {
 function eachBlock(list, id, run) {
   if (Array.isArray(list)) {
     for (const b of list)
-      if (isRaw(b))
-        b.id === id ? run(b) : eachBlock(b.group, id, run);
+      if (isRaw(b)) {
+        if (b.id === id)
+          run(b);
+        else
+          eachBlock(b.group, id, run);
+      }
   }
 }
 function whyNotFor({ page, langs, id, who, versions, place, langName }) {
@@ -25930,7 +25934,7 @@ function drawLayers(presentation, document2, base) {
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
   const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)]);
   const claimed = new Set;
-  const layouts = new Map(found.map(([name, layer, shell]) => {
+  const layouts = new Map(found.map(([name, , shell]) => {
     const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
     claimed.add(layout.part);
     return [name, { part: layout.part, name }];
@@ -32220,7 +32224,7 @@ function drawAxes(kind, series, categories, laid, style, area, outer, draw, grid
 }
 function drawLying(categories, values, limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine) {
   const [xShown, yShown] = [shown2(xSpec), shown2(ySpec)];
-  const [xSize, ySize] = [xStyle.sizePt ?? DEFAULT_SIZE2, yStyle.sizePt ?? DEFAULT_SIZE2];
+  const ySize = yStyle.sizePt ?? DEFAULT_SIZE2;
   const widest = Math.max(0, ...categories.map((name) => textWidth(name, xStyle)));
   const [left, bottom] = [xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left, yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom];
   const tickWidth = (ticks) => Math.max(...ticks.map((value) => textWidth(formatNumber(value, format), yStyle)));
@@ -32273,7 +32277,7 @@ function drawCartesian(kind, series, categories, laid, style, area, outer, draw)
     drawPaths(kind, series, laid.markers, style, axes, draw);
   draw.out.push(...front);
 }
-function drawBars(series, spec, { horizontal, stacked }, stacks, style, { plot, at, x, slot }, draw) {
+function drawBars(series, spec, { horizontal }, stacks, style, { plot, at, x, slot }, draw) {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
   const clamp = (value) => horizontal ? Math.max(plot.left, Math.min(plot.right, value)) : Math.max(plot.top, Math.min(plot.bottom, value));
   const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP2;
@@ -36127,7 +36131,7 @@ function listed6(c, langs, applied) {
     batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain4(step?.old) : "",
     new: cell ? cell.new : textual ? plain4(step?.new) : "",
-    sync: textual || spoken || c.op === "chart" && !same5((step?.old).data, (step?.new).data) ? langs.filter((l) => !touched.has(l)) : [],
+    sync: textual || spoken || c.op === "chart" && !same5(step.old.data, step.new.data) ? langs.filter((l) => !touched.has(l)) : [],
     ask: c.ask?.id ?? null
   };
 }
@@ -40249,7 +40253,7 @@ function replay2(book, c, forward, trails, alone) {
         const { body, variants } = copiedPage(c.pages, forward ? alone : undefined);
         addPage(book, c.file, body, variants);
       } else
-        for (const doc of [...book.values()])
+        for (const doc of book.values())
           if (doc.key && pageOf(doc.file) === name)
             book.delete(doc.key);
     }
