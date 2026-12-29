@@ -275,6 +275,18 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
     expect(Object.keys(place.files()).filter(path => path.endsWith(".tmp"))).toEqual([]);
   });
 
+  test("你写的路径先进一个文件夹链接再用 .. 退出来，那里已经有这个文件：换掉的是系统认的那一个，字面上那个位置的同名文件不动", () => {
+    const place = made.place(),
+      at = (...names: string[]) => join(place.dir, "交付", ...names),
+      real = join(place.dir, "真的", `有了${ext}`);
+    mkdirSync(at(), { recursive: true });
+    mkdirSync(join(place.dir, "真的", "里面"), { recursive: true });
+    symlinkSync(join(place.dir, "真的", "里面"), at("别处"));
+    for (const file of [real, at(`有了${ext}`)]) writeFileSync(file, "旧的");
+    expect(to(place, `${at("别处")}/../有了${ext}`)).toMatchObject({ code: 0, err: "" });
+    expect([isNew(real), readFileSync(at(`有了${ext}`), "utf8")]).toEqual([true, "旧的"]);
+  });
+
   test("是链接，它指的地方写不了：和直接写那个地方说的一样，绕成一圈的也说清楚；链接不动，什么也不留下", () => {
     const place = made.place(),
       at = (...names: string[]) => join(place.dir, "交付", ...names);

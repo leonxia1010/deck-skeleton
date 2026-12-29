@@ -91,7 +91,7 @@ function spotFor({ path, given }: Output): Spot | null {
     throw Object.assign(new Error(path), { code: "EISDIR" });
   if (found) accessSync(path, constants.W_OK);
   if (found && !found.isFile()) return null;
-  const at = found ? realpathSync(path) : end,
+  const at = found ? realpathSync.native(path) : end,
     folder = dirname(at),
     missing: string[] = [];
   let above = folder;

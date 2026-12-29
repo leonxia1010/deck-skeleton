@@ -444,6 +444,23 @@ describe("用 -o 点名的输出文件", () => {
     ]).toEqual([["里面"], [], false, true, true]);
   });
 
+  test("链接放在稿子外面，你写的路径先进一个文件夹链接再用 .. 退到它跟前：照样认出它是链接，不写，那边的文件还是原来的", () => {
+    const away = outside(),
+      theirs = join(away, "theirs.png"),
+      desk = tempDir("forge-desk-"),
+      shelf = tempDir("forge-desk-"),
+      dir = demo();
+    mkdirSync(join(shelf, "里面"));
+    symlinkSync(join(shelf, "里面"), join(desk, "sub"));
+    symlinkSync(theirs, join(shelf, "out.pptx"));
+    const done = named(dir, `${desk}/sub/../out.pptx`);
+    expect([done.code, done.err]).toEqual([1, refused]);
+    expect([readFileSync(theirs).equals(THEIRS), existsSync(join(desk, "out.pptx"))]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   test("PDF 也一样：不写，也不把链接换掉", () => {
     const dir = demo(),
       at = join(dir, "out.pdf"),
