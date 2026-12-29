@@ -2,7 +2,7 @@ import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from ".
 import { redrawSide } from "./comments.ts";
 import { el, post, t, who } from "./dom.js";
 import { hold } from "./doc.js";
-import { blocked, when } from "./history.js";
+import { blocked, refetch, when } from "./history.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { type Choice, openMenu } from "./menu.ts";
@@ -44,7 +44,8 @@ const PARTS: Readonly<Record<string, string>> = {
   图: "pictures",
   没在用的方案: "variants not in use",
 };
-const opened = new Set<string>();
+const opened = new Set<string>(),
+  refused = new Map<string, string>();
 
 async function restore(id: string, page: string | null, said: string): Promise<void> {
   if (blocked()) return;
@@ -148,21 +149,25 @@ const rowOf = (id: string) =>
   document.querySelector<HTMLElement>(`#rv .fe-kept[data-kept="${id}"]`);
 const toRename = (id: string) => rowOf(id)?.querySelector<HTMLElement>(".fe-rename")?.focus();
 async function call(kept: Kept, name: string, entered: boolean): Promise<void> {
-  const { code, body } = await post("api/archive/name", { id: kept.id, name }).catch(() => ({
+  const { id, name: was = "" } = kept;
+  const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
     code: 0,
     body: { error: "名字没记上，本地服务停了" },
   }));
   if (code !== 200) {
     say(body.error);
-    if (entered) rename(kept, name);
+    await refetch();
+    if (entered && rowOf(id)?.querySelector(".fe-called")!.textContent === was) rename(kept, name);
+    else if (name) refused.set(id, name);
     return;
   }
-  if (!name) opened.add(kept.id);
-  say(name ? `记下了：「${body.name}」` : `拿掉了名字「${kept.name}」`);
+  if (!name) opened.add(id);
+  say(name ? `记下了：「${body.name}」` : `拿掉了名字「${was}」`);
   redrawSide();
 }
-function rename(kept: Kept, typed?: string): void {
+function rename(kept: Kept, typed = refused.get(kept.id)): void {
   const { id, name = "" } = kept;
+  refused.delete(id);
   commit();
   (naming as ((keep: boolean) => void) | null)?.(true);
   const label = rowOf(id)?.querySelector<HTMLElement>(".fe-called");

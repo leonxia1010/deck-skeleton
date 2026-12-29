@@ -419,7 +419,10 @@ export function history(into) {
     });
   }
   draw();
-  Promise.all(["api/changes", "api/archives"].map(get))
+  void refetch();
+}
+export function refetch() {
+  return Promise.all(["api/changes", "api/archives"].map(get))
     .then(function (res) {
       var got = res.map(function (x) {
         return x.code === 200 ? x.body : { error: x.body.error };
