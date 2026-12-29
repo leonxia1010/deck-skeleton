@@ -21344,6 +21344,10 @@ import { basename as basename6, dirname as dirname4, join as join10, resolve as 
 import { existsSync as existsSync9, writeFileSync as writeFileSync6 } from "fs";
 import { join as join9 } from "path";
 var DECK_IGNORES = ["/*.html", "!/master.html"];
+var LEFT_OUT = [
+  [/\.html$/, "\u62FC\u597D\u7684\u7F51\u9875"],
+  [/\.deck$/, "\u6253\u5305\u51FA\u6765\u7684 .deck \u6587\u4EF6"]
+];
 var PACKING = [
   "-c",
   "pack.threads=1",
@@ -21370,7 +21374,8 @@ function ignorePages(deck, ignores) {
 `) ? `
 ` : ""), ...missing.map((line) => `${line}
 `)].join(""));
-  console.log(`\u7A3F\u5B50\u7684 .gitignore \u91CC\u52A0\u4E86 ${missing.join(" \u548C ")}\uFF0C\u62FC\u597D\u7684\u7F51\u9875\u4EE5\u540E\u4E0D\u8BB0\u8FDB git`);
+  const left = LEFT_OUT.filter(([kind]) => missing.some((line) => kind.test(line))).map(([, what]) => what);
+  console.log(`\u7A3F\u5B50\u7684 .gitignore \u91CC\u52A0\u4E86 ${missing.join(" \u548C ")}\uFF0C${left.join("\u548C")}\u4EE5\u540E\u4E0D\u8BB0\u8FDB git`);
 }
 function untrackPages(deck, ignores, cfg) {
   const spared = ignores.filter((line) => line.startsWith("!")).flatMap((line) => ["-x", line]);

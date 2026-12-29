@@ -190,7 +190,9 @@ describe("删掉的页", () => {
       "summary 第 2 页，小王删了",
       "sales 第 4 页，小王删了，你改了",
     ]);
-    expect(li.takes(parcel, "all")).toBe("小王改的和加的页里，没有能直接收的");
+    expect(li.takes(parcel, "all")).toBe(
+      `小王改的和加的页里，没有能直接收的\n还有 2 样没定：summary、sales。看清单：take ${parcel}`,
+    );
     expect(li.takes(parcel, "summary")).toBe("收了 summary（删掉了第 2 页）");
     expect(li.pages()).toEqual([
       "01-cover.forge",
@@ -362,7 +364,10 @@ describe("页里用的文件", () => {
       ["summary"],
       "这一页带着一段程序（assets/web/x.js），收进来会在你的电脑上跑。信得过再加 --with-scripts",
     );
-    expect(li.takes(parcel, "all")).toBe("收了 sales（第 4 页）");
+    expect(li.takes(parcel, "all").split("\n")).toEqual([
+      "收了 sales（第 4 页）",
+      `还有 1 样没定：summary。看清单：take ${parcel}`,
+    ]);
     expect(existsSync(join(li.dir, "assets/web/x.js"))).toBe(false);
     li.takes(parcel, "summary", "--with-scripts");
     expect(li.text("assets/web/x.js")).toBe("root.dataset.x = 1;\n");
@@ -678,6 +683,43 @@ describe("清单和提示", () => {
       `小王改的和加的页全收：take ${parcel} all --by 名字`,
       "两边都改了的，写明用谁的：--theirs 用小王的，--mine 留我的",
     ]);
+  });
+
+  test("举例的那一行先写照着写就能收的：对方删掉的页、带着新程序的页排在后面，只剩它们时才写；全收以后说还剩哪几样", async () => {
+    const { li, wang } = team();
+    wang.drops(SUMMARY);
+    put(wang.dir, "assets/web/x.js", "root.dataset.x = 1;\n");
+    rewrite(wang.dir, STORES, raw => void (raw.web = { js: "assets/web/x.js" }));
+    wang.writes(SALES, "小王的销售额");
+    wang.writes(NEXT, "小王的下一步");
+    li.writes(NEXT, "我的下一步");
+    wang.deck(raw => void (raw.theme.colors.accent1 = "#1F4E79"));
+    const parcel = wang.back(li),
+      hint = () =>
+        li
+          .does("take", parcel)
+          .out.split("\n")
+          .find(line => line.startsWith("收哪几样"));
+    expect(hint()).toBe(`收哪几样：take ${parcel} sales 主题 --by 名字`);
+    expect(li.takes(parcel, "sales", "主题").split("\n")).toEqual([
+      "收了 sales（第 4 页）",
+      "收了 主题",
+    ]);
+    await li.undoes();
+    await li.undoes();
+    expect(li.takes(parcel, "all").split("\n")).toEqual([
+      "收了 sales（第 4 页）",
+      `还有 4 样没定：stores、next、summary、主题。看清单：take ${parcel}`,
+    ]);
+    li.takes(parcel, "主题");
+    expect(hint()).toBe(`收哪几样：take ${parcel} stores summary --by 名字`);
+    li.takes(parcel, "next", "--mine");
+    expect(li.takes(parcel, "all")).toBe(
+      `小王改的和加的页里，没有能直接收的\n还有 2 样没定：stores、summary。看清单：take ${parcel}`,
+    );
+    li.takes(parcel, "summary");
+    li.takes(parcel, "stores", "--with-scripts");
+    expect(li.takes(parcel, "all")).toBe("小王改的和加的页里，没有能直接收的");
   });
 
   test("对方的页标题里有换行和终端控制符：清单里不多出一行，控制符不原样打出来", async () => {
