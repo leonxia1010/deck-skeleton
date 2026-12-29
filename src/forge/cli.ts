@@ -60,7 +60,6 @@ const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const NOTES_OPTION = { "with-notes": { type: "boolean", default: false } } as const;
 const AT_OPTION = { at: { type: "string" } } as const;
-const ENDS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const NO_PRESENTER: Record<string, string> = {
   build: "没有 --presenter 了，要页面和对外版一样、带讲稿的网页，用 build --with-notes",
   pptx: "没有 --presenter 了，要页面和对外版一样、讲稿放在备注里的 PPT，用 pptx --with-notes",
@@ -121,9 +120,7 @@ async function exporting(
   if (positionals.length && !isFolder(positionals.at(-1)!))
     throw new UsageError(`${USAGE}\n存档的名字里有空格就用引号括起来`);
   const root = deckRoot(positionals),
-    past = new Past(root),
-    leave = () => void setImmediate(() => process.exit(130));
-  ENDS.forEach(end => process.once(end, leave));
+    past = new Past(root);
   try {
     const sent = await sentFrom(past, root, at);
     requireCut(sent, version, lang);
@@ -132,7 +129,6 @@ async function exporting(
     await make(sent.deck);
   } finally {
     past.close();
-    ENDS.forEach(end => process.off(end, leave));
   }
 }
 
