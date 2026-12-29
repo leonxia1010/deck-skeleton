@@ -64,7 +64,7 @@ import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
-import { receive, standingOf } from "./take.ts";
+import { preview as previewTheirs, receive, standingOf, treeSent } from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -96,7 +96,7 @@ const ARCHIVED = [
   "/api/archive/compare",
   "/api/archive/cuts",
 ];
-const RECEIVED = ["/api/received"];
+const RECEIVED = ["/api/received", "/api/received/page", "/api/received/view"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -193,6 +193,7 @@ export class ForgeService {
   private readonly lent: Lent;
   private readonly exporter = new Exporter();
   private readonly sending: Past;
+  private readonly theirs: Past;
   private readonly review: string;
   private readonly index: string;
 
@@ -202,6 +203,7 @@ export class ForgeService {
   ) {
     this.past = new Past(root);
     this.sending = new Past(root);
+    this.theirs = new Past(root, false);
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
@@ -494,9 +496,27 @@ export class ForgeService {
     }
   }
 
-  private received(url: URL): Promise<Response> {
-    const id = url.searchParams.get("id") ?? "";
-    return this.told(() => this.serial(() => standingOf(this.root, id)));
+  private async received(url: URL): Promise<Response> {
+    const id = url.searchParams.get("id") ?? "",
+      item = url.searchParams.get("item") ?? "";
+    if (url.pathname === "/api/received")
+      return this.told(() => this.serial(() => standingOf(this.root, id)));
+    if (url.pathname === "/api/received/page")
+      return sealed(
+        await this.told(() => this.serial(() => previewTheirs(this.root, this.theirs, id, item))),
+      );
+    try {
+      return sealed(
+        reply(
+          200,
+          await this.serial(() => this.theirs.view(treeSent(this.root, id))),
+          "text/html; charset=utf-8",
+        ),
+      );
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return reply(409, e.message, "text/plain; charset=utf-8");
+    }
   }
 
   private async called(body: ForgeJson): Promise<object> {

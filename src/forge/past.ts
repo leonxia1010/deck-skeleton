@@ -101,7 +101,10 @@ function lend(root: string, deck: Deck): string[] {
 export class Past {
   private held: Held | null = null;
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly lends = true,
+  ) {}
 
   private async open(tree: string, unreadable = UNREADABLE): Promise<Held> {
     if (this.held?.tree === tree) return this.held;
@@ -116,7 +119,7 @@ export class Past {
         ...loadDeck(dir),
         home: this.root,
       }));
-      this.held = { tree, tmp, deck, lent: lend(this.root, deck) };
+      this.held = { tree, tmp, deck, lent: this.lends ? lend(this.root, deck) : [] };
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw e;
