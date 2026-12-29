@@ -86,15 +86,23 @@ function lostIn(deck: Deck | null, state: ReviewState): (thread: Raw) => boolean
 }
 
 type File = { at: string; was: Buffer | null };
+const bytesAt = (at: string): Buffer | null => (existsSync(at) ? readFileSync(at) : null);
+const isStill = ({ at, was }: File): boolean => {
+  const now = bytesAt(at);
+  return now === null || was === null ? now === was : now.equals(was);
+};
 function restored(files: readonly File[], made: string | null): void {
-  for (const { at, was } of files)
+  for (const { at, was } of files) {
+    rmSync(`${at}.tmp`, { force: true });
     if (was) writeFileSync(at, was);
     else rmSync(at, { force: true });
+  }
   if (made !== null && !readdirSync(made).length) rmdirSync(made);
 }
 
-export function gather(root: string, { theirs, known, by, nameOf, only }: Coming): Gathered {
-  const his = stateIn(theirs),
+export function gather(root: string, coming: Coming): Gathered {
+  const { theirs, known, by, nameOf, only } = coming,
+    his = stateIn(theirs),
     before = known.map(stateIn),
     join = (mine: ReviewState) => joined(mine, his, before, by, nameOf, only),
     { state: _, ...brings } = join({});
@@ -107,7 +115,7 @@ export function gather(root: string, { theirs, known, by, nameOf, only }: Coming
     made = existsSync(folder) ? null : folder,
     files = REVIEW_FILES.map((path): File => {
       const at = inside(root, path);
-      return { at, was: existsSync(at) ? readFileSync(at) : null };
+      return { at, was: bytesAt(at) };
     });
   const mine = stateIn(plain(reviewFile(root, "comments.json"))),
     { state, ...came } = join(mine);
@@ -121,6 +129,7 @@ export function gather(root: string, { theirs, known, by, nameOf, only }: Coming
       `${JSON.stringify(state, null, 2)}\n`,
       reviewMd(state, { ...facts, compare: null, done, replies, lost }),
     ];
+  if (!isStill(files[0]!)) return gather(root, coming);
   try {
     mkdirSync(folder, { recursive: true });
     for (const [k, { at }] of files.entries()) write(at, texts[k]!);
@@ -131,8 +140,7 @@ export function gather(root: string, { theirs, known, by, nameOf, only }: Coming
   return {
     came,
     back: () => {
-      const [{ at }] = files as [File];
-      if (!existsSync(at) || readFileSync(at, "utf8") !== texts[0]) return false;
+      if (!isStill({ at: files[0]!.at, was: Buffer.from(texts[0]!) })) return false;
       restored(files, made);
       return true;
     },

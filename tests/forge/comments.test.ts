@@ -13,6 +13,7 @@ import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
+import { run } from "./parcels.ts";
 
 type Message = { text: string };
 type Thread = { id: string; kind: string; msgs: Message[]; at?: { e: string }; resolved?: boolean };
@@ -151,10 +152,49 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
         ["sub", ["副标题换一句"]],
         ["title", ["标题短一点"]],
       ]);
+      for (const { id } of marks(state())) expect(id).toMatch(/^m[0-9a-z]{12}$/);
       for (const tab of [one!, two!])
         await until("标签上两条都在", async () => (await tab.seen()).length === 2);
       expect(await one!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
       expect(await two!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
+    }));
+
+  test("网页开着的时候用命令收稿：同事的批注自己出现，我接着写的和他的都在", () =>
+    withTabs(1, async ({ dir, tabs: [tab], state }) => {
+      const up = tempDir("forge-comments-wang-"),
+        wang = join(up, "拷贝"),
+        given = join(up, "给同事.deck"),
+        back = join(up, "发回.deck");
+      const does = (at: string, ...args: string[]) => {
+        const { code, err } = run(at, args);
+        expect({ code, err }, args.join(" ")).toEqual({ code: 0, err: "" });
+      };
+      await tab!.comment("title", "标题短一点");
+      await until("我的一条存进文件", async () => marks(state()).length === 1);
+      does(dir, "pack", "--by", "小李", "-o", given);
+      does(up, "new", wang, "--from", given);
+      const file = join(wang, "review", "comments.json"),
+        his = JSON.parse(readFileSync(file, "utf8"));
+      his.pages.summary.marks.push({
+        id: "m9",
+        kind: "el",
+        lang: "zh",
+        quote: "",
+        at: { e: "sub", tag: "div", text: "" },
+        msgs: [{ by: "小王", ts: new Date().toISOString(), text: "副标题换一句" }],
+      });
+      writeFileSync(file, JSON.stringify(his));
+      does(wang, "pack", "--back", "--by", "小王", "-o", back);
+      does(dir, "take", back);
+      const both = ["标题短一点", "副标题换一句"].sort();
+      await until("他的一条出现在网页上", async () => (await tab!.seen()).length === 2);
+      expect(await tab!.seen()).toEqual(both);
+      await tab!.reply("标题短一点", "再短一点");
+      await until("我的回复存进文件", async () => said(marks(state())[0]).length === 2);
+      expect(marks(state()).map(th => said(th))).toEqual([
+        ["再短一点", "标题短一点"].sort(),
+        ["副标题换一句"],
+      ]);
     }));
 
   test("存批注的地方是指到稿子外面的链接：页面说出是哪个、怎么办，不说服务停了；外面什么都没写", () =>
