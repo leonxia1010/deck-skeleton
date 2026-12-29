@@ -244,7 +244,7 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
     );
   });
 
-  test("是链接，它指的文件还没有：建在它指的地方，链接留着", () => {
+  test("是链接，它指的文件还没有：建在它指的地方，链接留着；链接里先进另一个文件夹链接再写 .. 的，落在系统认的地方", () => {
     const place = made.place(),
       at = (...names: string[]) => join(place.dir, "交付", ...names),
       real = join(place.dir, "真的", "里面");
@@ -256,11 +256,14 @@ describe.each(Object.entries(NAMED))("%s，用 -o 写明输出文件", (_, made)
       [at(`相对${ext}`), `../乙${ext}`, join(place.dir, `乙${ext}`)],
       [at("别处", `隔一层${ext}`), `../丙${ext}`, join(place.dir, "真的", `丙${ext}`)],
       [at(`文件夹还没有${ext}`), at("新的", "一层", `丁${ext}`), at("新的", "一层", `丁${ext}`)],
+      [at(`绕回来${ext}`), `别处/../己${ext}`, join(place.dir, "真的", `己${ext}`)],
+      [at(`绝对绕回来${ext}`), `${at("别处")}/../庚${ext}`, join(place.dir, "真的", `庚${ext}`)],
     ] as const) {
       symlinkSync(target, link);
       expect(to(place, link)).toMatchObject({ code: 0, err: "" });
       expect([isNew(file), readlinkSync(link)]).toEqual([true, target]);
     }
+    expect([existsSync(at(`己${ext}`)), existsSync(at(`庚${ext}`))]).toEqual([false, false]);
     symlinkSync(at(`戊${ext}`), at("一环"));
     symlinkSync("一环", at("两环"));
     expect(to(place, at("两环"))).toMatchObject({ code: 0, err: "" });

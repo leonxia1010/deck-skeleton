@@ -15,14 +15,40 @@ function isLink(path: string): boolean {
   }
 }
 
+function walked(from: string, names: readonly string[], links: number): string | null {
+  let at = from;
+  for (const [i, name] of names.entries()) {
+    if (name === "" || name === ".") continue;
+    if (name === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, name);
+    if (!isLink(next)) {
+      at = next;
+      continue;
+    }
+    if (links === MOST_LINKS) return null;
+    const target = readlinkSync(next),
+      end = walked(isAbsolute(target) ? "/" : at, target.split("/"), links + 1);
+    if (end === null) return null;
+    if (!existsSync(end)) return [next, ...names.slice(i + 1)].join("/");
+    at = end;
+  }
+  return at;
+}
+
+function reached(base: string, text: string, links: number): string | null {
+  const names = text.split("/"),
+    last = names.pop()!,
+    folder = walked(isAbsolute(text) ? "/" : base, names, links);
+  return folder === null ? null : followed(`${folder === "/" ? "" : folder}/${last}`, links);
+}
+
 export function followed(path: string, links = 0): string | null {
   if (!isLink(path)) return path;
   if (links === MOST_LINKS) return null;
-  const target = readlinkSync(path);
-  return followed(
-    isAbsolute(target) ? target : join(realpathSync(dirname(path)), target),
-    links + 1,
-  );
+  return reached(realpathSync(dirname(path)), readlinkSync(path), links + 1);
 }
 
 function landsAt(path: string): string | null {
@@ -56,7 +82,7 @@ export function readIn(root: string, path: string): void {
 
 export function outTo(root: string, path: string): void {
   const at = resolve(path),
-    end = existsSync(at) ? at : followed(at);
+    end = reached(process.cwd(), path, 0);
   if (end === null) return;
   if ((isLink(at) || !relative(root, at).startsWith("..")) && strays(root, end))
     throw new Conflict(

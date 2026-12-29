@@ -422,6 +422,28 @@ describe("用 -o 点名的输出文件", () => {
     expect(readdirSync(away)).toEqual(["theirs.png"]);
   });
 
+  test("链接里写的、或你自己写的路径，先进一个指到外面的文件夹再用 .. 退出来：落在外面，不写，那边不多出文件", () => {
+    const up = tempDir("forge-outside-"),
+      away = join(up, "里面"),
+      dir = demo(),
+      through = `${dir}/out/../new.pptx`;
+    mkdirSync(away);
+    symlinkSync(away, join(dir, "out"));
+    symlinkSync(through, join(dir, "link.pptx"));
+    symlinkSync("out/../new.pptx", join(dir, "near.pptx"));
+    for (const at of [join(dir, "link.pptx"), join(dir, "near.pptx"), through]) {
+      const done = named(dir, at);
+      expect([at, done.code, done.err]).toEqual([at, 1, refused]);
+    }
+    expect([
+      readdirSync(up),
+      readdirSync(away),
+      existsSync(join(dir, "new.pptx")),
+      lstatSync(join(dir, "link.pptx")).isSymbolicLink(),
+      lstatSync(join(dir, "near.pptx")).isSymbolicLink(),
+    ]).toEqual([["里面"], [], false, true, true]);
+  });
+
   test("PDF 也一样：不写，也不把链接换掉", () => {
     const dir = demo(),
       at = join(dir, "out.pdf"),
