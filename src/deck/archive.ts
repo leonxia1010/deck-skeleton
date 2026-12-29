@@ -222,6 +222,7 @@ export const isWholeId = (root: string, said: string): boolean =>
   HEX.test(said) && said.length === idLength(root);
 
 export function onTheLine(root: string, sha: string): string {
+  ownGitDir(root);
   if (
     !isWholeId(root, sha) ||
     !newest(root) ||
