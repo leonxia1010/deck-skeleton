@@ -33,6 +33,7 @@ const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
+  new <稿子目录> --from 同事给的.deck  打开同事打包的稿子，得到一份能接着改的拷贝
   upgrade <稿子目录>
   build [--final | --version 版本] [--with-notes]
   build --at 存档 (--final | --version 版本) [--with-notes]
