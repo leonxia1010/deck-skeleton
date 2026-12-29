@@ -151,7 +151,7 @@ describe("本地服务", () => {
       paths = ["/api/archives", `/api/archive/pages?id=${id}`];
     const why = "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看",
       view = `/api/archive/view?id=${id}`;
-    for (const how of [{ host: lan }, { headers: { Host: "deck.example:8765" } }]) {
+    for (const how of [{ host: lan }, { headers: { Host: "notes.local:8765" } }]) {
       for (const path of paths)
         expect([path, await s.get(path, how)]).toEqual([
           path,

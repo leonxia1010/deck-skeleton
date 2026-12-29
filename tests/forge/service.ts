@@ -28,6 +28,7 @@ export class Service {
     prepare: (dir: string) => void = () => {},
     ip = "127.0.0.1",
     look?: (dir: string) => Promise<string[]>,
+    lan = false,
   ): Promise<void> {
     const dir = tempDir("forge-ops-");
     copyDemo(dir);
@@ -37,7 +38,7 @@ export class Service {
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: req => service.handle(req, ip),
+      fetch: req => service.handle(req, ip, lan),
       error: e => new Response(plainMessage(e) ?? String(e), { status: 500 }),
     });
     try {

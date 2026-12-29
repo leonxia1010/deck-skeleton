@@ -37,6 +37,8 @@ const use = (
   prepare: (dir: string) => void = init,
   ip?: string,
 ) => Service.use(run, prepare, ip);
+const lent = (run: (deck: Service) => Promise<void>) =>
+  Service.use(run, init, undefined, undefined, true);
 const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
 
 function sources(dir: string): Record<string, string> {
@@ -220,8 +222,8 @@ describe("看那时的样子、和现在对比", () => {
       "192.168.1.9",
     ));
 
-  test("这台电脑上用别的地址来问，也看不了存档；用 127.0.0.1、localhost、[::1] 照样看得到", () =>
-    use(async deck => {
+  test("开了 --lan，这台电脑上用局域网里的名字来问，也看不了存档；用 127.0.0.1、localhost、[::1] 照样看得到", () =>
+    lent(async deck => {
       const was = "2027 年开 12 家店，重心放在华东",
         id = await first(deck),
         port = new URL(deck.base).port;
@@ -237,7 +239,7 @@ describe("看那时的样子、和现在对比", () => {
         [`/api/archive/compare?id=${id}`, "summary"],
         [`/api/archive/cuts?id=${id}`, "external"],
       ] as const) {
-        for (const host of [`evil.example:${port}`, `127.0.0.1.evil.example:${port}`])
+        for (const host of [`notes.local:${port}`, `192.168.1.20:${port}`])
           expect([path, host, await ask(path, host)]).toEqual([
             path,
             host,

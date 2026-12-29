@@ -647,7 +647,7 @@ test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、�
     ).toBe(200);
   }));
 
-test("网址不是 127.0.0.1、localhost、[::1]（别的域名指到本机）：改稿、撤销、重做、全部替换回 403，文件不动；批注照写", () =>
+test("网址不是 127.0.0.1、localhost、[::1]：改稿、撤销、重做、全部替换、写批注回 403，文件不动", () =>
   withDeck(async deck => {
     const state = await deck.call("GET", "/api/edit");
     const before = text(deck.dir, SUMMARY);
@@ -673,12 +673,11 @@ test("网址不是 127.0.0.1、localhost、[::1]（别的域名指到本机）�
       ).toBe(403);
       expect(await send("POST", "/api/undo", null, host)).toBe(403);
       expect(await send("POST", "/api/redo", null, host)).toBe(403);
+      expect(await send("PUT", "/api/review", { state: {}, md: "# 批注\n" }, host)).toBe(403);
     }
     expect(text(deck.dir, SUMMARY)).toBe(before);
     expect(existsSync(join(deck.dir, "review", "changes.json"))).toBe(false);
-    expect(
-      await send("PUT", "/api/review", { state: {}, md: "# 批注\n" }, `notes.local:${port}`),
-    ).toBe(200);
+    expect(existsSync(join(deck.dir, "review", "review.md"))).toBe(false);
     for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) {
       const rev = (await deck.call("GET", "/api/edit")).body.revs[SUMMARY];
       expect(await send("POST", "/api/edit", { ...edit, rev, value: host }, host)).toBe(200);
