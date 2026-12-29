@@ -10,59 +10,31 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { type Parcel, readParcel } from "../../src/forge/parcel.ts";
-import { cleanUp, copyDemo, type Done, REPO, spawn, tempDir } from "../harness.ts";
+import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
+import {
+  deck,
+  deckIn,
+  type Env,
+  files,
+  GIVEN,
+  globally,
+  PARCEL,
+  picture,
+  put,
+  refs,
+  run,
+  sources,
+  TITLE,
+} from "./parcels.ts";
 import { type Block, DECK, idsOf, named, ownRepo, rewrite, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
-const CLI = join(REPO, "src", "forge", "cli.ts"),
-  TITLE = "开店计划",
-  PARCEL = `${TITLE}-给同事.deck`,
-  GIVEN = "refs/deck-given/",
-  INSIDE = "里面有讲稿、对内的页和批注，只给自己人";
+const INSIDE = "里面有讲稿、对内的页和批注，只给自己人";
 const PIC = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`;
 
-type Env = Record<string, string | undefined>;
-
-function deckIn(up: string, prepare: (dir: string) => void = () => {}): string {
-  const dir = join(up, TITLE);
-  mkdirSync(dir);
-  copyDemo(dir);
-  prepare(dir);
-  return dir;
-}
-const deck = (prepare?: (dir: string) => void) => deckIn(tempDir("forge-pack-"), prepare);
-const run = (dir: string, args: string[], env: Env = {}): Done =>
-  spawn([process.execPath, CLI, ...args], dir, { ...process.env, ...env });
-
-function put(dir: string, file: string, body: string | Uint8Array): void {
-  mkdirSync(dirname(join(dir, file)), { recursive: true });
-  writeFileSync(join(dir, file), body);
-}
-const picture = (dir: string, page: string, path: string) =>
-  rewrite(
-    dir,
-    page,
-    raw => void raw.zh.blocks.push({ id: "photo", image: path, bbox: [0, 0, 9, 9] }),
-  );
-
-function files(dir: string, inside = ""): Record<string, string> {
-  return Object.fromEntries(
-    readdirSync(join(dir, inside))
-      .filter(name => name !== ".git")
-      .sort()
-      .flatMap(name => {
-        const file = join(inside, name);
-        return statSync(join(dir, file)).isDirectory()
-          ? Object.entries(files(dir, file))
-          : [[file, readFileSync(join(dir, file), "base64")]];
-      }),
-  );
-}
-const refs = (dir: string, under = GIVEN): string[] =>
-  spawn(["git", "for-each-ref", "--format=%(refname)", under], dir).out.split("\n").filter(Boolean);
 const treesOf = (dir: string) =>
   refs(dir).map(ref => spawn(["git", "rev-parse", `${ref}:deck`], dir).out.trim());
 
@@ -84,12 +56,6 @@ function refused(dir: string, sentence: string | RegExp, env: Env = {}): void {
   });
   expect(readdirSync(dir).filter(name => name.endsWith(".deck"))).toEqual([]);
   if (existsSync(join(dir, ".git"))) expect(refs(dir)).toEqual([]);
-}
-
-function globally(settings: string): Env {
-  const file = join(tempDir("forge-git-"), "gitconfig");
-  writeFileSync(file, settings);
-  return { GIT_CONFIG_GLOBAL: file };
 }
 
 describe("把稿子打包给同事", () => {
@@ -127,11 +93,7 @@ describe("把稿子打包给同事", () => {
           Buffer.from(bytes.get(id)!).toString("base64"),
         ]),
       ),
-    ).toEqual(
-      Object.fromEntries(
-        Object.entries(files(dir)).filter(([path]) => /^(pages\/|assets\/|deck\.)/.test(path)),
-      ),
-    );
+    ).toEqual(sources(dir));
   });
 
   test("打两次包：两份的稿子是同一棵树，每次多留一份底", () => {
@@ -163,14 +125,12 @@ describe("把稿子打包给同事", () => {
         idsOf(JSON.parse(readFileSync(join(dir, file), "utf8")).zh.blocks).every(Boolean),
       ).toBe(true);
 
-    const copy = join(tempDir("forge-copy-"), "拷贝"),
-      { manifest, bytes } = readParcel(readFileSync(join(dir, PARCEL)));
-    for (const [path, id] of Object.entries(manifest.tree)) put(copy, path, bytes.get(id)!);
+    const copy = join(tempDir("forge-copy-"), "拷贝");
+    expect(run(dir, ["new", copy, "--from", PARCEL])).toMatchObject({ code: 0, err: "" });
+    expect(sources(copy)).toEqual(sources(dir));
     const opened = files(copy);
     expect(run(copy, ["build"])).toMatchObject({ code: 0, err: "" });
-    const { "index.html": html, ...after } = files(copy);
-    expect(html).toBeString();
-    expect(after).toEqual(opened);
+    expect(files(copy)).toEqual(opened);
   });
 
   test("稿子文件夹没有自己的仓库：建一个，别的文件不动", () => {
