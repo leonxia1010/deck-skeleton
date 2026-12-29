@@ -71,7 +71,7 @@ function hints(file: string, { rows, by }: Standing, say: (line: string) => void
     );
   if (rows.some(row => direct(row))) say(`${by}改的和加的页全收：take ${name} all --by 名字`);
   if (rows.some(row => row.state === "both"))
-    say("两边都改了的，写明用谁的：--theirs 用对方的，--mine 留我的");
+    say(`两边都改了的，写明用谁的：--theirs 用${by}的，--mine 留我的`);
 }
 
 function told(root: string, { file, take: taken }: Change): string {
@@ -92,8 +92,9 @@ function stopLine({ changes, rows, stopped }: Took): string {
     unit = [item, ...untouched, ...changes.map(({ take }) => take!.item)].every(isPageItem)
       ? "页"
       : "项",
-    left = untouched.length ? `。后面 ${untouched.length} ${unit}没动` : "";
-  return `${changes.length ? `收了 ${changes.length} ${unit}。` : ""}${row ? placeOf(row) : wordOf(item)}收不了：${why}${left}`;
+    left = untouched.length ? `。后面 ${untouched.length} ${unit}没动` : "",
+    place = row ? placeOf(row) : wordOf(item);
+  return `${changes.length ? `收了 ${changes.length} ${unit}。` : ""}${why.startsWith(place) ? why : `${place}收不了：${why}`}${left}`;
 }
 
 function chosen(
@@ -135,6 +136,7 @@ async function takes(
         by: by ?? workerNow(root) ?? "",
       },
       new Shown(root),
+      BY_COMMAND,
     );
     if (took.changes.length && side !== "mine") keepMoment(root, moment(root), KEPT_AFTER_TAKE);
     return took;

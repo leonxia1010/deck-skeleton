@@ -5,6 +5,7 @@ import { pageName } from "../deck/names.ts";
 import { isPage } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
+import { shown } from "./parcel.ts";
 import { type Marked, sectionName } from "./sections.ts";
 import { filesUsed } from "./uses.ts";
 import { inUse, variantIn } from "./variants.ts";
@@ -117,7 +118,7 @@ function titleOf(raw: Raw | null, langs: readonly string[], name: string): strin
     const side = raw?.[lang];
     return isRaw(side) && typeof side.title === "string" && side.title.trim() ? [side.title] : [];
   });
-  return titles[0] ?? name;
+  return shown(titles[0] ?? name);
 }
 
 export function seatsOf({ texts }: Pick<Src, "texts">): Seat[] {

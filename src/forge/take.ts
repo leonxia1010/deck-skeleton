@@ -6,7 +6,7 @@ import { lineOf, newest, treeNow } from "./archive.ts";
 import { skeletonVersion } from "./build.ts";
 import { DECK_FILE, type Json } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { allHeld, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
+import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, planned, srcIn, srcNow } from "./merge.ts";
 import { minute } from "./named.ts";
@@ -55,6 +55,8 @@ export type Voice = {
   both: (row: Row, by: string) => string;
   wont: (row: Row, why: string) => string;
   scripts: (paths: string) => string;
+  stale: (row: Row) => string;
+  again: string;
 };
 type Case = {
   held: Held;
@@ -88,6 +90,8 @@ const ON_PAGE: Voice = {
   both: row => `${placeOf(row)}两边都改了，没收。写明用谁的再收`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}`,
   scripts: paths => `${CARRIED(paths)}再点一次`,
+  stale: row => `${placeOf(row)}刚又改过，没收。看一眼现在的再点`,
+  again: "再点一次",
 };
 export const BY_COMMAND: Voice = {
   settled: row =>
@@ -95,6 +99,8 @@ export const BY_COMMAND: Voice = {
   both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
   scripts: paths => `${CARRIED(paths)}再加 --with-scripts`,
+  stale: row => `${placeOf(row)}刚又改过，没收。看一眼现在的，再收一次`,
+  again: "再跑一次",
 };
 
 const chainOf = ({ id, header }: Held) => [...header.after, id];
@@ -194,8 +200,14 @@ export function receive(root: string, file: Uint8Array): Standing & { fresh: boo
         : "这份改动是接着另一份稿子改的，对不上。让对方用「打包给同事」发整份",
     );
   ownRepo(root, "收稿");
-  const fresh = heldIn(root, "received", parcel.id) === null;
-  return { ...standingOf(root, hold(root, "received", parcel).id), fresh };
+  const fresh = heldIn(root, "received", parcel.id) === null,
+    { id } = hold(root, "received", parcel);
+  try {
+    return { ...standingOf(root, id), fresh };
+  } catch (e) {
+    if (fresh) drop(root, id);
+    throw e;
+  }
 }
 
 export function checked(
@@ -250,7 +262,13 @@ function keepMine(root: string, now: Case, row: Row, shown: Shown, by: string): 
   );
 }
 
-export async function take(root: string, past: Past, asked: Json, shown: Shown): Promise<Took> {
+export async function take(
+  root: string,
+  past: Past,
+  asked: Json,
+  shown: Shown,
+  voice: Voice = ON_PAGE,
+): Promise<Took> {
   const fault = ASKED.fault(asked);
   if (fault || !ASKED.fits(asked)) throw new BadRequest(`收哪几样${fault?.at}${fault?.says}`);
   ownRepo(root, "收稿", false);
@@ -263,9 +281,8 @@ export async function take(root: string, past: Past, asked: Json, shown: Shown):
   const rowOf = (item: string) => now.rows.find(row => row.item === item);
   const rows = [...new Map(asked.items.map(one => [one.item, one])).values()].map(
     ({ item, seen }) => {
-      const row = checked(rowOf(item), asked, signed(held.header.by), ON_PAGE);
-      if (seen !== undefined && seen !== row.seen)
-        throw new Conflict(`${placeOf(row)}刚又改过，没收。看一眼现在的再点`);
+      const row = checked(rowOf(item), asked, signed(held.header.by), voice);
+      if (seen !== undefined && seen !== row.seen) throw new Conflict(voice.stale(row));
       return row;
     },
   );
@@ -273,14 +290,16 @@ export async function take(root: string, past: Past, asked: Json, shown: Shown):
     told: string[] = [];
   let kept: string | null | undefined,
     stopped: Stopped | null = null;
-  const land = async ({ item }: Row): Promise<Change> => {
+  const land = async (first: Row): Promise<Change> => {
     const seen = moment(root);
     now = caseOf(root, held, seen.tree, now);
-    const row = checked(rowOf(item), asked, signed(held.header.by), ON_PAGE);
+    const fresh = rowOf(first.item);
+    if (fresh && fresh.seen !== first.seen) throw new Conflict(voice.stale(fresh));
+    const row = checked(fresh, asked, signed(held.header.by), voice);
     if (side === "mine") return keepMine(root, now, row, shown, by);
     const plan = planned(root, now.base, now.theirs, now.mine, row.item, now.counting, now.chain),
       ready = await landTree(root, past, seen.tree, plan.tree, "收");
-    still(treeNow(root) === seen.tree, "收");
+    still(treeNow(root) === seen.tree, "收", voice.again);
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
     const change = allOrNothing(root, shown, ready.files, () => {
       const { moves, patch } = ready.land(),
