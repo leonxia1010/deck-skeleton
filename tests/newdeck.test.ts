@@ -117,6 +117,12 @@ describe("新建之前先问 git 能不能提交", () => {
       expect(readdirSync(dir)).toEqual([]);
     });
 
+    test(`${edition}：只说了作者是谁、没说提交的人是谁，一样说清要跑哪两条命令，什么都不建`, () => {
+      const { work, env } = gitKnowing(NO_GUESSING, { GIT_AUTHOR_NAME: "小王", GIT_AUTHOR_EMAIL: "wang@localhost" });
+      expectToldHow(spawn(commandFor(cli, "new", [join(work, "稿子")]), work, env));
+      expect(existsSync(join(work, "稿子"))).toBe(false);
+    });
+
     test(`${edition}：名字和邮箱只写在环境变量里，照样建`, () => {
       const { work, env } = gitKnowing(NO_GUESSING, { GIT_AUTHOR_NAME: "小王", GIT_AUTHOR_EMAIL: "wang@localhost", GIT_COMMITTER_NAME: "小李", GIT_COMMITTER_EMAIL: "li@localhost" });
       const dir = join(work, "稿子");
