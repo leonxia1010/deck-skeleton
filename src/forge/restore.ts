@@ -18,14 +18,7 @@ import {
 } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
-import {
-  type Done,
-  parseRaw,
-  readHistory,
-  recordRestore,
-  allOrNothing,
-  type Shown,
-} from "./edit.ts";
+import { type Done, parseRaw, readHistory, recordTurn, allOrNothing, type Shown } from "./edit.ts";
 import { keepMoment, moment } from "./kept.ts";
 import {
   leftOver,
@@ -323,17 +316,21 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
   keepMoment(root, seen, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
-    return recordRestore(
+    return recordTurn(
       root,
       shown,
       by,
       file,
+      "restore",
+      page === undefined ? "整份退回" : "退回一页",
       {
-        id,
-        ts: keptOn(root, id),
-        ...(page === undefined ? {} : { page }),
-        ...(left ? { left } : {}),
-        patch,
+        restore: {
+          id,
+          ts: keptOn(root, id),
+          ...(page === undefined ? {} : { page }),
+          ...(left ? { left } : {}),
+          patch,
+        },
       },
       moves,
     );
