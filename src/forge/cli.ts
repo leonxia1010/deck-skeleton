@@ -17,6 +17,7 @@ import { keptMinute, listedNames, nameNow } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { notNow } from "./order.ts";
+import { pack } from "./pack.ts";
 import { newPage, photoFor } from "./pages.ts";
 import { Past } from "./past.ts";
 import { pdf } from "./pdf.ts";
@@ -39,6 +40,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pptx [--at 存档] [--lang 语言] [--version 版本] [--with-notes] [-o 输出.pptx] [--asset-dir 目录]...
   pdf [--at 存档] [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
+  pack [--by 名字] [-o 文件.deck]     把整份稿子打包给同事：讲稿、对内的页和批注都在里面，只给自己人
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
@@ -54,7 +56,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --at 导出以前的一份存档，现在的稿子不动。写它的名字或 40 位的 id；名字里有空格用引号括起来，以 - 开头写成 --at=-名字
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
-build、serve、pptx、pdf、check、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、pack、import-template、slim-template、kit、variant、name、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
@@ -307,6 +309,19 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);
+  } else if (command === "pack") {
+    const { values, positionals } = args(rest, {
+      by: { type: "string", default: "" },
+      output: { type: "string", short: "o" },
+    });
+    if (values.output !== undefined && !/[^/]\.deck$/i.test(values.output))
+      throw new UsageError(`${USAGE}\n-o 要写成 .deck 结尾的文件名，如 -o 给小王.deck`);
+    const made = await pack(
+      deckRoot(positionals),
+      { by: values.by!, output: values.output },
+      print,
+    );
+    print(made.told);
   } else if (command === "import-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length)

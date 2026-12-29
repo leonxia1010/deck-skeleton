@@ -518,7 +518,7 @@ function audiencesIn(deck: Deck): Set<string> {
   return out;
 }
 
-function skeletonVersion(root: string): string {
+export function skeletonVersion(root: string): string {
   const file = join(root, "skeleton", "VERSION");
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
 }

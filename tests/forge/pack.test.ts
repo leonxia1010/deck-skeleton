@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
-  appendFileSync,
   chmodSync,
   cpSync,
   existsSync,
@@ -11,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { type Parcel, readParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, copyDemo, type Done, REPO, spawn, tempDir } from "../harness.ts";
 import { type Block, DECK, idsOf, named, ownRepo, rewrite, STORES, SUMMARY } from "./service.ts";
@@ -113,7 +112,7 @@ describe("把稿子打包给同事", () => {
       v: 1,
       kind: "deck",
       by: "小李",
-      title: JSON.parse(readFileSync(join(dir, "deck.json"), "utf8")).title,
+      title: "云杉咖啡 2027 年开店计划",
       skeleton: "v0.26.0",
       base: null,
       baseBy: "",
@@ -299,7 +298,9 @@ describe("把稿子打包给同事", () => {
       away = tempDir("forge-out-");
     expect(run(dir, ["pack"]).out).toStartWith("打包好了：store-plan-给同事.deck，5 页，");
     const out = join(away, "给小王.deck");
-    expect(run(dir, ["pack", "-o", out]).out).toStartWith(`打包好了：${out}，5 页，`);
+    expect(run(away, ["pack", dir, "-o", "给小王.deck"]).out).toStartWith(
+      "打包好了：给小王.deck，5 页，",
+    );
     expect(readParcel(readFileSync(out)).manifest.header).toMatchObject({ kind: "deck", by: "" });
     const before = files(dir),
       kept = refs(dir),
@@ -309,7 +310,6 @@ describe("把稿子打包给同事", () => {
       "-o 要写成 .deck 结尾的文件名，如 -o 给小王.deck",
     ]);
     expect([files(dir), refs(dir)]).toEqual([before, kept]);
-    expect(run(tempDir("forge-out-"), ["pack", dir]).code).toBe(0);
   });
 });
 
@@ -320,10 +320,8 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
       /稿子现在拼不出来，没打包：pages\/02-summary\.forge 写坏了，.+/,
     );
     refused(
-      deck(dir =>
-        rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").bbox = "左上角")),
-      ),
-      /稿子现在拼不出来，没打包：(?!转 PPTX).+/,
+      deck(dir => rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").st = 5))),
+      "稿子现在拼不出来，没打包：st must be a string, not 5",
     );
   });
 
@@ -343,6 +341,7 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
           named(raw.zh.blocks, "photo").href = "javascript:alert(1)";
         });
         rewrite(dir, "deck.json", raw => void (raw.pptx = { template: "../x.pptx" }));
+        rewrite(dir, DECK, raw => void (raw.imported = "0".repeat(16)));
       }),
       [
         "模板 ../x.pptx 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包",
@@ -382,13 +381,13 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
 
   test("排除它的是这台电脑上 git 的设置，不是稿子的 .gitignore：说出是哪个文件", () => {
     const list = join(tempDir("forge-git-"), "都不要");
-    writeFileSync(list, "*.svg\n");
+    writeFileSync(list, "*.gif\n");
     refused(
       deck(dir => {
-        put(dir, "assets/logo-new.svg", PIC);
-        picture(dir, SUMMARY, "assets/logo-new.svg");
+        put(dir, "assets/logo.gif", "x");
+        picture(dir, SUMMARY, "assets/logo.gif");
       }),
-      `assets/logo-new.svg 被 ${list} 排除了，带不过去。从那个文件里去掉这一行再打包`,
+      `assets/logo.gif 被 ${list} 排除了，带不过去。从那个文件里去掉这一行再打包`,
       globally(`[core]\n\texcludesFile = ${list}\n`),
     );
   });
@@ -419,9 +418,12 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
       for (const file of ["pages/.DS_Store", "assets/.DS_Store"]) put(at, file, "x");
       put(at, "pages/草稿.md", "x");
     });
-    refused(dir, "pages/草稿.md 不是页面文件，带不过去。从 pages/ 里挪走再打包");
+    const bare = globally("");
+    refused(dir, "pages/草稿.md 不是页面文件，带不过去。从 pages/ 里挪走再打包", bare);
     spawn(["mv", "pages/草稿.md", "."], dir);
-    expect(Object.keys(packed(dir).manifest.tree).filter(p => /DS_Store|草稿/.test(p))).toEqual([]);
+    expect(
+      Object.keys(packed(dir, [], bare).manifest.tree).filter(p => /DS_Store|草稿/.test(p)),
+    ).toEqual([]);
   });
 
   test("稿子文件夹在另一个 git 仓库里面：不建仓库，不补 id，外面那个仓库里什么都不留", () => {
@@ -456,8 +458,7 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
 
 test("跑 pack 不认识的写法：说用法", () => {
   const dir = deck();
-  appendFileSync(join(dir, "deck.json"), "");
   const done = run(dir, ["pack", dir, "多写的"]);
   expect([done.code, done.err.includes("pack [--by 名字] [-o 文件.deck]")]).toEqual([2, true]);
-  expect(readdirSync(dir)).not.toContain(basename(PARCEL));
+  expect(readdirSync(dir)).not.toContain(PARCEL);
 });
