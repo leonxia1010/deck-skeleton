@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -77,10 +78,41 @@ function pathsFrom(root: string, args: string[], how: How = {}): string[] {
     .filter(Boolean);
 }
 
-function ownGitDir(root: string): string {
-  let found: string | null;
+type Repo = { top: string; gitDir: string };
+const own = new Map<string, Repo & { dir: number; format?: string }>();
+
+const inode = (path: string): number | null => {
   try {
-    found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { tolerate: [128] });
+    return statSync(path).ino;
+  } catch {
+    return null;
+  }
+};
+
+export function repoAround(root: string): Repo | null {
+  const known = own.get(root);
+  if (known && inode(known.gitDir) === known.dir) return known;
+  own.delete(root);
+  const found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+    tolerate: [128],
+  });
+  if (found === null) return null;
+  const [top, gitDir] = found.split("\n") as [string, string];
+  const dir = inode(gitDir);
+  if (dir !== null && realpathSync(top) === realpathSync(root)) own.set(root, { top, gitDir, dir });
+  return { top, gitDir };
+}
+
+export function objectFormat(root: string): string {
+  const asked = () => git(root, ["rev-parse", "--show-object-format"])!;
+  const known = repoAround(root) && own.get(root);
+  return known ? (known.format ??= asked()) : asked();
+}
+
+function ownGitDir(root: string): string {
+  let found: Repo | null;
+  try {
+    found = repoAround(root);
   } catch (e) {
     if (e instanceof ArchiveError) throw e;
     throw new ArchiveError("这台电脑上没有 git，留不了存档");
@@ -89,10 +121,9 @@ function ownGitDir(root: string): string {
     throw new ArchiveError(
       "稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了",
     );
-  const [top, gitDir] = found.split("\n") as [string, string];
-  if (realpathSync(top) !== realpathSync(root))
+  if (realpathSync(found.top) !== realpathSync(root))
     throw new ArchiveError("稿子目录嵌在别的 git 仓库里，没有自己的仓库，留不了存档");
-  return gitDir;
+  return found.gitDir;
 }
 
 export function whyUnavailable(root: string): string {
@@ -227,8 +258,7 @@ export function namesEver(root: string): Set<string> {
   return new Set(files.filter(p => p.endsWith(".html")).map(pageName));
 }
 
-export const idLength = (root: string): number =>
-  git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+export const idLength = (root: string): number => (objectFormat(root) === "sha256" ? 64 : 40);
 export const isWholeId = (root: string, said: string): boolean =>
   HEX.test(said) && said.length === idLength(root);
 

@@ -163,6 +163,22 @@ describe("留存档", () => {
       expect(await kept(deck)).toHaveLength(1);
     }));
 
+  test("服务开着时 .git 被挪走：历史里说不是 git 仓库；跑过 git init 就又有存档，不用重开服务", () =>
+    use(async deck => {
+      const archives = async () => (await deck.call("GET", "/api/archives")).body;
+      expect((await archives()).unavailable).toBeFalsy();
+      renameSync(join(deck.dir, ".git"), join(dirname(deck.dir), "挪走的.git"));
+      expect(await archives()).toMatchObject({
+        unavailable: expect.stringContaining("git init"),
+        timeline: [],
+      });
+      init(deck.dir);
+      expect((await retitled(deck, SUMMARY, "又留得住了")).status).toBe(200);
+      const again = await archives();
+      expect(again.unavailable).toBeFalsy();
+      expect(again.timeline.length).toBeGreaterThan(0);
+    }));
+
   test.each([["不是 git 仓库", () => {}, "git init"]] as [string, (dir: string) => void, string][])(
     "%s：照样能改，历史里说为什么没有存档",
     (_, prepare, why) =>
