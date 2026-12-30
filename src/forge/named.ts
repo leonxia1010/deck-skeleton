@@ -1,13 +1,16 @@
+import { ArchiveError, gitBytes, idLength, isWholeId, onTheLine } from "../deck/archive.ts";
 import {
-  ArchiveError,
-  gitBytes,
-  idLength,
-  isWholeId,
-  onTheLine,
-  whyUnavailable,
-} from "../deck/archive.ts";
-import { sha1 } from "../deck/serve.ts";
-import { type Kept, keptOn, keptTimes, newest, timeline, treeNow, treeOf } from "./archive.ts";
+  type Kept,
+  keptOn,
+  keptTimes,
+  LINE,
+  newest,
+  timeline,
+  treeNow,
+  treeOf,
+  whyNoArchive,
+} from "./archive.ts";
+import { REFS } from "./held.ts";
 import type { Snapshot } from "./order.ts";
 
 const NAMES = "refs/deck-named/",
@@ -56,9 +59,14 @@ function refsNow(root: string): Ref[] {
   });
 }
 
-export function namesRev(root: string): string {
+export function refsListed(root: string): string {
+  const under = [LINE, NAMES, ...Object.values(REFS)];
   try {
-    return sha1(gitBytes(root, ["for-each-ref", NAMES])!);
+    return gitBytes(root, [
+      "for-each-ref",
+      "--format=%(refname) %(objectname)",
+      ...under,
+    ])!.toString();
   } catch {
     return "";
   }
@@ -142,7 +150,7 @@ function plainly<T>(job: () => T): T {
 }
 
 function available(root: string): void {
-  const why = whyUnavailable(root);
+  const why = whyNoArchive(root);
   if (why) throw new ArchiveError(why);
 }
 

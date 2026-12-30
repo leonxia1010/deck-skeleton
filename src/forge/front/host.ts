@@ -1,6 +1,7 @@
 import type { ReviewMark } from "../build.ts";
 import type { Drawn } from "../drawn.ts";
-import type { Quiet } from "../web/live.ts";
+import type { Quiet, Start } from "../web/live.ts";
+import type { Effects } from "../webblock.ts";
 
 export type Current = {
   readonly index: number;
@@ -42,6 +43,7 @@ type Borrowed = Facts &
     pages: string[];
     notes?: PageNotes;
     web?: Record<string, string>;
+    dress?: Start;
     servedMtime?: string;
     drawn: Drawn;
     current: () => Current;
@@ -78,6 +80,10 @@ export const isPresenter = window.name === `deck-pv:${D.id}`;
 export const current = () => D.current();
 export const apart = <T extends Element>(piece: T): T => D.apart(piece);
 export const lendWeb = (html: string, source: string) => void ((D.web ??= {})[html] = source);
+export function lendEffects({ files, run }: Effects): void {
+  for (const [path, source] of Object.entries(files)) lendWeb(path, source);
+  if (!D.dress) new Function(run)();
+}
 export const hasWeb = (html: string) => !!D.web?.[html];
 export const list = (lang?: string) => D.list(lang);
 export const show = (index: number, lang?: string) => D.show(index, lang);

@@ -10,7 +10,6 @@ import {
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
-import { whyUnavailable } from "../deck/archive.ts";
 import { keepIn, linkedOut, strays } from "../deck/assets.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
@@ -29,7 +28,7 @@ import {
   versionList,
   whyNotFor,
 } from "./audience.ts";
-import { isPage, movedOn, swapFiles } from "./archive.ts";
+import { isPage, movedOn, swapFiles, whyNoArchive } from "./archive.ts";
 import {
   chartAfter,
   type ChartEdit,
@@ -1699,7 +1698,7 @@ function putPages(
 }
 
 export function whyNotDelete(root: string): string {
-  const why = whyUnavailable(root);
+  const why = whyNoArchive(root);
   return why && `没删：${why}。删掉的页要靠存档找回，现在先用隐藏`;
 }
 

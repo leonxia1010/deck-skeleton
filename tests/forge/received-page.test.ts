@@ -954,7 +954,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
       expect(existsSync(join(li.dir, end[0]!))).toBe(true);
     }));
 
-  test("发回改动：只有打开来的拷贝有；说改了哪几页，没改就说没有要发回的", () => {
+  test("发回改动：只有打开来的拷贝有；说改了哪几页，没改就说没有要发回的；没用上的图说它不发，发完也说", () => {
     const { li, wang, chen } = team();
     return site(
       async () => {
@@ -976,6 +976,8 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         ]);
         expect(await tab.run(`document.querySelector('#fe-modal .fe-main').disabled`)).toBe(true);
         await tab.press("Escape");
+        const unused = "assets/新图.svg 没有哪一页在用，不会发回去；要发就先把它用到页里";
+        put(wang.dir, "assets/新图.svg", pic("new"));
         wang.writes(SALES, "小王改的销售额");
         wang.adds(APPENDIX, "附录");
         await until(
@@ -985,7 +987,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         await tab.retype("summary", "title", "还没保存的");
         const some = await dialog();
         expect([some.said, some.go]).toEqual([
-          ["改了第 4 页，加了 1 页", "有 1 处没保存"],
+          [`改了第 4 页，加了 1 页。${unused}`, "有 1 处没保存"],
           "保存并打包",
         ]);
         await tab.ui.command("export-go");
@@ -994,6 +996,11 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
           return said.length > 0 && said;
         });
         expect([end[0], end.at(-1)]).toEqual(["开店计划-小李改的.deck", "在访达里显示"]);
+        expect(
+          await tab.run(
+            `[...document.querySelectorAll('#fe-exported li')].map(n => n.textContent)`,
+          ),
+        ).toContain(`注意，${unused}`);
         copyFileSync(join(wang.dir, end[0]!), join(li.dir, "back.deck"));
         expect(li.list("back.deck")).toEqual([
           "summary 第 2 页，小李改了",

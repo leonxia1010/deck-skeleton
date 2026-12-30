@@ -1,6 +1,6 @@
 import { el, get, NAME, norm, post, same, t, who } from "./dom.js";
 import { isLayer, numberOf } from "./address.js";
-import { nameAt } from "./variants.ts";
+import { nameAt, takeAt } from "./variants.ts";
 import { redrawSide } from "./comments.js";
 import {
   aimAt,
@@ -28,6 +28,7 @@ import { naming } from "./pages.js";
 import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
 import { go, inMaster, keep, remembered, showAt } from "./ui.ts";
+import { saidIn, whyShut } from "./shut.ts";
 import * as host from "./host.ts";
 
 var PER_PAGE = 200,
@@ -169,6 +170,8 @@ export function when(ts) {
   );
 }
 function why() {
+  var shut = whyShut();
+  if (shut) return shut;
   if (!served)
     return t(
       "要在页面上改，先在稿子目录里启动本地服务：bun skeleton/cli.js serve",
@@ -206,11 +209,15 @@ function here(c) {
   return !isLook(c) && (isLayer(c) || !!numberOf(c));
 }
 function placeOf(c) {
-  var page = isLayer(c)
-    ? t(c.page, placeInEnglish(c.page))
-    : numberOf(c)
-      ? t("第 " + numberOf(c) + " 页" + nameAt(c.file, "的"), "Slide " + numberOf(c))
-      : t("删掉的页", "Deleted slide");
+  var take = takeAt(c.file),
+    page = isLayer(c)
+      ? t(c.page, placeInEnglish(c.page))
+      : numberOf(c)
+        ? t(
+            "第 " + numberOf(c) + " 页" + nameAt(c.file, "的"),
+            "Slide " + numberOf(c) + (take ? ", variant " + take : ""),
+          )
+        : t("删掉的页", "Deleted slide");
   return [
     page,
     host.deck.langs.length > 1 && c.lang ? tongueOf(c.lang) : "",
@@ -376,7 +383,7 @@ function draw() {
   only.classList.toggle("on", picky);
   only.setAttribute("aria-pressed", picky);
   list.innerHTML = "";
-  [last && last.error, archives && (archives.error || archives.unavailable)]
+  [last && saidIn(last), archives && (saidIn(archives) || archives.unavailable)]
     .filter(Boolean)
     .forEach(function (said) {
       list.appendChild(el("p", "rv-hint", said));
@@ -453,11 +460,13 @@ export function history(into) {
   void refetch();
 }
 export function refetch() {
-  return Promise.all(["api/changes", "api/archives"].map(get))
-    .then(function (res) {
-      var got = res.map(function (x) {
-        return x.code === 200 ? x.body : { error: x.body.error };
+  return get("api/archives")
+    .then(function (kept) {
+      return get("api/changes").then(function (changes) {
+        return [changes.body, kept.body];
       });
+    })
+    .then(function (got) {
       if (!list.isConnected || same([last, archives], got)) return;
       last = got[0];
       archives = got[1];
@@ -465,9 +474,9 @@ export function refetch() {
     })
     .catch(function () {});
 }
-export function hearNames(names) {
-  if (!list.isConnected || !archives || archives.error) return;
-  if (archives.names !== names) void refetch();
+export function hearListed(listed) {
+  if (!list.isConnected || !archives) return;
+  if (archives.listed !== listed) void refetch();
   else if (behind) draw();
 }
 function signature() {

@@ -1011,13 +1011,13 @@ describe("收到的几份", () => {
     chen.writes(SALES, "小陈的销售额");
     const [his, hers] = [await wang.sendsBack(), await chen.sendsBack()];
     const [one, two] = [await li.receives(his), await li.receives(hers)];
-    const { names, timeline, received } = await li.gets("/api/archives"),
+    const { timeline, received } = await li.gets("/api/archives"),
       LOST = "这份稿子的 git 里少了东西，这一份存档用不了";
     repoint(li.dir, RECEIVED + one.id, `deck/${SUMMARY}`, "f".repeat(40));
     const stuck = { id: one.id, by: "小王", ts: one.ts, title: one.title, whole: false, open: 0 };
     expect(await li.gets("/api/archives")).toEqual({
       unavailable: "",
-      names,
+      listed: expect.any(String),
       timeline,
       received: [received[0], { ...stuck, stuck: LOST }],
     });
@@ -1127,6 +1127,20 @@ describe("在网页上打包", () => {
       [],
       expect.stringMatching(/。改了 summary，加了 appendix。发回给小李$/),
     ]);
+  });
+
+  test("发回改动：放了一张没用上的图，发之前和发完都说它没发", async () => {
+    const wang = await new Person(copied(plain.copy), "小王").serves(),
+      left = "assets/新图.svg 没有哪一页在用，不会发回去；要发就先把它用到页里";
+    put(wang.dir, "assets/新图.svg", pic("new"));
+    expect(await wang.gets("/api/export/changes")).toEqual({ told: "", left });
+    wang.writes(SUMMARY, "小王的三件事");
+    expect(await wang.gets("/api/export/changes")).toEqual({ told: "改了第 2 页", left });
+    const { state, warnings, file } = await wang.exports("changes");
+    expect([state, warnings]).toEqual(["done", [`注意，${left}`]]);
+    expect(Object.keys(readParcel(readFileSync(file)).manifest.tree)).not.toContain(
+      "assets/新图.svg",
+    );
   });
 
   test("不是拷贝：没有改动可发；拷贝的来历写坏了，照样能改能看", async () => {

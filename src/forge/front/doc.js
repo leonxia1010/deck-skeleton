@@ -1476,8 +1476,13 @@ function filesTouched() {
       }),
     );
 }
+var dropping = null;
 export function discard() {
-  return readFirst(filesTouched).then(function (got) {
+  if (dropping) return dropping;
+  function over() {
+    dropping = null;
+  }
+  dropping = readFirst(filesTouched).then(function (got) {
     if (got.error) return { error: got.error };
     var count = unsaved();
     letGo();
@@ -1487,6 +1492,8 @@ export function discard() {
     emit();
     return { count: count };
   });
+  dropping.then(over, over);
+  return dropping;
 }
 function letGo() {
   settleNote(false);
@@ -1553,6 +1560,7 @@ function paintPage(page, at) {
     });
     return;
   }
+  if (page.effects) host.lendEffects(page.effects);
   var fresh = page.secs.map(sectionOf);
   if (page.notes && pageFile(page.file) === page.file)
     host.putNotes(

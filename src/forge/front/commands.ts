@@ -287,6 +287,14 @@ const movable = (count: number) => () => picked().length >= count && !picked().s
 
 const dropChanges = async () => {
   const { error, count } = await discard();
+  if (count === 0)
+    return say(
+      t(
+        "没放弃：改动已经存好了，要撤就到改动历史里撤",
+        "Nothing discarded: the changes are already saved. Undo them in History",
+      ),
+      [t("改动历史", "History"), () => revealSide("history")],
+    );
   say(
     error === undefined
       ? `放弃了 ${count} 处改动`

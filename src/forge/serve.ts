@@ -6,7 +6,6 @@ import {
   KEPT_AFTER_TAKE,
   KEPT_AT_BUILD,
   KEPT_AT_PAGE_SAVE,
-  whyUnavailable,
 } from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
@@ -27,7 +26,7 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs, keptOn, snapshot } from "./archive.ts";
+import { differs, keptOn, legibly, snapshot, UnreadableArchive, whyNoArchive } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -43,6 +42,7 @@ import {
   bookNow,
   editState,
   findAll,
+  HISTORY,
   listing,
   pageState,
   preview,
@@ -66,7 +66,7 @@ import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
-import { listed, nameKept, nameNow, namesRev, snapshotOf } from "./named.ts";
+import { listed, nameKept, nameNow, refsListed, snapshotOf } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
@@ -92,6 +92,10 @@ type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
+const refusal = (e: DeckError) => ({
+  error: e.message,
+  ...(e instanceof UnreadableArchive && { git: e.git }),
+});
 const PAUSE = 300;
 const WRITES = [
   "/api/edit",
@@ -375,6 +379,13 @@ export class ForgeService {
     return this.commentsRev() + (others && `.${others}`);
   }
 
+  private listRev(): string {
+    const records = [HISTORY, join("review", "done.json")].map(f => join(this.root, f));
+    return sha1(
+      JSON.stringify([refsListed(this.root), [...stamps(records)], [...this.seen].sort()]),
+    );
+  }
+
   private reviewState(): Response {
     try {
       const state = reviewFile(this.root, "comments.json");
@@ -449,7 +460,7 @@ export class ForgeService {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
-      if (e instanceof DeckError) return json(409, { error: e.message });
+      if (e instanceof DeckError) return json(409, refusal(e));
       const said = plainMessage(e);
       if (said === null) throw e;
       return json(500, { error: said });
@@ -505,6 +516,7 @@ export class ForgeService {
     const id = url.searchParams.get("id") ?? "",
       path = url.pathname,
       page = url.searchParams.get("name") ?? "";
+    let rev = {};
     try {
       await this.rested();
       return await this.serial(async () => {
@@ -529,20 +541,22 @@ export class ForgeService {
             { config, langs } = await this.past.deck(snapshot(this.root, at.id));
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
-        const unavailable = whyUnavailable(this.root),
-          names = namesRev(this.root);
-        return json(200, {
-          unavailable,
-          names,
-          timeline: unavailable ? [] : listed(this.root),
-          received: unavailable ? [] : this.waiting(),
-        } as Obj);
+        rev = { listed: this.listRev() };
+        const kept = await legibly(() => {
+          const unavailable = whyNoArchive(this.root);
+          return {
+            unavailable,
+            timeline: unavailable ? [] : listed(this.root),
+            received: unavailable ? [] : this.waiting(),
+          };
+        });
+        return json(200, { ...rev, ...kept } as Obj);
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
       return path === "/api/archive/view"
         ? reply(409, e.message, "text/plain; charset=utf-8")
-        : json(409, { error: e.message });
+        : json(409, { ...refusal(e), ...rev });
     }
   }
 
@@ -848,12 +862,14 @@ export class ForgeService {
       );
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit")
-      return this.changeSource(req, () => ({
-        ...editState(this.root, this.shown),
-        local: near,
-        mustKeep: near ? whyNotDelete(this.root) : "",
-        copy: near ? this.copyOf() : null,
-      }));
+      return this.changeSource(req, () =>
+        legibly(() => ({
+          ...editState(this.root, this.shown),
+          local: near,
+          mustKeep: near ? whyNotDelete(this.root) : "",
+          copy: near ? this.copyOf() : null,
+        })),
+      );
     if (path === "/api/webs") {
       if (!near) return json(403, NOT_NEAR);
       const files = htmlIn(this.root),
@@ -865,7 +881,7 @@ export class ForgeService {
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
     if (path === "/api/export/changes")
-      return this.told(() => this.serial(() => ({ told: changedHere(this.root) })));
+      return this.told(() => this.serial(() => changedHere(this.root)));
     if (path === "/api/kit")
       return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend")
@@ -888,7 +904,7 @@ export class ForgeService {
         error: this.error,
         fonts: sha1(this.fonts),
         review: this.reviewRev(),
-        ...(near && url.searchParams.has("names") && { names: namesRev(this.root) }),
+        ...(near && url.searchParams.has("listed") && { listed: this.listRev() }),
       });
     }
     return reply(404, "not found", "text/plain");

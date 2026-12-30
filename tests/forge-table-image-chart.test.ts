@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Element } from "@xmldom/xmldom";
+import { strFromU8, unzipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -459,6 +460,39 @@ describe("转 PPT 的图表", () => {
       "b",
       "0%",
     ]);
+  });
+
+  test("图表数据表里的分类名和系列名照原样是字：等号开头的不变成公式，带 mailto: 的不丢前缀，只写 file:// 的照样转得出来", () => {
+    const labels = [
+        "=1+1",
+        "mailto:a@example.com",
+        "internal:Sheet2!A1",
+        "http://example.com/x",
+        "file://",
+      ],
+      name = "=SUM(1,2)";
+    const rendered = render([
+      {
+        chart: {
+          type: "bar",
+          data: { table: [["k", name], ...labels.map((label, k) => [label, k + 1])] },
+        },
+        chart_engine: "mso",
+        bbox: [0, 0, 300, 200],
+      },
+    ]);
+    expect(rendered.warnings).toEqual([]);
+    const book = unzipSync(rendered.files["ppt/embeddings/Microsoft_Excel_Sheet1.xlsx"]!),
+      sheet = strFromU8(book["xl/worksheets/sheet1.xml"]!),
+      strings = [...strFromU8(book["xl/sharedStrings.xml"]!).matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(
+        found => found[1],
+      ),
+      written = (ref: string) => {
+        const cell = new RegExp(`<c r="${ref}"[^>]*t="s"><v>(\\d+)</v></c>`).exec(sheet);
+        return cell ? strings[Number(cell[1])] : undefined;
+      };
+    expect(["A2", "A3", "A4", "A5", "A6", "B1"].map(written)).toEqual([...labels, name]);
+    expect(sheet).not.toContain("<f");
   });
 
   test("没有数据的图表跳过", () => {

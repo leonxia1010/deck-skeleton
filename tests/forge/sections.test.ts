@@ -5,8 +5,8 @@ import { ForgeService } from "../../src/forge/serve.ts";
 import { sectionsOf } from "../../src/forge/sections.ts";
 import { loadDeck } from "../../src/forge/deck.ts";
 import { find, findAll, parse, type Rendered } from "../forge.ts";
-import { cleanUp, tempDir } from "../harness.ts";
-import { exportDeck, importDeck } from "../roundtrip.ts";
+import { cleanUp, spawn, tempDir, until } from "../harness.ts";
+import { exportDeck, FORGE_CLI, importDeck } from "../roundtrip.ts";
 import { box, withSlides } from "../slides.ts";
 import { editTemplate } from "../template.ts";
 import { ownRepo } from "./service.ts";
@@ -299,6 +299,82 @@ const withSections = (count: number, inside: string) =>
         ),
     },
   );
+
+describe("节名写在这一版没有的页上，后面还有这一版的页", () => {
+  const STARTING = { 2: "甲", 4: "乙", 6: "丙", 8: "丁" };
+  const told = (name: string, on: string, version: string, left: number, next: string) =>
+    `「${name}」这一节的名字写在 ${on} 这一页上，这一页不在「${version}」这个版本里，可是这个版本里还有 ${left} 页归在这个名字下面。不想让对方看到这个名字，就从 ${next} 起新开一节`;
+  const OUTSIDE = [told("乙", "p05", "对外", 1, "p06"), told("丁", "p09", "对外", 2, "p10")],
+    INSIDE = [told("丁", "p09", "对内", 2, "p10")];
+  const put = (dir: string, name: string, more: Record<string, unknown>) => {
+    const file = at(dir, name);
+    writeFileSync(join(dir, file), JSON.stringify({ ...more, ...JSON.parse(text(dir, file)) }));
+  };
+  const mixed = (run: (deck: Deck) => Promise<void>) =>
+    withDeck(11, STARTING, async deck => {
+      for (const name of ["p01", "p05", "p07", "p08"]) put(deck.dir, name, { for: ["internal"] });
+      put(deck.dir, "p09", { hidden: true });
+      await run(deck);
+    });
+  const ran = (dir: string, args: string[]) =>
+    spawn([process.execPath, FORGE_CLI, ...args], dir, {
+      ...process.env,
+      CHROME: "/usr/bin/false",
+    });
+  const saidBy = (dir: string, ...args: string[]) =>
+    ran(dir, args)
+      .out.split("\n")
+      .filter(line => line.includes("这一节的名字"));
+
+  test("写出网页和 PPTX 的命令都说：哪一节、写在哪一页、还有几页、怎么办；头一页在的、一页都不剩的、没有节名的不说；PDF 里没有节名，也不说", () =>
+    mixed(async ({ dir }) => {
+      expect(ran(dir, ["name", "一版"]).code).toBe(0);
+      const all: [string[], string[]][] = [
+        [["build", "--final"], OUTSIDE],
+        [["build", "--final", "--with-notes"], OUTSIDE],
+        [["build", "--version", "internal"], INSIDE],
+        [["build", "--review"], OUTSIDE],
+        [["build", "--at", "一版", "--final"], OUTSIDE],
+        [["pptx"], OUTSIDE],
+        [["pptx", "--version", "internal"], INSIDE],
+        [["pdf"], []],
+      ];
+      for (const [args, sentences] of all)
+        expect([args, saidBy(dir, ...args)]).toEqual([
+          args,
+          sentences.map(one => `${args[0] === "pptx" ? "转 PPTX 时" : ""}注意，${one}`),
+        ]);
+      expect(saidBy(dir, "build")).toEqual([]);
+    }));
+
+  test("照它说的新开一节，就不说了；每一页都在的版本不说", () =>
+    mixed(async ({ dir }) => {
+      put(dir, "p06", { section: "乙的对外" });
+      put(dir, "p10", { section: "丁的对外" });
+      expect(saidBy(dir, "build", "--final")).toEqual([]);
+      expect(saidBy(dir, "pptx")).toEqual([]);
+      await withDeck(7, SEVEN, async whole => {
+        put(whole.dir, "p04", { for: ["internal"] });
+        expect(saidBy(whole.dir, "build", "--version", "internal")).toEqual([]);
+        expect(saidBy(whole.dir, "build", "--final")).toEqual([
+          `注意，${told("乙", "p04", "对外", 1, "p05")}`,
+        ]);
+      });
+    }));
+
+  test("从网页导出：回话里有同样的几句", () =>
+    mixed(async deck => {
+      for (const kind of ["web", "review", "pptx"]) {
+        const order = { kind, version: "external", lang: "zh", withNotes: false };
+        expect((await deck.post("/api/export", order)).status).toBe(200);
+        const made = await until("导出完", async () => {
+          const { body } = await deck.get("/api/export");
+          return body.state !== "running" && body;
+        });
+        expect([kind, made.state, made.warnings]).toEqual([kind, "done", OUTSIDE]);
+      }
+    }));
+});
 
 describe("节和 PPTX", () => {
   test("三十页四节转成 PPTX：PowerPoint 的分节就是这四节，名字一样，每一页都在自己那一节；转两次一字不差", () =>

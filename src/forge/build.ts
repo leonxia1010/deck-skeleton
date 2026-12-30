@@ -42,7 +42,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
-import { chartProblems, variantProblems } from "./stands.ts";
+import { chartProblems, sectionProblems, variantProblems } from "./stands.ts";
 import { align, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
@@ -51,7 +51,7 @@ import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
-import { readyWeb, webSources } from "./webblock.ts";
+import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
 
 export type Listing = {
   id: string;
@@ -261,6 +261,7 @@ export type PageHtml = {
   secs: string[];
   notes: Record<string, Record<string, string>>;
   look?: string;
+  effects?: Effects;
 };
 
 export function drawer(
@@ -352,7 +353,14 @@ export function fileHtml(
   const { home, deck } = seated(root, file, given, pages),
     html = pageHtml(deck, home, spare),
     at = (path: string) => `data-file="${escape(path)}"`;
-  return { ...html, secs: html.secs.map(sec => sec.replace(at(home), () => at(file))) };
+  return {
+    ...html,
+    secs: html.secs.map(sec => sec.replace(at(home), () => at(file))),
+    ...effectsBeside(
+      root,
+      deck.pages.find(page => `pages/${page.file}` === home)!,
+    ),
+  };
 }
 
 function stampBeside(root: string): string[] {
@@ -669,6 +677,7 @@ async function put(
   const file = outputOf(undefined, join(deck.home, name));
   checkOutput(file);
   const [out, info] = await assemble(deck, view, undefined, ready);
+  if (view) info.warnings.push(...sectionProblems(deck, view));
   writeOutput(file, out);
   report(deck, name, out, info, say);
   return info;

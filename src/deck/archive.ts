@@ -40,6 +40,15 @@ const HEX = /^[0-9a-f]+$/;
 
 export class ArchiveError extends DeckError {}
 
+export class GitError extends ArchiveError {
+  constructor(
+    args: readonly string[],
+    readonly said: string,
+  ) {
+    super(`git ${args.join(" ")} 失败：${said}`);
+  }
+}
+
 export type Touched = { pages: string[]; other: string[]; reordered: boolean };
 export type Kept = { id: string; ts: bigint; kept_at: string; first: boolean } & Touched;
 
@@ -54,7 +63,7 @@ export function gitBytes(root: string, args: string[], how: How = {}): Buffer | 
   });
   if (r.exitCode === 0) return r.stdout;
   if (how.tolerate?.includes(r.exitCode)) return null;
-  throw new ArchiveError(`git ${args.join(" ")} 失败：${strip(r.stderr.toString())}`);
+  throw new GitError(args, strip(r.stderr.toString()));
 }
 
 function git(root: string, args: string[], how: How = {}): string | null {

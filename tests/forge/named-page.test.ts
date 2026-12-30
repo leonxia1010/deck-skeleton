@@ -804,4 +804,55 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
         await size(1440);
       }
     }, older));
+
+  test.each([1280, 1440, 1920])(
+    "窗口宽 %d：中文和英文，折着的行和外面的行，起过名的和没起名的，五个按钮都排在同一行，字不切断",
+    width =>
+      withDeck(async desk => {
+        const size = (to: number) =>
+          chrome.call(
+            "Emulation.setDeviceMetricsOverride",
+            { width: to, height: 900, deviceScaleFactor: 1, mobile: false },
+            tab["session"],
+          );
+        await size(width);
+        try {
+          await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: "第一版" });
+          await until("名字在列表里", async () => (await names())[0] === "第一版");
+          await tab.run(`document.querySelector('#rv .fe-older').click()`);
+          const rows = () =>
+            tab.run(`[...document.querySelectorAll('#rv .fe-kept')].map(row => {
+              const box = row.getBoundingClientRect(), all = [...row.querySelectorAll('.fe-back')].filter(b => b.closest('.fe-kept') === row), at = all.map(b => b.getBoundingClientRect());
+              return { folded: !!row.closest('.fe-kids'), buttons: all.length, lines: new Set(at.map(b => b.top)).size, inside: at.every(b => b.width > 0 && b.left >= box.left && b.right <= box.right), cut: all.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent) };
+            })`) as Promise<{ folded: boolean }[]>;
+          for (const lang of ["中文", "EN"]) {
+            await tab.ui.command("language", lang);
+            const rename = lang === "EN" ? "Rename" : "改名";
+            await until("换了语言", () =>
+              tab.run(
+                `document.querySelector('#rv .fe-kept .fe-rename').textContent === '${rename}'`,
+              ),
+            );
+            const now = await rows();
+            expect([now.some(row => row.folded), now.some(row => !row.folded)]).toEqual([
+              true,
+              true,
+            ]);
+            expect({ lang, rows: now }).toEqual({
+              lang,
+              rows: now.map(({ folded }) => ({
+                folded,
+                buttons: 5,
+                lines: 1,
+                inside: true,
+                cut: [],
+              })),
+            });
+          }
+          await tab.ui.command("language", "中文");
+        } finally {
+          await size(1440);
+        }
+      }, older),
+  );
 });

@@ -25,6 +25,8 @@ const numberOf = (file: string) => groupAt(file)?.all.find(v => v.file === file)
 export const groupAt = (file: string): Group | undefined => groups()[pageFile(file)];
 export const groupHere = (): Group | undefined =>
   onPages() ? groupAt(fileOf(host.current().el)) : undefined;
+export const takeAt = (file: string): number | undefined =>
+  pageFile(file) === file ? undefined : numberOf(file);
 export const nameAt = (file: string, before = ""): string =>
   pageFile(file) === file ? "" : `${before}方案 ${numberOf(file)}`;
 export const seenTake = (): { variant?: number } =>
@@ -136,13 +138,16 @@ function change(
     "api/edit",
     { file: page, op, by: who(), ...(n === undefined ? {} : { n }) },
     "没改成",
-    body => {
+    (body, unread) => {
       const { change: made } = body as Done;
       if (!made) return;
       then(made.variants.n);
-      say(words(made.variants.n), [
+      say(words(made.variants.n) + unread, [
         "撤销",
-        () => void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", () => say("撤掉了")),
+        () =>
+          void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", (_, still) =>
+            say(`撤掉了${still}`),
+          ),
       ]);
     },
   );

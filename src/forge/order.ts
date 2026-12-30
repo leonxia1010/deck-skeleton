@@ -35,6 +35,7 @@ export type Made = {
   readonly warnings: readonly string[];
   readonly told?: string;
 };
+export type Sending = { readonly told: string; readonly left?: string };
 type Asked = { readonly kind: Kind; readonly at?: Snapshot };
 export type Told =
   | { readonly state: "idle" }

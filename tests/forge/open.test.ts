@@ -698,6 +698,13 @@ describe("只把改动发回去", () => {
     const dir = opened(plain);
     retitled(dir, SUMMARY, "小王改的三件事");
     bulky(dir);
+    const heavy = Array.from({ length: 12 }, (_, k) => `<img src="../大图-${k}.bin">`);
+    put(dir, "assets/web/大图.html", `<!doctype html>${heavy.join("")}`);
+    rewrite(
+      dir,
+      SUMMARY,
+      raw => void raw.zh.blocks.push({ id: "w", html: "assets/web/大图.html", bbox: [0, 0, 9, 9] }),
+    );
     const done = cramped(dir, ["pack", "--back", "--by", "小王"], 40);
     expect([done.code, origin(dir).sent, refs(dir)]).toEqual([1, [], []]);
     expect(readdirSync(dir).filter(name => name.endsWith(".tmp") || name === MINE)).toEqual([]);
@@ -749,7 +756,7 @@ describe("只把改动发回去", () => {
   test("给网页上那个对话框的一句：页用第几页说，加的删的说几页", () => {
     const parcel = gives(at => put(at, COMMENTS, JSON.stringify(ASKED))),
       dir = opened(parcel),
-      line = () => changedSince(dir, originOf(dir)!);
+      line = () => changedSince(dir, originOf(dir)!).told;
     expect(line()).toBe("");
     rmSync(join(dir, NEXT));
     retitled(dir, SUMMARY, "改了");
@@ -786,6 +793,82 @@ describe("只把改动发回去", () => {
     );
     picture(dir, SUMMARY, "assets/新图.svg");
     sent(dir, "改了 summary");
+  });
+
+  test("还改了别的，图也一样不发：文件里没有它，说出是哪几张、怎么才发；用上了，下一次就带着", () => {
+    const OLD = "assets/旧图.svg",
+      NEW = "assets/新图.svg",
+      left = (...names: string[]) =>
+        `注意，${names.join("、")} 没有哪一页在用，不会发回去；要发就先把它用到页里`;
+    const dir = changedIn(opened(gives(at => put(at, OLD, PIC("old")))), at => {
+      put(at, OLD, PIC("his"));
+      put(at, NEW, PIC("new"));
+      retitled(at, SUMMARY, "小王改的三件事");
+    });
+    const done = back(dir),
+      first = parcelIn(join(dir, MINE));
+    expect(done.out.split("\n")).toEqual([
+      left(NEW, OLD),
+      expect.stringMatching(/^打包好了：.* KB。改了 summary。发回给小李$/),
+      "",
+    ]);
+    expect([...first.bytes.keys()]).toEqual([first.manifest.tree[SUMMARY]!]);
+    const kept = ({ id }: Parcel) =>
+      git(dir, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", `${GIVEN}${id}:deck`);
+    for (const path of [OLD, NEW]) {
+      expect(Object.keys(first.manifest.tree)).not.toContain(path);
+      expect(kept(first).split("\n")).not.toContain(path);
+    }
+
+    picture(dir, SUMMARY, NEW);
+    const again = back(dir),
+      second = parcelIn(join(dir, MINE));
+    expect(again.out.split("\n")[0]).toBe(left(OLD));
+    expect(second.bytes.has(second.manifest.tree[NEW]!)).toBe(true);
+    expect(kept(second).split("\n")).toContain(NEW);
+  });
+
+  test("换了一张没用上的图，拷贝的 .git 也丢了：照样发得回去，不带那张图", () => {
+    const OLD = "assets/旧图.svg",
+      dir = opened(gives(at => put(at, OLD, PIC("old"))));
+    rmSync(join(dir, ".git"), { recursive: true });
+    put(dir, OLD, PIC("his"));
+    retitled(dir, SUMMARY, "小王改的三件事");
+    const { manifest, bytes } = sent(dir, "改了 summary");
+    expect([...bytes.keys()]).toEqual([manifest.tree[SUMMARY]!]);
+  });
+
+  test("发整份的照旧：没用上的图也在里面，不提", () => {
+    const dir = changedIn(opened(plain), at => put(at, "assets/新图.svg", PIC("x"))),
+      done = run(dir, ["pack", "--by", "小王"]),
+      { manifest, bytes } = parcelIn(join(dir, PARCEL));
+    expect(done.out).not.toContain("没有哪一页在用");
+    expect(bytes.has(manifest.tree["assets/新图.svg"]!)).toBe(true);
+  });
+
+  test("看不见的地方用着的图不算没用上：没在用的方案、版式、母版、网页引的 CSS 里，名字只差大小写的也认", () => {
+    const at = (name: string) => `assets/${name}.svg`,
+      USED = ["方案里", "版式里", "母版里", "web/样式里", "Photo"].map(at),
+      dir = opened(plain);
+    for (const path of USED) put(dir, path, PIC(path));
+    put(dir, "assets/web/新.html", '<!doctype html><link rel="stylesheet" href="新.css"><p>x</p>');
+    put(dir, "assets/web/新.css", 'p { background: url("样式里.svg") }');
+    expect(run(dir, ["variant", "add", "summary"]).code).toBe(0);
+    picture(dir, "pages/summary~2.forge", at("方案里"));
+    picture(dir, SALES, "assets/photo.SVG");
+    rewrite(dir, NEXT, raw => {
+      for (const lang of ["zh", "en"])
+        raw[lang].blocks.push({ id: "web", html: "assets/web/新.html", bbox: [0, 0, 90, 90] });
+    });
+    const placed = (id: string, image: string) => ({ id, image, bbox: [0, 0, 9, 9] });
+    rewrite(dir, DECK, raw => {
+      raw.layouts = { 新版式: { zh: [placed("in-layout", at("版式里"))], en: [] } };
+      raw.master.zh.push(placed("in-master", at("母版里")));
+    });
+    const done = back(dir),
+      { manifest, bytes } = parcelIn(join(dir, MINE));
+    expect(done.out).not.toContain("没有哪一页在用");
+    expect(USED.filter(path => !bytes.has(manifest.tree[path]!))).toEqual([]);
   });
 
   test("拷贝的 .git 丢了：照样发得回去，还是只装改了的", () => {

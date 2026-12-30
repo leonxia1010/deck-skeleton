@@ -11,6 +11,7 @@ import type { Deck, Raw } from "./deck.ts";
 import { type Cut, flatten } from "./flatten.ts";
 import { templateOf, untouched } from "./import.ts";
 import type { Made } from "./order.ts";
+import { sectionProblems } from "./stands.ts";
 import { readyWeb } from "./webblock.ts";
 
 export async function pptx(
@@ -29,9 +30,9 @@ export async function pptx(
       return outputOf(output, join(home, own));
     });
   outs.forEach(checkOutput);
-  const web = await readyWeb(deck),
+  const ahead = [...(await readyWeb(deck)), ...sectionProblems(deck, view)],
     template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
-  for (const m of web) say("转 PPTX 时注意，" + m);
+  for (const m of ahead) say("转 PPTX 时注意，" + m);
   const asIs = template ? untouched(deck, template) : [];
   return langs.map((lang, k) => {
     const { doc, held } = flatten(deck, lang, view);
@@ -57,6 +58,6 @@ export async function pptx(
     say(`版本：${versionName(view.id, view.name)}`);
     if (ours) say(memos ? `讲稿：${memos} 页放进了备注。${ours}` : `注意，${ours}`);
     for (const m of warnings) say("转 PPTX 时注意，" + m);
-    return { file, ours, warnings: [...web, ...warnings] };
+    return { file, ours, warnings: [...ahead, ...warnings] };
   });
 }

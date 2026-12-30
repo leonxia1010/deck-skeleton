@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   ArchiveError,
   gitBytes,
+  GitError,
   onTheLine,
   type Touched,
   whyUnavailable,
@@ -29,8 +30,8 @@ import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
-const LINE = "refs/deck-archive/main",
-  TRIES = 8;
+export const LINE = "refs/deck-archive/main";
+const TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
 const MOST_LISTED = 2 ** 25,
   MOST_TOLD = 2 ** 26;
@@ -58,6 +59,33 @@ export const isPage = (path: string) => isForge(path) && variantIn(path) === nul
 export const isAside = (path: string) =>
   (isForge(path) && !isPage(path)) || (path.startsWith("pages/") && isRecord(path));
 
+export class UnreadableArchive extends ArchiveError {
+  readonly git: string;
+  constructor({ said }: GitError) {
+    const git = [...new Set(said.split("\n").map(line => line.trim()))].join(" ");
+    super(`这份稿子的存档读不出来：${git}`);
+    this.git = git;
+  }
+}
+export async function legibly<T>(job: () => T | Promise<T>): Promise<T> {
+  try {
+    return await job();
+  } catch (e) {
+    throw e instanceof GitError ? new UnreadableArchive(e) : e;
+  }
+}
+export function whyNoArchive(root: string): string {
+  const why = whyUnavailable(root),
+    own = join(root, ".git");
+  if (!why || !existsSync(own)) return why;
+  try {
+    gitBytes(root, [`--git-dir=${own}`, "rev-parse"]);
+  } catch (e) {
+    if (e instanceof GitError) throw new UnreadableArchive(e);
+  }
+  return why;
+}
+
 export function fed(root: string, args: string[], stdin: string | Buffer, index?: string): Buffer {
   const r = Bun.spawnSync(["git", "-C", root, ...args], {
     stdin: typeof stdin === "string" ? Buffer.from(stdin) : stdin,
@@ -65,8 +93,7 @@ export function fed(root: string, args: string[], stdin: string | Buffer, index?
     stderr: "pipe",
     env: { ...process.env, ...(index ? { GIT_INDEX_FILE: index } : {}) },
   });
-  if (r.exitCode !== 0)
-    throw new ArchiveError(`git ${args.join(" ")} 失败：${r.stderr.toString().trim()}`);
+  if (r.exitCode !== 0) throw new GitError(args, r.stderr.toString().trim());
   return r.stdout;
 }
 
@@ -147,15 +174,17 @@ const loose = (root: string, paths: readonly string[]) =>
   );
 
 export function treeNow(root: string): string {
-  const why = whyUnavailable(root);
+  const why = whyNoArchive(root);
   if (why) throw new ArchiveError(why);
-  return treeFrom(
-    root,
-    idsOf(
-      root,
-      loose(root, SOURCES).filter(path => isText(path) || !linkedOut(root, path)),
-    ),
-  );
+  const paths = loose(root, SOURCES).filter(path => isText(path) || !linkedOut(root, path)),
+    tree = () => treeFrom(root, idsOf(root, paths));
+  try {
+    return tree();
+  } catch (e) {
+    if (!(e instanceof GitError) || !hashed.size) throw e;
+    hashed.clear();
+    return tree();
+  }
 }
 
 export const keptApart = (root: string, path: string): boolean =>
@@ -164,8 +193,15 @@ export const keptApart = (root: string, path: string): boolean =>
   !loose(root, [`:(literal)${path}`]).length;
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
-export const newest = (root: string) =>
-  git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
+const NEWEST = ["rev-parse", "-q", "--verify", LINE];
+export function newest(root: string): string | null {
+  const read = () => git(root, NEWEST, { tolerate: [1] }),
+    id = read();
+  if (id !== null || !existsSync(join(root, ".git", LINE))) return id;
+  const again = read();
+  if (again === null) throw new GitError(NEWEST, `broken ref ${LINE}`);
+  return again;
+}
 export const snapshot = (root: string, id: string): string => treeOf(root, onTheLine(root, id));
 let lined: { last: string | null; line: ReadonlyMap<string, number> } = {
   last: null,
