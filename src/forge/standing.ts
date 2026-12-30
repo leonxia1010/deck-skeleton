@@ -227,6 +227,11 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
   ]);
 }
 
+export function isBefore(line: ReadonlyMap<string, number>, id: string, kept: string): boolean {
+  const [to, from] = [line.get(id), line.get(kept)];
+  return to === undefined || from === undefined || to <= from;
+}
+
 export function countingIn(
   applied: readonly Change[],
   line: ReadonlyMap<string, number>,
@@ -241,8 +246,7 @@ export function countingIn(
       covered =
         page === undefined ||
         (isPageItem(item) && file !== DECK_FILE && alike(pageName(file), page));
-    const [to, from] = [line.get(id), line.get(kept)];
-    return covered && (to === undefined || from === undefined || to <= from);
+    return covered && isBefore(line, id, kept);
   };
   return applied
     .flatMap(({ take, file }, k) => {

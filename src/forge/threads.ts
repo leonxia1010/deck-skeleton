@@ -66,6 +66,7 @@ export type ReviewGiven = {
   everyone?: boolean;
 };
 export type Joined = { state: ReviewState; added: number; pages: string[]; dropped: number };
+export type OnVariant = { page: string; variant: number; names: string[] };
 type Seat = {
   page: string | null;
   threads: Json[];
@@ -196,6 +197,56 @@ function idFrom(id: string, first: string): string {
   return `${id}-${(sum >>> 0).toString(36)}`;
 }
 
+function calledAs(
+  { id, msgs: [first] }: Coming,
+  by: string,
+): { ids: [string, string]; openings: [string, string] } {
+  const said = wordsOf(first);
+  return {
+    ids: [id, idFrom(id, said)],
+    openings: [said, wordsOf({ ...first!, by: first!.by || by })],
+  };
+}
+const nameOf = (id: Json | undefined, first: string) => JSON.stringify([id, first]);
+
+export const onVariants = (state: Json, by: string): OnVariant[] =>
+  (raw.fits(state) ? pagesIn(state) : []).flatMap(([page, one]) =>
+    marksIn(one).flatMap(thread => {
+      const clean = cleaned(thread);
+      if (!OPEN.fits(clean) || clean.variant === undefined) return [];
+      const { ids, openings } = calledAs(clean, by);
+      return [
+        {
+          page,
+          variant: clean.variant,
+          names: ids.flatMap(id => openings.map(first => nameOf(id, first))),
+        },
+      ];
+    }),
+  );
+
+export function renumbered(
+  state: ReviewState,
+  numbers: (page: string) => ReadonlyMap<number, number> | undefined,
+  stays: ReadonlySet<string>,
+): ReviewState | null {
+  let turned = false;
+  const pages = pagesIn(state).map(([name, page]): [string, Json] => {
+    const to = numbers(name);
+    if (!to || !raw.fits(page)) return [name, page];
+    const marks = marksIn(page).map(thread => {
+      const variant =
+        raw.fits(thread) && typeof thread.variant === "number" ? to.get(thread.variant) : undefined;
+      if (variant === undefined || stays.has(nameOf((thread as Raw).id, opening(thread as Raw))))
+        return thread;
+      turned = true;
+      return { ...(thread as Raw), variant };
+    });
+    return [name, { ...page, marks }];
+  });
+  return turned ? { ...state, pages: Object.fromEntries(pages) } : null;
+}
+
 function filed<T>(shelf: Map<string, T[]>, id: string, one: T): void {
   const row = shelf.get(id);
   if (row) row.push(one);
@@ -272,26 +323,25 @@ export function joined(
         isNews(message) ? { ...message, by: message.by || by } : message,
       news = thread.msgs.filter(isNews).map(signed);
     if (!news.length) return;
-    const own = idFrom(thread.id, first),
-      openings = [first, wordsOf({ ...thread.msgs[0]!, by: thread.msgs[0]!.by || by })],
-      here = seatOf([thread.id, own], one => openings.includes(opening(one)));
-    if (here) {
-      const said = (here.said ??= new Set(
-          listIn((here.threads[here.k] as Raw).msgs).map(one => wordsOf(cleaned(one))),
+    const { ids, openings } = calledAs(thread, by),
+      seat = seatOf(ids, one => openings.includes(opening(one)));
+    if (seat) {
+      const said = (seat.said ??= new Set(
+          listIn((seat.threads[seat.k] as Raw).msgs).map(one => wordsOf(cleaned(one))),
         )),
         more = news.filter(message => !said.has(wordsOf(message)));
       for (const message of more) {
         said.add(wordsOf(cleaned(message)));
-        here.news.push(message);
+        seat.news.push(message);
       }
       added += more.length;
-      if (more.length && here.page !== null) touched.add(here.page);
+      if (more.length && seat.page !== null) touched.add(seat.page);
       return;
     }
     const threads = now.get(page) ?? [];
     threads.push({
       ...thread,
-      id: seatOf([thread.id]) ? own : thread.id,
+      id: seatOf([thread.id]) ? ids[1] : thread.id,
       msgs: thread.msgs.map(signed),
       resolved: false,
       to: "people",

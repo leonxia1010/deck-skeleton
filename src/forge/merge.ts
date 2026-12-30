@@ -59,7 +59,7 @@ export type Planned = {
   told: string[];
   fitted: string[];
   came: Item[];
-  more: Pick<Decision, "files" | "variants" | "placed" | "order">;
+  more: Pick<Decision, "files" | "variants" | "renumbered" | "placed" | "order">;
 };
 type Draft = {
   list: string[];
@@ -599,19 +599,21 @@ export function planned(
         );
   }
   stillStands(root, mine, draft);
-  const { tree, list } = settled(root, mine, draft);
+  const { tree, list } = settled(root, mine, draft),
+    renumbered = [...next].flatMap(([to, body]) => {
+      const [from] = [...had.bodies].find(([, one]) => one === body) ?? [to];
+      return from === to ? [] : [{ page: landing, from, to }];
+    });
   return {
     tree,
     file: list.find(path => pageName(path) === landing)!,
-    told: [...next].flatMap(([n, body]) => {
-      const [before] = [...had.bodies].find(([, one]) => one === body) ?? [n];
-      return before === n ? [] : [`${landing} 里你加的方案 ${before} 改成了方案 ${n}`];
-    }),
+    told: renumbered.map(({ from, to }) => `${landing} 里你加的方案 ${from} 改成了方案 ${to}`),
     fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
     came: fit.came,
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),
+      ...(renumbered.length ? { renumbered } : {}),
       ...(land ? { placed: { after: land.after, theirs: land.theirs, mine: land.mine } } : {}),
     },
   };

@@ -46,6 +46,7 @@ import {
   listing,
   pageState,
   preview,
+  readHistory,
   redo,
   replaceAll,
   seenRaws,
@@ -57,6 +58,7 @@ import {
   whyNotDelete,
 } from "./edit.ts";
 import { decisionOn } from "./decided.ts";
+import { followed } from "./follow.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { allHeld, drop, heldIn } from "./held.ts";
@@ -182,7 +184,17 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
 }
 
 function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof undo> {
-  if (!isObj(body as Json) || (body as Raw).ask === undefined) return undo(root, shown, body);
+  if (!isObj(body as Json) || (body as Raw).ask === undefined) {
+    const { id, batch } = isObj(body as Json) ? (body as Raw) : ({} as Raw),
+      { applied } = readHistory(root),
+      change =
+        typeof id === "string"
+          ? applied.find(one => one.id === id)
+          : batch === undefined
+            ? applied.at(-1)
+            : undefined;
+    return followed(root, shown, change, false, () => undo(root, shown, body));
+  }
   const { ask, by = "" } = body as Raw;
   if (typeof ask !== "string" || typeof by !== "string")
     throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
@@ -191,6 +203,9 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
     stays = staysOf(root, asked);
   return stays === undefined ? done : { ...done, stays };
 }
+
+const redone = (root: string, shown: Shown): Done =>
+  followed(root, shown, readHistory(root).undone.at(-1), true, () => redo(root, shown));
 
 function foreign(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
@@ -789,7 +804,7 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/undo")
       return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
     if (req.method === "POST" && path === "/api/redo")
-      return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
+      return this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown)));
     if (req.method === "POST" && path === "/api/archive/restore")
       return this.onceRebuilt(req, async body =>
         this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),

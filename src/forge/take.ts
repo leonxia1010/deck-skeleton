@@ -6,6 +6,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
+import { follow, REVIEWED } from "./follow.ts";
 import { allHeld, drop, type Held, heldAny, heldIn, hold, noteHeard, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
@@ -17,7 +18,7 @@ import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
-import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
+import { type Came, gather, type Gathered, NOTHING } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
   alike,
@@ -686,7 +687,7 @@ export async function take(
         now.start !== null &&
         isPageItem(row.item) &&
         namesHere(now).nameOf(nameIn(row.item)) === null,
-      files = [...ready.files, ...(waits ? REVIEW_FILES.map(path => ({ path })) : [])];
+      files = [...ready.files, ...(waits || plan.more.renumbered ? REVIEWED : [])];
     const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
         [there, here] = [now.theirs, landing].map(src => marksIn(src)) as [Marks, Marks];
@@ -718,6 +719,7 @@ export async function take(
         },
         moves,
       );
+      follow(root, made!);
       if (waits) {
         const told = chainIn(now, worksReceived(root)).map(({ comments: his, heard: also = [] }) =>
             onPages(his, page => also.includes(page)),

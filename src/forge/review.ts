@@ -100,6 +100,23 @@ function restored(files: readonly File[], made: string | null): void {
   if (made !== null && !readdirSync(made).length) rmdirSync(made);
 }
 
+function textsOf(root: string, state: ReviewState, replies = plain(repliesNow(root)) as Raw) {
+  const { deck, ...facts } = factsOf(root),
+    done = reviewFile(root, "done.json") as Json[];
+  return [
+    `${JSON.stringify(state, null, 2)}\n`,
+    reviewMd(state, { ...facts, compare: null, done, replies, lost: lostIn(deck, state) }),
+  ];
+}
+
+export function reseat(root: string, seated: (state: ReviewState) => ReviewState | null): void {
+  const state = seated(stateIn(plain(reviewFile(root, "comments.json"))));
+  if (!state) return;
+  keepIn(root, REVIEW_FILES);
+  for (const [k, text] of textsOf(root, state).entries())
+    write(inside(root, REVIEW_FILES[k]!), text);
+}
+
 export function gather(root: string, coming: Coming): Gathered {
   const { theirs, known, by, nameOf, only } = coming,
     his = stateIn(theirs),
@@ -108,9 +125,7 @@ export function gather(root: string, coming: Coming): Gathered {
     { state: _, ...brings } = join({}, his);
   if (!brings.added) return { came: brings, back: () => true };
   keepIn(root, REVIEW_FILES);
-  const { deck, ...facts } = factsOf(root),
-    replies = plain(repliesNow(root)) as Raw,
-    done = reviewFile(root, "done.json") as Json[],
+  const replies = plain(repliesNow(root)) as Raw,
     folder = inside(root, "review"),
     made = existsSync(folder) ? null : folder,
     files = REVIEW_FILES.map((path): File => {
@@ -124,11 +139,7 @@ export function gather(root: string, coming: Coming): Gathered {
     throw new DeckError(
       `这份稿子的批注还是旧格式，${by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,
     );
-  const lost = lostIn(deck, state),
-    texts = [
-      `${JSON.stringify(state, null, 2)}\n`,
-      reviewMd(state, { ...facts, compare: null, done, replies, lost }),
-    ];
+  const texts = textsOf(root, state, replies);
   if (!isStill(files[0]!)) return gather(root, coming);
   try {
     mkdirSync(folder, { recursive: true });

@@ -312,9 +312,13 @@ function chosen(ask: Ask, here: readonly Waiter[]): Waiter | undefined {
   return to ? (here.find(w => w.id === to.id) ?? here.findLast(w => w.by === to.by)) : here.at(-1);
 }
 
-function wanted(root: string, ask: Ask): boolean {
-  const thread = threadsIn(root).find(t => t.thread.id === ask.thread.id)?.thread;
-  return thread !== undefined && thread.resolved !== true && thread.to !== "people";
+function asNow(root: string, ask: Ask): Ask | undefined {
+  const found = threadsIn(root).find(t => t.thread.id === ask.thread.id);
+  if (!found || found.thread.resolved === true || found.thread.to === "people") return undefined;
+  const { page, thread } = found;
+  return typeof thread.variant === "number"
+    ? { ...ask, page, thread: { ...ask.thread, variant: thread.variant } }
+    : { ...ask, page };
 }
 
 export function nextFor(root: string, me: string): Ask | undefined {
@@ -325,7 +329,8 @@ export function nextFor(root: string, me: string): Ask | undefined {
   return open
     .map(id => askOf(root, id))
     .sort(inOrder)
-    .find(ask => chosen(ask, here)?.id === me && wanted(root, ask));
+    .filter(ask => chosen(ask, here)?.id === me)
+    .flatMap(ask => asNow(root, ask) ?? [])[0];
 }
 
 export function take(root: string, ask: string, by: string, before?: Texts): boolean {

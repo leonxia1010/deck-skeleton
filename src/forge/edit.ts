@@ -343,11 +343,14 @@ const SHEET = object({
 const VARIANT = object({ n: number, from: maybe(number), body: maybe(source) });
 const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
+const RENUMBERED = list(object({ page: text, from: number, to: number }));
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
 const RESTORED = object({
   id: text,
   ts: text,
   page: maybe(text),
+  kept: maybe(textOrNull),
+  renumbered: maybe(RENUMBERED),
   left: maybe(list(text)),
   patch: PATCH,
 });
@@ -373,6 +376,7 @@ const TAKEN = object({
   with: maybe(list(object({ item: text, theirs: text, mine: text }))),
   files: maybe(list(object({ theirs: text, mine: text, blob: text }))),
   variants: maybe(list(number)),
+  renumbered: maybe(RENUMBERED),
   placed: maybe(object({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
   order: maybe(object({ theirs: SEATS, mine: maybe(SEATS) })),
   left: maybe(list(text)),
