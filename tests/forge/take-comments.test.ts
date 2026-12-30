@@ -919,19 +919,25 @@ describe("收一页，我的方案换了编号", () => {
       state.pages.summary = { marks: [forged] };
       state.all.push(whole);
     });
-    const parcel = wang.back(li),
-      file = join(li.dir, parcel);
-    writeFileSync(
-      file,
-      altered(readFileSync(file), manifest => {
-        manifest.comments = onPages({ summary: [forged] }, [whole]);
-      }),
-    );
+    const forge = (parcel: string) => {
+        const file = join(li.dir, parcel);
+        writeFileSync(
+          file,
+          altered(readFileSync(file), manifest => {
+            manifest.comments = onPages({ summary: [forged] }, [whole]);
+          }),
+        );
+        return file;
+      },
+      parcel = wang.back(li);
+    forge(parcel);
     li.does("take", parcel);
     expect(threads(li)).toEqual({ "/all": ["整份看过"], "summary/w": ["看这里"] });
     expect(li.text(COMMENTS)).not.toContain("waits");
-    const dir = join(tempDir("forge-talk-"), TITLE);
-    expect(run(li.dir, ["new", dir, "--from", file]).code).toBe(0);
+    li.does("pack", "--by", "小李");
+    const up = tempDir("forge-talk-"),
+      dir = join(up, TITLE);
+    expect(run(up, ["new", dir, "--from", forge(PARCEL)])).toMatchObject({ code: 0, err: "" });
     expect(readFileSync(join(dir, COMMENTS), "utf8")).not.toContain("waits");
   });
 
