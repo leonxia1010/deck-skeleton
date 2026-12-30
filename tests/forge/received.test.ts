@@ -234,6 +234,16 @@ class Person {
   undoes = (): Promise<Block> => this.ok("POST", "/api/undo");
 }
 
+const MESH = '<html><iframe src="mesh/0.html"></iframe>';
+function meshed(many: number): Record<string, string> {
+  const every = Array.from({ length: many }, (_, k) => `<iframe src="${k}.html"></iframe>`).join(
+    "",
+  );
+  return Object.fromEntries(
+    Array.from({ length: many }, (_, k) => [`assets/web/mesh/${k}.html`, `<html>${every}`]),
+  );
+}
+
 function repacked(
   file: Uint8Array,
   more: Record<string, string>,
@@ -493,15 +503,16 @@ describe("收一个文件", () => {
     [
       "一层套一层，每层把下一层引两次",
       Object.fromEntries(
-        Array.from({ length: 17 }, (_, k) => {
+        Array.from({ length: 31 }, (_, k) => {
           const frame = `<iframe src="${k ? "" : "deep/"}${k + 1}.html"></iframe>`;
           return [
             k ? `assets/web/deep/${k}.html` : BOX,
-            `<html>${k}${k < 16 ? frame + frame : ""}`,
+            `<html>${k}${k < 30 ? frame + frame : ""}`,
           ];
         }),
       ),
     ],
+    ["四百个网页你引我、我引你", { [BOX]: MESH, ...meshed(400) }],
   ])(
     "网页块里%s：照样收，几秒内答；改动历史和稿子也照样答",
     async (_, web) => {
@@ -520,6 +531,26 @@ describe("收一个文件", () => {
     },
     120_000,
   );
+
+  test("十个网页块各引着同一片你引我、我引你的网页：不收，说为什么，什么都不留", async () => {
+    const { li, wang } = await team();
+    wang.writes(SUMMARY, "小王的");
+    const doors = Array.from({ length: 10 }, (_, k) => `assets/web/door${k}.html`),
+      stuffed = repacked(
+        await wang.sendsBack(),
+        { ...Object.fromEntries(doors.map(door => [door, MESH])), ...meshed(400) },
+        raw => {
+          for (const [k, html] of doors.entries())
+            raw.zh.blocks.push({ id: `box${k}`, html, bbox: [0, 0, 9, 9] });
+        },
+      );
+    await li.refuses(
+      "/api/receive",
+      stuffed,
+      "这个文件里的网页引文件引得太多，没打开。所有网页加起来最多引 100 万处。让对方删掉用不着的网页，再打包一次",
+    );
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+  }, 120_000);
 
   test("他只改了套在最里面的那个网页：引着它的那一页算改了", async () => {
     const inner = "assets/web/deep/2.html",

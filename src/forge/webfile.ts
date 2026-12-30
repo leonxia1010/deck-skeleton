@@ -6,15 +6,19 @@ import { assetsIn, inAssets, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { unescape } from "../deck/html.ts";
 import mimeTypes from "../deck/mime.json";
+import { MOST_REFERRED, tangled } from "./limits.ts";
 import { Recent } from "./recent.ts";
 
+export type Walked = { left: number; from: Map<string, string[]> };
 export type Shelf = {
   root: string;
   has: (path: string) => boolean;
   read: (path: string) => Uint8Array;
   stamp: (path: string) => string;
   strays: (path: string) => boolean;
+  walked?: Walked;
 };
+export const walked = (): Walked => ({ left: MOST_REFERRED, from: new Map() });
 export type Swaps = ReadonlyMap<string, { id: string; bytes: Uint8Array } | null>;
 export type Packed = {
   text: string;
@@ -289,25 +293,37 @@ function loadsOf(shelf: Shelf, path: string, kind: Kind): Load[] {
   return stamp ? loads.set(key, refs, key.length + weight) : refs;
 }
 
-export function filesFrom(shelf: Shelf, page: string): string[] {
-  const files = new Set<string>(),
-    read = new Map<string, number>(),
-    due: { path: string; kind: Kind | null; depth: number }[] = [
-      { path: page, kind: pageKind(page), depth: 0 },
-    ];
-  while (due.length && files.size <= MOST_LOADED) {
-    const { path, kind, depth } = due.pop()!,
-      key = `${kind} ${folded(path)}`;
-    files.add(path);
-    if (!kind || depth > MOST_NESTED || (read.get(key) ?? Infinity) <= depth) continue;
+function reached(shelf: Shelf, page: string): Set<string> {
+  const files = new Set([page]),
+    queued = new Set<string>(),
+    due: { path: string; kind: Kind; depth: number }[] = [];
+  const queue = (path: string, kind: Kind | null, depth: number) => {
+    const key = `${kind} ${folded(path)}`;
+    if (!kind || depth > MOST_NESTED || queued.has(key)) return;
+    queued.add(key);
+    due.push({ path, kind, depth });
+  };
+  queue(page, pageKind(page), 0);
+  for (const { path, kind, depth } of due) {
     if (!shelf.has(path) || (depth && shelf.strays(path))) continue;
-    read.set(key, depth);
-    for (const [ref, framed] of loadsOf(shelf, path, kind).toReversed()) {
+    for (const [ref, framed] of loadsOf(shelf, path, kind)) {
+      if (shelf.walked && --shelf.walked.left < 0) throw tangled();
       const to = aimedAt(path, ref);
-      if (inAssets(to)) due.push({ path: to, kind: kindOf(to, framed), depth: depth + 1 });
+      if (!inAssets(to)) continue;
+      files.add(to);
+      if (files.size > MOST_LOADED) return files;
+      queue(to, kindOf(to, framed), depth + 1);
     }
   }
-  return [...files];
+  return files;
+}
+
+export function filesFrom(shelf: Shelf, page: string): string[] {
+  const known = shelf.walked?.from.get(page);
+  if (known) return known;
+  const files = [...reached(shelf, page)];
+  shelf.walked?.from.set(page, files);
+  return files;
 }
 
 export function packNow(shelf: Shelf, page: string): Packed {
