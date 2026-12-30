@@ -176,6 +176,16 @@ function threadsOf(s) {
   });
   return out;
 }
+function reseated(mine, theirs) {
+  var off = ["variant", "waits"].filter(function (k) {
+    return mine[k] !== theirs[k];
+  });
+  off.forEach(function (k) {
+    if (k in theirs) mine[k] = theirs[k];
+    else delete mine[k];
+  });
+  return off.length > 0;
+}
 function merge(file) {
   if (!file || file.v !== 2) file = blank();
   var was = threadsOf(base),
@@ -188,6 +198,7 @@ function merge(file) {
       f = theirs[id];
     if (o && !m) return;
     if (m && (!o || canon(m.th) !== canon(o.th))) {
+      if (reseated(m.th, f.th)) moved = true;
       f.th.msgs.forEach(function (x) {
         if (
           m.th.msgs.some(function (y) {
