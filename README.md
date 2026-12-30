@@ -54,7 +54,7 @@ cd deck-skeleton
 TAG=$(git tag --sort=-v:refname | head -n 1)
 ```
 
-`TAG` now holds the newest version tag, for example `v0.26.0`. To install an older version, set it yourself: `TAG=v0.25.2`.
+`TAG` now holds the newest version tag, for example `v0.27.0`. To install an older version, set it yourself: `TAG=v0.26.0`.
 
 The HTML edition, installed as `deck-skeleton`:
 
@@ -114,7 +114,7 @@ Every command, and the rules for writing slides, are in each skill's own instruc
 
 ## Versions and upgrading
 
-- Every released version is a tag, such as `v0.26.0`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
+- Every released version is a tag, such as `v0.27.0`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
 - The `main` and `versions` branches hold the latest development state. They also contain changes that are not released yet, which are listed at the top of `CHANGELOG.md` under 「还没发版」 (not yet released).
 - Each deck carries its own copy of the skeleton program: the `skeleton/` folder in the deck, with its version in `skeleton/VERSION`. So installing a newer skill does not change existing decks.
 
