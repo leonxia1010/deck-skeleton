@@ -509,7 +509,7 @@ export function planned(
       own: there.name,
       inBase: old !== undefined,
       here: own.map(seat => seat.name),
-      used: namesUsed(root, chain.told),
+      used: [...namesUsed(root, chain.told), ...was.map(seat => seat.name)],
       earlier: chain.told
         .filter(
           ({ take }) =>
