@@ -18,6 +18,7 @@ import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { drop, hold, ownRepo } from "./held.ts";
+import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
   blobId,
@@ -159,6 +160,7 @@ function travelling(deck: Deck): Map<string, string> {
       paths.filter(path => !listed.has(folded(path))).map(path => whyLeft(root, path));
   refuse(left(textsOnDisk(root)));
   const texts = textsIn(root, tree);
+  mustRead(texts, "打包");
   refuse(unfit(texts).map(({ why }) => why));
   refuse(left(filesNamed(deck, texts)));
   return files;

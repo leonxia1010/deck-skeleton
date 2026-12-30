@@ -5,6 +5,7 @@ import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { Recent } from "./recent.ts";
+import { mustRead } from "./limits.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
 
 export type Pile = "given" | "received";
@@ -125,7 +126,9 @@ function deckTree(root: string, { manifest, bytes }: Parcel): string {
     kept = filesIn(root, tree),
     dropped = files.find(([path]) => !kept.has(path));
   if (dropped) throw strange(shown(dropped[0]));
-  const [fault] = unfit(textsIn(root, tree));
+  const texts = textsIn(root, tree);
+  mustRead(texts, "打开");
+  const [fault] = unfit(texts);
   if (fault) throw strange(fault.where);
   return tree;
 }
