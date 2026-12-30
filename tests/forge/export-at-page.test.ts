@@ -348,6 +348,23 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
           ]);
         }),
     );
+    test.each(["对比", "导出", "退回"] as const)(
+      "名字被拒了、框又开着，一个字没动再点一次「%s」：不再存一次，这个按钮照做",
+      label =>
+        withDeck(async desk => {
+          await renames("第二版");
+          await mouse(at("第二版", label));
+          await refusedThenOpen(desk);
+          const before = desk.times("/api/archive/name");
+          await mouse(at("第二版", label));
+          await until(`「${label}」管用`, () => DOES[label]());
+          expect([
+            await open(),
+            desk.times("/api/archive/name") - before,
+            (await names()).toSorted(),
+          ]).toEqual([0, 0, ["", FIRST, "第二版"].toSorted()]);
+        }),
+    );
     test("名字被拒了再点对比那一条上的「退回」：也一样，菜单不开", () =>
       withDeck(async desk => {
         await mouse(at("第二版", "对比"));
