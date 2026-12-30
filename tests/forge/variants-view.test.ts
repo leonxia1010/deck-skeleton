@@ -490,6 +490,97 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       60_000,
     );
 
+  const TYPED = "在方案一上打的字",
+    goneFirst = async (dir: string, leave: () => Promise<void>) => {
+      await hands.go("stores");
+      await typing("title", TYPED);
+      await byAI("variant-use", 2);
+      await byAI("variant-del", 1);
+      expect([await stillTyping(), await hands.words("title")]).toEqual([true, TYPED]);
+      await leave();
+      expect([
+        await hands.words("title"),
+        await hands.unsaved(),
+        words(dir, PAGE),
+        existsSync(at(dir, FIRST)),
+      ]).toEqual([TYPED, 1, "第二版", false]);
+    },
+    ends = async (dir: string, title: string) => {
+      await until("没有没保存的了", async () => (await hands.unsaved()) === 0);
+      await hands.settled();
+      expect([
+        await hands.words("title"),
+        words(dir, PAGE),
+        existsSync(at(dir, FIRST)),
+        existsSync(at(dir, SECOND)),
+        await hands.ui.clashShown(),
+        await hands.ui.saveButton(),
+      ]).toEqual([title, title, false, false, false, null]);
+    },
+    asks = async () => {
+      await told("外面删了第 3 页的方案");
+      expect(await texts("#fe-banner.open .fe-said")).toEqual([
+        "第 3 页你改了还没保存，外面也改了",
+      ]);
+    };
+
+  test(
+    "在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，再点到别处：打的字还在，没存，问选留哪份；选用外面的，就是方案 2 的字",
+    () =>
+      hands.withDeck(
+        async dir => {
+          await goneFirst(dir, () => hands.key("Escape"));
+          await asks();
+          await hands.ui.command("both-choose");
+          await hands.ui.command("both-theirs");
+          await ends(dir, "第二版");
+        },
+        beside(titled("第二版")),
+      ),
+    60_000,
+  );
+
+  test(
+    "在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，再点到别处，选都留着：保存时再问，用我的就写进现在这一页",
+    () =>
+      hands.withDeck(
+        async dir => {
+          await goneFirst(dir, () => hands.key("Escape"));
+          await asks();
+          await hands.ui.command("both-choose");
+          await hands.ui.command("both-keep");
+          await hands.settled();
+          expect([await hands.words("title"), await hands.unsaved()]).toEqual([TYPED, 1]);
+          await hands.key("s", META);
+          await until("问留哪份", () => hands.ui.clashShown());
+          expect(words(dir, PAGE)).toBe("第二版");
+          await hands.ui.command("clash-mine");
+          await ends(dir, TYPED);
+        },
+        beside(titled("第二版")),
+      ),
+    60_000,
+  );
+
+  for (const [label, choice, title] of [
+    ["用文件里的，就是方案 2 的字", "clash-theirs", "第二版"],
+    ["用我的，就写进现在这一页", "clash-mine", TYPED],
+  ] as const)
+    test(
+      `在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，直接按保存：打的字还在，没存，当场问留哪份；${label}`,
+      () =>
+        hands.withDeck(
+          async dir => {
+            await goneFirst(dir, () => hands.key("s", META));
+            await until("问留哪份", () => hands.ui.clashShown());
+            await hands.ui.command(choice);
+            await ends(dir, title);
+          },
+          beside(titled("第二版")),
+        ),
+      60_000,
+    );
+
   test(
     "在方案 2 上字还没打完，外面把整页删了，再按保存：说清删了页，没保存的改动没了",
     () =>

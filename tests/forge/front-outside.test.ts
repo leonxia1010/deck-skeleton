@@ -194,6 +194,44 @@ describe.skipIf(!hasChrome())("外面改了稿子，只换改过的页（真浏�
       expect(block(dir, "02-summary", "title").tbox).toBe("我打的标题");
     }));
 
+  test("字还没打完，外面改了同一块字，直接按保存：当场问留哪份，用我的就写进文件", () =>
+    hands.withDeck(async dir => {
+      await hands.go("summary");
+      await hands.run(
+        `(() => { const u = window.DECK.current().el.querySelector('.b[data-id="title"] > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, '我打的标题'); })()`,
+      );
+      says(dir, "02-summary", "title", "外面改的标题");
+      await hands.key("s", META);
+      await until("问留哪份", () => hands.ui.clashShown());
+      const both = await hands.ui.clashText();
+      expect([both && both.includes("外面改的标题"), both && both.includes("我打的标题")]).toEqual([
+        true,
+        true,
+      ]);
+      await hands.ui.command("clash-mine");
+      await hands.saved();
+      expect(block(dir, "02-summary", "title").tbox).toBe("我打的标题");
+    }));
+
+  test("字存好了光标还在，外面又改了这块字，这时把字全删掉再离开：说字不能留空，页面上是外面改的那句", () =>
+    hands.withDeck(async dir => {
+      await hands.go("summary");
+      await hands.run(
+        `(() => { const u = window.DECK.current().el.querySelector('.b[data-id="title"] > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, '我打的标题'); })()`,
+      );
+      await hands.key("s", META);
+      await until("存好了", async () => block(dir, "02-summary", "title").tbox === "我打的标题");
+      await hands.saved();
+      await hands.run(
+        `(getSelection().selectAllChildren(document.activeElement), document.execCommand('delete'))`,
+      );
+      says(dir, "02-summary", "title", "外面改的标题");
+      await hands.key("Escape");
+      await told("一段字不能留空");
+      await comes("summary", "title", "外面改的标题");
+      expect([await hands.unsaved(), await hands.ui.clashShown()]).toEqual([0, false]);
+    }));
+
   test("我删了一页还没保存，外面改了那一页：问我，选用外面的，那一页带着新的字回来", () =>
     hands.withDeck(async dir => {
       await hands.go("stores");
