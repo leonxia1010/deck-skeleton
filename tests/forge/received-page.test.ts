@@ -3,7 +3,7 @@ import { copyFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
-import { COVER, handedOut, NEXT, pic, SALES, STORES, SUMMARY, team } from "./desks.ts";
+import { COVER, type Desk, handedOut, NEXT, pic, SALES, STORES, SUMMARY, team } from "./desks.ts";
 import { picture, put, run as cli } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 import { PNG_BASE64 } from "../template.ts";
@@ -694,6 +694,44 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         expect(said).toMatch(/^小王后来又发过一份（\d\d-\d\d \d\d:\d\d），这一份里有的那一份都有/);
         await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
         await sees("第二版");
+      }),
+    90_000,
+  );
+
+  test.each([
+    ["在条上点收", () => press("收")],
+    [
+      "点清单上那一行的对比",
+      () =>
+        tab.run(
+          `[...document.querySelectorAll('#rv .fe-got button')].find(n => n.textContent === '对比').click()`,
+        ),
+    ],
+    ["稿子在别处改了", (li: Desk) => li.writes(COVER, "小李改的封面")],
+    ["刷新页面", (_: Desk, url: string) => tab.visit(url)],
+  ] as [string, (li: Desk, url: string) => unknown][])(
+    "条上开着他的第一份，命令收进了第二份，%s：说他后来又发过，换成新的那份，不说都定了",
+    (how, act) =>
+      site(async ({ li, wang, url }) => {
+        wang.writes(SUMMARY, "第一版");
+        await receives(li, wang, "1 项没定");
+        await sees("第一版");
+        if (how.includes("清单")) await history("小王发回的");
+        wang.writes(SUMMARY, "第二版");
+        wang.writes(SALES, "小王改的销售额");
+        const second = wang.back(li);
+        li.list(second);
+        await act(li, url);
+        await says("小王后来又发过一份（", "），这一份里有的那一份都有");
+        await shows("小王发回的", "2 项没定", "[小王的] 我的", "收", "不收");
+        await sees("第二版");
+        expect(li.title(SUMMARY)).not.toContain("版");
+        await presses("收");
+        await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
+        expect([li.title(SUMMARY), li.list(second)]).toEqual([
+          "第二版",
+          ["sales 第 4 页，小王改了", "summary ✓ 第 2 页，收了"],
+        ]);
       }),
     90_000,
   );
