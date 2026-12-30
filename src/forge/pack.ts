@@ -17,7 +17,7 @@ import { assemble, skeletonVersion, stampIds } from "./build.ts";
 import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
-import { drop, hold, ownRepo } from "./held.ts";
+import { drop, hold, ownRepo, sizesIn } from "./held.ts";
 import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
@@ -394,6 +394,7 @@ export async function pack(
         root,
         [...files.values()].filter(id => !held.has(id)),
       ),
+      sizesIn(root, [...files.values()]),
     ),
     read = readParcel(parcel);
   hold(root, "given", read);

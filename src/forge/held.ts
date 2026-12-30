@@ -5,8 +5,17 @@ import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { Recent } from "./recent.ts";
-import { mustRead } from "./limits.ts";
-import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
+import { mustFit, mustRead } from "./limits.ts";
+import {
+  described,
+  type Header,
+  type Manifest,
+  type Parcel,
+  shown,
+  type Sizes,
+  strange,
+  unfit,
+} from "./parcel.ts";
 
 export type Pile = "given" | "received";
 export type Held = { id: string; header: Header; tree: string; comments: Json | null };
@@ -62,20 +71,27 @@ function refsIn(root: string, pile: Pile): Ref[] {
     });
 }
 
-function kindsOf(root: string, names: readonly string[]): { type: string; id: string }[] {
+function kindsOf(
+  root: string,
+  names: readonly string[],
+): { type: string; id: string; size: number }[] {
   if (!names.length) return [];
   return fed(
     root,
-    ["cat-file", "--batch-check=%(objecttype) %(objectname)"],
+    ["cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize)"],
     names.map(name => `${name}\n`).join(""),
   )
     .toString()
     .trimEnd()
     .split("\n")
     .map(line => {
-      const [type, id] = line.split(" ") as [string, string];
-      return { type, id };
+      const [type, id, size] = line.split(" ") as [string, string, string?];
+      return { type, id, size: Number(size) };
     });
+}
+
+export function sizesIn(root: string, ids: readonly string[]): Sizes {
+  return new Map(kindsOf(root, ids).map(({ size }, k) => [ids[k]!, size]));
 }
 
 const known = new Recent<Omit<Held, "id">>(MOST_KNOWN);
@@ -113,11 +129,24 @@ export const heldAny = (root: string, id: string): Held | null =>
 function deckTree(root: string, { manifest, bytes }: Parcel): string {
   const files = Object.entries(manifest.tree),
     ids = [...new Set(Object.values(manifest.tree))],
-    absent = kindsOf(root, ids).flatMap(({ type }, k) => (type === "blob" ? [] : ids[k]!));
+    here = kindsOf(root, ids),
+    absent = here.flatMap(({ type }, k) => (type === "blob" ? [] : ids[k]!));
   if (!absent.every(id => bytes.has(id)))
     throw new DeckError(
       "这个文件里只有改动，这份稿子里找不到它开始时的样子，收不了。让对方用「打包给同事」发整份",
     );
+  mustFit(
+    described(
+      manifest.tree,
+      new Map(
+        here.map(({ type, size }, k) => {
+          const id = ids[k]!;
+          return [id, type === "blob" ? size : bytes.get(id)!.length];
+        }),
+      ),
+    ),
+    "打开",
+  );
   putBlobs(
     root,
     absent.map(id => bytes.get(id)!),
