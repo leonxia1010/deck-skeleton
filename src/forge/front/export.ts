@@ -6,6 +6,7 @@ import {
   type Packing,
   PARCELS,
   phrase,
+  type Sending,
   type Snapshot,
   type Told,
 } from "../order.ts";
@@ -191,18 +192,20 @@ const doing = (kind: Kind) => (packs(kind) ? "正在打包" : phrase("正在导�
 const failed = (kind: Kind) => (packs(kind) ? "没打包成" : phrase("", kind, "没导出来"));
 const SAME = "和拿到的时候一样，没有要发回的";
 
-async function changesSaid(): Promise<string | null> {
+async function changesSaid(): Promise<Sending | null> {
   const { code, body } = await get("api/export/changes").catch(() => ({
     code: 0,
     body: { error: "本地服务停了" },
   }));
-  if (code === 200) return body.told;
+  if (code === 200) return body;
   say(body.error);
   return null;
 }
 export async function openPack(kind: Packing["kind"]): Promise<void> {
-  const told = kind === "changes" ? await changesSaid() : "里面有讲稿、对内的页和批注，只给自己人";
-  if (told === null) return;
+  const sending =
+    kind === "changes" ? await changesSaid() : { told: "里面有讲稿、对内的页和批注，只给自己人" };
+  if (sending === null) return;
+  const { told, left: unsent } = sending;
   openModal("export", kind === "changes" ? "发回改动" : "打包给同事", (body, foot) => {
     const form = el("form") as HTMLFormElement,
       name = el("label", "fe-fact"),
@@ -213,7 +216,7 @@ export async function openPack(kind: Packing["kind"]): Promise<void> {
     const draw = () => {
       const { unsaved, saving } = dirtyState();
       goes.hidden = !told && unsaved > 0;
-      goes.textContent = told || SAME;
+      goes.textContent = [told || SAME, unsent].filter(Boolean).join("。");
       left.hidden = !unsaved;
       left.textContent = `有 ${unsaved} 处没保存`;
       go.textContent = saving ? "正在保存" : unsaved ? "保存并打包" : "打包";

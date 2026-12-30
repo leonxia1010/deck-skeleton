@@ -698,6 +698,13 @@ describe("只把改动发回去", () => {
     const dir = opened(plain);
     retitled(dir, SUMMARY, "小王改的三件事");
     bulky(dir);
+    const heavy = Array.from({ length: 12 }, (_, k) => `<img src="../大图-${k}.bin">`);
+    put(dir, "assets/web/大图.html", `<!doctype html>${heavy.join("")}`);
+    rewrite(
+      dir,
+      SUMMARY,
+      raw => void raw.zh.blocks.push({ id: "w", html: "assets/web/大图.html", bbox: [0, 0, 9, 9] }),
+    );
     const done = cramped(dir, ["pack", "--back", "--by", "小王"], 40);
     expect([done.code, origin(dir).sent, refs(dir)]).toEqual([1, [], []]);
     expect(readdirSync(dir).filter(name => name.endsWith(".tmp") || name === MINE)).toEqual([]);
@@ -749,7 +756,7 @@ describe("只把改动发回去", () => {
   test("给网页上那个对话框的一句：页用第几页说，加的删的说几页", () => {
     const parcel = gives(at => put(at, COMMENTS, JSON.stringify(ASKED))),
       dir = opened(parcel),
-      line = () => changedSince(dir, originOf(dir)!);
+      line = () => changedSince(dir, originOf(dir)!).told;
     expect(line()).toBe("");
     rmSync(join(dir, NEXT));
     retitled(dir, SUMMARY, "改了");

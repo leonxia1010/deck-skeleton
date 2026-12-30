@@ -865,7 +865,7 @@ export class ForgeService {
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
     if (path === "/api/export/changes")
-      return this.told(() => this.serial(() => ({ told: changedHere(this.root) })));
+      return this.told(() => this.serial(() => changedHere(this.root)));
     if (path === "/api/kit")
       return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend")
