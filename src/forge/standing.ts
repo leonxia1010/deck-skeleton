@@ -390,6 +390,42 @@ function standingNow(
   return { state: m === mine ? "open" : "both", how };
 }
 
+function twinsFrom(
+  was: readonly Seat[],
+  his: readonly Seat[],
+  own: readonly Seat[],
+  t: Marks,
+  m: Marks,
+  counting: readonly Decision[],
+): ReadonlyMap<string, string> {
+  const same = Map.groupBy(own, seat => m.get(pageItem(seat.name))!);
+  return new Map(
+    his.flatMap(({ name }) => {
+      if (seatOf(was, name) || lastTaken(pageItem(name), counting)) return [];
+      const twins = same.get(t.get(pageItem(name))!) ?? [],
+        twin = seatOf(twins, name) ?? twins[0];
+      return twin ? [[name, twin.name] as const] : [];
+    }),
+  );
+}
+
+export function twinsOf(
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  counting: readonly Decision[],
+): ReadonlyMap<string, string> {
+  const [his, own] = [seatsOf(theirs), seatsOf(mine)];
+  return twinsFrom(
+    base ? seatsOf(base) : [],
+    his,
+    own,
+    marksIn(theirs, his),
+    marksIn(mine, own),
+    counting,
+  );
+}
+
 function faceOf(src: Src | null): Face {
   if (!src) return () => null;
   const mark = markOf(src);
@@ -454,7 +490,7 @@ export function rowsOf(
     ];
   const at = mapped(was, own, counting),
     [faceThen, faceNow, faceHere] = [base, theirs, mine].map(faceOf) as [Face, Face, Face],
-    ownPages = new Set(own.map(seat => m.get(pageItem(seat.name))));
+    twins = twinsFrom(was, his, own, t, m, counting);
   const [ids, ownIds] = [theirs, mine].map(idsIn) as [Ids, Ids],
     runs = new Set(own.flatMap(scriptsOf).map(ownIds));
   const names = [
@@ -471,7 +507,7 @@ export function rowsOf(
     const [now, seen] = [markIn(t, there), markIn(m, here)],
       read = readingOf(markIn(b, old), about(pageItem(name), counting)),
       isNew = !old && read.at === null;
-    const told = standingNow(now, seen, read, isNew && now !== null && ownPages.has(now));
+    const told = standingNow(now, seen, read, there !== undefined && twins.has(there.name));
     if (!told) return [];
     const shown = here ?? there ?? old,
       fresh = isNew || (told.state === "open" && told.how === "added");

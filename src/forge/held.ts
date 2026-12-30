@@ -7,8 +7,15 @@ import type { Json } from "./deck.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
 
 export type Pile = "given" | "received";
-export type Held = { id: string; header: Header; tree: string; comments: Json | null };
+export type Held = {
+  id: string;
+  header: Header;
+  tree: string;
+  comments: Json | null;
+  heard?: string[];
+};
 export type Doing = "打包" | "收稿" | "导出能写批注的网页";
+type Listing = Manifest & { heard?: string[] };
 type Ref = { id: string; commit: string };
 
 const REFS: Record<Pile, string> = {
@@ -85,9 +92,17 @@ function read(root: string, refs: readonly Ref[]): Held[] {
       refs.map((_, k) => found[2 * k]!.id),
     );
   return refs.map(({ id }, k) => {
-    const { header, comments } = JSON.parse(listings.get(found[2 * k]!.id)!.toString()) as Manifest,
+    const { header, comments, heard } = JSON.parse(
+        listings.get(found[2 * k]!.id)!.toString(),
+      ) as Listing,
       deck = found[2 * k + 1]!;
-    return { id, header, tree: deck.type === "tree" ? deck.id : treeFrom(root, []), comments };
+    return {
+      id,
+      header,
+      tree: deck.type === "tree" ? deck.id : treeFrom(root, []),
+      comments,
+      ...(heard && { heard }),
+    };
   });
 }
 
@@ -130,7 +145,15 @@ export function hold(root: string, pile: Pile, parcel: Parcel): Held {
   return { id, header: manifest.header, tree, comments: manifest.comments };
 }
 
-function point(root: string, pile: Pile, id: string, manifest: Manifest): void {
+export const noteHeard = (root: string, { id, header, tree, comments }: Held, heard: string[]) =>
+  point(root, "received", id, {
+    header,
+    tree: Object.fromEntries(filesIn(root, tree)),
+    comments,
+    heard,
+  });
+
+function point(root: string, pile: Pile, id: string, manifest: Listing): void {
   const [listing] = putBlobs(root, [Buffer.from(JSON.stringify(manifest))]) as [string],
     whole = treeFrom(root, [
       [LISTING, listing],
