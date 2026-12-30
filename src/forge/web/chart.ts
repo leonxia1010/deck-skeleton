@@ -1,10 +1,12 @@
 import {
   type Bars,
   barsOf,
+  gapOf,
   gridOf,
   type Marker,
   markerOf,
   pointPaints,
+  sizedStyle,
   THIN,
 } from "../../pptx/blocks/chart.ts";
 import {
@@ -350,9 +352,13 @@ function drawLegend(
   return plot;
 }
 
-function dataLabel(spec: JsonObject, base: Style): readonly [JsonObject, Style] | null {
+function dataLabel(
+  spec: JsonObject,
+  base: Style,
+  ctx: Context,
+): readonly [JsonObject, Style] | null {
   const labels = labelsOf(spec);
-  return labels && [labels, mergeStyle(base, parseSt(labels.st))];
+  return labels && [labels, mergeStyle(base, sizedStyle(parseSt(labels.st), ctx))];
 }
 
 function drawAxes(
@@ -369,8 +375,10 @@ function drawAxes(
   const axes = isObject(laid.spec.axes) ? laid.spec.axes : {};
   const xSpec = isObject(axes.x) ? axes.x : {};
   const ySpec = isObject(axes.y) ? axes.y : {};
-  const xStyle = mergeStyle(style, parseSt(isObject(xSpec.labels) ? xSpec.labels.st : undefined));
-  const yStyle = mergeStyle(style, parseSt(isObject(ySpec.labels) ? ySpec.labels.st : undefined));
+  const axisStyle = ({ labels }: JsonObject) =>
+    sizedStyle(parseSt(isObject(labels) ? labels.st : undefined), draw.ctx);
+  const xStyle = mergeStyle(style, axisStyle(xSpec));
+  const yStyle = mergeStyle(style, axisStyle(ySpec));
   const yShown = shown(ySpec);
   const xShown = shown(xSpec);
   const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
@@ -617,12 +625,12 @@ function drawBars(
     horizontal
       ? Math.max(plot.left, Math.min(plot.right, value))
       : Math.max(plot.top, Math.min(plot.bottom, value));
-  const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP;
+  const gap = gapOf(spec, draw.ctx) ?? DEFAULT_GAP;
   const beside = stacks ? 1 : series.length;
   const width = slot / (beside + gap / 100);
   const labels: Text[] = [];
   series.forEach((item, seriesIndex) => {
-    const label = dataLabel(item.spec, style);
+    const label = dataLabel(item.spec, style, draw.ctx);
     item.values.forEach((value, index) => {
       if (value === null) return;
       const { from, to } = stacks?.[seriesIndex]![index] ?? { from: 0, to: value };
@@ -775,7 +783,7 @@ function drawPaths(
     }
     for (const [px, py] of runs.flat())
       if (inside(py)) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
-    const label = dataLabel(item.spec, style);
+    const label = dataLabel(item.spec, style, draw.ctx);
     if (label === null) return;
     const [options, labelStyle] = label;
     item.values.forEach((value, index) => {
@@ -860,7 +868,7 @@ function drawRound(
     const total = values.reduce((sum, value) => sum + value, 0) || 1;
     const outer = radius - ring * thickness;
     const inner = kind === "pie" ? 0 : outer - thickness;
-    const label = dataLabel(item.spec, style);
+    const label = dataLabel(item.spec, style, draw.ctx);
     let angle = 0;
     values.forEach((value, index) => {
       const sweep = (value / total) * 2 * Math.PI;
@@ -927,7 +935,7 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
   );
   const [, , width, height] = bbox;
   const draw: Draw = { web, ctx, defs: [], out: [] };
-  const style = ctx.style;
+  const style = sizedStyle(ctx.style, ctx);
   const round = kind === "pie" || kind === "doughnut";
   const bars = barsOf(kind, spec, ctx);
   const laid: Laid = {
@@ -943,7 +951,7 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
   const outer: Box = { left: PAD, top: PAD, right: width - PAD, bottom: height - PAD };
   let area: Box = { left: INSET, top: INSET, right: width - INSET, bottom: height - INSET };
   if (truthy(Object.hasOwn(legend, "show") ? legend.show! : round || series.length > 1)) {
-    const legendStyle = mergeStyle(style, parseSt(legend.st));
+    const legendStyle = mergeStyle(style, sizedStyle(parseSt(legend.st), ctx));
     const colorOf = (index: number, box: Rect) =>
       round
         ? colorAt(series[0]!, index, index, draw, box)
