@@ -65,7 +65,13 @@ export type ReviewGiven = {
   lost: (thread: Raw) => boolean;
   everyone?: boolean;
 };
-export type Joined = { state: ReviewState; added: number; pages: string[]; dropped: number };
+export type Joined = {
+  state: ReviewState;
+  added: number;
+  pages: string[];
+  dropped: number;
+  moved: boolean;
+};
 export type OnVariant = { page: string; variant: number; names: string[] };
 type Seat = {
   page: string | null;
@@ -265,12 +271,14 @@ export function joined(
   by: string,
   nameOf: (page: string) => string | null,
   only?: readonly string[],
+  here?: readonly string[],
 ): Joined {
   const now = new Map<string | null, Json[]>([
       [null, [...listIn(mine.all)]],
       ...pagesIn(mine).map(([name, page]): [string, Json[]] => [name, [...marksIn(page)]]),
     ]),
     touched = new Set<string>(),
+    left = new Map<string, string>(),
     told = new Map<string, Raw[]>(),
     heardOf = new Map<string, Set<string> | null>(),
     seats = new Map<string, Seat[]>(),
@@ -335,7 +343,9 @@ export function joined(
         seat.news.push(message);
       }
       added += more.length;
-      if (more.length && seat.page !== null) touched.add(seat.page);
+      if (seat.page !== null && page !== null && here && !here.includes(seat.page))
+        left.set(seat.page, page);
+      if (more.length && seat.page !== null) touched.add(left.get(seat.page) ?? seat.page);
       return;
     }
     const threads = now.get(page) ?? [];
@@ -377,6 +387,11 @@ export function joined(
       };
     }
 
+  for (const [from, to] of left) {
+    now.set(to, [...(now.get(to) ?? []), ...now.get(from)!]);
+    now.set(from, []);
+  }
+
   const { pages } = mine;
   return {
     state: {
@@ -395,6 +410,7 @@ export function joined(
     added,
     pages: [...touched].sort(),
     dropped,
+    moved: left.size > 0,
   };
 }
 

@@ -29,6 +29,7 @@ export type Coming = {
   by: string;
   nameOf: (page: string) => string | null;
   only?: readonly string[];
+  here?: readonly string[];
 };
 export type Came = { added: number; pages: string[]; dropped: number };
 export type Gathered = { came: Came; back: () => boolean };
@@ -118,11 +119,12 @@ export function reseat(root: string, seated: (state: ReviewState) => ReviewState
 }
 
 export function gather(root: string, coming: Coming): Gathered {
-  const { theirs, known, by, nameOf, only } = coming,
+  const { theirs, known, by, nameOf, only, here } = coming,
     his = stateIn(theirs),
     before = known.map(stateIn),
-    join = (mine: ReviewState, from: ReviewState) => joined(mine, from, before, by, nameOf, only),
-    { state: _, ...brings } = join({}, his);
+    join = (mine: ReviewState, from: ReviewState) =>
+      joined(mine, from, before, by, nameOf, only, here),
+    { state: _, moved: _m, ...brings } = join({}, his);
   if (!brings.added) return { came: brings, back: () => true };
   keepIn(root, REVIEW_FILES);
   const replies = plain(repliesNow(root)) as Raw,
@@ -133,8 +135,8 @@ export function gather(root: string, coming: Coming): Gathered {
       return { at, was: bytesAt(at) };
     });
   const mine = stateIn(plain(reviewFile(root, "comments.json"))),
-    { state, ...came } = join(mine, shed(his, replies));
-  if (!came.added) return { came, back: () => true };
+    { state, moved, ...came } = join(mine, shed(his, replies));
+  if (!came.added && !moved) return { came, back: () => true };
   if (isOld(mine))
     throw new DeckError(
       `这份稿子的批注还是旧格式，${by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,

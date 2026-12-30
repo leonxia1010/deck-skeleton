@@ -728,6 +728,7 @@ export async function take(
             ...talkOf(now, told),
             nameOf: () => pageName(plan.file),
             only: [nameIn(row.item)],
+            here: pagesNow(root).map(pageName),
           }).came;
         if (added) comments[row.item] = added;
       }
