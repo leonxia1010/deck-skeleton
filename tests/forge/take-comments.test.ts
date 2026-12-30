@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanUp, spawn, tempDir, until } from "../harness.ts";
+import { builtConfig, cleanUp, spawn, tempDir, until } from "../harness.ts";
 import {
   answered,
   type Ask,
@@ -700,6 +700,86 @@ describe("收一页，我的方案换了编号", () => {
       "summary 里小王加的方案 2 改成了方案 3",
       "summary 里你加的方案 3 改成了方案 4",
     ]);
+  });
+
+  test("小陈拿到的那一份里有我的方案 2，收小王以后它成了 3：小陈改过再发回，换掉的是我那一个，小王的还在", () => {
+    const { li, wang } = team();
+    varied(li, wang);
+    adds(li, "summary", mineAt(2));
+    adds(wang, "summary", his("w", "小王"));
+    li.does("pack", "--by", "小李");
+    const up = tempDir("forge-talk-"),
+      chen = new Desk(join(up, TITLE), "小陈");
+    expect(run(up, ["new", chen.dir, "--from", join(li.dir, PARCEL)]).code).toBe(0);
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+    chen.writes(ASIDE, "小陈改过的小李的方案");
+    adds(chen, "summary", his("c", "小陈"));
+    const parcel = chen.back(li);
+    li.does("take", parcel);
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, c: 3 });
+    li.takes(parcel, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈改过的小李的方案", 3: "小王的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 2, w: 3, c: 2 });
+  });
+
+  test("我收了小王再打包给小陈，自己又整份退了回去：小陈改的、说的还是我那一个方案，收下来不会变成两个", async () => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    li.does("pack", "--by", "小李");
+    const up = tempDir("forge-talk-"),
+      chen = new Desk(join(up, TITLE), "小陈");
+    expect(run(up, ["new", chen.dir, "--from", join(li.dir, PARCEL)]).code).toBe(0);
+    await backTo(li, beforeTake(li));
+    chen.writes("pages/summary~3.forge", "小陈改过的小李的方案");
+    adds(chen, "summary", { ...his("c", "小陈"), variant: 3 });
+    const second = chen.back(li);
+    li.does("take", second);
+    expect(bodies(li)).toEqual({ 2: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 2, w: 2, c: 2 });
+    li.takes(second, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小陈改过的小李的方案" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, c: 3 });
+  });
+
+  test("王总的网页是我的还叫方案 2 的时候导出的，收了小王以后才发回：他说的还是我那一个，再收一次不多", () => {
+    const { li, parcel } = both();
+    li.does("build", "--review", "--by", "小李");
+    const mark = builtConfig(li.text(`${TITLE}-写批注.html`)).review as Block,
+      sent = `${TITLE}-王总的批注.deck`;
+    li.takes(parcel, "summary", "--theirs");
+    const { title, skeleton, base, by: baseBy } = mark,
+      header = { v: 1, kind: "comments", ts: at(30), by: "王总", title, skeleton, base, baseBy };
+    put(
+      li.dir,
+      sent,
+      JSON.stringify({
+        header: { ...header, after: [] },
+        tree: {},
+        comments: onPages({ summary: [his("r", "王总")] }),
+      }),
+    );
+    expect(first(li, sent)).toBe("收到王总的 1 条批注，在第 2 页");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, r: 3 });
+    expect(first(li, sent)).toBe("王总发回的文件里没有新的批注");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, r: 3 });
+  });
+
+  test("两位同事的都收了，小王又发回一条说他自己方案的：落在他那个方案现在的编号上，再收一次不多", async () => {
+    const { li, wang, parcels } = three();
+    li.takes(parcels.wang, "summary", "--theirs");
+    li.takes(parcels.chen, "summary", "--theirs");
+    adds(wang, "summary", { ...his("w2", "小王"), msgs: [said("小王", 9, "我这个方案换张图")] });
+    const second = wang.back(li);
+    expect(first(li, second)).toMatch(with2("带来 1 条批注，在第 2 页"));
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, c: 2, w2: 3 });
+    expect(first(li, second)).toMatch(bare);
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, c: 2, w2: 3 });
+    await backTo(li, beforeTake(li));
+    expect(numbers(li)).toEqual({ mv: 2, w: 2, c: 2, w2: 2 });
+    li.takes(second, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, c: 2, w2: 2 });
   });
 });
 
