@@ -2,6 +2,7 @@ import { get, t } from "./dom.js";
 import { mountCanvas, one, select } from "./canvas.js";
 import { mountChrome } from "./chrome.ts";
 import { mountComeback } from "./comeback.ts";
+import { redrawSide } from "./comments.ts";
 import { mountCompare } from "./compare.ts";
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from "./doc.js";
 import { mountFloat } from "./float.ts";
@@ -96,6 +97,7 @@ export function mount() {
         watching();
         refuse(res.body);
         explain(whyShut);
+        redrawSide();
         return;
       }
       open(res.body);

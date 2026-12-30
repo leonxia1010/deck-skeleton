@@ -205,6 +205,18 @@ describe.skipIf(!hasChrome())("存档的记录坏了，页面怎么说（真浏�
       expect(await hints()).toEqual([]);
     }, built));
 
+  test("开着改动历史时坏了，再刷新页面：改动历史和横条说的是同一句，不叫人去启动服务", () =>
+    Desk.use(async desk => {
+      await tab.visit(desk.url);
+      await tab.ui.openPanel("history");
+      await until("有存档", () => tab.run(`!!document.querySelector('#rv .fe-kept')`));
+      BREAKS[2]![1](desk.dir);
+      await visits(desk.url);
+      const said = await banner(),
+        { git } = await answered(desk);
+      expect([said, await hints()]).toEqual([`改稿打不开，${zh(git)}`, [`改稿打不开，${zh(git)}`]]);
+    }, built));
+
   test("改动记录写坏了，这时打开页面：改动历史说的是同一句，也不叫人去启动服务", () =>
     Desk.use(
       async desk => {
