@@ -105,4 +105,5 @@
 | `line_ends` | `[起点, 终点]` | 两头各加什么。能写 `"triangle"`、`"stealth"`、`"diamond"`、`"oval"`、`"arrow"`。写 `"none"` 这一头什么也不加 |
 
 - 只要终点带箭头，写 `"line_ends": ["none", "triangle"]`。
+- 三种线都能加。`lines` 和 `path` 的箭头顺着最后一段的方向。`path` 用 `Z` 封了口就没有头尾，不画箭头。
 - 列表里有 `"round"`，线的两头画成圆头。
