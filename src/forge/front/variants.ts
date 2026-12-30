@@ -138,13 +138,16 @@ function change(
     "api/edit",
     { file: page, op, by: who(), ...(n === undefined ? {} : { n }) },
     "没改成",
-    body => {
+    (body, unread) => {
       const { change: made } = body as Done;
       if (!made) return;
       then(made.variants.n);
-      say(words(made.variants.n), [
+      say(words(made.variants.n) + unread, [
         "撤销",
-        () => void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", () => say("撤掉了")),
+        () =>
+          void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", (_, still) =>
+            say(`撤掉了${still}`),
+          ),
       ]);
     },
   );
