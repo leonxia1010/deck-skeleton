@@ -770,15 +770,26 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
     90_000,
   );
 
-  test(
-    "收过的页后来删掉了：清单上那一行给的是再收一次，收了又回来，那一行又给撤掉",
-    () =>
+  test.each([
+    ["在别处", (li: Desk) => li.drops(APPENDIX)],
+    [
+      "在页面上",
+      async () => {
+        await tab.go("appendix");
+        await tab.ui.command("page-delete");
+        await tab.ui.command("save");
+      },
+    ],
+  ] as [string, (li: Desk) => unknown][])(
+    "收过的页后来%s删掉了：清单上那一行给的是再收一次，收了又回来，那一行又给撤掉",
+    (_, deletes) =>
       site(async ({ li, wang }) => {
         wang.adds(APPENDIX, "附录");
         await receives(li, wang, "1 项没定");
         await presses("收");
         await shows("小王发回的", "都定了", "(小王的) [我的]");
-        li.drops(APPENDIX);
+        await deletes(li);
+        await until("文件没有了", async () => !li.pages().includes("06-appendix.forge"));
         await until("页面上没有那一页了", () => tab.run(`!window.DECK.pages.includes("appendix")`));
         const row = "✓ 你删掉的「附录」，收了";
         await until("清单换上了", async () => {
