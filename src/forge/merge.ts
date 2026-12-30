@@ -46,7 +46,7 @@ import {
 } from "./standing.ts";
 import { filesUsed, named, ORIGINAL } from "./uses.ts";
 import { align, recordOf, variantFile, variantIn } from "./variants.ts";
-import { folded, onDisk, type Shelf } from "./webfile.ts";
+import { folded, onDisk, type Shelf, walked } from "./webfile.ts";
 
 export type Load = { entry: string; files: readonly (readonly [path: string, id: string])[] };
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;
@@ -101,6 +101,7 @@ export function srcIn(root: string, tree: string, known = new Map<string, Uint8A
     },
     stamp: path => idOf(path) ?? "",
     strays: () => false,
+    walked: walked(),
   };
   return { texts: textsIn(root, tree), files, shelf, tree };
 }

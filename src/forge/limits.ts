@@ -9,7 +9,8 @@ const MEGABYTE = 2 ** 20,
   WIDEST = 3,
   LISTED = `"":"${"0".repeat(40)}",`.length;
 export const LONGEST_PATH = 1000,
-  MOST_SAID = 32 * MEGABYTE;
+  MOST_SAID = 32 * MEGABYTE,
+  MOST_REFERRED = 1_000_000;
 const MOST_FILES = 20_000,
   MOST_BYTES = 2 ** 30,
   MOST_LISTING =
@@ -47,6 +48,11 @@ const longText = (path: string): Over => ({
     what: "的网页太大",
     most: `assets/ 里的 HTML、CSS、JS 和 SVG 加起来最多 ${inMegabytes(MOST_WEB)}`,
     fix: "把写在里面的图和视频拿出来，单独放进 assets/",
+  },
+  TANGLED_WEB: Over = {
+    what: "的网页引文件引得太多",
+    most: `所有网页加起来最多引 ${MOST_REFERRED / 1e4} 万处`,
+    fix: "删掉用不着的网页",
   };
 
 function overIn(files: Sized): Over | null {
@@ -68,6 +74,8 @@ const refusal = ({ what, most, fix }: Over, doing: Doing) =>
       ? `这个文件里${what}，没打开。${most}。让对方${fix}，再打包一次`
       : `这份稿子里${what}，没打包。${most}。${fix}，再打包`,
   );
+
+export const tangled = (): DeckError => refusal(TANGLED_WEB, "打开");
 
 export function mustFit(files: Sized, doing: Doing): void {
   if (files.length > MOST_FILES || total(files) > MOST_BYTES) throw new DeckError(huge[doing]);
