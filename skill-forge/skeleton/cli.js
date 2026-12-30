@@ -33332,6 +33332,27 @@ function rule2(inner, broken) {
   return shape2((v) => inner.fits(v) ? broken(v) : inner.fault(v));
 }
 
+// src/forge/numbers.ts
+var NUMBERS = list4(object2({ page: text3, at: list4(object2({ n: number4, of: text3 })) }));
+var seatsAt = (numbers, page) => numbers.find((one) => one.page === page)?.at ?? [];
+var originAt = (numbers, page, n) => seatsAt(numbers, page).find((one) => one.n === n)?.of ?? String(n);
+function numberOf2(numbers, page, of) {
+  const at = seatsAt(numbers, page), own = Number(of);
+  return at.find((one) => one.of === of)?.n ?? (Number.isNaN(own) || at.some(({ n }) => n === own) ? null : own);
+}
+var broughtBy = (id, by, n) => `${id} ${by}/${n}`;
+function bringerIn(origin) {
+  const [, id, by] = /^(\S+) (.+)\/[^/]*$/.exec(origin) ?? [];
+  return id !== undefined && by !== undefined ? { id, by } : null;
+}
+var numbersIn = (applied) => [
+  ...new Map(applied.flatMap(({ take, restore }) => (take ?? restore)?.numbers ?? []).map((one) => [one.page, one])).values()
+];
+var turnedTo = (then, now) => [...new Set([...now, ...then].map(({ page }) => page))].map((page) => ({ page, at: seatsAt(then, page) })).filter(({ page, at }) => {
+  const here = seatsAt(now, page);
+  return at.length !== here.length || at.some(({ n, of }, k) => n !== here[k].n || of !== here[k].of);
+});
+
 // src/forge/web/link.ts
 var LINK = /^(https?:\/\/|mailto:|tel:|#)/i;
 
@@ -33367,7 +33388,7 @@ var HEADER = object2({
 });
 var LISTING_FIELDS = { header: HEADER, tree: LISTED_FILES, comments: json2 };
 var MANIFEST = object2(LISTING_FIELDS);
-var KEPT2 = object2({ ...LISTING_FIELDS, heard: maybe(list4(text3)) });
+var KEPT2 = object2({ ...LISTING_FIELDS, heard: maybe(list4(text3)), numbers: maybe(NUMBERS) });
 var broken = () => new DeckError("\u8FD9\u4E2A\u6587\u4EF6\u574F\u4E86\u6216\u6CA1\u4E0B\u5B8C\uFF0C\u8BA9\u5BF9\u65B9\u518D\u53D1\u4E00\u6B21");
 var strange = (what) => new DeckError(`\u8FD9\u4E2A\u6587\u4EF6\u91CC\u6709\u4E0D\u8BE5\u6709\u7684\u4E1C\u897F\uFF08${what}\uFF09\uFF0C\u6CA1\u6253\u5F00\u3002\u8BA9\u5BF9\u65B9\u7528\u300C\u6253\u5305\u7ED9\u540C\u4E8B\u300D\u91CD\u65B0\u6253\u4E00\u4EFD`);
 var wordy = () => new DeckError("\u8FD9\u4E2A\u6587\u4EF6\u5E26\u7684\u6279\u6CE8\u592A\u591A\uFF0C\u6CA1\u6253\u5F00\u3002\u6279\u6CE8\u6700\u591A 32 MB\uFF0C\u8BA9\u5BF9\u65B9\u5220\u6389\u7528\u4E0D\u7740\u7684\uFF0C\u518D\u53D1\u4E00\u6B21");
@@ -33560,8 +33581,8 @@ function keptOf(words) {
   const data = parsed(words);
   if (!KEPT2.fits(data))
     return null;
-  const { header, tree, comments, heard } = data;
-  return { header, tree, comments, ...heard && { heard } };
+  const { header, tree, comments, heard, numbers } = data;
+  return { header, tree, comments, ...heard && { heard }, ...numbers && { numbers } };
 }
 function manifestIn(listing) {
   const words = new TextDecoder("utf-8", { fatal: true }).decode(listing);
@@ -33756,7 +33777,7 @@ function lineOf2(root) {
     };
   return lined2.line;
 }
-function keep2(root, tree, keptAt, first) {
+function keep2(root, tree, keptAt, first, more = () => null) {
   for (let tries = 0;tries < TRIES; tries++) {
     Bun.sleepSync(Math.random() * 20 * tries);
     const parent2 = newest2(root);
@@ -33766,8 +33787,7 @@ function keep2(root, tree, keptAt, first) {
       "commit-tree",
       tree,
       ...parent2 ? ["-p", parent2] : [],
-      "-m",
-      keptAt
+      ...[keptAt, more()].flatMap((words) => words === null ? [] : ["-m", words])
     ]);
     first(commit);
     if (git3(root, ["update-ref", LINE, commit, parent2 ?? ""], { tolerate: [1, 128] }) !== null)
@@ -33876,6 +33896,7 @@ function touched(root, steps) {
 }
 var stamped = (seconds) => new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
 var keptOn = (root, id) => stamped(git3(root, ["log", "-1", "--format=%ct", id]));
+var besideOf = (root, id) => git3(root, ["log", "-1", "--format=%b", id]);
 var keptTimes = (root) => git3(root, ["log", "--format=%H %ct", LINE]).split(`
 `).map((line) => {
   const [id, seconds] = line.split(" ");
@@ -38134,8 +38155,8 @@ function read2(root, refs) {
     const bytes = listings.get(found[2 * k].id), listing = keptOf(bytes.toString()), deck = found[2 * k + 1];
     if (!listing || deck.type !== "tree" && Object.keys(listing.tree).length)
       throw new ArchiveError(GONE);
-    const { header, comments, heard } = listing, tree = deck.type === "tree" ? deck.id : treeFrom(root, []);
-    had.set(commit, known2.set(commit, { header, tree, comments, ...heard && { heard } }, bytes.length));
+    const { header, comments, heard, numbers } = listing, tree = deck.type === "tree" ? deck.id : treeFrom(root, []);
+    had.set(commit, known2.set(commit, { header, tree, comments, ...heard && { heard }, ...numbers && { numbers } }, bytes.length));
   }
   return refs.map(({ id, commit }) => ({ id, ...had.get(commit) }));
 }
@@ -38177,12 +38198,12 @@ function deckTree(root, { manifest, bytes }) {
     throw strange(fault.where);
   return tree;
 }
-function hold(root, pile, parcel) {
+function hold(root, pile, parcel, numbers) {
   const { id, manifest } = parcel, known = heldIn(root, pile, id);
   if (known)
     return known;
   const tree = deckTree(root, parcel);
-  point4(root, pile, id, manifest);
+  point4(root, pile, id, { ...manifest, ...numbers?.length && { numbers } });
   return { id, header: manifest.header, tree, comments: manifest.comments };
 }
 var noteHeard = (root, { id, header, tree, comments }, heard) => point4(root, "received", id, {
@@ -38459,7 +38480,7 @@ function countedIn(applied, line) {
   return applied.flatMap(({ take, file }, k) => {
     if (!take)
       return [];
-    const { variants: _, placed: _p, order: _o, with: came = [], ...rest } = take, all = [
+    const { variants: _, numbers: _n, placed: _p, order: _o, with: came = [], ...rest } = take, all = [
       { ...take, file, alone: true },
       ...came.map((one) => ({ ...rest, ...one, file, alone: false }))
     ];
@@ -38870,14 +38891,13 @@ var SHEET2 = object2({
 var VARIANT = object2({ n: number4, from: maybe(number4), body: maybe(source) });
 var COPIED = object2({ value: PASTED, ids: list4(text3) });
 var RENAMED = object2({ was: text3, from: maybe(json2) });
-var RENUMBERED = list4(object2({ page: text3, from: number4, to: number4 }));
 var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
 var RESTORED = object2({
   id: text3,
   ts: text3,
   page: maybe(text3),
   kept: maybe(textOrNull),
-  renumbered: maybe(RENUMBERED),
+  numbers: maybe(NUMBERS),
   left: maybe(list4(text3)),
   patch: PATCH
 });
@@ -38897,7 +38917,7 @@ var TAKEN2 = object2({
   with: maybe(list4(object2({ item: text3, theirs: text3, mine: text3 }))),
   files: maybe(list4(object2({ theirs: text3, mine: text3, blob: text3 }))),
   variants: maybe(list4(number4)),
-  renumbered: maybe(RENUMBERED),
+  numbers: maybe(NUMBERS),
   placed: maybe(object2({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
   order: maybe(object2({ theirs: SEATS, mine: maybe(SEATS) })),
   left: maybe(list4(text3)),
@@ -42348,6 +42368,7 @@ var THREAD = object2({
   at: maybe(PLACE),
   area: maybe(raw),
   variant: maybe(number4),
+  waits: maybe(text3),
   msgs: list4(SAID2)
 });
 var COMING = rule2(object2({
@@ -42380,22 +42401,28 @@ function withReplies(thread, replies) {
   const said = aiSaid(replies, thread.id);
   return said.length ? { ...thread, msgs: [...listIn(thread.msgs), ...said].sort(inTime) } : thread;
 }
+function unwaited(thread) {
+  if (!raw.fits(thread))
+    return thread;
+  const { waits: _, ...rest } = thread;
+  return rest;
+}
 function through(state, each) {
-  const told = (threads) => threads.map(each);
+  const told = (threads, page) => threads.map((one) => each(one, page));
   return {
     ...state,
-    ...Array.isArray(state.all) && { all: told(state.all) },
+    ...Array.isArray(state.all) && { all: told(state.all, null) },
     ...raw.fits(state.pages) && {
       pages: Object.fromEntries(pagesIn3(state).map(([name, page]) => [
         name,
-        raw.fits(page) && Array.isArray(page.marks) ? { ...page, marks: told(page.marks) } : page
+        raw.fits(page) && Array.isArray(page.marks) ? { ...page, marks: told(page.marks, name) } : page
       ]))
     }
   };
 }
-var carried2 = (state, replies) => through(state, (thread) => withReplies(thread, replies));
+var carried2 = (state, replies) => through(state, (thread) => withReplies(unwaited(thread), replies));
 function arrived(state) {
-  const noted = (threads) => threads.filter(raw.fits).filter((thread) => OPEN2.fits(thread)).map((thread) => ({ ...thread, to: "people" }));
+  const noted = (threads) => threads.filter(raw.fits).filter((thread) => OPEN2.fits(thread)).map((thread) => ({ ...unwaited(thread), to: "people" }));
   const whole = {
     v: 2,
     deck: "",
@@ -42442,36 +42469,28 @@ function calledAs({ id, msgs: [first] }, by) {
     openings: [said, wordsOf2({ ...first, by: first.by || by })]
   };
 }
-var nameOf4 = (id, first) => JSON.stringify([id, first]);
-var onVariants = (state, by) => (raw.fits(state) ? pagesIn3(state) : []).flatMap(([page, one]) => marksIn2(one).flatMap((thread) => {
-  const clean = cleaned(thread);
-  if (!OPEN2.fits(clean) || clean.variant === undefined)
-    return [];
-  const { ids, openings } = calledAs(clean, by);
-  return [
-    {
-      page,
-      variant: clean.variant,
-      names: ids.flatMap((id) => openings.map((first) => nameOf4(id, first)))
-    }
-  ];
-}));
-function renumbered(state, numbers, stays) {
+var awaiting = (state, originOf) => raw.fits(state) ? through(state, (thread, page) => {
+  const sent = unwaited(thread);
+  if (page === null || !raw.fits(sent) || typeof sent.variant !== "number")
+    return sent;
+  const { variant, ...rest } = sent;
+  return { ...rest, waits: originOf(page, variant) };
+}) : state;
+function seated2(state, was, now) {
   let turned = false;
-  const pages = pagesIn3(state).map(([name, page]) => {
-    const to = numbers(name);
-    if (!to || !raw.fits(page))
-      return [name, page];
-    const marks = marksIn2(page).map((thread) => {
-      const variant = raw.fits(thread) && typeof thread.variant === "number" ? to.get(thread.variant) : undefined;
-      if (variant === undefined || stays.has(nameOf4(thread.id, opening(thread))))
-        return thread;
-      turned = true;
-      return { ...thread, variant };
-    });
-    return [name, { ...page, marks }];
+  const next = through(state, (thread, page) => {
+    if (page === null || !raw.fits(thread))
+      return thread;
+    const { waits, variant, ...rest } = thread, of = typeof waits === "string" ? waits : typeof variant === "number" ? originAt(was, page, variant) : null;
+    if (of === null)
+      return thread;
+    const to = numberOf2(now, page, of);
+    if (to === null ? waits === of : to === variant)
+      return thread;
+    turned = true;
+    return to === null ? { ...rest, waits: of } : { ...rest, variant: to };
   });
-  return turned ? { ...state, pages: Object.fromEntries(pages) } : null;
+  return turned ? next : null;
 }
 function filed(shelf, id, one) {
   const row = shelf.get(id);
@@ -42633,9 +42652,11 @@ function spotOf(thread, lost) {
     chart ? "\u56FE\u8868 " : "",
     `\u5757 ${at.e}`,
     at.text.trim() ? `\u300C${short2(at.text)}\u300D` : "",
-    lost(thread) ? "\uFF08\u73B0\u5728\u7684\u7A3F\u5B50\u91CC\u627E\u4E0D\u5230\u8FD9\u4E2A\u4F4D\u7F6E\u4E86\uFF09" : ""
+    !isWaiting(thread) && lost(thread) ? "\uFF08\u73B0\u5728\u7684\u7A3F\u5B50\u91CC\u627E\u4E0D\u5230\u8FD9\u4E2A\u4F4D\u7F6E\u4E86\uFF09" : ""
   ].join("");
 }
+var isWaiting = ({ waits }) => typeof waits === "string";
+var seatIn2 = (thread) => isWaiting(thread) ? "\u4E00\u4E2A\u4E0D\u5728\u7A3F\u5B50\u91CC\u7684\u65B9\u6848\uFF0C" : thread.variant ? `\u65B9\u6848 ${thread.variant}\uFF0C` : "";
 var pickedIn = ({ kind, quote, at }) => kind === "el" && !!quote && !!at && squash(quote.replace(/\u2026$/, "")) !== squash(at.text) && quote !== short2(at.text);
 function reviewMd(state, given) {
   const { title, langs, pages, compare, done, replies, lost, everyone = false } = given;
@@ -42645,7 +42666,7 @@ function reviewMd(state, given) {
       const when = stampOf2(ts);
       return `  - ${by || "\u6CA1\u7F72\u540D"}${when && `\uFF08${when}\uFF09`}\uFF1A${words.replace(/\s*\n\s*/g, " ")}`;
     })
-  ], onPage = (thread) => threadLines(thread, `\uFF5C${langs.length > 1 ? `${thread.lang}\uFF0C` : ""}\u4F4D\u7F6E\uFF1A${thread.variant ? `\u65B9\u6848 ${thread.variant}\uFF0C` : ""}${spotOf(thread, lost)}${pickedIn(thread) ? `\uFF5C\u9009\u4E2D\u7684\u5B57\u300C${thread.quote}\u300D` : ""}`);
+  ], onPage = (thread) => threadLines(thread, `\uFF5C${langs.length > 1 ? `${thread.lang}\uFF0C` : ""}\u4F4D\u7F6E\uFF1A${seatIn2(thread)}${spotOf(thread, lost)}${pickedIn(thread) ? `\uFF5C\u9009\u4E2D\u7684\u5B57\u300C${thread.quote}\u300D` : ""}`);
   const marks = new Map(pagesIn3(state).map(([name, page]) => [name, marksIn2(page).filter(wanted)])), choices = raw.fits(state.choices) ? state.choices : {};
   const pageLines = (name, head) => {
     const open = marks.get(name) ?? [], pick = choices[name];
@@ -42835,8 +42856,15 @@ function asNow(root, ask) {
   const found = threadsIn2(root).find((t) => t.thread.id === ask.thread.id);
   if (!found || found.thread.resolved === true || found.thread.to === "people")
     return;
-  const { page, thread } = found;
-  return typeof thread.variant === "number" ? { ...ask, page, thread: { ...ask.thread, variant: thread.variant } } : { ...ask, page };
+  const { page, thread } = found, { variant: _, waits: _w, ...asked } = ask.thread;
+  return {
+    ...ask,
+    page,
+    thread: {
+      ...asked,
+      ...typeof thread.waits === "string" ? { waits: thread.waits } : typeof thread.variant === "number" ? { variant: thread.variant } : {}
+    }
+  };
 }
 function nextFor(root, me) {
   const taken = new Set(idsIn3(root, "taken")), open = idsIn3(root, "asks").filter((id) => !taken.has(id));
@@ -43204,7 +43232,27 @@ function moment(root) {
 }
 function keepMoment(root, seen, keptAt) {
   const now = historyText(root) === seen.history ? seen : moment(root);
-  return keep2(root, now.tree, keptAt, (id) => noteKept(root, id, now.history, now.ts));
+  return keep2(root, now.tree, keptAt, (id) => noteKept(root, id, now.history, now.ts), () => {
+    const numbers = numbersOf(now.history);
+    return numbers.length ? JSON.stringify(numbers) : null;
+  });
+}
+function numbersOf(history) {
+  try {
+    return numbersIn(historyIn(history).applied);
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return [];
+  }
+}
+var numbersRead = (root) => numbersOf(historyText(root));
+function numbersAt(root, id) {
+  const words = besideOf(root, id);
+  if (!words)
+    return [];
+  const numbers = JSON.parse(words);
+  return NUMBERS.fits(numbers) ? numbers : [];
 }
 
 // src/forge/links.ts
@@ -44177,7 +44225,7 @@ function drawer(deck, spare = {}) {
   };
 }
 var pageHtml = (deck, file, spare = {}) => drawer(deck, spare)(file);
-function seated2(root, file, given, pages) {
+function seated3(root, file, given, pages) {
   const { page, n } = variantIn(file), name = pages.find((f) => pageName(f) === page), home = `pages/${name}`;
   if (!name)
     throw new DeckError(`${file} \u662F ${page} \u7684\u65B9\u6848 ${n}\uFF0C\u53EF\u662F\u7A3F\u5B50\u91CC\u6CA1\u6709 ${page} \u8FD9\u4E00\u9875\u4E86`);
@@ -44192,7 +44240,7 @@ function seated2(root, file, given, pages) {
 function fileHtml(root, file, given = new Map, pages = pageFiles2(root), spare = {}) {
   if (!variantIn(file))
     return pageHtml(loadDeck(root, false, given, pages), file, spare);
-  const { home, deck } = seated2(root, file, given, pages), html = pageHtml(deck, home, spare), at = (path) => `data-file="${escape2(path)}"`;
+  const { home, deck } = seated3(root, file, given, pages), html = pageHtml(deck, home, spare), at = (path) => `data-file="${escape2(path)}"`;
   return { ...html, secs: html.secs.map((sec) => sec.replace(at(home), () => at(file))) };
 }
 function stampBeside(root) {
@@ -45096,7 +45144,7 @@ async function pack3(root, { by, output, back = false }, say = () => {}) {
     comments
   };
   const parcel = writeParcel(manifest, blobs(root, [...files.values()].filter((id) => !held.has(id))), sizesIn(root, [...files.values()])), read = readParcel(parcel);
-  hold(root, "given", read);
+  hold(root, "given", read, numbersRead(root));
   const undo = [() => drop(root, read.id, "given")];
   try {
     if (origin) {
@@ -45270,6 +45318,7 @@ async function reviewPage(deck, cut, by = "", say = () => {}) {
   stampIds(deck, say);
   giveNow(root, id, {
     header,
+    numbers: numbersRead(root),
     comments: {
       v: 2,
       deck: "",
@@ -47611,7 +47660,7 @@ function gather3(root, coming) {
     return { came, back: () => true };
   if (isOld(mine))
     throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u7684\u6279\u6CE8\u8FD8\u662F\u65E7\u683C\u5F0F\uFF0C${by}\u5E26\u6765\u7684\u6279\u6CE8\u52A0\u4E0D\u8FDB\u53BB\u3002\u5148\u5728\u7F51\u9875\u4E0A\u6253\u5F00\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u6279\u6CE8\u4F1A\u6362\u6210\u65B0\u683C\u5F0F\uFF0C\u518D\u6536\u4E00\u6B21`);
-  const texts = textsOf(root, state, replies);
+  const now = numbersRead(root), texts = textsOf(root, seated2(state, now, now) ?? state, replies);
   if (!isStill(files[0]))
     return gather3(root, coming);
   try {
@@ -47635,52 +47684,42 @@ function gather3(root, coming) {
 
 // src/forge/follow.ts
 var REVIEWED = REVIEW_FILES2.map((path) => ({ path }));
-var numbersIn = ({ take, restore }) => take?.renumbered ?? restore?.renumbered ?? [];
-var back = (numbers) => numbers.map(({ page, from, to }) => ({ page, from: to, to: from }));
-function then(first, second) {
-  const at = (all, page, n) => all.find((one) => one.page === page && one.from === n);
-  return [
-    ...first.map((one) => ({ ...one, to: at(second, one.page, one.to)?.to ?? one.to })),
-    ...second.filter(({ page, from }) => !at(first, page, from))
-  ].filter(({ from, to }) => from !== to);
+var numbersNow = (root) => numbersIn(readHistory(root).applied);
+function originsIn(root, held, start, all) {
+  const by = signed(held.header.by), earlier = earlierOf(held, all), read = new Map, seatIn = ({ id, tree }, page, n) => {
+    if (!read.has(id))
+      read.set(id, seatsOf({ texts: textsIn(root, tree) }));
+    const seat = seatOf(read.get(id), page);
+    return seat && (seat.use === n || seat.asides.has(n)) ? seat : undefined;
+  };
+  return {
+    originOf: (page, n) => {
+      const was = start && seatIn(start, page, n);
+      if (was)
+        return originAt(start.numbers ?? [], was.name, n);
+      const first = earlier.find((id) => {
+        const one = all.find((other) => other.id === id);
+        return !one || seatIn(one, page, n) !== undefined;
+      });
+      return broughtBy(first ?? held.id, by, n);
+    },
+    isHis: (origin) => {
+      const from = bringerIn(origin);
+      return from?.by === by && [...earlier, held.id].includes(from.id);
+    }
+  };
 }
-function numbersBack(root, id) {
-  const line = lineOf2(root);
-  return readHistory(root).applied.filter(({ take, restore }) => {
-    const kept = (take ?? restore)?.kept ?? null;
-    return kept !== null && isBefore(line, id, kept);
-  }).reduceRight((all, change) => then(all, back(numbersIn(change))), []);
+function follow(root, was) {
+  const now = numbersNow(root);
+  reseat2(root, (state) => seated2(state, was, now));
 }
-function notHereYet(root, applied) {
-  const line = lineOf2(root);
-  const all = allHeld(root, "received");
-  return new Set(all.flatMap((one) => {
-    const { id, header, comments } = one, his = onVariants(comments, signed(header.by)), start = header.base === null || !his.length ? null : heldAny(root, header.base);
-    if (!start)
-      return [];
-    const was = seatsOf({ texts: textsIn(root, start.tree) }), given = new Set(onVariants(start.comments, "").flatMap(({ names }) => names)), counting = countingIn(applied, line, [...earlierOf(one, all), id]);
-    return his.flatMap(({ page, variant, names }) => {
-      const seat = was.find(({ name }) => alike2(name, page)), known = given.has(names[0]) || seat && (seat.use === variant || seat.asides.has(variant)) || counting.some(({ item, side, variants }) => side === "theirs" && alike2(item, pageItem(page)) && variants?.includes(variant));
-      return known ? [] : names;
-    });
-  }));
-}
-function follow(root, change, forward = true) {
-  const all = numbersIn(change), turned = Map.groupBy(forward ? all : back(all), ({ page }) => page);
-  if (!all.length)
-    return;
-  const others = readHistory(root).applied.filter(({ id }) => id !== change.id), waiting = notHereYet(root, change.restore ? [...others, change] : others);
-  reseat2(root, (state) => renumbered(state, (page) => {
-    const numbers = turned.get(page);
-    return numbers && new Map(numbers.map(({ from, to }) => [from, to]));
-  }, waiting));
-}
-function followed3(root, shown, change, forward, job) {
-  if (!change || !numbersIn(change).length)
+function followed3(root, shown, change, job) {
+  if (!change || !(change.take ?? change.restore)?.numbers)
     return job();
+  const was = numbersNow(root);
   return allOrNothing(root, shown, [...REVIEWED, ...patchIn2(change)?.files ?? []], () => {
     const done = job();
-    follow(root, change, forward);
+    follow(root, was);
     return done;
   });
 }
@@ -47999,7 +48038,7 @@ function planned(root, base, theirs, mine, item, counting, chain, at = {}) {
   const [came, had] = [
     bodiesOf3(theirs, there.name, there, false),
     bodiesOf3(mine, landing, here, true)
-  ], were = last?.variants ?? (old ? [old.use ?? 1, ...old.asides.keys()] : []), use = there.use ?? 1, next = mixed(came.bodies, had.bodies, new Set(were)), stays = [...next.values()].filter((body) => body.own);
+  ], sits = (n) => originAt(chain.numbers, landing, n), were = new Set(last?.variants?.map((n) => originAt(last.numbers ?? [], landing, n)) ?? (old ? [old.use ?? 1, ...old.asides.keys()].map((n) => chain.originOf(old.name, n)) : [])), use = there.use ?? 1, next = mixed(came.bodies, had.bodies, new Set([...had.bodies.keys()].filter((n) => were.has(sits(n)) || chain.isHis(sits(n))))), stays = [...next.values()].filter((body) => body.own);
   const deck = deckOf(mine), bodies = [...came.bodies.values()], fit = fitTo(bodies.map((body) => body.raw), deckOf(theirs), deck, new Set(idsWithin([...had.bodies.values()].map((body) => body.raw)))), fitted = new Map(bodies.map((body, k) => [body, fit.pages[k]])), part = { layouts: fit.layouts, styles: fit.styles };
   const {
     files,
@@ -48028,20 +48067,26 @@ function planned(root, base, theirs, mine, item, counting, chain, at = {}) {
         rekey(draft, mine, own.find((seat) => seat.name === page), key);
   }
   stillStands(root, mine, draft);
-  const { tree, list } = settled(root, mine, draft), renumbered = [...next].flatMap(([to, body]) => {
-    const [from] = [...had.bodies].find(([, one]) => one === body) ?? [to];
-    return from === to ? [] : [{ page: landing, from, to }];
+  const { tree, list } = settled(root, mine, draft), sat = new Map([...had.bodies].map(([n, body]) => [body, n])), known = seatsAt(chain.numbers, landing), now = [
+    ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
+    ...[...next].map(([n, body]) => ({
+      n,
+      of: body.own ? sits(sat.get(body)) : chain.originOf(there.name, n)
+    }))
+  ].sort((a, b) => a.n - b.n), renumbered = [...next].flatMap(([to, body]) => {
+    const from = sat.get(body) ?? to;
+    return from === to ? [] : [{ from, to }];
   });
   return {
     tree,
     file: list.find((path) => pageName(path) === landing),
-    told: renumbered.map(({ from, to }) => `${landing} \u91CC\u4F60\u52A0\u7684\u65B9\u6848 ${from} \u6539\u6210\u4E86\u65B9\u6848 ${to}`),
+    told: renumbered.map(({ from, to }) => `${landing} \u91CC${bringerIn(sits(from))?.by ?? "\u4F60"}\u52A0\u7684\u65B9\u6848 ${from} \u6539\u6210\u4E86\u65B9\u6848 ${to}`),
     fitted: [...fit.told, ...unseenHere(face, langsIn4(deck), versionsIn2(root, mine))],
     came: fit.came,
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),
-      ...renumbered.length ? { renumbered } : {},
+      ...known.length || now.some(({ n, of }) => of !== String(n)) ? { numbers: [{ page: landing, at: now }] } : {},
       ...land ? { placed: { after: land.after, theirs: land.theirs, mine: land.mine } } : {}
     }
   };
@@ -48856,7 +48901,10 @@ async function pageBack(root, past, tree, was, page) {
   const { files, left } = filesBack(root, tree, was, state, onDisk(deck.root), [
     raw,
     ...[...stateOf(root, old).raws].flatMap(([path, aside]) => had.includes(path) ? [aside] : [])
-  ], [...now ? [now] : [], ...has].filter((path) => !later.some((l) => l.from === path))), told = left.length ? { left } : {};
+  ], [...now ? [now] : [], ...has].filter((path) => !later.some((l) => l.from === path))), told = left.length ? { left } : {}, sides = {
+    back: [...numbered],
+    stays: later.flatMap(({ path }) => variantIn(path)?.n ?? [])
+  };
   for (const path of new Set([...had, ...has, ...later.map((l) => l.path)])) {
     const stays = later.find((l) => l.path === path), prev = held.get(path) ?? null, next = (stays ? held.get(stays.from) : saved.get(path)) ?? null;
     if (prev !== next)
@@ -48882,6 +48930,7 @@ async function pageBack(root, past, tree, was, page) {
   if (now)
     return {
       files,
+      ...sides,
       land: () => ({
         ...putBack3(root, before, { ...beside, [now]: body }, [{ path: now, old: held.get(now), new: saved.get(file) }, ...files], now, "\u9000"),
         ...told
@@ -48889,6 +48938,7 @@ async function pageBack(root, past, tree, was, page) {
     };
   return {
     files,
+    ...sides,
     land: () => {
       still3(isDeepStrictEqual16(pagesNow(root), here), "\u9000");
       const flaws = turned6(root, before, { ...before, [file]: body }, files);
@@ -48907,6 +48957,16 @@ async function pageBack(root, past, tree, was, page) {
     }
   };
 }
+function pageNumbers2(id, page, then, now, back, stays) {
+  const kept = stays.map((n) => ({ n, of: originAt(now, page, n) })), at = [
+    ...back.map((n) => {
+      const of = originAt(then, page, n);
+      return { n, of: kept.some((one) => one.of === of) ? `${id}/${n}` : of };
+    }),
+    ...kept
+  ].sort((a, b) => a.n - b.n);
+  return at.every(({ n, of }) => originAt(now, page, n) === of) ? [] : [{ page, at }];
+}
 async function restore2(root, past, asked, shown) {
   if (!ASKED2.fits(asked))
     throw new BadRequest("\u8981\u5199 id\uFF1A\u54EA\u4E00\u4EFD\u5B58\u6863\uFF1B\u53EA\u9000\u4E00\u9875\u518D\u5199 page\uFF1A\u9875\u7684\u540D\u5B57\uFF1Bby \u5199\u6210\u6587\u5B57");
@@ -48914,10 +48974,10 @@ async function restore2(root, past, asked, shown) {
   readHistory(root);
   if (page === undefined && tree === was)
     throw new Conflict("\u73B0\u5728\u7684\u7A3F\u5B50\u548C\u90A3\u4E00\u4EFD\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
-  const { files, land } = await (page === undefined ? landTree(root, past, was, tree, "\u9000") : pageBack(root, past, tree, was, page));
+  const ready = await (page === undefined ? landTree(root, past, was, tree, "\u9000") : pageBack(root, past, tree, was, page)), { files, land, back = [], stays = [] } = ready;
   still3(treeNow(root) === was, "\u9000");
-  const kept = keepMoment(root, seen, KEPT_BEFORE_RESTORE) ?? newest2(root), renumbered = page === undefined ? numbersBack(root, id) : [];
-  return allOrNothing(root, shown, [...files, ...renumbered.length ? REVIEWED : []], () => {
+  const kept = keepMoment(root, seen, KEPT_BEFORE_RESTORE) ?? newest2(root), now = numbersNow(root), then = numbersAt(root, id), numbers = page === undefined ? turnedTo(then, now) : pageNumbers2(id, page, then, now, back, stays);
+  return allOrNothing(root, shown, [...files, ...numbers.length ? REVIEWED : []], () => {
     const { file, moves, patch, left } = land();
     const done = recordTurn(root, shown, by, file, "restore", recorded(page === undefined ? SAID.wholeRestored : SAID.pageRestored), {
       restore: {
@@ -48925,12 +48985,13 @@ async function restore2(root, past, asked, shown) {
         ts: keptOn(root, id),
         ...page === undefined ? {} : { page },
         kept,
-        ...renumbered.length ? { renumbered } : {},
+        ...numbers.length ? { numbers } : {},
         ...left ? { left } : {},
         patch
       }
     }, moves);
-    follow(root, done.change);
+    if (numbers.length)
+      follow(root, now);
     return done;
   });
 }
@@ -49011,13 +49072,20 @@ function caseOf(root, held, tree, known, start = known ? known.start : startOf2(
     base: start && srcIn(root, start.tree, read),
     theirs: srcIn(root, held.tree, read)
   };
-  const { applied, undone } = readHistory(root), ids = known?.chain.ids ?? chainOf(held, start, all ?? worksReceived(root)), counting = countingIn(applied, lineOf2(root), ids), mine = srcNow(root, tree), rows = rowsOf(base, theirs, mine, counting, signed(held.header.by)), wont = sizesApart(rawIn2(theirs.texts[DECK_FILE]) ?? {}, rawIn2(mine.texts[DECK_FILE]) ?? {});
+  const { applied, undone } = readHistory(root), works = known ? [] : all ?? worksReceived(root), ids = known?.chain.ids ?? chainOf(held, start, works), counting = countingIn(applied, lineOf2(root), ids), mine = srcNow(root, tree), rows = rowsOf(base, theirs, mine, counting, signed(held.header.by)), wont = sizesApart(rawIn2(theirs.texts[DECK_FILE]) ?? {}, rawIn2(mine.texts[DECK_FILE]) ?? {});
   return {
     held,
     start,
     base,
     theirs,
-    chain: known?.chain ?? { ids, told: [...applied, ...undone] },
+    chain: {
+      ...known?.chain ?? {
+        ids,
+        told: [...applied, ...undone],
+        ...originsIn(root, held, start, works)
+      },
+      numbers: numbersIn(applied)
+    },
     counting,
     mine,
     rows: (start ? rows : asOther(rows, theirs)).map((row) => isPageItem(row.item) && (isOpen(row) || isGone(row)) && row.how !== "dropped" ? { ...row, wont } : row)
@@ -49123,8 +49191,8 @@ function chainIn({ held }, all) {
   const earlier = earlierOf(held, all);
   return all.filter(({ id }) => id === held.id || earlier.includes(id));
 }
-var talkOf = ({ held, start }, told) => ({
-  theirs: held.comments,
+var talkOf = ({ held, start, chain }, told, originOf = chain.originOf) => ({
+  theirs: awaiting(held.comments, originOf),
   by: signed(held.header.by),
   known: [start?.comments ?? null, ...told]
 });
@@ -49141,7 +49209,10 @@ function heard(root, now, all, fresh) {
   if (!fresh && !due.length)
     return NOTHING;
   const gathered = gather3(root, {
-    ...talkOf(now, toldBefore(root, now, all, names)),
+    ...talkOf(now, toldBefore(root, now, all, names), (page, n) => {
+      const twin = names.twins.get(page);
+      return twin === undefined ? now.chain.originOf(page, n) : originAt(now.chain.numbers, twin, n);
+    }),
     nameOf: names.nameOf,
     ...fresh ? {} : { only: due }
   });
@@ -49184,7 +49255,7 @@ function listened(root, parcel) {
   hold(root, "received", parcel);
   try {
     const { came, back } = fresh ? gather3(root, {
-      theirs: onPages(theirs, (page) => given.has(page)),
+      theirs: awaiting(onPages(theirs, (page) => given.has(page)), (page, n) => originAt(start.numbers ?? [], page, n)),
       known: [start.comments, ...earlier],
       by,
       nameOf: (page) => here.find((name) => alike2(name, page)) ?? page
@@ -49396,7 +49467,7 @@ async function take3(root, past, asked, shown2, voice = ON_PAGE2) {
     }), ready = await landTree(root, past, seen.tree, plan.tree, "\u6536");
     still3(treeNow(root) === seen.tree, "\u6536", voice.again);
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest2(root);
-    const landing = srcNow(root, plan.tree), waits = now.start !== null && isPageItem(row.item) && namesHere(now).nameOf(nameIn(row.item)) === null, files = [...ready.files, ...waits || plan.more.renumbered ? REVIEWED : []];
+    const landing = srcNow(root, plan.tree), waits = now.start !== null && isPageItem(row.item) && namesHere(now).nameOf(nameIn(row.item)) === null, files = [...ready.files, ...waits || plan.more.numbers ? REVIEWED : []];
     const change = allOrNothing(root, shown2, files, () => {
       const { moves, patch } = ready.land(), [there, here] = [now.theirs, landing].map((src) => marksIn(src));
       const { change: made } = recordTurn(root, shown2, by, plan.file, "take", recorded(CHANGED.take), {
@@ -49416,7 +49487,8 @@ async function take3(root, past, asked, shown2, voice = ON_PAGE2) {
           patch
         }
       }, moves);
-      follow(root, made);
+      if (plan.more.numbers)
+        follow(root, now.chain.numbers);
       if (waits) {
         const told = chainIn(now, worksReceived(root)).map(({ comments: his, heard: also = [] }) => onPages(his, (page) => also.includes(page))), { added } = gather3(root, {
           ...talkOf(now, told),
@@ -49681,7 +49753,7 @@ function where(deck, state) {
 function undone(root, shown, body) {
   if (!isObj(body) || body.ask === undefined) {
     const { id, batch } = isObj(body) ? body : {}, { applied } = readHistory(root), change = typeof id === "string" ? applied.find((one) => one.id === id) : batch === undefined ? applied.at(-1) : undefined;
-    return followed3(root, shown, change, false, () => undo3(root, shown, body));
+    return followed3(root, shown, change, () => undo3(root, shown, body));
   }
   const { ask, by = "" } = body;
   if (typeof ask !== "string" || typeof by !== "string")
@@ -49689,7 +49761,7 @@ function undone(root, shown, body) {
   const asked = askedOf(root, ask), done = undoAsk(root, shown, asked, by), stays = staysOf(root, asked);
   return stays === undefined ? done : { ...done, stays };
 }
-var redone = (root, shown) => followed3(root, shown, readHistory(root).undone.at(-1), true, () => redo(root, shown));
+var redone = (root, shown) => followed3(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
 function foreign(req) {
   const site = req.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin" && site !== "none")
@@ -50566,7 +50638,7 @@ var indented = (text) => text.trim().replace(/\n/g, `
     `);
 var quotedName = (by) => /^[\w-]+$/.test(by) ? by : `'${by.replaceAll("'", `'\\''`)}'`;
 function blockIn2(root, ask, id, group) {
-  const book = bookNow(root), deck = book.get("").raw, page = ask.page === null ? undefined : book.get(keyOf(ask.page, seenIn(ask, group)?.n ?? 1)) ?? pageIn(book, ask.page);
+  const book = bookNow(root), deck = book.get("").raw, page = ask.page === null || isWaiting(ask.thread) ? undefined : book.get(keyOf(ask.page, seenIn(ask, group)?.n ?? 1)) ?? pageIn(book, ask.page);
   const within = (list) => walk3(Array.isArray(list) ? list : []).find((b) => b.id === id);
   const side = (holder, lang) => typeof holder === "object" && holder !== null ? holder[lang] : undefined;
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
@@ -50589,7 +50661,7 @@ var seenIn = (ask, group) => group?.all.find((v) => v.n === ask.thread.variant) 
 function placeOf4(root, ask) {
   const { thread } = ask, files = pagesNow(root);
   const names = files.map(pageName), n = ask.page === null ? -1 : names.indexOf(ask.page), group = groupsNow(root, files)[files[n] ?? ""], seat = seenIn(ask, group);
-  const page = ask.page === null ? "\u6574\u4EFD\u7A3F\u5B50" : n < 0 ? `\u9875\u9762 ${oneLine3(ask.page)}\uFF08\u73B0\u5728\u7684\u7A3F\u5B50\u91CC\u6CA1\u6709\u8FD9\u4E00\u9875\u4E86\uFF09` : `\u7B2C ${n + 1} \u9875 ${ask.page}${seat ? ` \u7684\u65B9\u6848 ${seat.n}` : ""}\uFF08${seat?.file ?? files[n]}\uFF09`;
+  const page = ask.page === null ? "\u6574\u4EFD\u7A3F\u5B50" : n < 0 ? `\u9875\u9762 ${oneLine3(ask.page)}\uFF08\u73B0\u5728\u7684\u7A3F\u5B50\u91CC\u6CA1\u6709\u8FD9\u4E00\u9875\u4E86\uFF09` : isWaiting(thread) ? `\u7B2C ${n + 1} \u9875 ${ask.page} \u7684\u4E00\u4E2A\u65B9\u6848\uFF08\u8FD9\u4E2A\u65B9\u6848\u73B0\u5728\u4E0D\u5728\u7A3F\u5B50\u91CC\uFF09` : `\u7B2C ${n + 1} \u9875 ${ask.page}${seat ? ` \u7684\u65B9\u6848 ${seat.n}` : ""}\uFF08${seat?.file ?? files[n]}\uFF09`;
   const seen = thread.at ? blockIn2(root, ask, thread.at.e, group) : null;
   const area = thread.area && `\u4E00\u5757\u533A\u57DF ${JSON.stringify(thread.area)}`;
   const spot = thread.at ? seen?.where ?? `\u5757 ${oneLine3(thread.at.e)}\uFF08\u73B0\u5728\u7684\u7A3F\u5B50\u91CC\u627E\u4E0D\u5230\u8FD9\u4E00\u5757\u4E86\uFF09` : area ?? (ask.page === null ? null : "\u6574\u9875");
