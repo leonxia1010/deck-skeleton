@@ -13228,184 +13228,16 @@ import { basename as basename28, dirname as dirname15, join as join42 } from "pa
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread, workerData as workerData2 } from "worker_threads";
 
-// src/deck/error.ts
-import { tmpdir } from "os";
-
-class DeckError extends Error {
-}
-
-class UsageError extends DeckError {
-}
-
-class Conflict extends DeckError {
-  current;
-  constructor(message, current = null) {
-    super(message);
-    this.current = current;
-  }
-}
-
-class BadRequest extends DeckError {
-}
-
-class BrokenFile extends DeckError {
-}
-var REASONS = {
-  ENOENT: "\u4E0D\u5B58\u5728",
-  EACCES: "\u6CA1\u6709\u6743\u9650\u8BFB\u5199",
-  EPERM: "\u6CA1\u6709\u6743\u9650\u8BFB\u5199",
-  EISDIR: "\u662F\u76EE\u5F55\uFF0C\u4E0D\u662F\u6587\u4EF6",
-  ENOTDIR: "\u8DEF\u5F84\u4E2D\u95F4\u6709\u4E00\u6BB5\u4E0D\u662F\u76EE\u5F55",
-  ENOSPC: "\u6240\u5728\u7684\u78C1\u76D8\u6EE1\u4E86",
-  EROFS: "\u5728\u53EA\u8BFB\u7684\u78C1\u76D8\u4E0A",
-  EEXIST: "\u5DF2\u7ECF\u6709\u4E86",
-  EMFILE: "\u540C\u65F6\u6253\u5F00\u7684\u6587\u4EF6\u592A\u591A",
-  ENAMETOOLONG: "\u540D\u5B57\u592A\u957F"
-};
-function isSystemError(e) {
-  return e instanceof Error && typeof e.code === "string" && (("syscall" in e) || ("errno" in e));
-}
-var reasonFor = ({ code }) => REASONS[code] ?? `\u51FA\u9519\u4E86\uFF08${code}\uFF09`;
-var reasonOf = (e) => isSystemError(e) ? reasonFor(e) : null;
-function systemMessage(e) {
-  const path = e.path ?? "";
-  if (!e.syscall && e.message.startsWith("Executable not found"))
-    return `\u8FD9\u53F0\u7535\u8111\u4E0A\u627E\u4E0D\u5230\u7A0B\u5E8F ${path}\uFF0C\u88C5\u4E0A\u518D\u8DD1`;
-  const reason = reasonFor(e);
-  const temp = tmpdir();
-  if (path.startsWith(temp))
-    return `\u4E34\u65F6\u76EE\u5F55 ${temp} \u7528\u4E0D\u4E86\uFF1A${path} ${reason}\u3002\u68C0\u67E5\u73AF\u5883\u53D8\u91CF TMPDIR \u6307\u7684\u76EE\u5F55\u5728\u4E0D\u5728\u3001\u80FD\u4E0D\u80FD\u5199`;
-  return `${path ? `${path} ${reason}` : `\u8BFB\u5199\u6587\u4EF6\u65F6\u51FA\u9519\uFF08${reason}\uFF09`}\uFF0C\u6CA1\u505A\u5B8C\u3002\u68C0\u67E5\u8FD9\u4E2A\u8DEF\u5F84\u518D\u8DD1\u4E00\u6B21`;
-}
-function plainMessage(e) {
-  if (e instanceof DeckError)
-    return e.message;
-  if (isSystemError(e))
-    return systemMessage(e);
-  return null;
-}
-
-// src/deck/fonts.ts
-var import_subset_font = __toESM(require_subset_font(), 1);
-import { createHash, randomUUID } from "crypto";
+// src/deck/archive.ts
 import {
   existsSync as existsSync2,
   mkdirSync,
   readdirSync as readdirSync2,
   readFileSync,
-  renameSync,
-  statSync as statSync2,
-  unlinkSync,
+  realpathSync as realpathSync2,
+  rmSync,
   writeFileSync
 } from "fs";
-import { tmpdir as tmpdir2 } from "os";
-import { isAbsolute as isAbsolute2, join as join2 } from "path";
-import { parentPort, Worker } from "worker_threads";
-
-// src/deck/assets.ts
-import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "fs";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "path";
-var MOST_LINKS = 32;
-var inAssets = (path) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
-function isLink(path) {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-function walked(from, names, hops) {
-  let at = from;
-  for (const [i, name] of names.entries()) {
-    if (name === "" || name === ".")
-      continue;
-    if (name === "..") {
-      at = dirname(at);
-      continue;
-    }
-    const next = join(at, name);
-    if (!isLink(next)) {
-      at = next;
-      continue;
-    }
-    if (hops.left === 0)
-      return null;
-    hops.left -= 1;
-    const target = readlinkSync(next), end = walked(isAbsolute(target) ? "/" : at, target.split("/"), hops);
-    if (end === null)
-      return null;
-    if (!existsSync(end))
-      return [next, ...names.slice(i + 1)].join("/");
-    at = end;
-  }
-  return at;
-}
-function spot(base, text, hops) {
-  const names = text.split("/"), last = names.pop(), folder = walked(isAbsolute(text) ? "/" : base, names, hops);
-  return folder === null ? null : `${folder === "/" ? "" : folder}/${last}`;
-}
-function ended(at, hops) {
-  if (!isLink(at))
-    return at;
-  if (hops.left === 0)
-    return null;
-  hops.left -= 1;
-  const next = spot(dirname(at), readlinkSync(at), hops);
-  return next === null ? null : ended(next, hops);
-}
-var followed = (path) => isLink(path) ? ended(join(realpathSync.native(dirname(path)), basename(path)), { left: MOST_LINKS }) : path;
-function landsAt(path) {
-  if (existsSync(path))
-    return realpathSync(path);
-  if (isLink(path))
-    return null;
-  const folder = landsAt(dirname(path));
-  return folder === null ? null : join(folder, basename(path));
-}
-function strays(root, path) {
-  const real = landsAt(resolve(root, path));
-  return real === null || relative(realpathSync(root), real).startsWith("..");
-}
-var linkedOut = (root, path) => !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
-var linkLine = (root, path) => `${relative(root, resolve(root, path))} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762`;
-function keepIn(root, paths) {
-  for (const path of paths)
-    if (linkedOut(root, path))
-      throw new Conflict(`\u6CA1\u5199\uFF1A${linkLine(root, path)}\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u6216\u6587\u4EF6\u5939\uFF0C\u518D\u8BD5\u4E00\u6B21`);
-}
-function readIn(root, path) {
-  if (linkedOut(root, path))
-    throw new Conflict(`\u6CA1\u8BFB\uFF1A${linkLine(root, path)}\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50\uFF0C\u518D\u8BD5\u4E00\u6B21`);
-}
-function outTo(root, path) {
-  const hops = { left: MOST_LINKS }, at = spot(realpathSync.native(process.cwd()), path, hops), end = at === null ? null : ended(at, hops);
-  if (at === null || end === null)
-    return;
-  if ((isLink(at) || !relative(root, resolve(path)).startsWith("..")) && strays(root, end))
-    throw new Conflict(`\u6CA1\u5199\uFF1A${path} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u5199\u8FC7\u53BB\u4F1A\u76D6\u6389\u90A3\u8FB9\u7684\u6587\u4EF6\uFF0C\u7528 -o \u6362\u4E2A\u6587\u4EF6\u540D`);
-}
-function assetsIn(root) {
-  const files = [], stray = [];
-  const visit = (path, link, above) => {
-    if (link && strays(root, path))
-      return void stray.push(path);
-    const at = join(root, path), found = statSync(at, { throwIfNoEntry: false });
-    if (found?.isFile())
-      files.push(path);
-    if (!found?.isDirectory())
-      return;
-    const real = realpathSync(at);
-    if (above.includes(real))
-      return;
-    for (const entry of readdirSync(at, { withFileTypes: true }))
-      visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
-  };
-  visit("assets", isLink(join(root, "assets")), []);
-  return { files, stray };
-}
-
-// src/deck/css.ts
-var cssString = (text, quote = '"') => quote + text.replace(/[\\"'<\p{Cc}]/gu, (c) => `\\${c.charCodeAt(0).toString(16)} `) + quote;
 
 // src/python.ts
 class ValueError extends Error {
@@ -13716,6 +13548,319 @@ function str(value) {
   return typeof value === "string" ? value : repr(value);
 }
 
+// src/deck/assets.ts
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "path";
+
+// src/deck/error.ts
+import { tmpdir } from "os";
+
+class DeckError extends Error {
+}
+
+class UsageError extends DeckError {
+}
+
+class Conflict extends DeckError {
+  current;
+  constructor(message, current = null) {
+    super(message);
+    this.current = current;
+  }
+}
+
+class BadRequest extends DeckError {
+}
+
+class BrokenFile extends DeckError {
+}
+var REASONS = {
+  ENOENT: "\u4E0D\u5B58\u5728",
+  EACCES: "\u6CA1\u6709\u6743\u9650\u8BFB\u5199",
+  EPERM: "\u6CA1\u6709\u6743\u9650\u8BFB\u5199",
+  EISDIR: "\u662F\u76EE\u5F55\uFF0C\u4E0D\u662F\u6587\u4EF6",
+  ENOTDIR: "\u8DEF\u5F84\u4E2D\u95F4\u6709\u4E00\u6BB5\u4E0D\u662F\u76EE\u5F55",
+  ENOSPC: "\u6240\u5728\u7684\u78C1\u76D8\u6EE1\u4E86",
+  EROFS: "\u5728\u53EA\u8BFB\u7684\u78C1\u76D8\u4E0A",
+  EEXIST: "\u5DF2\u7ECF\u6709\u4E86",
+  EMFILE: "\u540C\u65F6\u6253\u5F00\u7684\u6587\u4EF6\u592A\u591A",
+  ENAMETOOLONG: "\u540D\u5B57\u592A\u957F"
+};
+function isSystemError(e) {
+  return e instanceof Error && typeof e.code === "string" && (("syscall" in e) || ("errno" in e));
+}
+var reasonFor = ({ code }) => REASONS[code] ?? `\u51FA\u9519\u4E86\uFF08${code}\uFF09`;
+var reasonOf = (e) => isSystemError(e) ? reasonFor(e) : null;
+function systemMessage(e) {
+  const path = e.path ?? "";
+  if (!e.syscall && e.message.startsWith("Executable not found"))
+    return `\u8FD9\u53F0\u7535\u8111\u4E0A\u627E\u4E0D\u5230\u7A0B\u5E8F ${path}\uFF0C\u88C5\u4E0A\u518D\u8DD1`;
+  const reason = reasonFor(e);
+  const temp = tmpdir();
+  if (path.startsWith(temp))
+    return `\u4E34\u65F6\u76EE\u5F55 ${temp} \u7528\u4E0D\u4E86\uFF1A${path} ${reason}\u3002\u68C0\u67E5\u73AF\u5883\u53D8\u91CF TMPDIR \u6307\u7684\u76EE\u5F55\u5728\u4E0D\u5728\u3001\u80FD\u4E0D\u80FD\u5199`;
+  return `${path ? `${path} ${reason}` : `\u8BFB\u5199\u6587\u4EF6\u65F6\u51FA\u9519\uFF08${reason}\uFF09`}\uFF0C\u6CA1\u505A\u5B8C\u3002\u68C0\u67E5\u8FD9\u4E2A\u8DEF\u5F84\u518D\u8DD1\u4E00\u6B21`;
+}
+function plainMessage(e) {
+  if (e instanceof DeckError)
+    return e.message;
+  if (isSystemError(e))
+    return systemMessage(e);
+  return null;
+}
+
+// src/deck/assets.ts
+var MOST_LINKS = 32;
+var inAssets = (path) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
+function isLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+function walked(from, names, hops) {
+  let at = from;
+  for (const [i, name] of names.entries()) {
+    if (name === "" || name === ".")
+      continue;
+    if (name === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, name);
+    if (!isLink(next)) {
+      at = next;
+      continue;
+    }
+    if (hops.left === 0)
+      return null;
+    hops.left -= 1;
+    const target = readlinkSync(next), end = walked(isAbsolute(target) ? "/" : at, target.split("/"), hops);
+    if (end === null)
+      return null;
+    if (!existsSync(end))
+      return [next, ...names.slice(i + 1)].join("/");
+    at = end;
+  }
+  return at;
+}
+function spot(base, text, hops) {
+  const names = text.split("/"), last = names.pop(), folder = walked(isAbsolute(text) ? "/" : base, names, hops);
+  return folder === null ? null : `${folder === "/" ? "" : folder}/${last}`;
+}
+function ended(at, hops) {
+  if (!isLink(at))
+    return at;
+  if (hops.left === 0)
+    return null;
+  hops.left -= 1;
+  const next = spot(dirname(at), readlinkSync(at), hops);
+  return next === null ? null : ended(next, hops);
+}
+var followed = (path) => isLink(path) ? ended(join(realpathSync.native(dirname(path)), basename(path)), { left: MOST_LINKS }) : path;
+function landsAt(path) {
+  if (existsSync(path))
+    return realpathSync(path);
+  if (isLink(path))
+    return null;
+  const folder = landsAt(dirname(path));
+  return folder === null ? null : join(folder, basename(path));
+}
+function strays(root, path) {
+  const real = landsAt(resolve(root, path));
+  return real === null || relative(realpathSync(root), real).startsWith("..");
+}
+var linkedOut = (root, path) => !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
+var linkLine = (root, path) => `${relative(root, resolve(root, path))} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762`;
+function keepIn(root, paths) {
+  for (const path of paths)
+    if (linkedOut(root, path))
+      throw new Conflict(`\u6CA1\u5199\uFF1A${linkLine(root, path)}\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u6216\u6587\u4EF6\u5939\uFF0C\u518D\u8BD5\u4E00\u6B21`);
+}
+function readIn(root, path) {
+  if (linkedOut(root, path))
+    throw new Conflict(`\u6CA1\u8BFB\uFF1A${linkLine(root, path)}\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50\uFF0C\u518D\u8BD5\u4E00\u6B21`);
+}
+function outTo(root, path) {
+  const hops = { left: MOST_LINKS }, at = spot(realpathSync.native(process.cwd()), path, hops), end = at === null ? null : ended(at, hops);
+  if (at === null || end === null)
+    return;
+  if ((isLink(at) || !relative(root, resolve(path)).startsWith("..")) && strays(root, end))
+    throw new Conflict(`\u6CA1\u5199\uFF1A${path} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u5199\u8FC7\u53BB\u4F1A\u76D6\u6389\u90A3\u8FB9\u7684\u6587\u4EF6\uFF0C\u7528 -o \u6362\u4E2A\u6587\u4EF6\u540D`);
+}
+function assetsIn(root) {
+  const files = [], stray = [];
+  const visit = (path, link, above) => {
+    if (link && strays(root, path))
+      return void stray.push(path);
+    const at = join(root, path), found = statSync(at, { throwIfNoEntry: false });
+    if (found?.isFile())
+      files.push(path);
+    if (!found?.isDirectory())
+      return;
+    const real = realpathSync(at);
+    if (above.includes(real))
+      return;
+    for (const entry of readdirSync(at, { withFileTypes: true }))
+      visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
+  };
+  visit("assets", isLink(join(root, "assets")), []);
+  return { files, stray };
+}
+
+// src/deck/chars.ts
+var S = `[${SPACE}]`;
+var WORD_CHARS = String.raw`\p{L}\p{N}_`;
+var WORD = `[${WORD_CHARS}]`;
+var STARTS = `(?<!${WORD})`;
+var ENDS = `(?!${WORD})`;
+var DIGIT2 = String.raw`\p{Nd}`;
+function byCodePoint(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let k = 0;k < n; k++) {
+    const x = a.codePointAt(k), y = b.codePointAt(k);
+    if (x !== y)
+      return x - y;
+    if (x > 65535)
+      k++;
+  }
+  return a.length - b.length;
+}
+
+// src/deck/names.ts
+import { basename as basename2 } from "path";
+function stem(fileName) {
+  const k = fileName.lastIndexOf(".");
+  return k > 0 && k < fileName.length - 1 ? fileName.slice(0, k) : fileName;
+}
+function pageName(fileName) {
+  return stem(basename2(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
+}
+
+// src/deck/archive.ts
+var KEPT_AT_BUILD = "build";
+var KEPT_AT_PAGE_SAVE = "page-save";
+var KEPT_BEFORE_RESTORE = "before-restore";
+var KEPT_AFTER_RESTORE = "after-restore";
+var KEPT_BEFORE_TAKE = "before-take";
+var KEPT_AFTER_TAKE = "after-take";
+var ARCHIVE_LINE = "refs/deck-archive/main";
+var COMMITTER = {
+  GIT_AUTHOR_NAME: "deck-skeleton",
+  GIT_AUTHOR_EMAIL: "deck-skeleton@localhost",
+  GIT_COMMITTER_NAME: "deck-skeleton",
+  GIT_COMMITTER_EMAIL: "deck-skeleton@localhost"
+};
+var HEX = /^[0-9a-f]+$/;
+
+class ArchiveError extends DeckError {
+}
+
+class GitError extends ArchiveError {
+  said;
+  constructor(args, said) {
+    super(`git ${args.join(" ")} \u5931\u8D25\uFF1A${said}`);
+    this.said = said;
+  }
+}
+function gitBytes(root, args, how = {}) {
+  const env = { ...process.env, ...COMMITTER, ...how.index ? { GIT_INDEX_FILE: how.index } : {} };
+  const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
+    env,
+    stdout: "pipe",
+    stderr: "pipe"
+  });
+  if (r.exitCode === 0)
+    return r.stdout;
+  if (how.tolerate?.includes(r.exitCode))
+    return null;
+  throw new GitError(args, strip(r.stderr.toString()));
+}
+function git(root, args, how = {}) {
+  const out = gitBytes(root, args, how);
+  return out === null ? null : strip(out.toString());
+}
+var asked = null;
+var oneShot = () => void (asked ??= new Map);
+var isOneShot = () => asked !== null;
+function repoAround(root) {
+  const known = asked?.get(root);
+  if (known)
+    return known;
+  const found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+    tolerate: [128]
+  });
+  if (found === null)
+    return null;
+  const [top, gitDir] = found.split(`
+`), repo = { top, gitDir };
+  if (asked && realpathSync2(top) === realpathSync2(root))
+    asked.set(root, repo);
+  return repo;
+}
+function objectFormat(root) {
+  const ask = () => git(root, ["rev-parse", "--show-object-format"]), known = asked && repoAround(root) && asked.get(root);
+  return known ? known.format ??= ask() : ask();
+}
+function ownGitDir(root) {
+  let found;
+  try {
+    found = repoAround(root);
+  } catch (e) {
+    if (e instanceof ArchiveError)
+      throw e;
+    throw new ArchiveError("\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u6709 git\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
+  }
+  if (found === null)
+    throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u8FD8\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863\u3002\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\u4E00\u6B21 git init \u5C31\u6709\u4E86");
+  if (realpathSync2(found.top) !== realpathSync2(root))
+    throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u5D4C\u5728\u522B\u7684 git \u4ED3\u5E93\u91CC\uFF0C\u6CA1\u6709\u81EA\u5DF1\u7684\u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
+  return found.gitDir;
+}
+function whyUnavailable(root) {
+  try {
+    ownGitDir(root);
+  } catch (e) {
+    if (e instanceof ArchiveError)
+      return e.message;
+    throw e;
+  }
+  return "";
+}
+function newest(root) {
+  return git(root, ["rev-parse", "-q", "--verify", ARCHIVE_LINE], { tolerate: [1] });
+}
+var idLength = (root) => objectFormat(root) === "sha256" ? 64 : 40;
+var isWholeId = (root, said) => HEX.test(said) && said.length === idLength(root);
+function onTheLine(root, sha) {
+  ownGitDir(root);
+  if (!isWholeId(root, sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
+    throw new ArchiveError("\u6CA1\u6709\u8FD9\u4E00\u4EFD\u5B58\u6863");
+  }
+  return sha;
+}
+
+// src/deck/fonts.ts
+var import_subset_font = __toESM(require_subset_font(), 1);
+import { createHash, randomUUID } from "crypto";
+import {
+  existsSync as existsSync3,
+  mkdirSync as mkdirSync2,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync2,
+  renameSync,
+  statSync as statSync2,
+  unlinkSync,
+  writeFileSync as writeFileSync2
+} from "fs";
+import { tmpdir as tmpdir2 } from "os";
+import { isAbsolute as isAbsolute2, join as join2 } from "path";
+import { parentPort, Worker } from "worker_threads";
+
+// src/deck/css.ts
+var cssString = (text, quote = '"') => quote + text.replace(/[\\"'<\p{Cc}]/gu, (c) => `\\${c.charCodeAt(0).toString(16)} `) + quote;
+
 // src/deck/json.ts
 var keepIntegers = (_, value, context) => typeof value === "number" && context.source !== undefined && !/[.eE]/.test(context.source) ? BigInt(context.source) : value;
 function parse(text) {
@@ -13793,17 +13938,17 @@ function cacheDir() {
 function remember(key, data) {
   try {
     const dir = cacheDir();
-    if (!existsSync2(dir))
-      mkdirSync(dir);
+    if (!existsSync3(dir))
+      mkdirSync2(dir);
     const tmp = join2(dir, `${key}.${randomUUID()}.tmp`);
-    writeFileSync(tmp, data, "ascii");
+    writeFileSync2(tmp, data, "ascii");
     renameSync(tmp, join2(dir, key));
-    const byAge = readdirSync2(dir).map((f) => join2(dir, f)).map((f) => [f, statSync2(f).mtimeMs]).sort((a, b) => a[1] - b[1]);
+    const byAge = readdirSync3(dir).map((f) => join2(dir, f)).map((f) => [f, statSync2(f).mtimeMs]).sort((a, b) => a[1] - b[1]);
     for (const [old] of byAge.slice(0, -KEEP))
       unlinkSync(old);
   } catch {}
 }
-var asked = new Map;
+var asked2 = new Map;
 var helperEntry;
 var helper;
 var lastId = 0;
@@ -13811,7 +13956,7 @@ function subsetInHelper(entry) {
   helperEntry = entry;
 }
 async function subsetHere(path, text) {
-  return new Uint8Array(await import_subset_font.default(readFileSync(path), text, {
+  return new Uint8Array(await import_subset_font.default(readFileSync2(path), text, {
     targetFormat: "woff2",
     preserveNameIds: ALL_NAME_IDS
   }));
@@ -13820,9 +13965,9 @@ function inHelper(entry, path, text) {
   if (!helper) {
     const started = new Worker(entry);
     started.on("message", (data) => {
-      const waiting = asked.get(data.id);
-      asked.delete(data.id);
-      if (!asked.size)
+      const waiting = asked2.get(data.id);
+      asked2.delete(data.id);
+      if (!asked2.size)
         started.unref();
       if ("error" in data)
         waiting.reject(new Error(data.error));
@@ -13830,9 +13975,9 @@ function inHelper(entry, path, text) {
         waiting.resolve(data.woff2);
     });
     started.on("error", (e) => {
-      for (const waiting of asked.values())
+      for (const waiting of asked2.values())
         waiting.reject(e);
-      asked.clear();
+      asked2.clear();
       helper = undefined;
     });
     helper = started;
@@ -13840,7 +13985,7 @@ function inHelper(entry, path, text) {
   const id = ++lastId;
   helper.ref();
   helper.postMessage({ id, path, text });
-  return new Promise((resolve, reject) => asked.set(id, { resolve, reject }));
+  return new Promise((resolve, reject) => asked2.set(id, { resolve, reject }));
 }
 function answerSubsets() {
   parentPort.on("message", async (data) => {
@@ -13858,13 +14003,13 @@ function answerSubsets() {
   });
 }
 async function subset(file, path, chars) {
-  if (!existsSync2(path) || !statSync2(path).isFile())
+  if (!existsSync3(path) || !statSync2(path).isFile())
     throw new DeckError(`deck.json \u7684 fonts \u91CC\u7684\u5B57\u4F53\u6587\u4EF6\u4E0D\u5728\uFF1A${file}\u3002\u653E\u56DE\u53BB\uFF0C\u6216\u6539 deck.json \u91CC\u7684\u8DEF\u5F84`);
   const st = statSync2(path, { bigint: true });
   const key = createHash("sha1").update(dump([path, st.mtimeNs, st.size, chars], { ascii: true })).digest("hex");
   const cached = join2(cacheDir(), key);
-  if (existsSync2(cached) && statSync2(cached).isFile())
-    return readFileSync(cached, "ascii");
+  if (existsSync3(cached) && statSync2(cached).isFile())
+    return readFileSync2(cached, "ascii");
   let woff2;
   try {
     const text = chars.map((c) => String.fromCodePoint(c)).join("");
@@ -13895,10 +14040,10 @@ async function fontFaces(root, text, fonts) {
 }
 
 // src/deck/read.ts
-import { readFileSync as readFileSync2 } from "fs";
+import { readFileSync as readFileSync3 } from "fs";
 function textAt(path) {
   try {
-    return readFileSync2(path, "utf8");
+    return readFileSync3(path, "utf8");
   } catch (e) {
     throw e instanceof Error ? Object.assign(e, { path }) : e;
   }
@@ -13907,129 +14052,6 @@ function textAt(path) {
 // src/forge/build.ts
 import { existsSync as existsSync27 } from "fs";
 import { basename as basename16, join as join25, relative as relative3, sep as sep2 } from "path";
-
-// src/deck/archive.ts
-import {
-  existsSync as existsSync3,
-  mkdirSync as mkdirSync2,
-  readdirSync as readdirSync3,
-  readFileSync as readFileSync3,
-  realpathSync as realpathSync2,
-  rmSync,
-  writeFileSync as writeFileSync2
-} from "fs";
-
-// src/deck/chars.ts
-var S = `[${SPACE}]`;
-var WORD_CHARS = String.raw`\p{L}\p{N}_`;
-var WORD = `[${WORD_CHARS}]`;
-var STARTS = `(?<!${WORD})`;
-var ENDS = `(?!${WORD})`;
-var DIGIT2 = String.raw`\p{Nd}`;
-function byCodePoint(a, b) {
-  const n = Math.min(a.length, b.length);
-  for (let k = 0;k < n; k++) {
-    const x = a.codePointAt(k), y = b.codePointAt(k);
-    if (x !== y)
-      return x - y;
-    if (x > 65535)
-      k++;
-  }
-  return a.length - b.length;
-}
-
-// src/deck/names.ts
-import { basename as basename2 } from "path";
-function stem(fileName) {
-  const k = fileName.lastIndexOf(".");
-  return k > 0 && k < fileName.length - 1 ? fileName.slice(0, k) : fileName;
-}
-function pageName(fileName) {
-  return stem(basename2(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
-}
-
-// src/deck/archive.ts
-var KEPT_AT_BUILD = "build";
-var KEPT_AT_PAGE_SAVE = "page-save";
-var KEPT_BEFORE_RESTORE = "before-restore";
-var KEPT_AFTER_RESTORE = "after-restore";
-var KEPT_BEFORE_TAKE = "before-take";
-var KEPT_AFTER_TAKE = "after-take";
-var ARCHIVE_LINE = "refs/deck-archive/main";
-var COMMITTER = {
-  GIT_AUTHOR_NAME: "deck-skeleton",
-  GIT_AUTHOR_EMAIL: "deck-skeleton@localhost",
-  GIT_COMMITTER_NAME: "deck-skeleton",
-  GIT_COMMITTER_EMAIL: "deck-skeleton@localhost"
-};
-var HEX = /^[0-9a-f]+$/;
-
-class ArchiveError extends DeckError {
-}
-
-class GitError extends ArchiveError {
-  said;
-  constructor(args, said) {
-    super(`git ${args.join(" ")} \u5931\u8D25\uFF1A${said}`);
-    this.said = said;
-  }
-}
-function gitBytes(root, args, how = {}) {
-  const env = { ...process.env, ...COMMITTER, ...how.index ? { GIT_INDEX_FILE: how.index } : {} };
-  const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
-    env,
-    stdout: "pipe",
-    stderr: "pipe"
-  });
-  if (r.exitCode === 0)
-    return r.stdout;
-  if (how.tolerate?.includes(r.exitCode))
-    return null;
-  throw new GitError(args, strip(r.stderr.toString()));
-}
-function git(root, args, how = {}) {
-  const out = gitBytes(root, args, how);
-  return out === null ? null : strip(out.toString());
-}
-function ownGitDir(root) {
-  let found;
-  try {
-    found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { tolerate: [128] });
-  } catch (e) {
-    if (e instanceof ArchiveError)
-      throw e;
-    throw new ArchiveError("\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u6709 git\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
-  }
-  if (found === null)
-    throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u8FD8\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863\u3002\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\u4E00\u6B21 git init \u5C31\u6709\u4E86");
-  const [top, gitDir] = found.split(`
-`);
-  if (realpathSync2(top) !== realpathSync2(root))
-    throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u5D4C\u5728\u522B\u7684 git \u4ED3\u5E93\u91CC\uFF0C\u6CA1\u6709\u81EA\u5DF1\u7684\u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
-  return gitDir;
-}
-function whyUnavailable(root) {
-  try {
-    ownGitDir(root);
-  } catch (e) {
-    if (e instanceof ArchiveError)
-      return e.message;
-    throw e;
-  }
-  return "";
-}
-function newest(root) {
-  return git(root, ["rev-parse", "-q", "--verify", ARCHIVE_LINE], { tolerate: [1] });
-}
-var idLength = (root) => git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
-var isWholeId = (root, said) => HEX.test(said) && said.length === idLength(root);
-function onTheLine(root, sha) {
-  ownGitDir(root);
-  if (!isWholeId(root, sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
-    throw new ArchiveError("\u6CA1\u6709\u8FD9\u4E00\u4EFD\u5B58\u6863");
-  }
-  return sha;
-}
 
 // src/deck/build.ts
 import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync4, statSync as statSync4 } from "fs";
@@ -29376,7 +29398,11 @@ import {
 import { tmpdir as tmpdir5 } from "os";
 import { basename as basename8, dirname as dirname5, join as join13 } from "path";
 var SHARPNESS = 2;
+var BUSY_BYTES_A_PIXEL = 0.06;
+var LOSSLESS = 100;
+var NEAR_LOSSLESS = 95;
 var PAGE_SECONDS = 10;
+var LIGHT_SECONDS = 5;
 var WHOLE_SECONDS = 60;
 var SETTLE = `(async () => {
   const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -29391,10 +29417,13 @@ var SETTLE = `(async () => {
 var OWNER = "deck.txt";
 var LOOSE2 = /^[0-9a-f]{40}-\d+x\d+\.png$/;
 var lostBefore = new Map;
+var unlit = new Map;
 var turns = new Map;
 var stillsDir = () => join13(tmpdir5(), "deck-forge-stills");
 var folderOf = (root) => join13(stillsDir(), createHash6("sha1").update(root).digest("hex"));
 var nameOf = (sha, [width, height]) => `${sha}-${width}x${height}.png`;
+var lightOf = (still) => still.replace(/png$/, "webp");
+var forWeb = (image) => dirname5(dirname5(image)) === stillsDir() && existsSync15(lightOf(image)) ? lightOf(image) : image;
 var inside = (folder) => existsSync15(folder) ? readdirSync11(folder) : [];
 var shelvesOf = ({ root, home }) => [...new Set([root, home])].map(folderOf).flatMap((folder) => inside(folder).map((name) => join13(folder, name)));
 function stillOf(deck, block, editing) {
@@ -29402,7 +29431,7 @@ function stillOf(deck, block, editing) {
   if (!size || typeof block.html !== "string" || !shelf.has(block.html))
     return null;
   const { sha } = pack(shelf, block.html), exact = nameOf(sha, size), taken = shelvesOf(deck);
-  return taken.find((still) => basename8(still) === exact) ?? (editing ? taken.find((still) => basename8(still).startsWith(`${sha}-`)) : undefined) ?? null;
+  return taken.find((still) => basename8(still) === exact) ?? (editing ? taken.find((still) => basename8(still).startsWith(`${sha}-`) && still.endsWith(".png")) : undefined) ?? null;
 }
 async function studio(chrome) {
   const s = await openPage(chrome);
@@ -29411,18 +29440,28 @@ async function studio(chrome) {
   await chrome.call("Page.setDownloadBehavior", { behavior: "deny" }, s);
   return s;
 }
+var captured = async (chrome, s, how) => Buffer.from((await chrome.call("Page.captureScreenshot", how, s)).data, "base64");
+function placed2(work, to, bytes) {
+  const taken = join13(work, "still");
+  writeFileSync10(taken, bytes);
+  mkdirSync6(dirname5(to), { recursive: true });
+  renameSync6(taken, to);
+  return bytes;
+}
 async function shoot(chrome, s, work, { html, out, size: [width, height] }) {
-  const file = join13(work, "still.html"), taken = join13(work, "still.png");
+  const file = join13(work, "still.html");
   writeFileSync10(file, `\uFEFF${html}`);
   await chrome.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHARPNESS, mobile: false }, s);
   await load(chrome, s, file, "", SETTLE);
-  const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
-  writeFileSync10(taken, Buffer.from(data, "base64"));
-  mkdirSync6(dirname5(out), { recursive: true });
-  renameSync6(taken, out);
+  return placed2(work, out, await captured(chrome, s, { format: "png" }));
+}
+async function lighten(chrome, s, work, { out, size: [width, height] }, png) {
+  const busy = png.length > width * height * SHARPNESS ** 2 * BUSY_BYTES_A_PIXEL;
+  placed2(work, lightOf(out), await captured(chrome, s, { format: "webp", quality: busy ? NEAR_LOSSLESS : LOSSLESS }));
 }
 async function shootAll(shots) {
-  const lost = new Map, work = workDir("deck-still-"), end = Date.now() + WHOLE_SECONDS * 1000;
+  const lost = new Map, work = workDir("deck-still-");
+  let end = Date.now() + WHOLE_SECONDS * 1000, lighting = true;
   const losing = (some, e, late) => {
     if (!(e instanceof DeckError))
       throw e;
@@ -29437,12 +29476,26 @@ async function shootAll(shots) {
         chrome.until = end;
         s ??= await studio(chrome);
         chrome.until = Math.min(end, Date.now() + PAGE_SECONDS * 1000);
+        let png;
         try {
-          await shoot(chrome, s, work.path, shot);
+          png = await shoot(chrome, s, work.path, shot);
         } catch (e) {
-          losing([shot], e, Date.now() >= chrome.until);
+          losing(existsSync15(shot.out) ? [] : [shot], e, Date.now() >= chrome.until);
+          s = null;
+          continue;
+        }
+        if (!lighting)
+          continue;
+        const from = Date.now();
+        chrome.until = from + LIGHT_SECONDS * 1000;
+        try {
+          await lighten(chrome, s, work.path, shot, png);
+        } catch (e) {
+          losing([], e, false);
+          lighting = false;
           s = null;
         }
+        end += Date.now() - from;
       }
     } finally {
       await chrome.close();
@@ -29483,16 +29536,19 @@ async function ready(deck) {
       bare: block.poster === undefined
     };
   });
-  const kept = new Set(shots.map(({ out }) => out));
+  const kept = new Set(shots.flatMap(({ out }) => [out, lightOf(out)]));
   for (const name of inside(folder))
     if (name !== OWNER && !kept.has(join13(folder, name)))
       rmSync6(join13(folder, name), { force: true });
   if (!kept.size)
     rmSync6(folder, { recursive: true, force: true });
-  const taken = new Set(shelvesOf(deck).map((still) => basename8(still))), missing = [
-    ...new Map(shots.filter(({ bare, out }) => bare && !taken.has(basename8(out))).map((shot) => [shot.out, shot])).values()
-  ], before = lostBefore.get(folder) ?? new Map;
-  const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map;
+  const taken = new Set(shelvesOf(deck).map((still) => basename8(still))), has = (file) => taken.has(basename8(file)), bare = [...new Map(shots.filter((shot) => shot.bare).map((shot) => [shot.out, shot])).values()], missing = bare.filter(({ out }) => !has(out)), dim = unlit.get(folder) ?? new Set, heavy = bare.filter(({ out }) => has(out) && !has(lightOf(out)) && !dim.has(out)), before = lostBefore.get(folder) ?? new Map;
+  const untried = [...missing.filter(({ out }) => !before.has(out)), ...heavy], now = untried.length ? await shootAll(untried) : new Map;
+  const tried = new Set([...dim, ...untried.map(({ out }) => out)]), stillDim = new Set(bare.map(({ out }) => out).filter((out) => tried.has(out) && !existsSync15(lightOf(out))));
+  if (stillDim.size)
+    unlit.set(folder, stillDim);
+  else
+    unlit.delete(folder);
   if (existsSync15(folder) && !existsSync15(join13(folder, OWNER)))
     writeFileSync10(join13(folder, OWNER), deck.root);
   tidy();
@@ -29786,7 +29842,7 @@ function bulletNode(chain) {
   const found = chain.flatMap((node) => node ? elements(node).filter((item) => /^bu(None|Char|AutoNum|Blip)$/.test(item.localName ?? "")) : [])[0];
   return found?.localName === "buNone" ? undefined : found;
 }
-function placed2({ left, first }, depth) {
+function placed3({ left, first }, depth) {
   const steps = first < 0 ? Math.min(LEVELS, Math.max(1, Math.round(left / -first))) : depth + 1;
   return { level: steps - 1, width: left / steps || DEFAULT_LIST_INDENT };
 }
@@ -29794,7 +29850,7 @@ function nearest(chain, names) {
   return chain.flatMap((node) => node ? elements(node).filter((item) => names.includes(item.localName ?? "")) : [])[0];
 }
 function listOf2(bullet, chain, indent, depth, size, paint, warn) {
-  const { level, width } = placed2(indent, depth);
+  const { level, width } = placed3(indent, depth);
   const at = width === DEFAULT_LIST_INDENT ? {} : { list_indent: Math.round(width * 100) / 100 };
   const color = nearest(chain, ["buClr", "buClrTx"]), scale = nearest(chain, ["buSzPts", "buSzPct", "buSzTx"]);
   const tone = color?.localName === "buClr" ? paint(color) : null;
@@ -30746,14 +30802,14 @@ function top(element, scope, reader) {
 }
 function boxOf2(shape, scope) {
   const xfrm = [...walk(shape)].find((node) => node.localName === "xfrm");
-  return placed3(xfrm, scope.frame)?.box.map(round3) ?? [0, 0, 0, 0];
+  return placed4(xfrm, scope.frame)?.box.map(round3) ?? [0, 0, 0, 0];
 }
 function slot(shape, scope, reader) {
   const visual = find(elements(shape)[0], "p:nvPr");
   if (find(visual, "p:ph").getAttribute("type") !== "sldNum")
     return;
   const properties = find(shape, "p:spPr");
-  const box = placed3(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round3) ?? null;
+  const box = placed4(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round3) ?? null;
   const sized = [...walk(shape)].find((node) => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
   reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
 }
@@ -30820,7 +30876,7 @@ function label3(element, scope) {
   const { name } = nonVisual2(element);
   return name ? `${scope.where}\u91CC\u7684\u300C${name}\u300D` : `${scope.where}\u91CC\u7684\u4E00\u4E2A\u5F62\u72B6`;
 }
-function placed3(xfrm, frame) {
+function placed4(xfrm, frame) {
   if (!xfrm)
     return null;
   const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
@@ -30851,7 +30907,7 @@ function shape(element, scope, reader) {
   if (hidden || placeholder)
     return [];
   const properties = find(element, "p:spPr");
-  const at = placed3(properties && find(properties, "a:xfrm"), scope.frame);
+  const at = placed4(properties && find(properties, "a:xfrm"), scope.frame);
   const where = label3(element, scope);
   if (!at) {
     warnOnce(reader, `${where}\u6CA1\u6709\u5199\u4F4D\u7F6E\uFF0C\u6CA1\u642C`);
@@ -31020,7 +31076,7 @@ function picture2(element, scope, reader) {
   if (hidden || placeholder)
     return [];
   const properties = find(element, "p:spPr");
-  const at = placed3(properties && find(properties, "a:xfrm"), scope.frame);
+  const at = placed4(properties && find(properties, "a:xfrm"), scope.frame);
   const fill = find(element, "p:blipFill");
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip)
@@ -31127,7 +31183,7 @@ function group2(element, scope, reader) {
     return [];
   const properties = find(element, "p:grpSpPr");
   const xfrm = properties && find(properties, "a:xfrm");
-  const at = placed3(xfrm, scope.frame);
+  const at = placed4(xfrm, scope.frame);
   effectOf(properties, undefined, reader, label3(element, scope), false);
   const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
   const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
@@ -33749,7 +33805,7 @@ function idsOf(root, paths) {
   return files.map((f) => [f.path, hashed.get(f.at).id]);
 }
 function treeFrom(root, files) {
-  const index = join17(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
+  const index = join17(repoAround(root)?.gitDir ?? git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
   rmSync8(index, { force: true });
   try {
     fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}	${path}\x00`).join(""), index);
@@ -35253,7 +35309,7 @@ function pictureSize(path) {
 function sizeOf2(root, { kind, rows = 3, src }) {
   return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join18(root, src)) : SIZES[kind];
 }
-function placed4(deck, [width, height], others) {
+function placed5(deck, [width, height], others) {
   const at = (n) => [
     round6((deck.width - width) / 2) + n,
     round6((deck.height - height) / 2) + n,
@@ -35307,7 +35363,7 @@ function body(v, bbox) {
   }
 }
 function newBlock(root, id, v, deck, others) {
-  return { id, ...body(v, v.bbox ?? placed4(deck, sizeOf2(root, v), others)) };
+  return { id, ...body(v, v.bbox ?? placed5(deck, sizeOf2(root, v), others)) };
 }
 function idsWithin(node) {
   if (Array.isArray(node))
@@ -37723,7 +37779,7 @@ function readPages(root) {
     throw new Conflict(clash);
   return now;
 }
-function placed5(here, then, file, body) {
+function placed6(here, then, file, body) {
   const list = here.map((f) => ({ file: f })), names = here.map(pageName);
   const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, {
@@ -38177,18 +38233,25 @@ var CANNOT = {
   \u{6536}\u{7a3f}: { wont: "\u6536\u4E0D\u4E86\u7A3F", again: "\u518D\u6536" },
   \u{5bfc}\u{51fa}\u{80fd}\u{5199}\u{6279}\u{6ce8}\u{7684}\u{7f51}\u{9875}: { wont: "\u5BFC\u4E0D\u51FA\u80FD\u5199\u6279\u6CE8\u7684\u7F51\u9875", again: "\u518D\u5BFC\u51FA" }
 };
-var hasGit = () => Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null && Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+var gitFound = false;
+function hasGit() {
+  if (gitFound)
+    return true;
+  const found = Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null && Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  gitFound = found && isOneShot();
+  return found;
+}
 function ownRepo(root, doing, make = true) {
   const { wont, again } = CANNOT[doing];
   if (!hasGit())
     throw new DeckError(`${doing}\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C${again}`);
-  const top = gitBytes(root, ["rev-parse", "--show-toplevel"], { tolerate: [128] });
-  if (top === null) {
+  const repo = repoAround(root);
+  if (repo === null) {
     if (make)
       makeRepo(root);
-  } else if (realpathSync8(top.toString().replace(/\n$/, "")) !== realpathSync8(root))
+  } else if (realpathSync8(repo.top) !== realpathSync8(root))
     throw new DeckError(`\u7A3F\u5B50\u6587\u4EF6\u5939\u653E\u5728\u53E6\u4E00\u4E2A git \u4ED3\u5E93\u91CC\u9762\uFF0C${wont}\u3002\u628A\u7A3F\u5B50\u6587\u4EF6\u5939\u632A\u5230\u90A3\u4E2A\u4ED3\u5E93\u5916\u9762${again}`);
-  else if (gitBytes(root, ["rev-parse", "--show-object-format"]).toString().trim() === "sha256")
+  else if (objectFormat(root) === "sha256")
     throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u7684 git \u4ED3\u5E93\u662F SHA-256 \u683C\u5F0F\u7684\uFF0C${wont}\uFF1A\u4E24\u4EFD\u7A3F\u5B50\u8981\u9760\u7F16\u53F7\u8BA4\u51FA\u540C\u4E00\u4EFD\u5185\u5BB9\uFF0C\u53EA\u8BA4 SHA-1 \u683C\u5F0F\u3002\u628A\u7A3F\u5B50\u6587\u4EF6\u5939\u91CC\u7684 .git \u632A\u5230\u522B\u5904${again}\uFF0C\u4F1A\u65B0\u5EFA\u4E00\u4E2A SHA-1 \u7684\u4ED3\u5E93\uFF1B\u4EE5\u524D\u7684\u5B58\u6863\u7559\u5728\u632A\u8D70\u7684 .git \u91CC\uFF0C\u8FD9\u4EFD\u7A3F\u5B50\u91CC\u4E0D\u518D\u6709`);
 }
 function refsIn(root, pile) {
@@ -42021,7 +42084,7 @@ function swapsIn(doc, langs, find, to) {
     ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []
   ]));
 }
-function asked3(root, body) {
+function asked4(root, body) {
   const { find, to = "" } = body;
   if (typeof find !== "string" || !find)
     throw new Conflict("\u8981\u67E5\u627E\u7684\u5B57\u662F\u7A7A\u7684");
@@ -42052,7 +42115,7 @@ var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now })
 function findAll2(root, body, shown) {
   if (!isRaw9(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
-  const { find, to, langs, batch, what } = asked3(root, body), ops = body.ops ?? [], texts = typedIn(body);
+  const { find, to, langs, batch, what } = asked4(root, body), ops = body.ops ?? [], texts = typedIn(body);
   if (!Array.isArray(ops))
     throw new BadRequest("ops \u8981\u5199\u6210\u5217\u8868 [\u2026]");
   const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
@@ -42069,7 +42132,7 @@ function findAll2(root, body, shown) {
 function replaceAll2(root, body, shown) {
   if (!isRaw9(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
-  const { find, to, langs, batch, what } = asked3(root, body), { by = "" } = body;
+  const { find, to, langs, batch, what } = asked4(root, body), { by = "" } = body;
   if (typeof by !== "string")
     throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
   const swap = () => swapAll(root, { find, to, langs, batch, what, by }, body.write === true ? readHistory(root) : null, shown);
@@ -42487,7 +42550,7 @@ function through(state, each) {
   };
 }
 var carried2 = (state, replies) => through(state, (thread) => withReplies(thread, replies));
-var placed6 = (state, spotOf) => through(state, (thread, page) => {
+var placed7 = (state, spotOf) => through(state, (thread, page) => {
   if (page === null || !raw.fits(thread))
     return unwaited(thread);
   const { waits, variant, ...rest } = thread, awaited = typeof waits === "string" ? spotOf(page, { waits }) : null;
@@ -42496,7 +42559,7 @@ var placed6 = (state, spotOf) => through(state, (thread, page) => {
   return typeof variant === "number" ? { ...rest, ...spotOf(page, { variant }) } : unwaited(thread);
 });
 function arrived(sent, spotOf = (_, spot) => spot) {
-  const state = placed6(sent, spotOf), noted = (threads) => threads.filter(raw.fits).filter((thread) => OPEN.fits(thread)).map((thread) => ({ ...thread, to: "people" }));
+  const state = placed7(sent, spotOf), noted = (threads) => threads.filter(raw.fits).filter((thread) => OPEN.fits(thread)).map((thread) => ({ ...thread, to: "people" }));
   const whole = {
     v: 2,
     deck: "",
@@ -42543,7 +42606,7 @@ function calledAs({ id, msgs: [first] }, by) {
     openings: [said, wordsOf2({ ...first, by: first.by || by })]
   };
 }
-var awaiting = (state, originOf) => raw.fits(state) ? placed6(state, (page, spot) => {
+var awaiting = (state, originOf) => raw.fits(state) ? placed7(state, (page, spot) => {
   const waits = originOf(page, spot);
   return waits === null ? null : { waits };
 }) : state;
@@ -44213,9 +44276,9 @@ function listing3(deck) {
   }
   return out;
 }
-function assetUrl(root) {
+function assetUrl(root, light = true) {
   const assets = join25(root, "assets") + sep2;
-  return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep2).join("/") : dataUri(path);
+  return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep2).join("/") : dataUri(light ? forWeb(path) : path);
 }
 var withFiles = (root, html) => inlineAssets(root, html, null, DRAWN_FILES);
 var iconTag = (root, icon) => icon ? `<link rel="icon" href="${escapeHtml(inAssets(icon) ? inlineAssets(root, icon, null, WHOLE) : icon)}">
@@ -44353,7 +44416,7 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb, review = n
       baseDir: root,
       pages: pages.map((p) => p.name),
       lang,
-      assetUrl: assetUrl(root),
+      assetUrl: assetUrl(root, showing),
       marks: !final
     });
     css = web.css;
@@ -45303,7 +45366,7 @@ async function pack3(root, { by, output, back = false }, say = () => {}) {
       ...startOf(origin)
     },
     tree: Object.fromEntries(files),
-    comments: isRaw3(comments) ? placed6(comments, spotOf) : null,
+    comments: isRaw3(comments) ? placed7(comments, spotOf) : null,
     ...labelled2(origins)
   };
   const parcel = writeParcel(manifest, blobs(root, [...files.values()].filter((id) => !held.has(id))), sizesIn(root, [...files.values()])), read = readParcel(parcel);
@@ -46096,7 +46159,7 @@ var flag3 = (parent2, tag) => {
   return !!node && !["0", "false"].includes(node.getAttribute("val") ?? "1");
 };
 function readChart2(frame, scope, reader) {
-  const at = placed3(find(frame, "p:xfrm"), scope.frame);
+  const at = placed4(find(frame, "p:xfrm"), scope.frame);
   const reference = [...walk(frame)].find((node) => node.localName === "chart" && node.namespaceURI === NS.c);
   const rel = reference && reader.presentation.pkg.rels(scope.part).find(({ id }) => id === reference.getAttributeNS(NS.r, "id"));
   if (!at || !rel || rel.external)
@@ -46611,7 +46674,7 @@ var round7 = (value) => Math.round(value * 100) / 100;
 function readTable(frame, table, scope, reader) {
   if (scope.frame !== ROOT2)
     throw new Unreadable("\u7EC4\u91CC\u7684\u8868\u683C");
-  const at = placed3(find(frame, "p:xfrm"), scope.frame);
+  const at = placed4(find(frame, "p:xfrm"), scope.frame);
   const grid = find(table, "a:tblGrid");
   const columns = grid ? findAll(grid, "a:gridCol") : [], rows = findAll(table, "a:tr");
   if (!at || !columns.length || !rows.length)
@@ -48525,7 +48588,7 @@ function restoring(ts, restore, today, trails, snapshotOf) {
   const then = () => snapshotOf(restore.id).texts, brought = (path) => page === undefined ? isText(path) : pageAt(path) === page;
   const orderOn = (book) => {
     const here = pagesOn(book).map((doc) => doc.file), list = orderIn2(then());
-    return page === undefined ? list : pageIn(book, page) ? here : placed5(here, list, list.find((file) => pageName(file) === page), "").map((p) => p.file);
+    return page === undefined ? list : pageIn(book, page) ? here : placed6(here, list, list.find((file) => pageName(file) === page), "").map((p) => p.file);
   };
   const put = (deck, keys, alone, over = []) => {
     const { book } = deck, here = new Map(book), held = (one) => keys.has(keyLent(one));
@@ -48679,7 +48742,7 @@ function replay2(book, c, forward, trails, alone) {
             book.delete(doc.key);
     }
     const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map((doc) => doc.file).filter((file) => !moved.includes(pageName(file)));
-    return arranged2(book, want.filter((file) => moved.includes(pageName(file))).reduce((list, file) => placed5(list, want, file, "").map((p) => p.file), here));
+    return arranged2(book, want.filter((file) => moved.includes(pageName(file))).reduce((list, file) => placed6(list, want, file, "").map((p) => p.file), here));
   }
   if (c.variants)
     return turnVariant2(book, c, forward, alone);
@@ -49119,7 +49182,7 @@ async function pageBack(root, past, tree, was, page) {
     ...Object.fromEntries(had.map((path) => [path, old[path]])),
     ...Object.fromEntries(later.map((l) => [l.path, before[l.from]]))
   };
-  const list = now ? here.map((f) => ({ file: f })) : placed5(here, then, file, body);
+  const list = now ? here.map((f) => ({ file: f })) : placed6(here, then, file, body);
   await drawable(WONT.\u{9000}.stand, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename25(p.file)));
     leftOver(root, next.langs, next.pages.map((p) => p.raw));
@@ -51458,7 +51521,10 @@ else if (import.meta.main) {
     console.error(`Bun \u7248\u672C\u592A\u65E7\uFF1A\u73B0\u5728\u662F ${Bun.version}\uFF0C\u8981 ${MIN_BUN} \u6216\u66F4\u65B0\u3002\u5347\u7EA7\uFF1Abrew upgrade bun`);
     process.exit(1);
   }
-  process.exitCode = await main2(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] !== "serve" && argv[0] !== "wait")
+    oneShot();
+  process.exitCode = await main2(argv);
 }
 export {
   main2 as main

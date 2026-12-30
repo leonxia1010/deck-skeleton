@@ -13799,10 +13799,30 @@ function git(root, args, how = {}) {
 function pathsFrom(root, args, how = {}) {
   return git(root, [...args, "-z"], how).split("\x00").filter(Boolean);
 }
+var asked = null;
+function repoAround(root) {
+  const known = asked?.get(root);
+  if (known)
+    return known;
+  const found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+    tolerate: [128]
+  });
+  if (found === null)
+    return null;
+  const [top, gitDir] = found.split(`
+`), repo = { top, gitDir };
+  if (asked && realpathSync2(top) === realpathSync2(root))
+    asked.set(root, repo);
+  return repo;
+}
+function objectFormat(root) {
+  const ask = () => git(root, ["rev-parse", "--show-object-format"]), known = asked && repoAround(root) && asked.get(root);
+  return known ? known.format ??= ask() : ask();
+}
 function ownGitDir(root) {
   let found;
   try {
-    found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { tolerate: [128] });
+    found = repoAround(root);
   } catch (e) {
     if (e instanceof ArchiveError)
       throw e;
@@ -13810,11 +13830,9 @@ function ownGitDir(root) {
   }
   if (found === null)
     throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u8FD8\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863\u3002\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\u4E00\u6B21 git init \u5C31\u6709\u4E86");
-  const [top, gitDir] = found.split(`
-`);
-  if (realpathSync2(top) !== realpathSync2(root))
+  if (realpathSync2(found.top) !== realpathSync2(root))
     throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u5D4C\u5728\u522B\u7684 git \u4ED3\u5E93\u91CC\uFF0C\u6CA1\u6709\u81EA\u5DF1\u7684\u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
-  return gitDir;
+  return found.gitDir;
 }
 function whyUnavailable(root) {
   try {
@@ -13921,7 +13939,7 @@ function namesEver(root) {
 `);
   return new Set(files.filter((p) => p.endsWith(".html")).map(pageName));
 }
-var idLength = (root) => git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+var idLength = (root) => objectFormat(root) === "sha256" ? 64 : 40;
 var isWholeId = (root, said) => HEX.test(said) && said.length === idLength(root);
 function onTheLine(root, sha) {
   ownGitDir(root);
@@ -17282,7 +17300,7 @@ function remember(key, data) {
       unlinkSync(old);
   } catch {}
 }
-var asked = new Map;
+var asked2 = new Map;
 var helperEntry;
 var helper;
 var lastId = 0;
@@ -17299,9 +17317,9 @@ function inHelper(entry, path, text) {
   if (!helper) {
     const started = new Worker(entry);
     started.on("message", (data) => {
-      const waiting = asked.get(data.id);
-      asked.delete(data.id);
-      if (!asked.size)
+      const waiting = asked2.get(data.id);
+      asked2.delete(data.id);
+      if (!asked2.size)
         started.unref();
       if ("error" in data)
         waiting.reject(new Error(data.error));
@@ -17309,9 +17327,9 @@ function inHelper(entry, path, text) {
         waiting.resolve(data.woff2);
     });
     started.on("error", (e) => {
-      for (const waiting of asked.values())
+      for (const waiting of asked2.values())
         waiting.reject(e);
-      asked.clear();
+      asked2.clear();
       helper = undefined;
     });
     helper = started;
@@ -17319,7 +17337,7 @@ function inHelper(entry, path, text) {
   const id = ++lastId;
   helper.ref();
   helper.postMessage({ id, path, text });
-  return new Promise((resolve, reject) => asked.set(id, { resolve, reject }));
+  return new Promise((resolve, reject) => asked2.set(id, { resolve, reject }));
 }
 function answerSubsets() {
   parentPort.on("message", async (data) => {
@@ -20236,7 +20254,7 @@ function declarations(text) {
   }
   return out;
 }
-function asked2(text) {
+function asked3(text) {
   const declared = [...declarations(text).keys()];
   const among = (tokens) => declared.filter((name) => tokens.some(([token]) => token === name));
   return { colors: among(COLOR_TOKENS), fonts: among(FONT_TOKENS) };
@@ -30671,7 +30689,7 @@ async function main4(root, argv) {
   const work = scratch.path;
   try {
     const declared = tokensText(root);
-    const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal", declared === null ? null : asked2(declared));
+    const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal", declared === null ? null : asked3(declared));
     for (const [k, l] of langs.entries()) {
       const data = measured.get(l);
       const notes = [];
