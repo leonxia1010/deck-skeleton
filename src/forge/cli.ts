@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread, workerData } from "node:worker_threads";
+import { oneShot } from "../deck/archive.ts";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { textAt } from "../deck/read.ts";
@@ -466,5 +467,7 @@ else if (import.meta.main) {
     );
     process.exit(1);
   }
-  process.exitCode = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] !== "serve" && argv[0] !== "wait") oneShot();
+  process.exitCode = await main(argv);
 }

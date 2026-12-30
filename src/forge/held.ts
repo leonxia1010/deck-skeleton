@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import {
   ArchiveError,
   gitBytes,
+  isOneShot,
   objectFormat,
   repoAround,
   whyUnavailable,
@@ -55,15 +56,14 @@ const CANNOT: Record<Doing, { wont: string; again: string }> = {
   导出能写批注的网页: { wont: "导不出能写批注的网页", again: "再导出" },
 };
 
-let gitOn: string | undefined;
+let gitFound = false;
 export function hasGit(): boolean {
-  const path = process.env.PATH ?? "";
-  if (gitOn === path) return true;
+  if (gitFound) return true;
   const found =
-    Bun.which("git", { PATH: path }) !== null &&
+    Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null &&
     Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" })
       .exitCode === 0;
-  if (found) gitOn = path;
+  gitFound = found && isOneShot();
   return found;
 }
 

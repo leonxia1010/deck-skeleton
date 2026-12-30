@@ -5,7 +5,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -78,35 +77,28 @@ function pathsFrom(root: string, args: string[], how: How = {}): string[] {
     .filter(Boolean);
 }
 
-type Repo = { top: string; gitDir: string };
-const own = new Map<string, Repo & { dir: number; format?: string }>();
-
-const inode = (path: string): number | null => {
-  try {
-    return statSync(path).ino;
-  } catch {
-    return null;
-  }
-};
+type Repo = { top: string; gitDir: string; format?: string };
+let asked: Map<string, Repo> | null = null;
+export const oneShot = (): void => void (asked ??= new Map());
+export const isOneShot = (): boolean => asked !== null;
 
 export function repoAround(root: string): Repo | null {
-  const known = own.get(root);
-  if (known && inode(known.gitDir) === known.dir) return known;
-  own.delete(root);
+  const known = asked?.get(root);
+  if (known) return known;
   const found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
     tolerate: [128],
   });
   if (found === null) return null;
-  const [top, gitDir] = found.split("\n") as [string, string];
-  const dir = inode(gitDir);
-  if (dir !== null && realpathSync(top) === realpathSync(root)) own.set(root, { top, gitDir, dir });
-  return { top, gitDir };
+  const [top, gitDir] = found.split("\n") as [string, string],
+    repo = { top, gitDir };
+  if (asked && realpathSync(top) === realpathSync(root)) asked.set(root, repo);
+  return repo;
 }
 
 export function objectFormat(root: string): string {
-  const asked = () => git(root, ["rev-parse", "--show-object-format"])!;
-  const known = repoAround(root) && own.get(root);
-  return known ? (known.format ??= asked()) : asked();
+  const ask = () => git(root, ["rev-parse", "--show-object-format"])!,
+    known = asked && repoAround(root) && asked.get(root);
+  return known ? (known.format ??= ask()) : ask();
 }
 
 function ownGitDir(root: string): string {
