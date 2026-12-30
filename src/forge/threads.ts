@@ -1,5 +1,5 @@
 import type { Json, Raw } from "./deck.ts";
-import { firstNumber, numberOf, type Numbers, originAt } from "./numbers.ts";
+import { numberOf, type Numbers, originAt } from "./numbers.ts";
 import {
   leaf,
   list,
@@ -29,6 +29,7 @@ export const THREAD = object({
   at: maybe(PLACE),
   area: maybe(raw),
   variant: maybe(number),
+  waits: maybe(text),
   msgs: list(SAID),
 });
 
@@ -54,7 +55,7 @@ const COMING = rule(
 const OPEN = COMING as Shape<Coming>;
 
 type Said = Shaped<typeof SAID>;
-type Coming = Shaped<typeof COMING> & { chart?: Json; to?: Json; resolved?: Json };
+type Coming = Shaped<typeof COMING> & { chart?: Json; to?: Json; resolved?: Json; waits?: Json };
 type Spoken = Said & { mine: boolean };
 export type ReviewGiven = {
   title: string;
@@ -107,21 +108,31 @@ const aiSaid = (replies: Replies, id: string): Json[] =>
 
 function withReplies(thread: Json, replies: Replies): Json {
   if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
-  const { waits: _, ...sent } = thread,
-    said = aiSaid(replies, thread.id);
-  return said.length ? { ...sent, msgs: [...listIn(sent.msgs), ...said].sort(inTime) } : sent;
+  const said = aiSaid(replies, thread.id);
+  return said.length ? { ...thread, msgs: [...listIn(thread.msgs), ...said].sort(inTime) } : thread;
 }
 
-function through(state: ReviewState, each: (thread: Json) => Json): ReviewState {
-  const told = (threads: Json[]) => threads.map(each);
+function unwaited(thread: Json): Json {
+  if (!raw.fits(thread)) return thread;
+  const { waits: _, ...rest } = thread;
+  return rest;
+}
+
+function through(
+  state: ReviewState,
+  each: (thread: Json, page: string | null) => Json,
+): ReviewState {
+  const told = (threads: Json[], page: string | null) => threads.map(one => each(one, page));
   return {
     ...state,
-    ...(Array.isArray(state.all) && { all: told(state.all) }),
+    ...(Array.isArray(state.all) && { all: told(state.all, null) }),
     ...(raw.fits(state.pages) && {
       pages: Object.fromEntries(
         pagesIn(state).map(([name, page]) => [
           name,
-          raw.fits(page) && Array.isArray(page.marks) ? { ...page, marks: told(page.marks) } : page,
+          raw.fits(page) && Array.isArray(page.marks)
+            ? { ...page, marks: told(page.marks, name) }
+            : page,
         ]),
       ),
     }),
@@ -129,14 +140,14 @@ function through(state: ReviewState, each: (thread: Json) => Json): ReviewState 
 }
 
 export const carried = (state: ReviewState, replies: Replies): ReviewState =>
-  through(state, thread => withReplies(thread, replies));
+  through(state, thread => withReplies(unwaited(thread), replies));
 
 export function arrived(state: ReviewState): { state: ReviewState; torn: boolean } {
   const noted = (threads: Json[]) =>
     threads
       .filter(raw.fits)
       .filter(thread => OPEN.fits(thread))
-      .map(thread => ({ ...thread, to: "people" }));
+      .map(thread => ({ ...(unwaited(thread) as Raw), to: "people" }));
   const whole: ReviewState = {
     v: 2,
     deck: "",
@@ -216,49 +227,33 @@ function calledAs(
 }
 
 export const awaiting = (state: Json, originOf: (page: string, n: number) => string): Json =>
-  raw.fits(state) && raw.fits(state.pages)
-    ? {
-        ...state,
-        pages: Object.fromEntries(
-          pagesIn(state).map(([name, page]) => [
-            name,
-            raw.fits(page) && Array.isArray(page.marks)
-              ? {
-                  ...page,
-                  marks: page.marks.map(thread =>
-                    raw.fits(thread) && typeof thread.variant === "number"
-                      ? { ...thread, waits: originOf(name, thread.variant) }
-                      : thread,
-                  ),
-                }
-              : page,
-          ]),
-        ),
-      }
+  raw.fits(state)
+    ? through(state, (thread, page) => {
+        const sent = unwaited(thread);
+        if (page === null || !raw.fits(sent) || typeof sent.variant !== "number") return sent;
+        const { variant, ...rest } = sent;
+        return { ...rest, waits: originOf(page, variant) };
+      })
     : state;
 
 export function seated(state: ReviewState, was: Numbers, now: Numbers): ReviewState | null {
   let turned = false;
-  const settled = (page: string, thread: Json): Json => {
-    if (!raw.fits(thread) || typeof thread.variant !== "number") return thread;
-    const { waits, ...rest } = thread,
-      waited = typeof waits === "string",
-      of = waited ? waits : originAt(was, page, thread.variant);
-    if (!waited && originAt(now, page, thread.variant) === of) return thread;
+  const next = through(state, (thread, page) => {
+    if (page === null || !raw.fits(thread)) return thread;
+    const { waits, variant, ...rest } = thread,
+      of =
+        typeof waits === "string"
+          ? waits
+          : typeof variant === "number"
+            ? originAt(was, page, variant)
+            : null;
+    if (of === null) return thread;
     const to = numberOf(now, page, of);
-    if (waited && to === null) return thread;
+    if (to === null ? waits === of : to === variant) return thread;
     turned = true;
-    return to === null
-      ? { ...rest, variant: firstNumber(of), waits: of }
-      : { ...rest, variant: to };
-  };
-  const pages = pagesIn(state).map(([name, page]): [string, Json] => [
-    name,
-    raw.fits(page) && Array.isArray(page.marks)
-      ? { ...page, marks: page.marks.map(thread => settled(name, thread)) }
-      : page,
-  ]);
-  return turned ? { ...state, pages: Object.fromEntries(pages) } : null;
+    return to === null ? { ...rest, waits: of } : { ...rest, variant: to };
+  });
+  return turned ? next : null;
 }
 
 function filed<T>(shelf: Map<string, T[]>, id: string, one: T): void {
@@ -474,9 +469,14 @@ function spotOf(thread: Coming, lost: ReviewGiven["lost"]): string {
     chart ? "图表 " : "",
     `块 ${at.e}`,
     at.text.trim() ? `「${short(at.text)}」` : "",
-    lost(thread as Raw) ? "（现在的稿子里找不到这个位置了）" : "",
+    !isWaiting(thread) && lost(thread as Raw) ? "（现在的稿子里找不到这个位置了）" : "",
   ].join("");
 }
+
+export const isWaiting = ({ waits }: { readonly waits?: Json }): boolean =>
+  typeof waits === "string";
+const seatIn = (thread: Coming): string =>
+  isWaiting(thread) ? "一个不在稿子里的方案，" : thread.variant ? `方案 ${thread.variant}，` : "";
 
 const pickedIn = ({ kind, quote, at }: Coming): boolean =>
   kind === "el" &&
@@ -501,7 +501,7 @@ export function reviewMd(state: ReviewState, given: ReviewGiven): string {
     onPage = (thread: Coming) =>
       threadLines(
         thread,
-        `｜${langs.length > 1 ? `${thread.lang}，` : ""}位置：${thread.variant ? `方案 ${thread.variant}，` : ""}${spotOf(thread, lost)}${pickedIn(thread) ? `｜选中的字「${thread.quote}」` : ""}`,
+        `｜${langs.length > 1 ? `${thread.lang}，` : ""}位置：${seatIn(thread)}${spotOf(thread, lost)}${pickedIn(thread) ? `｜选中的字「${thread.quote}」` : ""}`,
       );
   const marks = new Map(
       pagesIn(state).map(([name, page]) => [name, (marksIn(page) as Coming[]).filter(wanted)]),

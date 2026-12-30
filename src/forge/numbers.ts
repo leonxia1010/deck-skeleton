@@ -25,8 +25,6 @@ export function bringerIn(origin: string): { id: string; by: string } | null {
   return id !== undefined && by !== undefined ? { id, by } : null;
 }
 
-export const firstNumber = (of: string): number => Number(of.slice(of.lastIndexOf("/") + 1));
-
 export const numbersIn = (applied: readonly Pick<Change, "take" | "restore">[]): Numbers => [
   ...new Map(
     applied

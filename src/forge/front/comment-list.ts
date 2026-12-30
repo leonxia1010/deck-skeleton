@@ -1,4 +1,5 @@
 import type { Did, View } from "../asks.ts";
+import { isWaiting } from "../threads.ts";
 import { commandButton } from "./buttons.ts";
 import { menuItem, tickItem } from "./commands.ts";
 import { heat } from "./comment-pins.ts";
@@ -409,9 +410,10 @@ function isLost(thread: Thread, page: string): boolean {
   const { name, lang, el } = host.current();
   return (
     (!!page && host.pages().indexOf(page) < 0) ||
-    lost(thread) ||
-    !!legacyLost[thread.id as keyof typeof legacyLost] ||
-    (thread.kind === "el" && page === name && thread.lang === lang && !find(thread, el))
+    (!isWaiting(thread) &&
+      (lost(thread) ||
+        !!legacyLost[thread.id as keyof typeof legacyLost] ||
+        (thread.kind === "el" && page === name && thread.lang === lang && !find(thread, el))))
   );
 }
 function card({ thread, page }: Row): HTMLElement {
