@@ -1,5 +1,6 @@
 import { roundedCorners, roundedRectSegments, type Segment } from "../../pptx/blocks/geometry.ts";
 import { mod, str } from "../../python.ts";
+import { geometry } from "../../pptx/blocks/shapes.ts";
 import type { Block } from "../../pptx/schema.ts";
 import { num } from "./paint.ts";
 import { type Layer, presetDrawing } from "./preset-geometry.ts";
@@ -100,6 +101,12 @@ function arcTo(w: number, h: number, from: number, sweep: number, rx = w / 2, ry
   return `A${num(rx)},${num(ry)} 0 ${large} ${sweep > 0 ? 1 : 0} ${num(x)},${num(y)}`;
 }
 
+function presetRoom(kind: string, block: Block, w: number, h: number): Insets {
+  const [name, adjustments] = geometry(kind, block, w, h);
+  const adjust = adjustments.map(([guide, value]) => [guide, `${guide} val ${value}`]);
+  return presetDrawing(name, w, h, Object.fromEntries(adjust))!.insets;
+}
+
 function arcs(kind: string, block: Block, w: number, h: number): Outline {
   const start = numberOf(block, "start_angle");
   const sweepGiven = numberOf(block, "sweep_angle");
@@ -110,20 +117,24 @@ function arcs(kind: string, block: Block, w: number, h: number): Outline {
   const sweep = mod(to - from, 360) || 360;
   const [sx, sy] = onEllipse(w, h, from);
   const head = `M${num(sx)},${num(sy)} ${arcTo(w, h, from, sweep)}`;
+  const insets = presetRoom(kind, block, w, h);
   if (kind === "arc")
     return {
       layers: [
         { d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false },
         { d: head, fill: null, stroke: true },
       ],
-      insets: NONE,
+      insets,
     };
-  if (kind === "pie") return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
+  if (kind === "pie") return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`, insets);
   const thickness =
     Math.max(0, Math.min(1, numberOf(block, "thickness") ?? 0.5)) * 0.5 * Math.min(w, h);
   const [irx, iry] = [Math.max(w / 2 - thickness, 0), Math.max(h / 2 - thickness, 0)];
   const [ex, ey] = onEllipse(w, h, from + sweep, irx, iry);
-  return closed(`${head} L${num(ex)},${num(ey)} ${arcTo(w, h, from + sweep, -sweep, irx, iry)} Z`);
+  return closed(
+    `${head} L${num(ex)},${num(ey)} ${arcTo(w, h, from + sweep, -sweep, irx, iry)} Z`,
+    insets,
+  );
 }
 
 export const ARROW_DIRECTIONS = ["right", "left", "up", "down"];
@@ -193,7 +204,7 @@ function homePlate(w: number, h: number, tip: number): Outline {
   );
 }
 
-function chevron(w: number, h: number, tip: number): Outline {
+function chevron(w: number, h: number, tip: number, insets: Insets): Outline {
   return closed(
     polygon([
       [0, 0],
@@ -203,7 +214,7 @@ function chevron(w: number, h: number, tip: number): Outline {
       [0, h],
       [tip, h / 2],
     ]),
-    [tip, 0, tip, 0],
+    insets,
   );
 }
 
@@ -243,7 +254,9 @@ export function shapeOutline(kind: string, block: Block, w: number, h: number): 
   if (kind === "home_plate" || kind === "chevron") {
     const depth = numberOf(block, "tip_depth");
     const tip = depth === null ? ss * 0.5 : depth * w;
-    return kind === "home_plate" ? homePlate(w, h, tip) : chevron(w, h, tip);
+    return kind === "home_plate"
+      ? homePlate(w, h, tip)
+      : chevron(w, h, tip, presetRoom(kind, block, w, h));
   }
   if (kind === "arrow") return arrow(block, w, h);
   if (kind === "arc" || kind === "pie" || kind === "barc") return arcs(kind, block, w, h);
