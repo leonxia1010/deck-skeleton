@@ -607,8 +607,12 @@ function freeform(
 function group(block: Block, ctx: Context, web: Web): Part {
   const members = block.group!;
   if (!Array.isArray(members)) throw new PythonTypeError("group must be a list of blocks");
-  const childCtx = { ...ctx, path: `${ctx.path}/group` };
   const bbox = truthy(block.local_coord ?? null) ? resolveBbox(block) : null;
+  const childCtx = {
+    ...ctx,
+    path: `${ctx.path}/group`,
+    grouped: ctx.grouped || bbox !== null,
+  };
   if (truthy(block.local_coord ?? null) && bbox === null)
     warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
   const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];

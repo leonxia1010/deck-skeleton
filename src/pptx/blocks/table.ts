@@ -1,6 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { type Color, fillElement, type Paint, parsePaint } from "../color.ts";
 import {
+  type BBox,
   type Context,
   child,
   get,
@@ -10,9 +11,9 @@ import {
   textDefaults,
   warn,
 } from "../context.ts";
-import { clear, emu, find, findAll, is, sub, type Tag, xmlValue } from "../oxml.ts";
+import { clear, emu, find, findAll, sub, type Tag, xmlValue } from "../oxml.ts";
 import { addTable, COORDINATE, inRange, POSITIVE_COORDINATE } from "../presentation.ts";
-import { at, item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
+import { item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
 import { lineAt, type Region, REGIONS, regionsAt, type Side, type Span } from "../table-style.ts";
 import { configureBody, writeText } from "../text.ts";
@@ -20,16 +21,23 @@ import type { ShapeTree } from "./index.ts";
 import { finish } from "./shapes.ts";
 
 type Border = readonly [width: number, stroke: Paint];
-export type Borders = Readonly<Record<Side, Border>>;
-type Cell = Readonly<{
-  tc: Element;
+type Borders = Readonly<Record<Side, Border>>;
+export type Cell = Readonly<{
+  row: number;
+  column: number;
+  rowSpan: number;
+  columnSpan: number;
   content: Json;
   ctx: Context;
   borders: Borders;
-  rowSpan: number;
-  columnSpan: number;
 }>;
-type Position = `${number},${number}`;
+type Owners = readonly (readonly (Cell | undefined)[])[];
+type Grid = Readonly<{
+  bbox: BBox;
+  widths: readonly number[];
+  heights: readonly number[];
+  owners: Owners;
+}>;
 
 const SIDES: readonly (readonly [Side, Tag])[] = [
   ["left", "a:lnL"],
@@ -51,15 +59,14 @@ const ANCHOR: Readonly<Record<string, string>> = {
 };
 const DEFAULT_BORDER: Color = { rgb: "000000", alpha: 1 };
 const MARGIN_NAMES = ["marL", "marR", "marT", "marB"] as const;
-const MERGED = "range contains one or more merged cells";
+const COVERED =
+  'a merged cell covers this cell, so its text is not drawn; write it as {"merged": true} or make the rowspan/colspan smaller';
 
-const position = (row: number, column: number): Position => `${row},${column}`;
-
-export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void {
+export function tableGrid(block: Block, ctx: Context): Grid | null {
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, "table has no usable bbox; skipped");
-    return;
+    return null;
   }
   const rows = iterate(block.table!).map(node =>
     isObject(node)
@@ -70,15 +77,60 @@ export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void
   const columnCount = rows.reduce((most, [cells]) => Math.max(most, len(cells)), 0);
   if (!rowCount || !columnCount) {
     warn(ctx, "table has no cells; skipped");
-    return;
+    return null;
   }
-  if (is(shapes.tree, "p:grpSp")) {
+  if (ctx.grouped) {
     warn(ctx, "a table cannot be placed inside a PowerPoint group; skipped");
-    return;
+    return null;
   }
+  const widths = sizes(block, "col_widths", columnCount, bbox[2], ctx),
+    heights = sizes(block, "row_heights", rowCount, bbox[3], ctx);
+  checkStyle(block, ctx);
+  const owners = rows.map(() =>
+    Array.from({ length: columnCount }, (): Cell | undefined => undefined),
+  );
+  rows.forEach(([values, rowNode], row) => {
+    for (let column = 0; column < columnCount; column += 1) {
+      const value = column < len(values) ? item(values, column) : "";
+      const node: JsonObject = isObject(value) ? value : {};
+      if (truthy(node.merged)) continue;
+      const path = `${ctx.path}/table/${row}/tr/${column}`;
+      if (owners[row]![column]) {
+        const hidden = content(value);
+        if (hidden !== null && hidden !== "") warn({ ...ctx, path }, COVERED);
+        continue;
+      }
+      const regions = regionsAt(block.table_style, rowCount, columnCount, row, column),
+        own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, path);
+      const [rowSpan, columnSpan] = merge(owners, node, row, column, cellCtx);
+      const cell: Cell = {
+        row,
+        column,
+        rowSpan,
+        columnSpan,
+        content: content(value),
+        ctx: cellCtx,
+        borders: bordersOf(cellCtx, regions, own, {
+          top: row,
+          bottom: row + rowSpan - 1,
+          left: column,
+          right: column + columnSpan - 1,
+        }),
+      };
+      for (const cells of owners.slice(row, row + rowSpan))
+        cells.fill(cell, column, column + columnSpan);
+    }
+  });
+  return { bbox, widths, heights, owners };
+}
 
+export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void {
+  const grid = tableGrid(block, ctx);
+  if (grid === null) return;
+  const { bbox, widths, heights, owners } = grid;
   const [left, top, width, height] = bbox;
-  const frame = addTable(shapes.tree, rowCount, columnCount, [
+  const frame = addTable(shapes.tree, heights.length, widths.length, [
     emu(left),
     emu(top),
     emu(width),
@@ -88,76 +140,28 @@ export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void
   clear(find(table, "a:tblPr")!);
   const extent = find(find(frame, "p:xfrm")!, "a:ext")!;
   const gridColumns = findAll(find(table, "a:tblGrid")!, "a:gridCol");
-  sizes(block, "col_widths", columnCount, width, ctx).forEach((size, index) => {
+  widths.forEach((size, index) => {
     gridColumns[index]!.setAttribute("w", inRange(BigInt(emu(size)), COORDINATE));
     extent.setAttribute("cx", inRange(total(gridColumns, "w"), POSITIVE_COORDINATE));
   });
-  if (!Object.hasOwn(block, "row_heights"))
-    warn(ctx, "table has no row_heights; rows share the bbox height evenly");
   const tableRows = findAll(table, "a:tr");
-  sizes(block, "row_heights", rowCount, height, ctx).forEach((size, index) => {
+  heights.forEach((size, index) => {
     tableRows[index]!.setAttribute("h", inRange(BigInt(emu(size)), COORDINATE));
     extent.setAttribute("cy", inRange(total(tableRows, "h"), POSITIVE_COORDINATE));
   });
-
-  checkStyle(block, ctx);
-  const grid = tableRows.map(row => findAll(row, "a:tc"));
-  const cells = new Map<Position, Cell>();
-  rows.forEach(([values, rowNode], rowIndex) => {
-    for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
-      const value = columnIndex < len(values) ? item(values, columnIndex) : "";
-      const node: JsonObject = isObject(value) ? value : {};
-      if (truthy(node.merged)) continue;
-      const regions = regionsAt(block.table_style, rowCount, columnCount, rowIndex, columnIndex),
-        own = [block, rowNode, node];
-      const cellCtx = cellContext(
-        ctx,
-        regions,
-        own,
-        `${ctx.path}/table/${rowIndex}/tr/${columnIndex}`,
-      );
-      const tc = grid[rowIndex]![columnIndex]!;
-      const [rowSpan, columnSpan] = merge(
-        grid,
-        node,
-        rowIndex,
-        columnIndex,
-        rowCount,
-        columnCount,
-        cellCtx,
-      );
-      const borders = bordersOf(cellCtx, regions, own, {
-        top: rowIndex,
-        bottom: rowIndex + rowSpan - 1,
-        left: columnIndex,
-        right: columnIndex + columnSpan - 1,
-      });
-      cells.set(position(rowIndex, columnIndex), {
-        tc,
-        content: content(value),
-        ctx: cellCtx,
-        borders,
-        rowSpan,
-        columnSpan,
-      });
-    }
-  });
-
-  const owners = new Map<Position, Position>();
-  for (const [origin, cell] of cells) {
-    const [row, column] = coordinates(origin);
-    for (let rowOffset = 0; rowOffset < cell.rowSpan; rowOffset += 1) {
-      for (let columnOffset = 0; columnOffset < cell.columnSpan; columnOffset += 1)
-        owners.set(position(row + rowOffset, column + columnOffset), origin);
-    }
-  }
-  for (const [origin, cell] of cells) writeCell(cell, sharedBorders(cells, owners, origin));
+  tableRows.forEach((tableRow, row) =>
+    findAll(tableRow, "a:tc").forEach((tc, column) => {
+      const cell = owners[row]![column];
+      if (!cell) return;
+      const [across, down] = [column - cell.column, row - cell.row];
+      if (!down && cell.rowSpan > 1) tc.setAttribute("rowSpan", String(cell.rowSpan));
+      if (!across && cell.columnSpan > 1) tc.setAttribute("gridSpan", String(cell.columnSpan));
+      if (across) tc.setAttribute("hMerge", "1");
+      if (down) tc.setAttribute("vMerge", "1");
+      if (!across && !down) writeCell(tc, cell, sharedBorders(owners, cell));
+    }),
+  );
   finish(frame, block, "table", bbox, ctx, true);
-}
-
-function coordinates(origin: Position): readonly [number, number] {
-  const [row, column] = origin.split(",").map(Number);
-  return [row!, column!];
 }
 
 function total(nodes: readonly Element[], name: string): bigint {
@@ -177,7 +181,7 @@ function sizes(block: Block, name: string, count: number, whole: number, ctx: Co
   return Array.from({ length: count }, () => whole / count);
 }
 
-export function checkStyle(block: Block, ctx: Context): void {
+function checkStyle(block: Block, ctx: Context): void {
   const style = block.table_style;
   if (style === undefined || style === null) return;
   if (!isObject(style)) return warn(ctx, "table_style must be an object of regions; ignored");
@@ -189,7 +193,7 @@ export function checkStyle(block: Block, ctx: Context): void {
     );
 }
 
-export function cellContext(
+function cellContext(
   ctx: Context,
   regions: readonly Region[],
   own: readonly JsonObject[],
@@ -201,7 +205,7 @@ export function cellContext(
   );
 }
 
-export function bordersOf(
+function bordersOf(
   ctx: Context,
   regions: readonly Region[],
   own: readonly JsonObject[],
@@ -228,84 +232,45 @@ function content(value: Json): Json {
 }
 
 function span(node: JsonObject, name: string): number {
-  return Number(Object.hasOwn(node, name) ? toInt(node[name]!) : 1n);
-}
-
-function isMerged(tc: Element): boolean {
-  return (
-    ["gridSpan", "rowSpan"].some(name => Number(tc.getAttribute(name) || 1) > 1) ||
-    ["hMerge", "vMerge"].some(name => tc.getAttribute(name) === "1")
-  );
-}
-
-function setSpan(tc: Element, name: string, value: number): void {
-  if (value === 1) tc.removeAttribute(name);
-  else tc.setAttribute(name, String(value));
-}
-
-function place(grid: readonly Element[][], tc: Element): readonly [number, number] {
-  const row = grid.findIndex(cells => cells.includes(tc));
-  return [row, grid[row]!.indexOf(tc)];
+  return Math.max(1, Number(Object.hasOwn(node, name) ? toInt(node[name]!) : 1n));
 }
 
 function merge(
-  grid: readonly Element[][],
+  owners: Owners,
   node: JsonObject,
   row: number,
   column: number,
-  rowCount: number,
-  columnCount: number,
   ctx: Context,
 ): readonly [number, number] {
-  const rowSpan = span(node, "rowspan");
-  const columnSpan = span(node, "colspan");
-  if (rowSpan <= 1 && columnSpan <= 1) return [1, 1];
-  const lastRow = row + rowSpan - 1;
-  const lastColumn = column + columnSpan - 1;
-  if (lastRow >= rowCount || lastColumn >= columnCount) {
+  const [rowSpan, columnSpan] = [span(node, "rowspan"), span(node, "colspan")];
+  if (row + rowSpan > owners.length || column + columnSpan > owners[row]!.length) {
     warn(ctx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
     return [1, 1];
   }
-  const [originRow, originColumn] = place(grid, at(at(grid, row), column));
-  const [otherRow, otherColumn] = place(grid, at(at(grid, lastRow), lastColumn));
-  const [top, bottom] = [Math.min(originRow, otherRow), Math.max(originRow, otherRow) + 1];
-  const [first, after] = [
-    Math.min(originColumn, otherColumn),
-    Math.max(originColumn, otherColumn) + 1,
-  ];
-  const range = grid.slice(top, bottom).map(cells => cells.slice(first, after));
-  if (range.flat().some(isMerged)) {
-    warn(ctx, `cells could not be merged: ${MERGED}`);
+  const range = owners
+    .slice(row, row + rowSpan)
+    .flatMap(cells => cells.slice(column, column + columnSpan));
+  if (range.some(Boolean)) {
+    warn(ctx, "cells could not be merged: range contains one or more merged cells");
     return [1, 1];
   }
-  range[0]!.forEach(tc => setSpan(tc, "rowSpan", bottom - top));
-  range.forEach(cells => setSpan(cells[0]!, "gridSpan", after - first));
-  range.forEach(cells => cells.slice(1).forEach(tc => tc.setAttribute("hMerge", "1")));
-  range.slice(1).forEach(cells => cells.forEach(tc => tc.setAttribute("vMerge", "1")));
   return [rowSpan, columnSpan];
 }
 
-function sharedBorders(
-  cells: ReadonlyMap<Position, Cell>,
-  owners: ReadonlyMap<Position, Position>,
-  origin: Position,
-): Borders {
-  const [row, column] = coordinates(origin);
-  const cell = cells.get(origin)!;
+function sharedBorders(owners: Owners, cell: Cell): Borders {
   const borders: Record<Side, Border> = { ...cell.borders };
   for (const [side, rowStep, columnStep, opposite] of NEIGHBOURS) {
-    const reachRow = row + (rowStep > 0 ? cell.rowSpan : rowStep);
-    const reachColumn = column + (columnStep > 0 ? cell.columnSpan : columnStep);
-    const owner = owners.get(position(reachRow, reachColumn));
-    const neighbour = owner === undefined ? undefined : cells.get(owner);
+    const reachRow = cell.row + (rowStep > 0 ? cell.rowSpan : rowStep);
+    const reachColumn = cell.column + (columnStep > 0 ? cell.columnSpan : columnStep);
+    const neighbour = owners[reachRow]?.[reachColumn];
     if (neighbour && neighbour.borders[opposite][0] > borders[side][0])
       borders[side] = neighbour.borders[opposite];
   }
   return borders;
 }
 
-function writeCell(cell: Cell, borders: Borders): void {
-  const { ctx, tc } = cell;
+function writeCell(tc: Element, cell: Cell, borders: Borders): void {
+  const { ctx } = cell;
   const margin = marginOf(ctx);
   const vAlignment = get(ctx, "v_alignment");
   const txBody = find(tc, "a:txBody")!;
