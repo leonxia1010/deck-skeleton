@@ -663,6 +663,44 @@ describe("收一页，我的方案换了编号", () => {
     expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2", 4: "小李又改的方案" });
     expect(numbers(li)).toEqual({ mv: 4, w: 2 });
   });
+
+  test.each([
+    ["先收小王，再收小陈", ["wang", "chen"], { 2: "小陈的方案 2", 3: "小王的方案 2" }],
+    ["先收小陈，再收小王", ["chen", "wang"], { 2: "小王的方案 2", 3: "小陈的方案 2" }],
+  ] as const)(
+    "两位同事的都收了，小王改了他的方案 2 又发回：换掉的是他自己那一个，小陈的和我的都在（%s）",
+    async (_, order, had) => {
+      const { li, wang, parcels } = three();
+      for (const who of order) li.takes(parcels[who], "summary", "--theirs");
+      expect(bodies(li)).toEqual({ ...had, 4: "小李的方案 2" });
+      const before = [li.sources(), li.json(COMMENTS)],
+        sat = numbers(li);
+      wang.writes(ASIDE, "小王又改的方案 2");
+      const out = li.takes(wang.back(li), "summary", "--theirs");
+      expect(out.split("\n").filter(line => line.includes("改成了"))).toEqual(
+        had[2] === "小陈的方案 2" ? ["summary 里小陈加的方案 2 改成了方案 3"] : [],
+      );
+      const landed = { 2: "小王又改的方案 2", 3: "小陈的方案 2", 4: "小李的方案 2" };
+      expect(bodies(li)).toEqual(landed);
+      expect(numbers(li)).toEqual({ mv: 4, w: 2, c: 3 });
+      await li.undoes();
+      expect([li.sources(), li.json(COMMENTS)]).toEqual(before);
+      expect(numbers(li)).toEqual(sat);
+      await asks(li, "/api/redo");
+      expect(bodies(li)).toEqual(landed);
+      expect(numbers(li)).toEqual({ mv: 4, w: 2, c: 3 });
+    },
+  );
+
+  test("收小陈的时候，小王的和我的都让开：说清楚各是谁的", () => {
+    const { li, parcels } = three();
+    li.takes(parcels.wang, "summary", "--theirs");
+    expect(li.takes(parcels.chen, "summary", "--theirs").split("\n")).toEqual([
+      "收了 summary（第 2 页）",
+      "summary 里小王加的方案 2 改成了方案 3",
+      "summary 里你加的方案 3 改成了方案 4",
+    ]);
+  });
 });
 
 describe("收了一页，退回去，再收", () => {
