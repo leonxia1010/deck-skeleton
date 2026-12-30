@@ -303,7 +303,7 @@ export function keepFocus(list: HTMLElement): () => void {
   const at = document.activeElement;
   if (!list.contains(at) || !at!.closest(".fe-kept")) return () => {};
   const again = keepPlace(at!);
-  return () => again()?.focus();
+  return () => again()?.focus({ preventScroll: true });
 }
 
 export function keptRows(

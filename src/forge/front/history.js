@@ -462,7 +462,7 @@ export function refetch() {
     .catch(function () {});
 }
 export function hearNames(names) {
-  if (!list.isConnected || !archives) return;
+  if (!list.isConnected || !archives || archives.error) return;
   if (archives.names !== names) void refetch();
   else if (behind) draw();
 }
