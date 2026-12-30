@@ -25,6 +25,8 @@ const numberOf = (file: string) => groupAt(file)?.all.find(v => v.file === file)
 export const groupAt = (file: string): Group | undefined => groups()[pageFile(file)];
 export const groupHere = (): Group | undefined =>
   onPages() ? groupAt(fileOf(host.current().el)) : undefined;
+export const takeAt = (file: string): number | undefined =>
+  pageFile(file) === file ? undefined : numberOf(file);
 export const nameAt = (file: string, before = ""): string =>
   pageFile(file) === file ? "" : `${before}方案 ${numberOf(file)}`;
 export const seenTake = (): { variant?: number } =>
