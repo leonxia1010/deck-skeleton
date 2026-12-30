@@ -2,7 +2,7 @@ import { parseSvgPath } from "../pptx/blocks/geometry.ts";
 import { truthy, ValueError } from "../python.ts";
 import { segmentsPath } from "./web/geometry.ts";
 import type { Json, Raw } from "./deck.ts";
-import { offPage, type Size, turnedBox } from "./offpage.ts";
+import { offPage, type Size, turnedBox, turnOf } from "./offpage.ts";
 
 export type Frame = [left: number, top: number, width: number, height: number];
 type Point = [number, number];
@@ -96,14 +96,14 @@ export function reachOf(b: Raw): Frame | null {
           .filter((f): f is Frame => f !== null),
       )
     : frameOf(b);
-  return box && turnedBox(box, isNum(b.rot) ? b.rot : 0);
+  return box && turnedBox(box, turnOf(b));
 }
 
 type Place = (p: Point) => Point;
 const asWritten: Place = p => p;
 
 function turned([left, top, width, height]: Frame, b: Raw): Place {
-  const angle = ((isNum(b.rot) ? b.rot : 0) * Math.PI) / 180,
+  const angle = (turnOf(b) * Math.PI) / 180,
     [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const [cx, cy] = [left + width / 2, top + height / 2],
     [h, v] = [b.flip === "h" ? -1 : 1, b.flip === "v" ? -1 : 1];

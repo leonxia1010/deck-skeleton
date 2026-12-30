@@ -85,3 +85,5 @@
 ## 放的地方
 
 表格不能放进写了 `"local_coord": true` 的 `group`。放进去不画，打印「注意」。
+
+表格转不了。写了 `rot` 不起作用，网页和 PPTX 里都正着放，`build`、`check`、`pptx` 打印「注意」。

@@ -35,6 +35,7 @@ import {
   type JsonObject,
   SOURCE_KEY,
 } from "../../pptx/schema.ts";
+import { turnOf } from "../offpage.ts";
 import {
   ARROW_DIRECTIONS,
   outlineSvg,
@@ -201,14 +202,9 @@ function wrap(block: Block, kind: string, part: Part): string {
   if (Array.isArray(audience) && audience.length)
     attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
   const css = [part.rect === null ? "left:0;top:0" : rectCss(part.rect)];
-  const rotation = block.rot;
+  const rotation = turnOf(block);
   const turns: string[] = [];
-  if (
-    part.rect !== null &&
-    (typeof rotation === "number" || typeof rotation === "boolean") &&
-    Number(rotation)
-  )
-    turns.push(`rotate(${num(mod(Number(rotation), 360))}deg)`);
+  if (part.rect !== null && rotation) turns.push(`rotate(${num(mod(rotation, 360))}deg)`);
   if (part.transform) turns.push(part.transform);
   if (turns.length) css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;

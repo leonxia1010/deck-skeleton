@@ -461,10 +461,10 @@ describe.skipIf(!hasChrome())("保存还没完就在画布上动手（真浏览�
         }
         await pull(await hands.on("#sh-box .sh-h-se"), [40, 30]);
         await hands.settled();
-        const now = await place("bars");
-        expect([now[0], now[1], now[2]! > 230, now[3]! > 160]).toEqual([320, 330, true, true]);
+        const { box: now } = await frame();
+        expect([now[0], now[1], now[2] > 230, now[3] > 160]).toEqual([320, 330, true, true]);
         await saveAgain();
-        expect(stored(desk, "bars").bbox).toEqual(now);
+        expect(stored(desk, "bars").bbox.map(Math.round)).toEqual(now);
       },
       dir =>
         rewrite(dir, NEXT, raw =>

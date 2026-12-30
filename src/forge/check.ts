@@ -17,7 +17,7 @@ import { blanksIn } from "./kitfit.ts";
 import { linkProblems } from "./links.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
-import { chartProblems, variantProblems } from "./stands.ts";
+import { chartProblems, turnProblems, variantProblems } from "./stands.ts";
 import { type Asked, fontLines, fontsAsked } from "./web/fonts.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
@@ -115,6 +115,7 @@ export async function check(
     ...(changed ? [changed] : []),
     ...motionProblems(deck),
     ...chartProblems(deck, lang ? [lang] : deck.langs),
+    ...turnProblems(deck, lang ? [lang] : deck.langs),
     ...linkProblems(deck, lang ? [lang] : deck.langs),
     ...strayLinks(root),
     ...variantProblems(deck),
