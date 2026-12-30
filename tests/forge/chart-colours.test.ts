@@ -92,9 +92,8 @@ const inFigures = (tag: string, spots: string) =>
   `svg => [...svg.querySelectorAll(':scope > ${tag}')].filter(node => node.getBBox().width > 12).flatMap(node => { const { x, y, width, height } = node.getBBox(); return ${spots}; })`;
 const MIDDLE = "[x + width / 2, y + height / 2]",
   TOP_LEFT = "[x + 0.4, y + 0.4]",
-  BOTTOM_LEFT = "[x + 0.4, y + height - 0.4]",
-  LEFT = "[x + 0.4, y + height - 1]",
-  RIGHT = "[x + width - 0.4, y + height - 1]";
+  LEFT = "[x + 1, y + height - 1]",
+  RIGHT = "[x + width - 1, y + height - 1]";
 
 describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样（真浏览器）", () => {
   let chrome: Chrome, session: string;
@@ -116,7 +115,7 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
       ).catch(() => false),
     );
   }
-  async function painted(id: string, spots: string): Promise<string[][]> {
+  async function painted(id: string, spots: string): Promise<string[]> {
     const seen: string[][] = [];
     for (const lang of LANGS) {
       await evaluate(chrome, session, `window.DECK.show(0, ${JSON.stringify(lang)})`);
@@ -134,7 +133,7 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
       seen.push(colours.map(named));
     }
     expect([id, seen[1]]).toEqual([id, seen[0]]);
-    return [seen[0]!];
+    return seen[0]!;
   }
 
   test("径向渐变从每根柱子、每块饼、整片面积自己的正中往外，直的渐变从自己的左边到右边；两种语言各用各的", async () => {
@@ -148,24 +147,40 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
       chart("lying", "bar", { fill: RADIAL }, { horizontal: true }),
     ]);
     expect(
-      await painted("bar-radial", inFigures("rect", `[${MIDDLE}, ${TOP_LEFT}, ${BOTTOM_LEFT}]`)),
-    ).toEqual([["红", "蓝", "蓝", "红", "蓝", "蓝", "红", "蓝", "蓝"]]);
-    expect(await painted("lying", inFigures("rect", `[${MIDDLE}, ${TOP_LEFT}]`))).toEqual([
-      ["红", "蓝", "红", "蓝", "红", "蓝"],
+      await painted("bar-radial", inFigures("rect", `[${MIDDLE}, ${TOP_LEFT}, ${LEFT}]`)),
+    ).toEqual(["红", "蓝", "蓝", "红", "蓝", "蓝", "红", "蓝", "蓝"]);
+    expect(await painted("lying", inFigures("rect", `[${MIDDLE}, ${RIGHT}]`))).toEqual([
+      "红",
+      "蓝",
+      "红",
+      "蓝",
+      "红",
+      "蓝",
     ]);
-    expect((await painted("pie-radial", inFigures("path", `[${MIDDLE}]`)))[0]![0]).toBe("红");
-    expect(
-      await painted("pie-radial", `svg => [[150, 100], [150.6, 11.6], [149.4, 11.6]]`),
-    ).toEqual([["蓝", "蓝", "蓝"]]);
-    expect((await painted("pie-point", inFigures("path", `[${MIDDLE}]`)))[0]![0]).toBe("红");
+    expect(await painted("pie-radial", inFigures("path", `[${MIDDLE}]`))).toEqual([
+      "红",
+      "红",
+      "红",
+    ]);
+    expect(await painted("pie-radial", `svg => [[150.6, 11.6], [149.4, 11.6]]`)).toEqual([
+      "蓝",
+      "蓝",
+    ]);
+    expect((await painted("pie-point", inFigures("path", `[${MIDDLE}]`)))[0]).toBe("红");
     expect(
       await painted("area-radial", inFigures("path", `[${MIDDLE}, ${LEFT}, ${RIGHT}]`)),
-    ).toEqual([["红", "蓝", "蓝"]]);
+    ).toEqual(["红", "蓝", "蓝"]);
     expect(await painted("bar-straight", inFigures("rect", `[${LEFT}, ${RIGHT}]`))).toEqual([
-      ["红", "蓝", "红", "蓝", "红", "蓝"],
+      "红",
+      "蓝",
+      "红",
+      "蓝",
+      "红",
+      "蓝",
     ]);
     expect(await painted("area-straight", inFigures("path", `[${LEFT}, ${RIGHT}]`))).toEqual([
-      ["红", "蓝"],
+      "红",
+      "蓝",
     ]);
   }, 90_000);
 
@@ -180,13 +195,15 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
       chart("pie", "pie", lit),
       chart("doughnut", "doughnut", lit),
     ]);
-    expect(await painted("bar", inFigures("rect", `[${MIDDLE}]`))).toEqual([["绿", "红", "绿"]]);
-    expect(await painted("line", SEGMENTS)).toEqual([["红", "绿"]]);
+    expect(await painted("bar", inFigures("rect", `[${MIDDLE}]`))).toEqual(["绿", "红", "绿"]);
+    expect(await painted("line", SEGMENTS)).toEqual(["红", "绿"]);
     expect(await painted("area", inFigures("path", `[${LEFT}, ${MIDDLE}, ${RIGHT}]`))).toEqual([
-      ["绿", "绿", "绿"],
+      "绿",
+      "绿",
+      "绿",
     ]);
-    expect(await painted("pie", RING)).toEqual([["绿", "红", "绿"]]);
-    expect(await painted("doughnut", RING)).toEqual([["绿", "红", "绿"]]);
+    expect(await painted("pie", RING)).toEqual(["绿", "红", "绿"]);
+    expect(await painted("doughnut", RING)).toEqual(["绿", "红", "绿"]);
   }, 90_000);
 
   test("查稿每种语言说一次：哪个块、写的是多少、按多少画的；面积图上单独上的颜色也说不管用", () => {

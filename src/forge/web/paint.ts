@@ -54,6 +54,38 @@ export function gradientCss(gradient: Gradient, scheme: SchemeRgb, opacity = 1):
   return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
 }
 
+export type Rect = readonly [x: number, y: number, width: number, height: number];
+
+export function gradientSvg(
+  id: string,
+  gradient: Gradient,
+  [x, y, width, height]: Rect,
+  scheme: SchemeRgb,
+  opacity = 1,
+): string {
+  const stops = gradientStops(gradient, scheme, opacity)
+    .map(
+      ([offset, color, alpha]) =>
+        `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`,
+    )
+    .join("");
+  if (gradient.kind === "linear") {
+    const angle = (gradient.angle * Math.PI) / 180;
+    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+    const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
+    const [cx, cy] = [x + width / 2, y + height / 2];
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`;
+  }
+  const [left, top] = [(gradient.center[0] / 100) * width, (gradient.center[1] / 100) * height];
+  const radius = Math.max(
+    Math.hypot(left, top),
+    Math.hypot(width - left, top),
+    Math.hypot(left, height - top),
+    Math.hypot(width - left, height - top),
+  );
+  return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(x + left)}" cy="${num(y + top)}" r="${num(radius)}">${stops}</radialGradient>`;
+}
+
 function rgba(hex: string, alpha: number): string {
   const [r, g, b] = channels(hex.slice(1));
   return `rgba(${r},${g},${b},${num(alpha)})`;

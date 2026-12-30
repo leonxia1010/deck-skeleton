@@ -84,7 +84,6 @@ const LEGEND_RIGHT = "r";
 const DEFAULT_GAP = 150n;
 const GAP_RANGE = [0n, 500n] as const;
 const FONT_SIZE_RANGE = [100n, 400000n] as const;
-const POINT_INDEX_RANGE = [0n, 4294967295n] as const;
 const EMU_PER_POINT = 12700;
 const EMU_PER_CENTIPOINT = 127n;
 const LINE_WIDTH = 2.25;
@@ -347,6 +346,7 @@ export function renderChart(shapes: ShapeTree, block: Block, ctx: Context): void
         kind,
         bars,
         markerOf(seriesSpecs[index]!.spec, index, kind, ctx),
+        pointPaints(seriesSpecs[index]!.spec, rows.length, kind, ctx),
         kind === "area" ? blanksIn(columns[index]!) : [],
       ),
     );
@@ -408,6 +408,34 @@ export function markerOf(
   };
 }
 
+export function pointPaints(
+  spec: JsonObject,
+  count: number,
+  kind: string,
+  ctx: Context,
+): ReadonlyMap<number, Paint> {
+  const points = Array.isArray(spec.points) ? (spec.points as readonly Json[]) : [];
+  const painted = points.flatMap(point => {
+    const paint = isObject(point) ? paintOf(point.fill) : null;
+    return paint ? [[(point as JsonObject).index ?? null, paint] as const] : [];
+  });
+  if (kind === "area") {
+    if (painted.length) warn(ctx, "series points do not work on area; ignored");
+    return new Map();
+  }
+  return new Map(
+    painted.flatMap(([index, paint]) => {
+      if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count)
+        return [[index, paint] as const];
+      warn(
+        ctx,
+        `series points index must be a whole number from 0 to ${count - 1}, not ${repr(index)}; ignored`,
+      );
+      return [];
+    }),
+  );
+}
+
 export function gridOf(axes: Json | undefined): Paint | null {
   const y = isObject(axes) && isObject(axes.y) ? axes.y : {},
     grid = y.grid ?? false;
@@ -464,20 +492,13 @@ function setFill(holder: Element, sequence: readonly Tag[], paint: Paint, asLine
   }
 }
 
-function pointFor(series: Element, index: number | boolean): Element {
-  const wanted = toInt(index).toString();
-  const existing = findAll(series, "c:dPt").find(
-    point => find(point, "c:idx")?.getAttribute("val") === wanted,
-  );
-  if (existing) return existing;
+function pointFor(series: Element, index: number): Element {
   const point = insertBefore(
     series,
     make(series.ownerDocument!, "c:dPt"),
     after(SERIES_SEQUENCE, "c:dPt"),
   );
-  const idx = sub(point, "c:idx");
-  const value = inRange(toInt(index), POINT_INDEX_RANGE);
-  idx.setAttribute("val", typeof index === "boolean" ? (index ? "True" : "False") : value);
+  sub(point, "c:idx", { val: String(index) });
   return point;
 }
 
@@ -528,23 +549,15 @@ function styleSeries(
   kind: string,
   bars: Bars | null,
   marker: Marker | null,
+  points: ReadonlyMap<number, Paint>,
   unlabelled: readonly number[],
 ): void {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null) setFill(series, SERIES_SEQUENCE, fill, asLine);
   if (marker) drawMarker(series, marker);
-  const points = spec.points;
-  for (const point of Array.isArray(points) ? (points as readonly Json[]) : []) {
-    const pointFill = isObject(point) ? paintOf(point.fill) : null;
-    const index = isObject(point) ? point.index : undefined;
-    if (
-      pointFill !== null &&
-      ((typeof index === "number" && Number.isInteger(index)) || typeof index === "boolean")
-    ) {
-      setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
-    }
-  }
+  for (const [index, paint] of points)
+    setFill(pointFor(series, index), POINT_SEQUENCE, paint, asLine);
   const labels = labelsOf(spec);
   if (!labels) return;
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);

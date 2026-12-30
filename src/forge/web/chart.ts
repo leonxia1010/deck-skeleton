@@ -1,4 +1,12 @@
-import { type Bars, barsOf, gridOf, type Marker, markerOf, THIN } from "../../pptx/blocks/chart.ts";
+import {
+  type Bars,
+  barsOf,
+  gridOf,
+  type Marker,
+  markerOf,
+  pointPaints,
+  THIN,
+} from "../../pptx/blocks/chart.ts";
 import {
   type Bar,
   guessEngine,
@@ -16,8 +24,8 @@ import { repr, str, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
 import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
 import { formatNumber } from "../number-format.ts";
-import { type Part, placeholder, type Web } from "./blocks.ts";
-import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
+import { nextId, type Part, placeholder, type Web } from "./blocks.ts";
+import { colorCss, escapeHtml, gradientSvg, num, px, type Rect } from "./paint.ts";
 import { DEFAULT_SIZE, family } from "./text.ts";
 
 type Series = Readonly<{
@@ -25,6 +33,7 @@ type Series = Readonly<{
   values: readonly (number | null)[];
   format: string;
   spec: JsonObject;
+  points: ReadonlyMap<number, Paint>;
 }>;
 type Box = { left: number; top: number; right: number; bottom: number };
 type Text = Readonly<{
@@ -209,28 +218,11 @@ function paintOf(value: Json | undefined): Paint | null {
   return typeof value === "string" ? parsePaint(value) : null;
 }
 
-function fillOf(
-  paint: Paint | null,
-  fallback: string,
-  draw: Draw,
-  box: readonly [number, number, number, number],
-): string {
+function fillOf(paint: Paint | null, fallback: string, draw: Draw, box: Rect): string {
   if (paint === null) return `var(--${fallback})`;
   if (!isGradient(paint)) return colorCss(paint);
-  const id = `${draw.web.prefix}c${(draw.web.ids.next += 1)}`;
-  const stops = gradientStops(paint, draw.ctx.env.scheme)
-    .map(
-      ([offset, color, alpha]) =>
-        `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`,
-    )
-    .join("");
-  const angle = (paint.angle * Math.PI) / 180;
-  const [x, y, w, h] = box;
-  const half = (Math.abs(w * Math.cos(angle)) + Math.abs(h * Math.sin(angle))) / 2;
-  const [cx, cy] = [x + w / 2, y + h / 2];
-  draw.defs.push(
-    `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - Math.cos(angle) * half)}" y1="${num(cy - Math.sin(angle) * half)}" x2="${num(cx + Math.cos(angle) * half)}" y2="${num(cy + Math.sin(angle) * half)}">${stops}</linearGradient>`,
-  );
+  const id = nextId(draw.web, "c");
+  draw.defs.push(gradientSvg(id, paint, box, draw.ctx.env.scheme));
   return `url(#${id})`;
 }
 
@@ -292,7 +284,7 @@ function legendEntries(
 
 function drawLegend(
   entries: readonly (readonly [string, number])[],
-  colorOf: (index: number) => string,
+  colorOf: (index: number, box: Rect) => string,
   position: string,
   style: Style,
   area: Box,
@@ -308,11 +300,11 @@ function drawLegend(
   const plot = { ...area };
   const drawEntry = (x: number, y: number, name: string, index: number) => {
     if (asLine) {
-      lineSvg(x, y, x + key, y, colorOf(index), draw, LINE_WIDTH);
+      lineSvg(x, y, x + key, y, colorOf(index, [x, y, key, 0]), draw, LINE_WIDTH);
       markerSvg(x + key / 2, y, markers[index] ?? null, draw);
     } else
       draw.out.push(
-        `<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`,
+        `<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index, [x, y - key / 2, key, key]))}"/>`,
       );
     textSvg({ x: x + key + gap, y, text: name, style, anchor: "start" }, draw);
   };
@@ -573,29 +565,15 @@ function drawLying(
   return { plot, at, x, slot };
 }
 
-function seriesColor(
+function colorAt(
   item: Series,
-  index: number,
+  point: number | null,
+  accent: number,
   draw: Draw,
-  box: readonly [number, number, number, number],
+  box: Rect,
 ): string {
-  return fillOf(paintOf(item.spec.fill), ACCENTS[index % ACCENTS.length]!, draw, box);
-}
-
-function pointColor(
-  item: Series,
-  index: number,
-  draw: Draw,
-  box: readonly [number, number, number, number],
-): string {
-  const points = Array.isArray(item.spec.points) ? (item.spec.points as readonly Json[]) : [];
-  const own = points.find(point => isObject(point) && point.index === index);
-  return fillOf(
-    isObject(own) ? paintOf(own.fill) : null,
-    ACCENTS[index % ACCENTS.length]!,
-    draw,
-    box,
-  );
+  const own = point === null ? undefined : item.points.get(point);
+  return fillOf(own ?? paintOf(item.spec.fill), ACCENTS[accent % ACCENTS.length]!, draw, box);
 }
 
 function drawCartesian(
@@ -635,7 +613,6 @@ function drawBars(
   { plot, at, x, slot }: Axes,
   draw: Draw,
 ): void {
-  const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
   const clamp = (value: number) =>
     horizontal
       ? Math.max(plot.left, Math.min(plot.right, value))
@@ -654,20 +631,12 @@ function drawBars(
       const side = horizontal
         ? x(index) + slot / 2 - across - width
         : plot.left + slot * index + across;
-      const [first, length] = [Math.min(end, start), Math.abs(start - end)];
-      const own =
-        Array.isArray(item.spec.points) &&
-        (item.spec.points as readonly Json[]).some(
-          point => isObject(point) && point.index === index,
-        );
-      const color = own
-        ? pointColor(item, index, draw, box)
-        : seriesColor(item, seriesIndex, draw, box);
-      const [left, top, wide, high] = horizontal
-        ? [first, side, length, width]
-        : [side, first, width, length];
+      const [first, length] = [Math.min(end, start), Math.abs(start - end)] as const;
+      const box: Rect = horizontal ? [first, side, length, width] : [side, first, width, length],
+        [left, top, wide, high] = box;
+      const color = colorAt(item, index, seriesIndex, draw, box);
       draw.out.push(
-        `<rect x="${num(left!)}" y="${num(top!)}" width="${num(wide!)}" height="${num(high!)}" fill="${escapeHtml(color)}"/>`,
+        `<rect x="${num(left)}" y="${num(top)}" width="${num(wide)}" height="${num(high)}" fill="${escapeHtml(color)}"/>`,
       );
       if (label === null) return;
       const [options, labelStyle] = label;
@@ -719,6 +688,12 @@ function unbroken(
 
 type Point = readonly [x: number, y: number];
 
+function around(points: readonly Point[]): Rect {
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+}
+
 const crossing = (points: readonly Point[], edge: number): Point[] =>
   points.flatMap(([x, y], index) => {
     const [px, py] = points[index - 1] ?? [x, y];
@@ -730,6 +705,19 @@ const crossing = (points: readonly Point[], edge: number): Point[] =>
       : [[x, y]];
   });
 
+type Stroke = Readonly<{ own: Paint | undefined; points: Point[] }>;
+
+function strokesOf(paints: readonly (Paint | undefined)[], points: readonly Point[]): Stroke[] {
+  const strokes: Stroke[] = [{ own: undefined, points: points.slice(0, 1) }];
+  points.slice(1).forEach((point, before) => {
+    const own = paints[before + 1],
+      last = strokes.at(-1)!;
+    if (own || last.own) strokes.push({ own, points: [points[before]!, point] });
+    else last.points.push(point);
+  });
+  return points.length > 1 ? strokes.filter(stroke => stroke.points.length > 1) : strokes;
+}
+
 function drawPaths(
   kind: string,
   series: readonly Series[],
@@ -738,7 +726,6 @@ function drawPaths(
   { plot, at, x }: Axes,
   draw: Draw,
 ): void {
-  const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
   const clamp = (py: number) => Math.max(plot.top, Math.min(plot.bottom, py)),
     inside = (py: number) => clamp(py) === py;
   const y = (value: number) =>
@@ -755,23 +742,36 @@ function drawPaths(
       run.map(([index, value]): Point => [x(index), y(value)]),
     );
     if (!runs.length) return;
-    const color = seriesColor(item, seriesIndex, draw, box);
     if (kind === "area") {
       const edge = crossed(item.values.map((value, index): Point => [x(index), y(value ?? 0)])).map(
         ([px, py]): Point => [px, clamp(py)],
       );
+      const outline: Point[] = [
+        ...edge,
+        [edge.at(-1)![0], clamp(y(0))],
+        [edge[0]![0], clamp(y(0))],
+      ];
       draw.out.push(
-        `<path d="${through(edge)} L${num(edge.at(-1)![0])},${num(clamp(y(0)))} L${num(edge[0]![0])},${num(clamp(y(0)))} Z" fill="${escapeHtml(color)}"/>`,
+        `<path d="${through(outline)} Z" fill="${escapeHtml(colorAt(item, null, seriesIndex, draw, around(outline)))}"/>`,
       );
     } else {
-      const path = runs
-        .flatMap(run => within(crossed(run)))
-        .map(through)
-        .join(" ");
-      if (path)
+      const strokes = unbroken(item.values)
+        .flatMap(run =>
+          strokesOf(
+            run.map(([index]) => item.points.get(index)),
+            run.map(([index, value]) => [x(index), y(value)]),
+          ),
+        )
+        .map(({ own, points }) => ({ own, parts: within(crossed(points)) }));
+      const stroke = (parts: readonly Point[][], color: string) =>
         draw.out.push(
-          `<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`,
+          `<path d="${parts.map(through).join(" ")}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`,
         );
+      const plain = strokes.flatMap(({ own, parts }) => (own ? [] : parts)),
+        whole = around(strokes.flatMap(({ parts }) => parts.flat()));
+      if (plain.length) stroke(plain, colorAt(item, null, seriesIndex, draw, whole));
+      for (const { own, parts } of strokes)
+        if (own && parts.length) stroke(parts, fillOf(own, "tx1", draw, around(parts.flat())));
     }
     for (const [px, py] of runs.flat())
       if (inside(py)) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
@@ -801,6 +801,26 @@ function drawPaths(
   });
 }
 
+const onCircle = (cx: number, cy: number, radius: number, angle: number): Point => [
+  cx + radius * Math.sin(angle),
+  cy - radius * Math.cos(angle),
+];
+
+function wedgeBox(
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
+  from: number,
+  to: number,
+): Rect {
+  const quarters = [0.5, 1, 1.5].map(turn => turn * Math.PI).filter(at => at > from && at < to);
+  return around([
+    ...[from, ...quarters, to].map(angle => onCircle(cx, cy, outer, angle)),
+    ...[from, to].map(angle => onCircle(cx, cy, inner, angle)),
+  ]);
+}
+
 function wedge(
   cx: number,
   cy: number,
@@ -809,8 +829,7 @@ function wedge(
   from: number,
   to: number,
 ): string {
-  const point = (radius: number, angle: number) =>
-    `${num(cx + radius * Math.sin(angle))},${num(cy - radius * Math.cos(angle))}`;
+  const point = (radius: number, angle: number) => onCircle(cx, cy, radius, angle).map(num).join();
   const large = to - from > Math.PI ? 1 : 0;
   if (to - from >= 2 * Math.PI - 1e-9) {
     const ring = (radius: number, sweep: number) =>
@@ -834,7 +853,6 @@ function drawRound(
   const labelled = rings.some(item => labelsOf(item.spec));
   const radius = Math.max((fit / 2) * (labelled ? LABELLED_SHARE : 1), 1);
   const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
-  const box = [cx - radius, cy - radius, radius * 2, radius * 2] as const;
   const hole = kind === "doughnut" ? radius * HOLE : 0;
   const thickness = (radius - hole) / Math.max(rings.length, 1);
   rings.forEach((item, ring) => {
@@ -846,9 +864,10 @@ function drawRound(
     let angle = 0;
     values.forEach((value, index) => {
       const sweep = (value / total) * 2 * Math.PI;
+      const slice = [cx, cy, outer, inner, angle, angle + sweep] as const;
       if (sweep > 0)
         draw.out.push(
-          `<path d="${wedge(cx, cy, outer, inner, angle, angle + sweep)}" fill="${escapeHtml(pointColor(item, index, draw, box))}" fill-rule="evenodd"/>`,
+          `<path d="${wedge(...slice)}" fill="${escapeHtml(colorAt(item, index, index, draw, wedgeBox(...slice)))}" fill-rule="evenodd"/>`,
         );
       if (label !== null && sweep > 0) {
         const [options, labelStyle] = label;
@@ -903,6 +922,7 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
       values: rows.map(row => (column < row.length ? cellNumber(row[column]!) : null)),
       format: str(formats.get(column) ?? "General"),
       spec: own,
+      points: pointPaints(own, rows.length, kind, ctx),
     }),
   );
   const [, , width, height] = bbox;
@@ -924,11 +944,10 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
   let area: Box = { left: INSET, top: INSET, right: width - INSET, bottom: height - INSET };
   if (truthy(Object.hasOwn(legend, "show") ? legend.show! : round || series.length > 1)) {
     const legendStyle = mergeStyle(style, parseSt(legend.st));
-    const box = [0, 0, width, height] as const;
-    const colorOf = (index: number) =>
+    const colorOf = (index: number, box: Rect) =>
       round
-        ? pointColor(series[0]!, index, draw, box)
-        : seriesColor(series[index]!, index, draw, box);
+        ? colorAt(series[0]!, index, index, draw, box)
+        : colorAt(series[index]!, null, index, draw, box);
     const position = str(legend.position ?? "right"),
       entries = legendEntries(kind, series, categories);
     const upward =
