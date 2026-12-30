@@ -246,6 +246,30 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       ]);
   }, 60_000);
 
+  test("横平竖直的 lines 和 path：网页上看得见，两头和 PPTX 落在同一处", async () => {
+    const S = { stroke: "#FF0000", line_width: 2, line_ends: ["none", "triangle"] };
+    const blocks = [
+      { id: "across", lines: "0,0 100,0", bbox: [40, 60, 100, 0], ...S },
+      { id: "down", path: "M0,0 L0,100", bbox: [200, 60, 0, 100], ...S },
+    ];
+    const dir = deckOf(blocks);
+    const web = await inBrowser<Record<string, readonly [boolean, Point]>>(
+      blocks,
+      page(`return Object.fromEntries(mine().map(b => {
+        const line = b.querySelector('svg.g path'), start = line.getPointAtLength(0), half = line.getPointAtLength(line.getTotalLength() / 2);
+        const at = new DOMPoint(half.x, half.y).matrixTransform(line.getScreenCTM());
+        return [b.dataset.id, [document.elementsFromPoint(at.x, at.y).includes(line), onSlide(line, start.x + (b.dataset.id === 'across' ? 100 : 0), start.y + (b.dataset.id === 'down' ? 100 : 0)).map(Math.round)]];
+      }));`),
+      dir,
+    );
+    const shapes = inPptx(dir);
+    const ends = Object.fromEntries(
+      blocks.map(({ id }) => [id, connectorEnds(shapes[id]!)[1].map(Math.round)]),
+    );
+    expect(ends).toEqual({ across: [140, 60], down: [200, 160] });
+    expect(web).toEqual({ across: [true, [140, 60]], down: [true, [200, 160]] });
+  }, 60_000);
+
   test("带 rot 的线：PPTX 和网页两个端点落在同一处，差不到 1pt；写不写 flip、从右往左画都一样", async () => {
     const S = { stroke: "#FF0000", line_width: 2 };
     const blocks = [0, 30, 90, 200].flatMap((rot, k) =>
