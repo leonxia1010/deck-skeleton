@@ -596,7 +596,7 @@ describe("整份稿子共用的，一样一样收", () => {
     wang.deck(raw => void (raw.layouts[odd].zh[0].fill = "#accent2"));
     const parcel = wang.back(li),
       shown = "内页\\x0a  sales  第 4 页，\\x1b[31m小王改了";
-    expect(li.does("take", parcel).out).toContain(`\n  版式/${shown} 小王改了\n`);
+    expect(li.does("take", parcel).out).toContain(`\n  '版式/${shown}' 小王改了\n`);
     expect(li.takes(parcel, `版式/${shown}`)).toBe(`收了 版式/${shown}`);
     expect(await li.labels()).toEqual([`小王的版式「${shown}」`]);
     expect(li.json("deck.forge").layouts[odd].zh[0].fill).toBe("#accent2");

@@ -142,10 +142,12 @@ describe("打包和收到的文件留在稿子自己的 git 里", () => {
   test.each(["assets/git~1/x.svg", "assets/.g\u200cit/x.svg", "assets/.git /x.svg"])(
     "清单里有 git 不收的文件名 %j：不收，不会少一个文件还说收好了",
     path => {
-      const dir = repo();
-      expect(refusal(() => hold(dir, "received", parcelOf(demo().set(path, utf8("<svg/>")))))).toBe(
-        STRANGE(path),
-      );
+      const dir = repo(),
+        { id, manifest, bytes } = parcelOf(demo()),
+        tree = { ...manifest.tree, [path]: blobId(demo().get(COVER)!) };
+      expect(
+        refusal(() => hold(dir, "received", { id, manifest: { ...manifest, tree }, bytes })),
+      ).toBe(STRANGE(path));
       expect(refs(dir)).toEqual([]);
     },
   );

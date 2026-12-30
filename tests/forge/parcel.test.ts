@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createHash } from "node:crypto";
-import { cpSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DeckError } from "../../src/deck/error.ts";
 import {
@@ -34,7 +34,33 @@ const HEADER: Header = {
 const ID = "9f2c".repeat(10),
   COVER = "pages/01-cover.forge",
   STORES = "pages/03-stores.forge";
-const DEMO = join(REPO, "skill-forge", "template");
+const DEMO = join(REPO, "skill-forge", "template"),
+  PAGE = JSON.stringify({ zh: { title: "附录", blocks: [] }, en: { title: "Extra", blocks: [] } });
+const UNSEEN = [
+    ["\u061c", "\\u061c"],
+    ["\u200e", "\\u200e"],
+    ["\u200f", "\\u200f"],
+    ["\u202a", "\\u202a"],
+    ["\u202e", "\\u202e"],
+    ["\u2066", "\\u2066"],
+    ["\u2069", "\\u2069"],
+    ["\u2028", "\\u2028"],
+    ["\u2029", "\\u2029"],
+  ] as const,
+  LOOKALIKES = [
+    ["s", "ſ"],
+    ["k", "K"],
+    ["å", "Å"],
+    ["ß", "ẞ"],
+    ["ß", "SS"],
+    ["σ", "ς"],
+    ["µ", "μ"],
+    ["ŉ", "ʼN"],
+    ["ᾀ", "ἈΙ"],
+    ["ẛ", "ṡ"],
+    ["в", "ᲀ"],
+    ["é", "É"],
+  ] as const;
 
 type Files = Map<string, Uint8Array>;
 type Raw = Record<string, any>;
@@ -218,6 +244,10 @@ describe("路径不对的文件，不打开也不往外写", () => {
     "assets/./x",
     "assets/",
     "assets/e\u0301.png",
+    "assets/.gitignore",
+    "assets/web/.GitAttributes",
+    "assets/.old/x.svg",
+    "pages/.x.forge",
     "pages/a/b.forge",
     "pages/x.html",
     "pages/~.json",
@@ -262,11 +292,58 @@ describe("路径不对的文件，不打开也不往外写", () => {
     expect(refused(carrying({ "assets/\x1b[2J.png": "x" }))).toBe(STRANGE("assets/\\x1b[2J.png"));
   });
 
+  test("路径里有改变文字方向的字符、换行用的字符：拦，报出来写成编码；拼表情用的零宽连字照收", () => {
+    for (const [hidden, code] of UNSEEN)
+      expect(refused(carrying({ [`assets/web/photo${hidden}gnp.js`]: "x" }))).toBe(
+        STRANGE(`assets/web/photo${code}gnp.js`),
+      );
+    const family = "assets/👨\u200d👩\u200d👧.png";
+    expect(readParcel(carrying({ [family]: "x" })).manifest.tree[family]).toBeDefined();
+  });
+
   test("两个文件只差大小写", () => {
     expect(refused(carrying({ "assets/Logo.svg": "<svg/>" }))).toBe(STRANGE("assets/Logo.svg"));
     expect(refused(carrying({ "assets/É.png": "a", "assets/é.png": "b" }))).toBe(
       STRANGE("assets/é.png"),
     );
+  });
+
+  test("大小写要换个字母才对得上的，也是同一个名字：长 s、开尔文号、德文的 ß、希腊词尾的 ς", () => {
+    for (const [one, other] of LOOKALIKES)
+      expect(
+        refused(carrying({ [`assets/q${one}.svg`]: "a", [`assets/q${other}.svg`]: "b" })),
+        `${one} ${other}`,
+      ).toStartWith("这个文件里有不该有的东西（assets/q");
+  });
+
+  test("这块磁盘当成一个文件的两个名字，都不会一起收下", () => {
+    const dir = tempDir("forge-disk-");
+    for (const [one, other] of [["a", "b"] as const, ...LOOKALIKES]) {
+      writeFileSync(join(dir, `q${one}.svg`), "a");
+      const merged = existsSync(join(dir, `q${other}.svg`)),
+        files = { [`assets/q${one}.svg`]: "a", [`assets/q${other}.svg`]: "b" };
+      if (merged) expect(refused(carrying(files)), `${one} ${other}`).not.toBe("没拦");
+      if (one === "a") expect([merged, refused(carrying(files))]).toEqual([false, "没拦"]);
+    }
+  });
+
+  test("两页的名字只差大小写，或者一模一样，或者有一页没有名字：说清是哪一页", () => {
+    const pages = (...names: string[]) =>
+      refused(carrying(Object.fromEntries(names.map(name => [`pages/${name}.forge`, PAGE]))));
+    expect(pages("09-appendix", "10-Appendix")).toBe(
+      "这个文件里第 9 页 appendix 和第 10 页 Appendix 的名字只差大小写，没打开。让对方改掉一个名字，再打包一次",
+    );
+    expect(pages("00-Next")).toBe(
+      "这个文件里第 1 页 Next 和第 6 页 next 的名字只差大小写，没打开。让对方改掉一个名字，再打包一次",
+    );
+    expect(pages("09-dup", "10-dup")).toBe(
+      "这个文件里第 9 页和第 10 页都叫 dup，没打开。让对方改掉一个名字，再打包一次",
+    );
+    for (const name of ["09-", "09- ", "09-\u200b"])
+      expect(pages(name), JSON.stringify(name)).toBe(
+        "这个文件里第 9 页没有名字，没打开。让对方写上名字，再打包一次",
+      );
+    expect(pages("09-appendix", "appendix~2"), "一页和它自己的方案不算同名").toBe("没拦");
   });
 
   test("一个名字又当文件又当文件夹", () => {
@@ -774,6 +851,30 @@ describe("打包时就拦下带不过去的文件，说的是它真正的毛病"
         `${shown} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
       );
     }
+  });
+
+  test("文件名里有改变文字方向的字符：写成编码说出来", () => {
+    for (const [hidden, code] of UNSEEN)
+      expect(told(`assets/web/photo${hidden}gnp.js`)).toBe(
+        `assets/web/photo${code}gnp.js 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
+      );
+  });
+
+  test("路径里有以点开头的名字", () => {
+    for (const path of ["assets/.gitignore", "assets/.old/x.svg", "pages/.x.forge"])
+      expect(told(path)).toBe(`${path} 里有以点开头的名字，带不过去。改个名字再打包`);
+  });
+
+  test("两页的名字只差大小写、一模一样、没有名字：说第几页、哪个文件", () => {
+    expect(told("pages/09-Next.forge")).toBe(
+      "第 5 页 next 和第 9 页 Next 的名字只差大小写，带不过去。把 pages/05-next.forge 或 pages/09-Next.forge 改个名字再打包",
+    );
+    expect(told("pages/09-next.forge")).toBe(
+      "第 5 页和第 9 页都叫 next，带不过去。把 pages/05-next.forge 或 pages/09-next.forge 改个名字再打包",
+    );
+    expect(told("pages/09-.forge")).toBe(
+      "第 9 页没有名字，带不过去。给 pages/09-.forge 在数字后面写上名字再打包",
+    );
   });
 
   test("两个文件名只差大小写", () => {

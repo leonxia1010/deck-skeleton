@@ -29,7 +29,7 @@ import {
   team,
   twin,
 } from "./desks.ts";
-import { CLI, type Env, picture, put, refs, run } from "./parcels.ts";
+import { altered, CLI, damage, type Env, picture, put, refs, run } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -137,6 +137,16 @@ describe("加的页", () => {
     expect(li.pages().slice(5)).toEqual(["06-appendix-2.forge", "07-appendix.forge"]);
     expect(li.title("pages/06-appendix-2.forge")).toBe("小王又改的附录");
     expect(li.title("pages/07-appendix.forge")).toBe("我的附录");
+  });
+
+  test("他加的页换名字时让开底稿里的页名，我把那一页删了也让开：不会和那一页混成一页", () => {
+    const { li, wang } = handedOut(dir => new Desk(dir, "小李").adds("pages/06-foo-2.forge", "二"));
+    li.drops("pages/06-foo-2.forge");
+    li.adds("pages/06-foo.forge", "我的 foo");
+    wang.adds("pages/07-foo.forge", "小王的 foo");
+    const parcel = wang.back(li);
+    expect(li.takes(parcel, "foo")).toBe("收了 foo（第 6 页，在这里叫 foo-3）");
+    expect(li.list(parcel)).toEqual(["foo ✓ 第 6 页，收了"]);
   });
 
   test("没收他加的页，我正好有一页同名的：他又改了还是他加的页，我的那一页不动", () => {
@@ -434,6 +444,33 @@ describe("不收的时候什么都不写", () => {
     expect(refs(li.dir, RECEIVED)).toEqual([]);
   });
 
+  test("里面两页的名字只差大小写、一模一样，或者有一页没有名字：不收，不留下，之后照样能看等着收的", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    const file = join(li.dir, wang.back(li)),
+      odd = (...names: string[]) => {
+        writeFileSync(
+          join(li.dir, "怪.deck"),
+          altered(readFileSync(file), ({ tree }) => {
+            for (const name of names) tree[`pages/${name}.forge`] = tree[NEXT]!;
+          }),
+        );
+        return "怪.deck";
+      };
+    const alike = (one: string, other: string) =>
+      `这个文件里${one}和${other}的名字只差大小写，没打开。让对方改掉一个名字，再打包一次`;
+    li.refused(odd("06-Next"), [], alike("第 5 页 next ", "第 6 页 Next "));
+    li.refused(odd("06-Next"), ["Next"], alike("第 5 页 next ", "第 6 页 Next "));
+    li.refused(odd("06-extra", "07-EXTRA"), [], alike("第 6 页 extra ", "第 7 页 EXTRA "));
+    li.refused(
+      odd("06-dup", "07-dup"),
+      ["dup"],
+      "这个文件里第 6 页和第 7 页都叫 dup，没打开。让对方改掉一个名字，再打包一次",
+    );
+    li.refused(odd("06-"), [], "这个文件里第 6 页没有名字，没打开。让对方写上名字，再打包一次");
+    expect(li.does("take").out).toBe("没有等着收的\n");
+  });
+
   test("用新骨架打的包：先升级，不留下", () => {
     const { li, wang } = team();
     wang.writes(SUMMARY, "小王的");
@@ -623,6 +660,45 @@ describe("收几页，撤几页", () => {
     expect(li.does("take").out).toBe("没有等着收的\n");
   });
 
+  test("留着的几份里有读不出来的：别的照样列，读不出来的说一句、说怎么拿掉", () => {
+    const { li, wang, chen } = team();
+    wang.writes(SUMMARY, "小王的");
+    chen.writes(SALES, "小陈的");
+    li.list(wang.back(li));
+    const [his] = refs(li.dir, RECEIVED);
+    li.list(chen.back(li));
+    const GONE = "这份稿子的 git 里少了东西，这一份存档用不了",
+      DROP = "读不出来的，在网页的「改动历史」里点 × 拿掉";
+    const broken = (object: string, garbage: string | null) => {
+      const { dir } = twin(li);
+      damage(dir, object, garbage);
+      const done = run(dir, ["take"]);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      return done.out.replaceAll(new RegExp(WHEN, "g"), "时间").trimEnd().split("\n");
+    };
+    const rest = ["小陈发回的，时间", "  sales       第 4 页，小陈改了"];
+    expect(broken(`${his}:deck/${SUMMARY}`, null)).toEqual([
+      ...rest,
+      "小王发回的，时间",
+      `  ${GONE}`,
+      DROP,
+    ]);
+    expect(broken(`${his}:deck/${SUMMARY}`, "坏了")).toEqual([
+      ...rest,
+      "小王发回的，时间",
+      `  ${GONE}`,
+      DROP,
+    ]);
+    expect(broken(`${his}:deck`, null)).toEqual([...rest, "收到的一份", `  ${GONE}`, DROP]);
+    expect(broken(`${his}:parcel.json`, "坏了")).toEqual([
+      ...rest,
+      "收到的一份",
+      `  ${GONE}`,
+      DROP,
+    ]);
+    expect(broken(his!, null)).toEqual([...rest, "收到的一份", `  ${GONE}`, DROP]);
+  }, 60_000);
+
   test("AI 改一页的时候收了几页：不算 AI 改的，撤销 AI 也不动它们", async () => {
     const { li, wang } = team();
     wang.does("variant", "add", "sales");
@@ -732,6 +808,94 @@ describe("清单和提示", () => {
     expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
     expect(await li.labels()).toEqual([shown]);
   });
+
+  test("对方起的名字里有改变文字方向的字符和终端控制符：哪一句里都写成编码", () => {
+    const RAW = /[\p{Cc}\p{Bidi_Control}]/u,
+      { li, wang } = team();
+    wang.adds("pages/06-plan.forge", "\u202e附录\u001b[2J");
+    const file = join(li.dir, wang.back(li)),
+      odd = (change: (raw: Block) => void, page = "pages/06-plan.forge") => {
+        const raw = wang.json(page);
+        change(raw);
+        writeFileSync(
+          join(li.dir, "怪.deck"),
+          altered(readFileSync(file), (_, add) => add(page, JSON.stringify(raw))),
+        );
+      },
+      said = (...what: string[]) => {
+        const { out, err } = li.take("怪.deck", ...what),
+          all = `${out}${err}`.trimEnd();
+        expect(all.split("\n").filter(line => RAW.test(line))).toEqual([]);
+        return all;
+      };
+    odd(raw => void (raw.web = { js: "assets/web/photo\u202egnp.js" }));
+    expect(said()).toContain("  plan        小王加的「\\u202e附录\\x1b[2J」");
+    expect(said("plan")).toBe(
+      "这一页带着一段程序（assets/web/photo\\u202egnp.js），收进来会在你的电脑上跑。信得过再加 --with-scripts",
+    );
+    odd(raw => void (raw.layout = "封\u202e底\u001b[2J"));
+    expect(said("plan")).toContain("封\\u202e底\\x1b[2J");
+    odd(raw => void (raw.width = "960\u202e\u001b[2J"), "deck.forge");
+    expect(said("plan")).toContain("960\\u202e\\x1b[2J");
+  });
+
+  test("看着像选项的页名、带空格的页名：照清单上写的字打，打的是那一页，不替人点头", () => {
+    const { li, wang } = team(),
+      ODD = ["--with-scripts", "--theirs", "--mine", "--after", "--by", "-h", "all"];
+    wang.adds("pages/06-prices.forge", "报价");
+    for (const [k, name] of [...ODD, "prices --with-scripts", "~x", "a;b"].entries())
+      wang.adds(`pages/${String(k + 7).padStart(2, "0")}-${name}.forge`, `附录${k}`);
+    put(wang.dir, "assets/web/new.js", "root.dataset.x = 1;\n");
+    wang.adds("pages/99-plan.forge", "计划", { web: { js: "assets/web/new.js" } });
+    const parcel = wang.back(li),
+      out = li.does("take", parcel).out.split("\n"),
+      words = out
+        .filter(line => line.startsWith("  "))
+        .map(line => line.slice(0, line.indexOf("小王加的「")).trim()),
+      typed = (...what: string[]) =>
+        spawn(
+          [
+            "/bin/sh",
+            "-c",
+            `"$0" "$1" take ${parcel} ${what.join(" ")} --by 小李`,
+            process.execPath,
+            CLI,
+          ],
+          li.dir,
+        );
+    expect(words).toEqual([
+      "prices",
+      ...ODD.map(name => `页/${name}`),
+      "'prices --with-scripts'",
+      "'~x'",
+      "'a;b'",
+      "plan",
+    ]);
+    expect(out).toContain(
+      `收哪几样：take ${parcel} prices 页/--with-scripts 页/--theirs --by 名字`,
+    );
+    const before = li.kept();
+    expect(typed(...words)).toEqual({
+      code: 1,
+      out: "",
+      err: "这一页带着一段程序（assets/web/new.js），收进来会在你的电脑上跑。信得过再加 --with-scripts\n",
+    });
+    expect(li.kept()).toEqual(before);
+    expect(typed("prices", "--with-scripts")).toMatchObject({
+      code: 0,
+      out: "收了 prices（第 6 页）\n",
+    });
+    expect(typed("页/--with-scripts", "--with-scripts")).toMatchObject({
+      code: 0,
+      out: "收了 --with-scripts（第 7 页）\n",
+    });
+    expect(typed("页/--with-scripts").err).toBe(
+      "页/--with-scripts 已经定过了（收了）。要改主意，先在「改动历史」里撤掉那一条\n",
+    );
+    expect(typed("没有的").err).toContain("页/--theirs、页/--mine、");
+    expect(typed("all").out).toContain(`还有 1 样没定：plan。看清单：take ${parcel}`);
+    expect(existsSync(join(li.dir, "assets/web/new.js"))).toBe(false);
+  }, 60_000);
 
   test("改动历史写坏了：看和收都停下，收到的那一份不留下", () => {
     const { li, wang } = team();

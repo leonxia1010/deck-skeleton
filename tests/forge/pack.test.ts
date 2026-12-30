@@ -488,6 +488,76 @@ describe("打不了包时说清楚是哪个东西、怎么改", () => {
     ).toEqual([]);
   });
 
+  test.each([
+    [
+      "和另一页只差大小写",
+      "09-Next",
+      "第 5 页 next 和第 6 页 Next 的名字只差大小写，带不过去。把 pages/05-next.forge 或 pages/09-Next.forge 改个名字再打包",
+    ],
+    [
+      "和另一页一模一样",
+      "09-next",
+      "第 5 页和第 6 页都叫 next，带不过去。把 pages/05-next.forge 或 pages/09-next.forge 改个名字再打包",
+    ],
+    ["是空的", "09-", "第 6 页没有名字，带不过去。给 pages/09-.forge 在数字后面写上名字再打包"],
+  ])("页的名字%s：说是哪一页，不建仓库，不补 id，什么都没写；藏没藏都一样", (_, name, sentence) => {
+    for (const hidden of [true, false]) {
+      const dir = deck(at => {
+        put(at, `pages/${name}.forge`, readFileSync(join(at, "pages/05-next.forge")));
+        rewrite(at, `pages/${name}.forge`, raw => void (raw.hidden = hidden));
+        rewrite(at, SUMMARY, raw => void raw.zh.blocks.forEach((b: Block) => delete b.id));
+      });
+      const before = files(dir);
+      refused(dir, sentence);
+      expect(files(dir)).toEqual(before);
+      expect(existsSync(join(dir, ".git"))).toBe(false);
+    }
+  });
+
+  test("文件名里有控制字符：每一种都说同一句话，用着没用着都一样，不冒出 git 自己的话", () => {
+    for (const [hidden, code] of [
+      ["\u0007", "\\x07"],
+      ["\u001f", "\\x1f"],
+      ["\u007f", "\\x7f"],
+      ["\u0085", "\\x85"],
+      ['"\n\\', '"\\x0a\\'],
+    ])
+      for (const used of [true, false]) {
+        const path = `assets/a${hidden}b.svg`,
+          dir = deck(at => {
+            put(at, path, PIC);
+            if (used) picture(at, SUMMARY, path);
+          });
+        refused(
+          dir,
+          `assets/a${code}b.svg 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
+        );
+      }
+  }, 60_000);
+
+  test("assets/ 里名字以点开头的文件：没用着的不带也不提；用着的说是哪一页用的、哪个文件", () => {
+    const dotted = (at: string) => {
+      put(at, "assets/.gitattributes", "* text\n");
+      put(at, "assets/.old/a.svg", PIC);
+    };
+    const { tree } = packed(deck(dotted)).manifest;
+    expect(Object.keys(tree).filter(path => path.includes("/."))).toEqual([]);
+    const dir = deck(dotted);
+    put(dir, "assets/web/a.html", '<!doctype html><html><img src="../.old/a.svg"></html>');
+    rewrite(dir, SUMMARY, raw =>
+      raw.zh.blocks.push({ id: "w", html: "assets/web/a.html", poster: "", bbox: [0, 0, 99, 99] }),
+    );
+    rewrite(dir, "deck.json", raw => void (raw.favicon = "assets/.icon.svg"));
+    put(dir, "assets/.icon.svg", PIC);
+    refused(
+      dir,
+      [
+        "第 2 页用的 assets/.old/a.svg 里有以点开头的名字，带不过去。改个名字，用它的地方也跟着改，再打包",
+        "deck.json 用的 assets/.icon.svg 里有以点开头的名字，带不过去。改个名字，用它的地方也跟着改，再打包",
+      ].join("\n"),
+    );
+  });
+
   test("稿子文件夹在另一个 git 仓库里面：不建仓库，不补 id，外面那个仓库里什么都不留", () => {
     const up = tempDir("forge-pack-");
     ownRepo(up);

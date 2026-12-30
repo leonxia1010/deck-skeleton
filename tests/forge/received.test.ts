@@ -10,10 +10,24 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { hold } from "../../src/forge/held.ts";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, spawn, tempDir, until } from "../harness.ts";
-import { deckIn, files, GIVEN, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
+import {
+  altered,
+  damage,
+  deckIn,
+  files,
+  GIVEN,
+  picture,
+  put,
+  refs,
+  run,
+  sources,
+  TITLE,
+  unchecked,
+} from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 const COVER = "pages/01-cover.forge",
@@ -437,6 +451,16 @@ describe("收一个文件", () => {
       ],
     ] as const)
       await li.refuses("/api/receive", body, sentence);
+    await li.refuses(
+      "/api/receive",
+      altered(file, ({ tree }) => void (tree["pages/06-Next.forge"] = tree[NEXT]!)),
+      "这个文件里第 5 页 next 和第 6 页 Next 的名字只差大小写，没打开。让对方改掉一个名字，再打包一次",
+    );
+    await li.refuses(
+      "/api/receive",
+      altered(file, (_, add) => add("assets/.gitignore", "*\n")),
+      "这个文件里有不该有的东西（assets/.gitignore），没打开。让对方用「打包给同事」重新打一份",
+    );
     put(li.dir, "review/changes.json", "{");
     await li.refuses("/api/receive", file, /review\/changes\.json/);
     expect(refs(li.dir, RECEIVED)).toEqual([]);
@@ -841,6 +865,61 @@ describe("收到的几份", () => {
     for (const body of [null, {}, { id: 3 }])
       await li.refuses("/api/received/drop", body, "请求里的内容不对：要写 id：哪一份", 400);
   }, 30_000);
+
+  test("有一份读不出来：别的照样列，它单占一行说为什么，拿得掉", async () => {
+    const { li, wang, chen } = await team();
+    wang.writes(SUMMARY, "小王的三件事");
+    chen.writes(SALES, "小陈的销售额");
+    const [his, hers] = [await wang.sendsBack(), await chen.sendsBack()];
+    const [one, two] = [await li.receives(his), await li.receives(hers)];
+    const { timeline, received } = await li.gets("/api/archives"),
+      LOST = "这份稿子的 git 里少了东西，这一份存档用不了";
+    damage(li.dir, `${RECEIVED}${one.id}:deck/${SUMMARY}`, "坏了");
+    const stuck = { id: one.id, by: "小王", ts: one.ts, title: one.title, whole: false, open: 0 };
+    expect(await li.gets("/api/archives")).toEqual({
+      unavailable: "",
+      timeline,
+      received: [received[0], { ...stuck, stuck: LOST }],
+    });
+    expect((await li.asks("GET", `/api/received?id=${one.id}`)).body.error).toBe(LOST);
+    await li.refuses("/api/take", { id: one.id, items: [{ item: page("summary") }] }, LOST);
+    damage(li.dir, `${RECEIVED}${one.id}:parcel.json`, null);
+    expect((await li.gets("/api/archives")).received).toEqual([
+      received[0],
+      {
+        ...stuck,
+        by: "",
+        ts: "",
+        title: "",
+        stuck: LOST,
+      },
+    ]);
+    expect((await li.receives(hers)).id).toBe(two.id);
+    await li.ok("POST", "/api/received/drop", { id: one.id });
+    expect((await li.gets("/api/archives")).received).toEqual(received.slice(0, 1));
+  }, 30_000);
+
+  test("以前留下的一份里两页一个名字：收下一页以后剩下的列不出来，回答照样说收了什么", async () => {
+    const { li, wang } = await team();
+    wang.adds(APPENDIX, "附录");
+    const parcel = unchecked(
+        altered(await wang.sendsBack(), ({ tree }) => {
+          tree["pages/06-dup.forge"] = tree["pages/07-dup.forge"] = tree[APPENDIX]!;
+          delete tree[APPENDIX];
+        }),
+      ),
+      { id } = hold(li.dir, "received", parcel);
+    expect(await li.takes(id, [page("dup")])).toMatchObject({
+      changes: [{ file: "pages/06-dup.forge" }],
+      rows: [],
+      told: ["剩下的几样列不出来：这一份现在读不出来，看不到改了什么"],
+      stopped: null,
+      reload: true,
+    });
+    expect((await li.gets("/api/archives")).received).toMatchObject([
+      { id, by: "小王", open: 0, stuck: "这一份现在读不出来，看不到改了什么" },
+    ]);
+  });
 
   test("改动历史写坏了：存档照样列，收到的那几份先不列", async () => {
     const { li, wang } = await team();
