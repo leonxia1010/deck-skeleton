@@ -31,6 +31,8 @@ Only the forge edition lets you:
 - Add text boxes, shapes, tables, pictures and ready-made components on the web page.
 - Keep several variants of one slide and switch between them.
 - Write one sentence on the web page about what to change and hand it to a Claude Code session that is waiting for it. Afterwards you can undo that change.
+- Work on one deck with colleagues: pack the deck into one `.deck` file, a colleague changes it and sends back only the changes, and you look at each change and take the ones you want.
+- Get comments from someone who only has a browser: export a page they can comment on, they send the comments file back, and you take it into the deck.
 
 ## Requirements
 
@@ -88,6 +90,8 @@ Only the forge edition can start from an existing PowerPoint file. This is anoth
 bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from original.pptx
 ```
 
+A `.deck` file packed by a colleague opens the same way: put that file after `--from`.
+
 When it finishes, the deck folder holds a built `index.html` that you can open with a double click. A deck created with `--title` comes with a few sample slides to adapt. Run every later command inside the deck folder:
 
 | Command | What it does |
@@ -99,11 +103,14 @@ When it finishes, the deck folder holds a built `index.html` that you can open w
 | `bun skeleton/cli.js pptx` | Exports PPTX |
 | `bun skeleton/cli.js pdf` | Exports PDF |
 | `bun skeleton/cli.js import-template template.pptx` | Forge edition only: imports the masters and layouts of a PowerPoint template |
+| `bun skeleton/cli.js pack` | Forge edition only: packs the whole deck into one `.deck` file for a colleague. On their side, `pack --back` sends back only the changes |
+| `bun skeleton/cli.js take file.deck` | Forge edition only: lists what a colleague sent back; add slide names to take them. It also takes slides from another deck |
+| `bun skeleton/cli.js build --review` | Forge edition only: exports a page that someone with only a browser can comment on |
 
 Every command, and the rules for writing slides, are in each skill's own instructions (in Chinese):
 
 - HTML edition: [`skill/SKILL.md`](skill/SKILL.md), with slide conventions in [`skill/references/page-conventions.md`](skill/references/page-conventions.md).
-- forge edition: [`skill-forge/SKILL.md`](skill-forge/SKILL.md), with slide conventions in [`skill-forge/references/forge-conventions.md`](skill-forge/references/forge-conventions.md).
+- forge edition: [`skill-forge/SKILL.md`](skill-forge/SKILL.md), with slide conventions in [`skill-forge/references/forge-conventions.md`](skill-forge/references/forge-conventions.md), and working on one deck with colleagues in [`skill-forge/references/forge-handoff.md`](skill-forge/references/forge-handoff.md).
 
 ## Versions and upgrading
 
