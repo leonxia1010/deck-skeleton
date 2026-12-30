@@ -370,6 +370,9 @@ export function textOf(unit) {
   });
   return norm(c.textContent);
 }
+function rebreakSeated(unit) {
+  if (unit.closest(".slide")) rebreak(unit);
+}
 export function commit() {
   settleNote();
   var s = cur;
@@ -392,7 +395,7 @@ export function commit() {
   }
   if (empty && !r.cell) {
     s.el.innerHTML = s.orig;
-    rebreak(s.el);
+    rebreakSeated(s.el);
     host.toast(
       t("一段字不能留空，放回原来的字了", "A block can’t be left empty. The text was put back"),
       3000,
@@ -401,7 +404,7 @@ export function commit() {
   }
   var html = s.el.innerHTML;
   if (html === s.orig) {
-    rebreak(s.el);
+    rebreakSeated(s.el);
     return;
   }
   record({
