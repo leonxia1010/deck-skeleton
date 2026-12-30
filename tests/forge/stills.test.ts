@@ -161,10 +161,14 @@ describe("没配静止图的网页块，自动截一张", () => {
     await allGone(deck);
   });
 
-  test("网页里放的是轻的那张，PPTX 里还是 PNG；以前只截过 PNG 的，再拼一次补上轻的", async () => {
+  test("网页里放的是轻的那张，PPTX 和拿去印 PDF 的那一页里还是 PNG；以前只截过 PNG 的，再拼一次补上轻的", async () => {
     await using deck = Stills.with(demo());
     deck.runOk("build");
     expect([deck.built.includes(SHOT), deck.built.includes(HEAVY)]).toEqual([true, false]);
+    const printed = `const { assemble } = await import("${REPO}/src/forge/build.ts"), { loadDeck } = await import("${REPO}/src/forge/deck.ts"), { cutOf } = await import("${REPO}/src/forge/flatten.ts"); const deck = loadDeck("${deck.dir}"), [html] = await assemble(deck, cutOf(deck, { vid: "external" }), false); console.log(JSON.stringify([html.includes("${SHOT}"), html.includes("${HEAVY}")]));`;
+    expect(spawn([process.execPath, "-e", printed], deck.dir, deck.env).out.trim()).toBe(
+      "[false,true]",
+    );
     deck.kinds();
     expect(deck.media()).toEqual([".png"]);
     rmSync(deck.light[0]!);
