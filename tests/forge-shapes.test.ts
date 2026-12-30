@@ -39,9 +39,7 @@ describe("转 PPT 的示范稿", () => {
   });
 
   test("页面大小、页数和版式", () => {
-    expect(simple.warnings).toEqual([
-      "[slide 2] blocks/5: table has no row_heights; rows share the bbox height evenly",
-    ]);
+    expect(simple.warnings).toEqual([]);
     const size = find(parse(simple.files["ppt/presentation.xml"]!), "p:sldSz")!;
     expect([size.getAttribute("cx"), size.getAttribute("cy")]).toEqual(["12192000", "6858000"]);
     expect(simple.slides).toHaveLength(3);
@@ -113,9 +111,6 @@ describe("转 PPT 的示范稿", () => {
   });
 
   test("示范稿里的表格", () => {
-    expect(simple.warnings).toEqual([
-      "[slide 2] blocks/5: table has no row_heights; rows share the bbox height evenly",
-    ]);
     const frame = shapes(simple.slides[1]!)[5]!;
     const table = find(frame, "a:graphic/a:graphicData/a:tbl")!;
     expect(box(frame)).toEqual([58, 260, 844, 200]);

@@ -2094,7 +2094,7 @@ ppt/slides/slide1.xml
 <a:t>CO</a:t>
 </a:r>
 <a:r>
-<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US" baseline="-25000">
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" baseline="-25000" altLang="en-US">
 <a:solidFill>
 <a:schemeClr val="tx1"/>
 </a:solidFill>

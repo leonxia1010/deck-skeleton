@@ -6,7 +6,6 @@ import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { carriesNotes, everyLayer, oursInside } from "./audience.ts";
-import { applyBaselines, markBaselines } from "./baseline.ts";
 import type { Deck, Raw } from "./deck.ts";
 import { type Cut, flatten } from "./flatten.ts";
 import { templateOf, untouched } from "./import.ts";
@@ -47,12 +46,12 @@ export async function pptx(
     }
     const file = outs[k]!.path,
       { bytes, warnings } = renderDocument(
-        validateDocument(markBaselines(doc) as JsonObject),
+        validateDocument(doc as JsonObject),
         root,
         assetDirs,
         root,
       );
-    writeOutput(outs[k]!, applyBaselines(bytes));
+    writeOutput(outs[k]!, bytes);
     const panels = doc.panels as JsonObject[],
       memos = panels.filter(p => p.memo).length,
       ours = memos

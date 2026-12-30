@@ -87,12 +87,6 @@ export function item(value: Json, index: number): Json {
   throw new KeyError(String(index));
 }
 
-export function at<T>(items: readonly T[], index: number): T {
-  const found = items[index < 0 ? items.length + index : index];
-  if (index < -items.length || found === undefined) throw new IndexError("list index out of range");
-  return found;
-}
-
 export const SPACE =
   "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");

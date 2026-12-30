@@ -12,7 +12,6 @@ import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { shellParts } from "../pptx/shell.ts";
 import { openTemplate } from "../pptx/template.ts";
-import { applyBaselines, markBaselines } from "./baseline.ts";
 import { type Layer, loadDeck, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import { fromTemplate, listed, refKey, withoutOriginals } from "./import.ts";
@@ -355,13 +354,8 @@ export async function compareTemplate(
         layouts: { [name]: (doc.layouts as Raw)[name]! },
         panels: [{ blocks: [], layout: name }],
       };
-      const { bytes } = renderDocument(
-        validateDocument(markBaselines(page) as JsonObject),
-        root,
-        [],
-        root,
-      );
-      writeFileSync(join(work, after), applyBaselines(bytes));
+      const { bytes } = renderDocument(validateDocument(page as JsonObject), root, [], root);
+      writeFileSync(join(work, after), bytes);
       files.push(before, after);
     }
     const failed = await draw(
