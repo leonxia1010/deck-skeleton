@@ -71,6 +71,7 @@ const MIME: Readonly<Record<string, string>> = {
 };
 const DASHES: Readonly<Record<string, readonly number[]>> = { dashed: [4, 3], dotted: [1, 1] };
 const ENDS = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
+const SEEN = 1;
 const DEFAULT_LINE_WIDTH = 0.75;
 const MARKER = 3;
 const MARKER_FLOOR = 2;
@@ -339,7 +340,8 @@ function svg(
   extra = "",
 ): string {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
-  return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
+  const [w, h] = [Math.max(width, SEEN), Math.max(height, SEEN)];
+  return `<svg class="g" style="${extra}width:${px(w)};height:${px(h)}" viewBox="0 0 ${num(w)} ${num(h)}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
 
 function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null {

@@ -256,7 +256,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     const web = await inBrowser<Record<string, readonly [boolean, Point]>>(
       blocks,
       page(`return Object.fromEntries(mine().map(b => {
-        const line = b.querySelector('svg.g path'), start = line.getPointAtLength(0), half = line.getPointAtLength(line.getTotalLength() / 2);
+        const line = b.querySelector('svg.g > path'), start = line.getPointAtLength(0), half = line.getPointAtLength(line.getTotalLength() / 2);
         const at = new DOMPoint(half.x, half.y).matrixTransform(line.getScreenCTM());
         return [b.dataset.id, [document.elementsFromPoint(at.x, at.y).includes(line), onSlide(line, start.x + (b.dataset.id === 'across' ? 100 : 0), start.y + (b.dataset.id === 'down' ? 100 : 0)).map(Math.round)]];
       }));`),
