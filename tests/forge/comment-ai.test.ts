@@ -386,6 +386,43 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       { found: ["第 2 页 summary（zh）：块 title 的字超出自己的框：比框高 20 pt"] },
     ));
 
+  test("说做不了，可是改过的文件撤销退不回：收起、打开这一条都写着是哪几个文件，不给「撤销这处」；刷新以后还在", () =>
+    withDeck(async desk => {
+      const page = "pages/03-stores.forge",
+        second = "pages/stores~2.forge",
+        BACK = `${SUMMARY}、${page}、${second} 撤销时退不回，要自己改`,
+        whole = readFileSync(join(desk.dir, page), "utf8");
+      const notes = () => seen("#rv .fe-cc .fe-state");
+      const shows = async () => {
+        await says("说不清要改成什么");
+        expect(await notes()).toEqual(["小助手 出错了", BACK]);
+        expect((await card()).includes("撤销这处")).toBe(false);
+      };
+      writeFileSync(join(desk.dir, second), whole);
+      const waiting = desk.waits("小助手");
+      await go("summary");
+      await select("title");
+      await press("c", "KeyC", 67);
+      await write("标题短一点");
+      await until("接到了", async () => waiting.over());
+      desk.rewrites(TITLE, NEW_TITLE);
+      for (const file of [page, second])
+        writeFileSync(join(desk.dir, file), whole.trimEnd().slice(0, -1));
+      desk.answers(desk.asks()[0]!.id, "说不清要改成什么", "--failed");
+      await ui.openPanel("comments");
+      await shows();
+      await run(`document.querySelector('#rv .fe-cc-main').click()`);
+      await until("打开这一条", () => run(`!!document.querySelector('#rv .fe-cc.on')`));
+      await shows();
+      for (const file of [page, second]) writeFileSync(join(desk.dir, file), whole);
+      await run(`(window.oldPage = true, location.reload())`);
+      await until("刷新好", () =>
+        run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && ${editing}`).catch(midReload),
+      );
+      await ui.openPanel("comments");
+      await shows();
+    }));
+
   test("两个在等：先点一个再发，只交给点中的那个", () =>
     withDeck(async desk => {
       const first = desk.waits("甲"),
