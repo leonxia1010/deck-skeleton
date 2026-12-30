@@ -107,19 +107,21 @@ const SEATED = (by: string) => `${by}发回的页照他那边的位置放，不�
 
 export const EVERY = "all";
 const AS_PAGE = "页/",
+  AS_OPTION = "-",
   BARE: ReadonlySet<string> = new Set([
     EVERY,
     ...(["order", "theme", "master", "guides", "settings"] as const).map(wordOf),
     ...[PARTS.order, PARTS.sections, PARTS.orderAndSections].map(words => recorded(words)),
   ]);
-export const typedOf = (row: Pick<Row, "item" | "title">): string =>
-  isPageItem(row.item) && BARE.has(nameIn(row.item))
-    ? `${AS_PAGE}${nameIn(row.item)}`
-    : nameOf(row);
-export const typedAs = (row: Pick<Row, "item" | "title">): string[] =>
-  isPageItem(row.item)
-    ? [typedOf(row), `${AS_PAGE}${nameIn(row.item)}`]
-    : [wordOf(row.item), nameOf(row)];
+export const quoted = (word: string): string =>
+  /^(?!~)[\p{L}\p{N}_./~-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+const inShort = (name: string) => !BARE.has(name) && !name.startsWith(AS_OPTION);
+export const typedAs = (row: Pick<Row, "item" | "title">): string[] => {
+  if (!isPageItem(row.item)) return [nameOf(row), wordOf(row.item)];
+  const name = nameIn(row.item);
+  return [...(inShort(name) ? [name] : []), `${AS_PAGE}${name}`];
+};
+export const typedOf = (row: Pick<Row, "item" | "title">): string => quoted(typedAs(row)[0]!);
 
 export const placeOf = ({ item, page, number, title }: Row): string =>
   !isPageItem(item)

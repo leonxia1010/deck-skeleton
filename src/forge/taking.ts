@@ -22,6 +22,7 @@ import {
   laterSaid,
   placeOf,
   placesOf,
+  quoted,
   type Received,
   type Standing,
   take,
@@ -45,8 +46,6 @@ const COLUMN = 12,
 
 const widthOf = (word: string) =>
   [...word].reduce((sum, c) => sum + (/[\p{Script=Han}，。、：；（）「」]/u.test(c) ? 2 : 1), 0);
-const quoted = (word: string) =>
-  /^[\p{L}\p{N}_./~-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 
 const lineOf = (row: Row) => {
   const word = typedOf(row);
@@ -61,10 +60,7 @@ const direct = (row: Row, scripts = false) =>
 
 function sampled(open: readonly Row[]): string {
   const plain = open.filter(row => row.how !== "dropped" && !row.scripts.length);
-  return (plain.length ? plain : open)
-    .slice(0, SAMPLES)
-    .map(row => quoted(typedOf(row)))
-    .join(" ");
+  return (plain.length ? plain : open).slice(0, SAMPLES).map(typedOf).join(" ");
 }
 
 const titled = ({ title }: Pick<Standing, "title">) => `《${title}》`;
