@@ -1,15 +1,16 @@
 import { Conflict } from "../deck/pages.ts";
 import { lineOf } from "./archive.ts";
 import { readHistory } from "./edit.ts";
-import { heldIn } from "./held.ts";
-import { alike, countingIn } from "./standing.ts";
+import { allHeld } from "./held.ts";
+import { alike, countingIn, earlierOf } from "./standing.ts";
 import { treeSent } from "./take.ts";
 
 export function decisionOn(root: string, id: string, item: string): string {
   treeSent(root, id);
-  const { header } = heldIn(root, "received", id)!,
+  const all = allHeld(root, "received"),
+    held = all.find(one => one.id === id)!,
     { applied } = readHistory(root),
-    last = countingIn(applied, lineOf(root), [...header.after, id]).findLast(
+    last = countingIn(applied, lineOf(root), [...earlierOf(held, all), id]).findLast(
       one => one.alone && alike(one.item, item),
     ),
     entry = last && applied.find(({ take }) => take?.patch === last.patch);

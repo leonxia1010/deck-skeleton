@@ -31,6 +31,7 @@ import {
   alike,
   countingIn,
   type Decision,
+  earlierOf,
   isPageItem,
   type Item,
   lastTaken,
@@ -175,8 +176,8 @@ const among = seatOf;
 const voiceFor = (voice: Voice, { start }: Pick<Case, "start">): Voice =>
   start ? voice : { ...voice, settled: voice.settledOther, wont: (_, why) => why };
 
-const chainOf = ({ id, header }: Held, start: Held | null) =>
-  start ? [...header.after, id] : [id];
+const chainOf = (held: Held, start: Held | null, all: readonly Held[]) =>
+  start ? [...earlierOf(held, all), held.id] : [held.id];
 
 const startOf = (root: string, { header: { base } }: Held): Held | null =>
   base === null ? null : heldAny(root, base);
@@ -200,6 +201,7 @@ function caseOf(
   tree: string,
   known?: Pick<Case, "start" | "base" | "theirs" | "chain">,
   start = known ? known.start : startOf(root, held),
+  all?: readonly Held[],
 ): Case {
   const read = new Map<string, Uint8Array>(),
     { base, theirs } = known ?? {
@@ -207,7 +209,7 @@ function caseOf(
       theirs: srcIn(root, held.tree, read),
     };
   const { applied, undone } = readHistory(root),
-    ids = chainOf(held, start),
+    ids = known?.chain.ids ?? chainOf(held, start, all ?? worksReceived(root)),
     counting = countingIn(applied, lineOf(root), ids),
     mine = srcNow(root, tree),
     rows = rowsOf(base, theirs, mine, counting, signed(held.header.by)),
@@ -261,7 +263,9 @@ function standing(
   root: string,
   held: Held,
   all: readonly Held[],
-  now = replacedBy(held.id, all) ? null : caseOf(root, held, treeNow(root)),
+  now = replacedBy(held.id, all)
+    ? null
+    : caseOf(root, held, treeNow(root), undefined, undefined, all),
 ): Standing {
   const { id, header } = held;
   return {
@@ -302,7 +306,7 @@ export function waiting(root: string): Waiting[] {
   });
   const rowFor = (one: Held): Waiting => {
     try {
-      const now = caseOf(root, one, tree, undefined, startIn(one));
+      const now = caseOf(root, one, tree, undefined, startIn(one), all);
       return { ...standing(root, one, all, now), stuck: null };
     } catch (e) {
       return stuck(one.id, e, one.header);
@@ -360,9 +364,10 @@ const talkOf = ({ held, start }: Case) => ({
 });
 
 function toldBefore(root: string, now: Case, all: readonly Held[]): Json[] {
-  const { seated } = namesHere(now);
+  const { seated } = namesHere(now),
+    earlier = earlierOf(now.held, all);
   return all
-    .filter(({ id }) => now.held.header.after.includes(id))
+    .filter(({ id }) => earlier.includes(id))
     .map(({ tree, comments }) => {
       const had = seatsOf({ texts: textsIn(root, tree) });
       return onPages(comments, page => seated(page) !== undefined || !among(had, page));
@@ -495,7 +500,9 @@ export function arrive(
     { id } = held;
   try {
     const all = worksReceived(root),
-      now = replacedBy(id, all) ? null : caseOf(root, held, treeNow(root)),
+      now = replacedBy(id, all)
+        ? null
+        : caseOf(root, held, treeNow(root), undefined, undefined, all),
       { came, back } = fresh && now ? heard(root, now, all) : NOTHING;
     return {
       received: { ...standing(root, held, all, now), fresh, comments: came },

@@ -3,13 +3,21 @@ import { lineOf, newest } from "./archive.ts";
 import { DECK_FILE } from "./deck.ts";
 import type { Change } from "./edit.ts";
 import { allHeld } from "./held.ts";
-import { alike, type Counted, countedIn, type Decision, isPageItem } from "./standing.ts";
+import {
+  alike,
+  type Counted,
+  countedIn,
+  type Decision,
+  earlierOf,
+  isPageItem,
+} from "./standing.ts";
 
 type Thing = Pick<Decision, "from" | "item" | "file">;
 export type Bar = { why: "gone" | "later" | "since"; by: Change | null; after: boolean };
 
 function sameThing(root: string): (a: Thing, b: Thing) => boolean {
-  const after = new Map(allHeld(root, "received").map(({ id, header }) => [id, header.after])),
+  const all = allHeld(root, "received"),
+    after = new Map(all.map(one => [one.id, earlierOf(one, all)])),
     linked = (a: string, b: string) =>
       a === b || after.get(a)?.includes(b) || after.get(b)?.includes(a) || false;
   return (a, b) =>

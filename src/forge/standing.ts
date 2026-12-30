@@ -281,16 +281,21 @@ export const countingIn = (
     .map(({ one }) => one);
 
 type Sent = { after: string[]; ts: string; base: string | null; by: string };
-export function replacedBy<P extends { id: string; header: Sent }>(
-  id: string,
-  held: readonly P[],
-): P | null {
+type Kept = { id: string; header: Sent };
+const sameSender = (a: Sent, b: Sent): boolean => a.base === b.base && a.by === b.by;
+
+export function earlierOf({ header }: Kept, held: readonly Kept[]): string[] {
+  const known = new Map(held.map(one => [one.id, one.header]));
+  return header.after.filter(id => {
+    const old = known.get(id);
+    return !old || sameSender(old, header);
+  });
+}
+
+export function replacedBy<P extends Kept>(id: string, held: readonly P[]): P | null {
   const old = held.find(one => one.id === id)?.header;
   return held
-    .filter(
-      ({ header: { after, base, by } }) =>
-        after.includes(id) && base === old?.base && by === old.by,
-    )
+    .filter(({ header }) => old && header.after.includes(id) && sameSender(old, header))
     .reduce<P | null>(
       (newest, one) => (newest && newest.header.ts >= one.header.ts ? newest : one),
       null,

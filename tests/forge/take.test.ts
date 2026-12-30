@@ -146,6 +146,23 @@ describe("几位同事", () => {
     expect([li.title(SUMMARY), li.title(STORES)]).toEqual(["小陈的", "小王的"]);
   });
 
+  test("写着自己接在另一位后面的文件，借不到那一位定过的事：同一页还是两边都改了", () => {
+    const { li, wang, chen } = team();
+    chen.writes(SUMMARY, "小陈的");
+    wang.writes(SUMMARY, "小王的");
+    const [hers, his] = [chen.back(li), wang.back(li)],
+      { manifest, bytes } = readParcel(readFileSync(join(li.dir, his)));
+    manifest.header.after = [readParcel(readFileSync(join(li.dir, hers))).id];
+    writeFileSync(join(li.dir, his), writeParcel(manifest, bytes));
+    expect(li.takes(hers, "summary")).toBe("收了 summary（第 2 页）");
+    expect(li.list(his)).toEqual(["summary 第 2 页，两边都改了"]);
+    li.take(his, "all");
+    expect(li.title(SUMMARY)).toBe("小陈的");
+    expect(li.history().map(({ take }) => take?.from)).toEqual([
+      readParcel(readFileSync(join(li.dir, hers))).id,
+    ]);
+  });
+
   test("同一份拷贝，第二次发回换了个名字：两份都列", () => {
     const { li, wang } = team();
     wang.writes(SUMMARY, "小王的");
