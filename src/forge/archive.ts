@@ -192,6 +192,7 @@ export function keep(
   tree: string,
   keptAt: string,
   first: (id: string) => void,
+  more: () => string | null = () => null,
 ): string | null {
   for (let tries = 0; tries < TRIES; tries++) {
     Bun.sleepSync(Math.random() * 20 * tries);
@@ -201,8 +202,7 @@ export function keep(
       "commit-tree",
       tree,
       ...(parent ? ["-p", parent] : []),
-      "-m",
-      keptAt,
+      ...[keptAt, more()].flatMap(words => (words === null ? [] : ["-m", words])),
     ])!;
     first(commit);
     if (git(root, ["update-ref", LINE, commit, parent ?? ""], { tolerate: [1, 128] }) !== null)
@@ -347,6 +347,9 @@ const stamped = (seconds: string) =>
   new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
 export const keptOn = (root: string, id: string) =>
   stamped(git(root, ["log", "-1", "--format=%ct", id])!);
+
+export const besideOf = (root: string, id: string): string =>
+  git(root, ["log", "-1", "--format=%b", id])!;
 
 export const keptTimes = (root: string): [id: string, ts: string][] =>
   git(root, ["log", "--format=%H %ct", LINE])!

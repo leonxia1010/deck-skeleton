@@ -18,8 +18,10 @@ import {
   unseenHere,
   within,
 } from "./fitted.ts";
+import type { OriginOf } from "./follow.ts";
 import { patchForge } from "./format.ts";
 import { idsWithin } from "./newblock.ts";
+import { bringerIn, type Numbers, originAt, seatsAt } from "./numbers.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
 import {
@@ -51,7 +53,13 @@ import { folded, onDisk, type Shelf, walked } from "./webfile.ts";
 export type Load = { entry: string; files: readonly (readonly [path: string, id: string])[] };
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;
 type Brought = NonNullable<Decision["files"]>;
-export type Chain = { ids: readonly string[]; told: readonly Change[] };
+export type Chain = {
+  ids: readonly string[];
+  told: readonly Change[];
+  numbers: Numbers;
+  originOf: OriginOf;
+  isHis: (origin: string) => boolean;
+};
 export type Spot = { after?: string | undefined };
 export type Planned = {
   tree: string;
@@ -59,7 +67,7 @@ export type Planned = {
   told: string[];
   fitted: string[];
   came: Item[];
-  more: Pick<Decision, "files" | "variants" | "renumbered" | "placed" | "order">;
+  more: Pick<Decision, "files" | "variants" | "numbers" | "placed" | "order">;
 };
 type Draft = {
   list: string[];
@@ -554,9 +562,17 @@ export function planned(
       bodiesOf(theirs, there.name, there, false),
       bodiesOf(mine, landing, here, true),
     ],
-    were = last?.variants ?? (old ? [old.use ?? 1, ...old.asides.keys()] : []),
+    sits = (n: number) => originAt(chain.numbers, landing, n),
+    were = new Set(
+      last?.variants?.map(n => originAt(last.numbers ?? [], landing, n)) ??
+        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.originOf(old.name, n)) : []),
+    ),
     use = there.use ?? 1,
-    next = mixed(came.bodies, had.bodies, new Set(were)),
+    next = mixed(
+      came.bodies,
+      had.bodies,
+      new Set([...had.bodies.keys()].filter(n => were.has(sits(n)) || chain.isHis(sits(n)))),
+    ),
     stays = [...next.values()].filter(body => body.own);
   const deck = deckOf(mine),
     bodies = [...came.bodies.values()],
@@ -612,20 +628,34 @@ export function planned(
   }
   stillStands(root, mine, draft);
   const { tree, list } = settled(root, mine, draft),
+    sat = new Map([...had.bodies].map(([n, body]) => [body, n])),
+    known = seatsAt(chain.numbers, landing),
+    now = [
+      ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
+      ...[...next].map(([n, body]) => ({
+        n,
+        of: body.own ? sits(sat.get(body)!) : chain.originOf(there.name, n),
+      })),
+    ].sort((a, b) => a.n - b.n),
     renumbered = [...next].flatMap(([to, body]) => {
-      const [from] = [...had.bodies].find(([, one]) => one === body) ?? [to];
-      return from === to ? [] : [{ page: landing, from, to }];
+      const from = sat.get(body) ?? to;
+      return from === to ? [] : [{ from, to }];
     });
   return {
     tree,
     file: list.find(path => pageName(path) === landing)!,
-    told: renumbered.map(({ from, to }) => `${landing} 里你加的方案 ${from} 改成了方案 ${to}`),
+    told: renumbered.map(
+      ({ from, to }) =>
+        `${landing} 里${bringerIn(sits(from))?.by ?? "你"}加的方案 ${from} 改成了方案 ${to}`,
+    ),
     fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
     came: fit.came,
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),
-      ...(renumbered.length ? { renumbered } : {}),
+      ...(known.length || now.some(({ n, of }) => of !== String(n))
+        ? { numbers: [{ page: landing, at: now }] }
+        : {}),
       ...(land ? { placed: { after: land.after, theirs: land.theirs, mine: land.mine } } : {}),
     },
   };

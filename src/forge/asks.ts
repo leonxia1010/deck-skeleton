@@ -315,10 +315,20 @@ function chosen(ask: Ask, here: readonly Waiter[]): Waiter | undefined {
 function asNow(root: string, ask: Ask): Ask | undefined {
   const found = threadsIn(root).find(t => t.thread.id === ask.thread.id);
   if (!found || found.thread.resolved === true || found.thread.to === "people") return undefined;
-  const { page, thread } = found;
-  return typeof thread.variant === "number"
-    ? { ...ask, page, thread: { ...ask.thread, variant: thread.variant } }
-    : { ...ask, page };
+  const { page, thread } = found,
+    { variant: _, waits: _w, ...asked } = ask.thread;
+  return {
+    ...ask,
+    page,
+    thread: {
+      ...asked,
+      ...(typeof thread.waits === "string"
+        ? { waits: thread.waits }
+        : typeof thread.variant === "number"
+          ? { variant: thread.variant }
+          : {}),
+    },
+  };
 }
 
 export function nextFor(root: string, me: string): Ask | undefined {

@@ -5,6 +5,7 @@ import { assemble, oursOf, report, skeletonVersion, stampIds } from "./build.ts"
 import type { Deck } from "./deck.ts";
 import type { Cut } from "./flatten.ts";
 import { drop, giveNow, ownRepo } from "./held.ts";
+import { numbersRead } from "./kept.ts";
 import type { Made } from "./order.ts";
 import { senderIn, titleOf } from "./pack.ts";
 import { type Header, sha1 } from "./parcel.ts";
@@ -49,6 +50,7 @@ export async function reviewPage(
   stampIds(deck, say);
   giveNow(root, id, {
     header,
+    numbers: numbersRead(root),
     comments: {
       v: 2,
       deck: "",

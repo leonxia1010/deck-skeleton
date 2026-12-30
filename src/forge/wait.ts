@@ -26,6 +26,7 @@ import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
 import { bookNow, HISTORY, pageIn, parsed, walk, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
+import { isWaiting } from "./threads.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
 import { readable, snapshot, turnedFiles, unreadFolder, unreadIn, worked } from "./worked.ts";
 
@@ -58,7 +59,7 @@ function blockIn(root: string, ask: Ask, id: string, group: Group | undefined): 
   const book = bookNow(root),
     deck = book.get("")!.raw,
     page =
-      ask.page === null
+      ask.page === null || isWaiting(ask.thread)
         ? undefined
         : (book.get(keyOf(ask.page, seenIn(ask, group)?.n ?? 1)) ?? pageIn(book, ask.page));
   const within = (list: unknown) =>
@@ -99,7 +100,9 @@ function placeOf(root: string, ask: Ask): string[] {
       ? "整份稿子"
       : n < 0
         ? `页面 ${oneLine(ask.page)}（现在的稿子里没有这一页了）`
-        : `第 ${n + 1} 页 ${ask.page}${seat ? ` 的方案 ${seat.n}` : ""}（${seat?.file ?? files[n]}）`;
+        : isWaiting(thread)
+          ? `第 ${n + 1} 页 ${ask.page} 的一个方案（这个方案现在不在稿子里）`
+          : `第 ${n + 1} 页 ${ask.page}${seat ? ` 的方案 ${seat.n}` : ""}（${seat?.file ?? files[n]}）`;
   const seen = thread.at ? blockIn(root, ask, thread.at.e, group) : null;
   const area = thread.area && `一块区域 ${JSON.stringify(thread.area)}`;
   const spot = thread.at
