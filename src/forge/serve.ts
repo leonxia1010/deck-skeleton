@@ -63,6 +63,7 @@ import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { drop, eachHeld, heldIds } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
+import { numbersRead } from "./kept.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
@@ -402,6 +403,7 @@ export class ForgeService {
         replies: repliesNow(this.root),
         where: found,
         ai: overview(this.root),
+        numbers: numbersRead(this.root),
       });
     } catch (e) {
       if (e instanceof BrokenFile) return json(409, { error: e.message });
