@@ -749,6 +749,103 @@ describe("清单和提示", () => {
   });
 });
 
+describe("留存档的时候，别的程序也在留", () => {
+  const TAKEN = ["收了 summary（第 2 页）", "收了 sales（第 4 页）"],
+    CAME = "带来 1 条批注，在第 2 页",
+    UNKEPT = "收下的都在稿子里，只是收完的样子没留成一份存档";
+
+  function overtaking(): string {
+    const bin = tempDir("forge-take-git-");
+    writeFileSync(
+      join(bin, "git"),
+      [
+        "#!/bin/sh",
+        'case " $* " in',
+        `  *" update-ref ${LINE} "*)`,
+        '    n=$(($(cat "$TRIES" 2>/dev/null || echo 0) + 1))',
+        '    echo "$n" > "$TRIES"',
+        '    if [ "$n" -ge "$FROM" ] && [ "$n" -le "$TO" ]; then',
+        `      tip=$("$REAL_GIT" -C "$DECK" rev-parse ${LINE})`,
+        '      other=$("$REAL_GIT" -C "$DECK" -c user.name=a -c user.email=a@b commit-tree "$tip^{tree}" -p "$tip" -m page-save)',
+        `      "$REAL_GIT" -C "$DECK" update-ref ${LINE} "$other"`,
+        "    fi",
+        "    ;;",
+        "esac",
+        'exec "$REAL_GIT" "$@"',
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    return bin;
+  }
+
+  function overtaken(from: number, to: number) {
+    const { li, wang } = team(),
+      ts = "2026-12-28T07:00:00.000Z",
+      marks = [
+        {
+          id: "m1",
+          kind: "page",
+          lang: "zh",
+          quote: "",
+          to: "people",
+          msgs: [{ by: "小王", ts, text: "看看" }],
+        },
+      ];
+    li.does("build");
+    li.writes(NEXT, "我改的下一步");
+    wang.writes(SUMMARY, "小王的概要");
+    wang.writes(SALES, "小王的销售额");
+    put(
+      wang.dir,
+      "review/comments.json",
+      JSON.stringify({ v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } }),
+    );
+    const parcel = wang.back(li),
+      before = li.kept(),
+      done = run(li.dir, ["take", parcel, "summary", "sales", "--by", "小李"], {
+        PATH: `${overtaking()}:${process.env.PATH}`,
+        REAL_GIT: Bun.which("git")!,
+        TRIES: join(tempDir("forge-take-"), "tries"),
+        DECK: li.dir,
+        FROM: String(from),
+        TO: String(to),
+      }),
+      line = spawn(["git", "log", "--format=%s", LINE], li.dir).out.trim().split("\n");
+    return { li, parcel, before, done, line };
+  }
+
+  test.each([
+    ["收之前那一份", 1, ["after-take", "before-take", "page-save", "build"]],
+    ["收之后那一份", 2, ["after-take", "page-save", "before-take", "build"]],
+  ])("%s被别的程序抢先了一步：接在它后面再留，页照收", (_, nth, line) => {
+    const { li, done, ...got } = overtaken(nth, nth);
+    expect(done).toEqual({ code: 0, err: "", out: [...TAKEN, CAME, ""].join("\n") });
+    expect(got.line).toEqual(line);
+    expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的概要", "小王的销售额"]);
+  });
+
+  test("收完那一份怎么也留不上：收了就说收了，页、批注和收到的那一份都在，多说一句没留成", () => {
+    const { li, parcel, done } = overtaken(2, 1000);
+    expect(done).toEqual({ code: 0, err: "", out: [...TAKEN, CAME, UNKEPT, ""].join("\n") });
+    expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的概要", "小王的销售额"]);
+    expect(Object.keys(li.json("review/comments.json").pages)).toEqual(["summary"]);
+    expect(refs(li.dir, RECEIVED)).toHaveLength(1);
+    expect(li.list(parcel)).toEqual(["summary ✓ 第 2 页，收了", "sales ✓ 第 4 页，收了"]);
+  });
+
+  test("收之前那一份怎么也留不上：一页都不收，说清怎么办，不说 git 的原话", () => {
+    const { li, before, done } = overtaken(1, 1000);
+    expect(done).toEqual({
+      code: 1,
+      out: "",
+      err: "第 2 页收不了：这会儿往稿子的 git 里留不了存档，再试一次。后面 1 页没动\n",
+    });
+    expect(li.kept().files).toEqual(before.files);
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+  });
+});
+
 describe("命令开始看稿子以后我又改了", () => {
   const MINE = "我刚改的销售额",
     HIS = "小王的销售额",
