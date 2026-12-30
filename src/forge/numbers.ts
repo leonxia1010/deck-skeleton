@@ -1,8 +1,23 @@
 import type { Change } from "./edit.ts";
-import { list, number, object, type Shaped, text } from "./shape.ts";
+import { leaf, list, number, object, type Shaped, text } from "./shape.ts";
 
 export const NUMBERS = list(object({ page: text, at: list(object({ n: number, of: text })) }));
 export type Numbers = Shaped<typeof NUMBERS>;
+
+const OWN = /^[1-9]\d{0,14}$/,
+  LABEL = /^([1-9]\d{0,14}|[0-9a-f]{40})$/;
+export const ORIGINS = list(
+  object({
+    page: text,
+    at: list(
+      object({
+        n: number,
+        of: leaf("方案的出处", (v): v is string => typeof v === "string" && LABEL.test(v)),
+      }),
+    ),
+  }),
+);
+export const isOwn = (of: string): boolean => OWN.test(of);
 
 export const seatsAt = (numbers: Numbers, page: string): Numbers[number]["at"] =>
   numbers.find(one => one.page === page)?.at ?? [];
@@ -19,7 +34,7 @@ export function numberOf(numbers: Numbers, page: string, of: string): number | n
   );
 }
 
-export const broughtBy = (id: string, by: string, n: number): string => `${id} ${by}/${n}`;
+export const broughtBy = (id: string, by: string, of: string): string => `${id} ${by}/${of}`;
 export function bringerIn(origin: string): { id: string; by: string } | null {
   const [, id, by] = /^(\S+) (.+)\/[^/]*$/.exec(origin) ?? [];
   return id !== undefined && by !== undefined ? { id, by } : null;

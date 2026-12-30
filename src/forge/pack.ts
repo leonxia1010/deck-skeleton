@@ -19,6 +19,8 @@ import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw
 import { formatForge } from "./format.ts";
 import { drop, hold, ownRepo, sizesIn } from "./held.ts";
 import { numbersRead } from "./kept.ts";
+import { labelsNow, readsRight } from "./labels.ts";
+import type { Numbers } from "./numbers.ts";
 import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
@@ -41,7 +43,7 @@ import {
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
 import { everyLine, inName, pathShown } from "./shown.ts";
 import { rawIn } from "./standing.ts";
-import { arrived, carried, isOld, writtenSince } from "./threads.ts";
+import { arrived, carried, isOld, seatedWhere, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
@@ -175,7 +177,7 @@ const listing = (root: string, tree: string) =>
     ),
   );
 
-function travelling(deck: Deck): Map<string, string> {
+function travelling(deck: Deck): { files: Map<string, string>; texts: Texts } {
   const { root } = deck,
     tree = treeNow(root),
     files = listing(root, tree),
@@ -187,7 +189,7 @@ function travelling(deck: Deck): Map<string, string> {
   mustRead(texts, "打包");
   refuse(unfit(texts).map(({ why }) => why));
   refuse(left(filesTaken(deck, texts)));
-  return files;
+  return { files, texts };
 }
 
 const plain = (read: Loose) => JSON.parse(dump(read)) as Raw;
@@ -271,6 +273,9 @@ function toSendBack(root: string, origin: Origin, files: Map<string, string>, co
   );
 }
 
+const labelled = (origins: Numbers) => (origins.length ? { origins } : {});
+const formatFor = (origins: Numbers) => (origins.length ? 2 : 1);
+
 export const titleOf = ({ config, langs }: Deck) => config.title.get(langs[0]!)!;
 const startOf = (origin: Origin | null) => ({
   base: origin?.base ?? null,
@@ -332,12 +337,13 @@ export function packOf(root: string): Parcel {
         ...Object.entries(texts).map(([path, text]) => [path, Buffer.from(text)] as const),
         ...used.map(path => [path, shelf.read(path)] as const),
       ].map(([path, bytes]) => ({ path, bytes, id: blobId(bytes) })),
-      origin = originOf(root);
+      origin = originOf(root),
+      origins = labelsNow(root, origin, texts, numbersRead(root));
     return readParcel(
       writeParcel(
         {
           header: {
-            v: 1,
+            v: formatFor(origins),
             kind: "deck",
             ts: new Date(
               Math.max(...files.map(({ path }) => statSync(join(root, path)).mtimeMs)),
@@ -349,6 +355,7 @@ export function packOf(root: string): Parcel {
           },
           tree: Object.fromEntries(files.map(({ path, id }) => [path, id])),
           comments: null,
+          ...labelled(origins),
         },
         new Map(files.map(({ id, bytes }) => [id, bytes])),
       ),
@@ -388,14 +395,16 @@ export async function pack(
   checkOutput(out);
   ownRepo(root, "打包");
   stampIds(deck, say);
-  const files = travelling(deck);
+  const { files, texts } = travelling(deck);
   const [, { warnings }] = await standing(() => assemble(deck, null, undefined, checkWeb));
   for (const warning of warnings) say(`注意，${warning}`);
   const news = back ? toSendBack(root, origin!, files, comments) : null,
-    held = new Set(back ? Object.values(origin!.tree) : []);
+    held = new Set(back ? Object.values(origin!.tree) : []),
+    numbers = numbersRead(root),
+    origins = labelsNow(root, origin, texts, numbers);
   const manifest: Manifest = {
     header: {
-      v: 1,
+      v: formatFor(origins),
       kind: back ? "changes" : "deck",
       ts: new Date().toISOString(),
       by: sender,
@@ -404,7 +413,11 @@ export async function pack(
       ...startOf(origin),
     },
     tree: Object.fromEntries(files),
-    comments,
+    comments:
+      origin && isRaw(comments)
+        ? seatedWhere(comments, readsRight(texts, numbers, origins))
+        : comments,
+    ...labelled(origins),
   };
   const parcel = writeParcel(
       manifest,
@@ -415,7 +428,7 @@ export async function pack(
       sizesIn(root, [...files.values()]),
     ),
     read = readParcel(parcel);
-  hold(root, "given", read, numbersRead(root));
+  hold(root, "given", read, numbers);
   const undo = [() => drop(root, read.id, "given")];
   try {
     if (origin) {
