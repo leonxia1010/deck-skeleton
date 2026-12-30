@@ -574,6 +574,32 @@ describe("把写好的批注收进来", () => {
     });
   });
 
+  test("两个人看同一个网页，编号碰巧一样：两边的都在；先收过的那个人再发，我删掉的不回来，他又补了一句的才回来", () => {
+    const li = mine(),
+      mark = exported(li),
+      zhao = (minute: number, text: string) => ({
+        ...thread("m2", minute, text),
+        msgs: [said(minute, text, "赵总")],
+      }),
+      from = (comments: Block, more: Block) => li.does("take", sent(li, mark, comments, more)).out,
+      his = stateOf({ summary: [zhao(6, "这一页太满")] });
+    expect(from(five, {})).toBe(`${FIVE}\n`);
+    expect(from(five, {})).toBe(`${NOTHING_NEW}\n`);
+    expect(from(his, { by: "赵总", ts: at(31) })).toBe("收到赵总的 1 条批注，在第 2 页\n");
+    expect(marksOf(li).summary).toEqual(["标题短一点", "数对吗", "这一页太满"]);
+    expect(new Set(everyThread(li).map(one => one.id)).size).toBe(6);
+
+    rewrite(li.dir, COMMENTS, raw => void raw.pages.summary.marks.splice(1, 2));
+    expect(from(five, {})).toBe(`${NOTHING_NEW}\n`);
+    expect(from(five, { ts: at(40) })).toBe(`${NOTHING_NEW}\n`);
+    expect(from(his, { by: "赵总", ts: at(41) })).toBe("赵总发回的文件里没有新的批注\n");
+    expect(marksOf(li).summary).toEqual(["标题短一点"]);
+
+    his.pages.summary.marks[0].msgs.push(said(9, "删掉一半", "赵总"));
+    expect(from(his, { by: "赵总", ts: at(42) })).toBe("收到赵总的 1 条批注，在第 2 页\n");
+    expect(marksOf(li).summary).toEqual(["标题短一点", "这一页太满", "删掉一半"]);
+  });
+
   test("写在别的稿子的网页上的：不收，什么都没写；没有仓库的稿子里也不建", async () => {
     const li = mine(),
       other = mine(),
