@@ -4,6 +4,7 @@ import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
+import { Recent } from "./recent.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
 
 export type Pile = "given" | "received";
@@ -15,6 +16,7 @@ const REFS: Record<Pile, string> = {
   given: "refs/deck-given/",
   received: "refs/deck-received/",
 };
+const MOST_KNOWN = 2 ** 26;
 const LISTING = "parcel.json",
   DECK = "deck";
 const CANNOT: Record<Doing, { wont: string; again: string }> = {
@@ -75,20 +77,27 @@ function kindsOf(root: string, names: readonly string[]): { type: string; id: st
     });
 }
 
+const known = new Recent<Omit<Held, "id">>(MOST_KNOWN);
+
 function read(root: string, refs: readonly Ref[]): Held[] {
-  const found = kindsOf(
+  const had = new Map(refs.map(({ commit }) => [commit, known.get(commit)])),
+    fresh = refs.filter(({ commit }) => !had.get(commit)),
+    found = kindsOf(
       root,
-      refs.flatMap(({ commit }) => [`${commit}:${LISTING}`, `${commit}:${DECK}`]),
+      fresh.flatMap(({ commit }) => [`${commit}:${LISTING}`, `${commit}:${DECK}`]),
     ),
     listings = blobs(
       root,
-      refs.map((_, k) => found[2 * k]!.id),
+      fresh.map((_, k) => found[2 * k]!.id),
     );
-  return refs.map(({ id }, k) => {
-    const { header, comments } = JSON.parse(listings.get(found[2 * k]!.id)!.toString()) as Manifest,
-      deck = found[2 * k + 1]!;
-    return { id, header, tree: deck.type === "tree" ? deck.id : treeFrom(root, []), comments };
-  });
+  for (const [k, { commit }] of fresh.entries()) {
+    const listing = listings.get(found[2 * k]!.id)!,
+      { header, comments } = JSON.parse(listing.toString()) as Manifest,
+      deck = found[2 * k + 1]!,
+      tree = deck.type === "tree" ? deck.id : treeFrom(root, []);
+    had.set(commit, known.set(commit, { header, tree, comments }, listing.length));
+  }
+  return refs.map(({ id, commit }) => ({ id, ...had.get(commit)! }));
 }
 
 export const allHeld = (root: string, pile: Pile): Held[] => read(root, refsIn(root, pile));

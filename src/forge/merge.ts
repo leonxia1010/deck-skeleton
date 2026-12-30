@@ -71,6 +71,8 @@ type Body = { text: string; raw: Raw; own: boolean };
 
 const FOLDER = "pages/",
   EXT = ".forge",
+  LOADING = /\.(html?|css|svg)$/i,
+  AT_ONCE = 200,
   SHARED = ["theme", "st", "styles", "master", "guides", "layouts"];
 
 export function srcNow(root: string, tree: string): Src {
@@ -80,18 +82,27 @@ export function srcNow(root: string, tree: string): Src {
 export function srcIn(root: string, tree: string, known = new Map<string, Uint8Array>()): Src {
   const files = filesIn(root, tree),
     idOf = idsIn({ files });
+  const ahead = [...new Set([...files].flatMap(([path, id]) => (LOADING.test(path) ? [id] : [])))];
+  const fetched = (id: string) => {
+    if (!known.has(id))
+      for (const [one, bytes] of blobs(root, [
+        id,
+        ...ahead.filter(other => !known.has(other)).slice(0, AT_ONCE),
+      ]))
+        known.set(one, bytes);
+    return known.get(id)!;
+  };
   const shelf: Shelf = {
-    root: `/${tree}`,
+    root: "/",
     has: path => idOf(path) !== null,
     read: path => {
       const id = idOf(path);
-      if (id !== null && !known.has(id)) known.set(id, blobs(root, [id]).get(id)!);
-      return id === null ? new Uint8Array() : known.get(id)!;
+      return id === null ? new Uint8Array() : fetched(id);
     },
     stamp: path => idOf(path) ?? "",
     strays: () => false,
   };
-  return { texts: textsIn(root, tree), files, shelf };
+  return { texts: textsIn(root, tree), files, shelf, tree };
 }
 
 export function landingName({
