@@ -16,6 +16,7 @@ import {
   gitBytes,
   GitError,
   onTheLine,
+  repoAround,
   type Touched,
   whyUnavailable,
 } from "../deck/archive.ts";
@@ -149,7 +150,7 @@ export function treeFrom(
   files: readonly (readonly [path: string, id: string])[],
 ): string {
   const index = join(
-    git(root, ["rev-parse", "--absolute-git-dir"])!,
+    repoAround(root)?.gitDir ?? git(root, ["rev-parse", "--absolute-git-dir"])!,
     `deck-archive.${process.pid}.index`,
   );
   rmSync(index, { force: true });

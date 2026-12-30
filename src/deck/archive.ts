@@ -77,10 +77,34 @@ function pathsFrom(root: string, args: string[], how: How = {}): string[] {
     .filter(Boolean);
 }
 
+type Repo = { top: string; gitDir: string; format?: string };
+let asked: Map<string, Repo> | null = null;
+export const oneShot = (): void => void (asked ??= new Map());
+export const isOneShot = (): boolean => asked !== null;
+
+export function repoAround(root: string): Repo | null {
+  const known = asked?.get(root);
+  if (known) return known;
+  const found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+    tolerate: [128],
+  });
+  if (found === null) return null;
+  const [top, gitDir] = found.split("\n") as [string, string],
+    repo = { top, gitDir };
+  if (asked && realpathSync(top) === realpathSync(root)) asked.set(root, repo);
+  return repo;
+}
+
+export function objectFormat(root: string): string {
+  const ask = () => git(root, ["rev-parse", "--show-object-format"])!,
+    known = asked && repoAround(root) && asked.get(root);
+  return known ? (known.format ??= ask()) : ask();
+}
+
 function ownGitDir(root: string): string {
-  let found: string | null;
+  let found: Repo | null;
   try {
-    found = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { tolerate: [128] });
+    found = repoAround(root);
   } catch (e) {
     if (e instanceof ArchiveError) throw e;
     throw new ArchiveError("这台电脑上没有 git，留不了存档");
@@ -89,10 +113,9 @@ function ownGitDir(root: string): string {
     throw new ArchiveError(
       "稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了",
     );
-  const [top, gitDir] = found.split("\n") as [string, string];
-  if (realpathSync(top) !== realpathSync(root))
+  if (realpathSync(found.top) !== realpathSync(root))
     throw new ArchiveError("稿子目录嵌在别的 git 仓库里，没有自己的仓库，留不了存档");
-  return gitDir;
+  return found.gitDir;
 }
 
 export function whyUnavailable(root: string): string {
@@ -227,8 +250,7 @@ export function namesEver(root: string): Set<string> {
   return new Set(files.filter(p => p.endsWith(".html")).map(pageName));
 }
 
-export const idLength = (root: string): number =>
-  git(root, ["rev-parse", "--show-object-format"]) === "sha256" ? 64 : 40;
+export const idLength = (root: string): number => (objectFormat(root) === "sha256" ? 64 : 40);
 export const isWholeId = (root: string, said: string): boolean =>
   HEX.test(said) && said.length === idLength(root);
 

@@ -1634,3 +1634,23 @@ describe("命令开始看稿子以后我又改了", () => {
     );
   }, 120_000);
 });
+
+describe("起 git 的次数", () => {
+  test("收同事改过的一页：起 git 不超过 90 次（v0.27.2 是一百多次）", () => {
+    const { li, wang } = team(),
+      bin = tempDir("forge-take-git-"),
+      count = join(bin, "count");
+    writeFileSync(join(bin, "git"), '#!/bin/sh\necho . >> "$COUNT"\nexec "$REAL_GIT" "$@"\n', {
+      mode: 0o755,
+    });
+    wang.writes(SUMMARY, "小王的概要");
+    const done = run(li.dir, ["take", wang.back(li), "summary", "--theirs", "--by", "小李"], {
+      PATH: `${bin}:${process.env.PATH}`,
+      REAL_GIT: Bun.which("git")!,
+      COUNT: count,
+    });
+    expect({ code: done.code, err: done.err }).toEqual({ code: 0, err: "" });
+    expect(li.title(SUMMARY)).toBe("小王的概要");
+    expect(readFileSync(count, "utf8").length / 2).toBeLessThanOrEqual(90);
+  });
+});

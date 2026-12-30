@@ -1,5 +1,12 @@
 import { realpathSync } from "node:fs";
-import { ArchiveError, gitBytes, whyUnavailable } from "../deck/archive.ts";
+import {
+  ArchiveError,
+  gitBytes,
+  isOneShot,
+  objectFormat,
+  repoAround,
+  whyUnavailable,
+} from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
@@ -49,10 +56,16 @@ const CANNOT: Record<Doing, { wont: string; again: string }> = {
   导出能写批注的网页: { wont: "导不出能写批注的网页", again: "再导出" },
 };
 
-export const hasGit = (): boolean =>
-  Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null &&
-  Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" })
-    .exitCode === 0;
+let gitFound = false;
+export function hasGit(): boolean {
+  if (gitFound) return true;
+  const found =
+    Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null &&
+    Bun.spawnSync(["git", "--version"], { env: process.env, stdout: "ignore", stderr: "ignore" })
+      .exitCode === 0;
+  gitFound = found && isOneShot();
+  return found;
+}
 
 export function ownRepo(root: string, doing: Doing, make = true): void {
   const { wont, again } = CANNOT[doing];
@@ -60,14 +73,14 @@ export function ownRepo(root: string, doing: Doing, make = true): void {
     throw new DeckError(
       `${doing}要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），${again}`,
     );
-  const top = gitBytes(root, ["rev-parse", "--show-toplevel"], { tolerate: [128] });
-  if (top === null) {
+  const repo = repoAround(root);
+  if (repo === null) {
     if (make) makeRepo(root);
-  } else if (realpathSync(top.toString().replace(/\n$/, "")) !== realpathSync(root))
+  } else if (realpathSync(repo.top) !== realpathSync(root))
     throw new DeckError(
       `稿子文件夹放在另一个 git 仓库里面，${wont}。把稿子文件夹挪到那个仓库外面${again}`,
     );
-  else if (gitBytes(root, ["rev-parse", "--show-object-format"])!.toString().trim() === "sha256")
+  else if (objectFormat(root) === "sha256")
     throw new DeckError(
       `这份稿子的 git 仓库是 SHA-256 格式的，${wont}：两份稿子要靠编号认出同一份内容，只认 SHA-1 格式。把稿子文件夹里的 .git 挪到别处${again}，会新建一个 SHA-1 的仓库；以前的存档留在挪走的 .git 里，这份稿子里不再有`,
     );
