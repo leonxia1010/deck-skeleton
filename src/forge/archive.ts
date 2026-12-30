@@ -82,7 +82,9 @@ export function putBlobs(root: string, contents: readonly Uint8Array[]): string[
   return contents.map(bytes => blobId(bytes));
 }
 
-const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path);
+const octal = (c: string) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`;
+const quoted = (path: string) =>
+  /[\x00-\x1f"]/.test(path) ? `"${path.replace(/[\x00-\x1f"\\]/g, octal)}"` : path;
 
 const hashed = new Map<string, { stamp: string; id: string }>();
 

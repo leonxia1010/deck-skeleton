@@ -22,9 +22,12 @@ import { requireImported, sizeText } from "./import.ts";
 import {
   blobId,
   ID,
+  isDotted,
   LISTED_FILES,
   type Manifest,
+  pagesIn,
   type Parcel,
+  placeIn,
   readParcel,
   sha1,
   shown,
@@ -33,7 +36,7 @@ import {
   writeParcel,
 } from "./parcel.ts";
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
-import { inName } from "./shown.ts";
+import { everyLine, inName, pathShown } from "./shown.ts";
 import { rawIn } from "./standing.ts";
 import { arrived, carried, isOld, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
@@ -106,7 +109,7 @@ export async function standing<T>(
   } catch (e) {
     const why = e instanceof ForgeError ? e.message : plainMessage(e);
     if (why === null) throw e;
-    throw new DeckError(told(why));
+    throw new DeckError(told(everyLine(why)));
   }
 }
 
@@ -133,13 +136,28 @@ function textsOnDisk(root: string): string[] {
   ].filter(isText);
 }
 
-function filesNamed({ root, config }: Deck, texts: Texts): string[] {
+function filesNamed({ root, config }: Deck, texts: Texts): [file: string, path: string][] {
   const shelf = onDisk(root);
   return [
-    ...Object.values(texts).flatMap(words => filesUsed(shelf, JSON.parse(words) as Json)),
-    config.favicon,
-    config.pptx.template,
-  ].filter(path => inAssets(path) && shelf.has(path));
+    ...Object.entries(texts).flatMap(([file, words]) =>
+      filesUsed(shelf, JSON.parse(words) as Json).map((path): [string, string] => [file, path]),
+    ),
+    ...[config.favicon, config.pptx.template].map((path): [string, string] => [CONFIG_FILE, path]),
+  ].filter(([, path]) => inAssets(path) && shelf.has(path));
+}
+
+function filesTaken(deck: Deck, texts: Texts): string[] {
+  const named = filesNamed(deck, texts),
+    pages = pagesIn(texts);
+  refuse(
+    named
+      .filter(([, path]) => isDotted(path))
+      .map(
+        ([file, path]) =>
+          `${placeIn(file, pages)}用的 ${pathShown(path)} 里有以点开头的名字，带不过去。改个名字，用它的地方也跟着改，再打包`,
+      ),
+  );
+  return [...new Set(named.map(([, path]) => path))];
 }
 
 function refuse(whys: Iterable<string>): void {
@@ -148,7 +166,11 @@ function refuse(whys: Iterable<string>): void {
 }
 
 const listing = (root: string, tree: string) =>
-  new Map([...filesIn(root, tree)].filter(([path]) => !SKIP.has(basename(path))));
+  new Map(
+    [...filesIn(root, tree)].filter(
+      ([path]) => !SKIP.has(basename(path)) && !(path.startsWith("assets/") && isDotted(path)),
+    ),
+  );
 
 function travelling(deck: Deck): Map<string, string> {
   const { root } = deck,
@@ -160,7 +182,7 @@ function travelling(deck: Deck): Map<string, string> {
   refuse(left(textsOnDisk(root)));
   const texts = textsIn(root, tree);
   refuse(unfit(texts).map(({ why }) => why));
-  refuse(left(filesNamed(deck, texts)));
+  refuse(left(filesTaken(deck, texts)));
   return files;
 }
 
@@ -294,7 +316,7 @@ export function packOf(root: string): Parcel {
   try {
     const { deck, texts } = readyTexts(root);
     refuse(unfit(texts).map(({ why }) => why));
-    const used = [...new Set(filesNamed(deck, texts))],
+    const used = filesTaken(deck, texts),
       shelf = onDisk(root);
     refuse(
       used

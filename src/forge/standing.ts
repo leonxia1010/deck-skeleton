@@ -473,11 +473,11 @@ export function rowsOf(
       isNew = !old && read.at === null;
     const told = standingNow(now, seen, read, isNew && now !== null && ownPages.has(now));
     if (!told) return [];
-    const shown = here ?? there ?? old,
+    const seat = here ?? there ?? old,
       fresh = isNew || (told.state === "open" && told.how === "added");
     const face = faceNow(there),
       spare = face !== null && (face === faceThen(old) || face === faceHere(here));
-    const number = shown?.number ?? read.last?.number ?? 0,
+    const number = seat?.number ?? read.last?.number ?? 0,
       title = (there ?? here ?? old)?.title ?? name;
     return [
       {
@@ -490,7 +490,9 @@ export function rowsOf(
         seen,
         scripts:
           there && told.state !== "settled"
-            ? scriptsOf(there).filter(path => !runs.has(ids(path)))
+            ? scriptsOf(there)
+                .filter(path => !runs.has(ids(path)))
+                .map(shown)
             : [],
         wont: null,
       },

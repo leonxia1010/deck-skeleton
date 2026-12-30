@@ -10,7 +10,7 @@ import { asText } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
-import { shown } from "./shown.ts";
+import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
 import { isRecord, pageOf, variantIn } from "./variants.ts";
 import { LINK } from "./web/link.ts";
@@ -59,7 +59,8 @@ const END = Buffer.from("PK\x05\x06"),
   DEFLATED = 8;
 
 const PICTURES = new Set(["image", "bg_image", "poster"]),
-  OUTSIDE = /^([/~]|\.\.(\/|$))/;
+  OUTSIDE = /^([/~]|\.\.(\/|$))/,
+  UNSEEN = /[\\\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
 const isId = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
 const like = (form: RegExp) =>
@@ -125,6 +126,9 @@ export function newerThan(skeleton: string, here: string): boolean {
   return major > 0 || (major === 0 && minor > 0);
 }
 
+export const isDotted = (path: string): boolean =>
+  path.split("/").some(name => name.startsWith("."));
+
 export function sourcePath(path: string): boolean {
   if (
     !isSource(path) ||
@@ -132,7 +136,8 @@ export function sourcePath(path: string): boolean {
     path.split("/").some(name => Buffer.byteLength(name) > LONGEST_NAME) ||
     !path.isWellFormed() ||
     path.normalize() !== path ||
-    /[\\\p{Cc}]/u.test(path)
+    UNSEEN.test(path) ||
+    isDotted(path)
   )
     return false;
   return staysInside(path);
@@ -181,6 +186,17 @@ function unnamed(list: Json): boolean {
   return !ids.every(name => typeof name === "string" && name) || new Set(ids).size < ids.length;
 }
 
+export const pagesIn = (texts: Texts): string[] =>
+  Object.keys(texts)
+    .filter(file => isPage(file) && isPageFile(file))
+    .sort(byCodePoint)
+    .map(pageName);
+export function placeIn(file: string, pages: readonly string[]): string {
+  const at = pages.indexOf(pageOf(file)) + 1,
+    variant = variantIn(file);
+  return at ? `第 ${at} 页${variant ? `的方案 ${variant.n} ` : ""}` : `${file} `;
+}
+
 function partsOf(
   file: string,
   raw: Raw,
@@ -193,7 +209,7 @@ function partsOf(
     const layers = [
       ["母版", master] as const,
       ...Object.entries(isRaw(layouts) ? layouts : {}).map(
-        ([name, layer]) => [`版式「${name}」`, layer] as const,
+        ([name, layer]) => [`版式「${shown(name)}」`, layer] as const,
       ),
     ];
     return [
@@ -201,12 +217,9 @@ function partsOf(
       { place: `${DECK_FILE} `, node: rest, lists: [] },
     ];
   }
-  const at = pages.indexOf(pageOf(file)) + 1,
-    variant = variantIn(file),
-    place = at ? `第 ${at} 页${variant ? `的方案 ${variant.n} ` : ""}` : `${file} `;
   return [
     {
-      place,
+      place: placeIn(file, pages),
       node: raw,
       lists: langs.map(lang => (isRaw(raw[lang]) ? (raw[lang].blocks ?? null) : null)),
     },
@@ -250,11 +263,8 @@ function settingFaults({ fonts, favicon, pptx, output }: Raw): [value: string, w
 }
 
 export function unfit(texts: Texts): Fault[] {
-  const pages = Object.keys(texts)
-    .filter(file => isPage(file) && isPageFile(file))
-    .sort(byCodePoint)
-    .map(pageName);
-  const told = parsed(texts[DECK_FILE] ?? "")?.langs,
+  const pages = pagesIn(texts),
+    told = parsed(texts[DECK_FILE] ?? "")?.langs,
     langs = Array.isArray(told) ? told.filter(lang => typeof lang === "string") : [];
   const found = Object.entries(texts).flatMap(([file, words]) => {
     const raw = parsed(words),
@@ -376,7 +386,7 @@ function checked(
   if (zipped !== (kind !== "comments") || (!zipped && files.length)) throw broken();
   if (!zipped) return;
   const odd = files.find(path => !sourcePath(path)) ?? twinIn(files);
-  if (odd !== undefined) throw strange(shown(odd));
+  if (odd !== undefined) throw strange(pathShown(odd));
   if (extra) throw strange(FILES + extra);
   if (
     ![DECK_FILE, CONFIG_FILE].every(file => Object.hasOwn(tree, file)) ||
@@ -418,13 +428,15 @@ export function writeParcel(
     odd = files.find(path => !sourcePath(path)),
     twin = twinIn(files);
   if (odd !== undefined && isPage(odd) && !isSource(odd))
-    throw new DeckError(`${shown(odd)} 不是页面文件，带不过去。从 pages/ 里挪走再打包`);
+    throw new DeckError(`${pathShown(odd)} 不是页面文件，带不过去。从 pages/ 里挪走再打包`);
+  if (odd !== undefined && isDotted(odd))
+    throw new DeckError(`${pathShown(odd)} 里有以点开头的名字，带不过去。改个名字再打包`);
   if (odd !== undefined)
     throw new DeckError(
-      `${shown(odd)} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
+      `${pathShown(odd)} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`,
     );
   if (twin !== undefined)
-    throw new DeckError(`${shown(twin)} 和另一个文件只差大小写，带不过去。改个名字再打包`);
+    throw new DeckError(`${pathShown(twin)} 和另一个文件只差大小写，带不过去。改个名字再打包`);
   if (tooMuch(sizesIn(manifest.tree, bytes)))
     throw new DeckError(
       `这份稿子太大，没打包。最多 ${MOST_FILES} 个文件，加起来最多 1 GB。删掉 assets/ 里用不着的，再打包`,
