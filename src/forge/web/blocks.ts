@@ -4,7 +4,7 @@ import { PRESETS } from "../../pptx/blocks/presets.ts";
 import { parseSvgPath, type Point, type Segment } from "../../pptx/blocks/geometry.ts";
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
 import { opacityOf } from "../../pptx/blocks/shapes.ts";
-import { type Gradient, isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
+import { isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
 import {
   type BBox,
   type Context,
@@ -43,7 +43,7 @@ import {
   segmentsPath,
   shapeOutline,
 } from "./geometry.ts";
-import { colorCss, escapeHtml, fileMark, gradientStops, num, px } from "./paint.ts";
+import { colorCss, escapeHtml, fileMark, gradientSvg, num, px } from "./paint.ts";
 import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
@@ -259,44 +259,6 @@ function shadowCss(block: Block, mirrored = block.flip === "h" || block.flip ===
   return `filter:drop-shadow(${px(distance * Math.cos(angle))} ${px(distance * Math.sin(angle))} ${px(blur / 2)} ${colorCss(color)});`;
 }
 
-function gradientDef(
-  gradient: Gradient,
-  width: number,
-  height: number,
-  ctx: Context,
-  web: Web,
-  opacity: number,
-): readonly [string, string] {
-  const id = nextId(web, "g");
-  const stops = gradientStops(gradient, ctx.env.scheme, opacity)
-    .map(
-      ([offset, color, alpha]) =>
-        `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`,
-    )
-    .join("");
-  if (gradient.kind === "linear") {
-    const angle = (gradient.angle * Math.PI) / 180;
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
-    const [cx, cy] = [width / 2, height / 2];
-    return [
-      `url(#${id})`,
-      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`,
-    ];
-  }
-  const [cx, cy] = [(gradient.center[0] / 100) * width, (gradient.center[1] / 100) * height];
-  const radius = Math.max(
-    Math.hypot(cx, cy),
-    Math.hypot(width - cx, cy),
-    Math.hypot(cx, height - cy),
-    Math.hypot(width - cx, height - cy),
-  );
-  return [
-    `url(#${id})`,
-    `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(cx)}" cy="${num(cy)}" r="${num(radius)}">${stops}</radialGradient>`,
-  ];
-}
-
 function paintAttribute(
   given: Paint | null,
   width: number,
@@ -308,9 +270,9 @@ function paintAttribute(
 ): string {
   if (given === null) return "none";
   if (!isGradient(given)) return colorCss(given, opacity);
-  const [reference, def] = gradientDef(given, width, height, ctx, web, opacity);
-  defs.push(def);
-  return reference;
+  const id = nextId(web, "g");
+  defs.push(gradientSvg(id, given, [0, 0, width, height], ctx.env.scheme, opacity));
+  return `url(#${id})`;
 }
 
 function strokeAttributes(
