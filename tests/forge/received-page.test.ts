@@ -3,8 +3,8 @@ import { copyFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
-import { COVER, handedOut, NEXT, pic, SALES, STORES, SUMMARY, team } from "./desks.ts";
-import { picture, put, run as cli } from "./parcels.ts";
+import { COVER, handedOut, NEXT, pic, RECEIVED, SALES, STORES, SUMMARY, team } from "./desks.ts";
+import { damage, picture, put, run as cli } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { receiving } from "./receiving.ts";
@@ -628,6 +628,65 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         expect(
           await tab.run(`${theOne}.lastElementChild.textContent + ${theOne}.textContent`),
         ).toContain("小陈发回的那份是接着这一份改的，拿掉以后它就对不上了。还有");
+      }),
+    120_000,
+  );
+
+  test(
+    "收到的两份里有一份读不出来：它单占一行写着为什么，只剩拿掉，英文页面上也一样；另一份照样能对比",
+    () =>
+      site(async ({ li, wang, chen }) => {
+        li.does("build");
+        wang.writes(SUMMARY, "小王改的三件事");
+        chen.writes(SALES, "小陈改的销售额");
+        await receives(li, wang, "收到小王发回的，1 项没定");
+        await receives(li, chen, "收到小陈发回的，1 项没定");
+        await tab.run(`document.querySelector('#fe-banner [title="不对比了"]').click()`);
+        const LOST = "这份稿子的 git 里少了东西，这一份存档用不了",
+          GOT = "#rv .fe-changes > .fe-got",
+          kept = async () =>
+            (
+              (await tab.run(`fetch('api/archives').then(r => r.json())`)) as {
+                received: { id: string; by: string }[];
+              }
+            ).received,
+          got = () =>
+            tab.run(
+              `[...document.querySelectorAll(${js(GOT)})].map(n => [...n.querySelectorAll('.fe-by b, .fe-words, button')].map(x => x.textContent || x.title).join('｜'))`,
+            ) as Promise<string[]>,
+          redrawn = async (has: string) => {
+            await tab.ui.openPanel("format");
+            await history(has);
+            return got();
+          },
+          act = (row: number, label: string) =>
+            tab.run(
+              `[...document.querySelectorAll(${js(GOT)})].at(${row}).querySelectorAll('button').values().find(n => (n.textContent || n.title) === ${js(label)}).click()`,
+            ),
+          his = (await kept()).find(one => one.by === "小王")!.id;
+        damage(li.dir, `${RECEIVED}${his}:deck/${SUMMARY}`, "坏了");
+        expect(await redrawn(LOST)).toEqual([
+          "小陈发回的｜看｜对比｜拿掉这一份",
+          `小王发回的｜拿掉这一份｜${LOST}`,
+        ]);
+        await tab.speak("en");
+        expect(await redrawn("cannot be read")).toEqual([
+          "From 小陈｜View｜Compare｜Remove this one",
+          "From 小王｜Remove this one｜This one cannot be read right now",
+        ]);
+        await tab.speak("zh");
+        damage(li.dir, `${RECEIVED}${his}:parcel.json`, null);
+        expect((await redrawn("收到的一份")).at(-1)).toBe(`收到的一份｜拿掉这一份｜${LOST}`);
+        await act(-1, "拿掉这一份");
+        expect([(await got()).at(-1), (await kept()).length]).toEqual([
+          `收到的一份｜再点一次就拿掉｜${LOST}`,
+          2,
+        ]);
+        await act(-1, "再点一次就拿掉");
+        await until("那一行没了", async () => (await got()).length === 1);
+        expect((await kept()).map(one => one.by)).toEqual(["小陈"]);
+        await act(0, "对比");
+        await shows("小陈发回的", "1 项没定", "[小陈的] 我的", "收", "不收");
       }),
     120_000,
   );
