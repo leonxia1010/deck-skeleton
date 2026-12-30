@@ -771,6 +771,36 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
   );
 
   test(
+    "收过的页后来删掉了：清单上那一行给的是再收一次，收了又回来，那一行又给撤掉",
+    () =>
+      site(async ({ li, wang }) => {
+        wang.adds(APPENDIX, "附录");
+        await receives(li, wang, "1 项没定");
+        await presses("收");
+        await shows("小王发回的", "都定了", "(小王的) [我的]");
+        li.drops(APPENDIX);
+        await until("页面上没有那一页了", () => tab.run(`!window.DECK.pages.includes("appendix")`));
+        const row = "✓ 你删掉的「附录」，收了";
+        await until("清单换上了", async () => {
+          const rows = await opens();
+          if (rows.includes(`${row} ▸`)) return true;
+          await tab.press("Escape");
+          return false;
+        });
+        await choose(row);
+        expect(await under()).toEqual(["再收一次"]);
+        await choose("再收一次", "sub");
+        await says("收了「附录」", "改动历史");
+        expect(li.title(APPENDIX)).toBe("附录");
+        expect(await opens()).toEqual(["✓ 第 6 页，收了 ▸", "-", "看小王的整份稿子"]);
+        await choose("✓ 第 6 页，收了");
+        expect(await under()).toEqual(["撤掉"]);
+        await tab.press("Escape");
+      }),
+    90_000,
+  );
+
+  test(
     "打包给同事：说清带了什么，有没保存的先存，包好了说怎么打开",
     () =>
       site(async ({ li }) => {
