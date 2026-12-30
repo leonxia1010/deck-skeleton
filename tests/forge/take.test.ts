@@ -30,7 +30,7 @@ import {
   team,
   twin,
 } from "./desks.ts";
-import { CLI, type Env, picture, put, refs, run } from "./parcels.ts";
+import { CLI, deckIn, type Env, PARCEL, picture, put, refs, run } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -214,6 +214,115 @@ describe("加的页", () => {
       { after: "summary", theirs: null, mine: null },
       { after: "next", theirs: "附录", mine: "附录" },
     ]);
+  });
+});
+
+describe("收过的页后来不在稿子里了", () => {
+  const GONE = "appendix ✓ 你删掉的「附录」，收了",
+    THERE = "appendix ✓ 第 6 页，收了";
+  const added = () => {
+    const { li, wang } = team();
+    li.does("build");
+    wang.adds("pages/06-appendix.forge", "附录");
+    return { li, wang, parcel: wang.back(li) };
+  };
+  const deletes = (li: Desk, ask: Ask, page: string) =>
+    ask("GET", `/api/page?file=${encodeURIComponent(page)}`).then(({ body }) =>
+      ask("POST", "/api/edit", {
+        op: "page-del",
+        file: page,
+        rev: body.rev,
+        pages: li.pages().map(name => `pages/${name}`),
+      }),
+    );
+
+  test("在外面删了文件的：写明那一页就再收一次，两次都在历史里；全收不带它，也不算没定", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    li.drops("pages/06-appendix.forge");
+    expect(li.list(parcel)).toEqual([GONE]);
+    expect(li.does("take", parcel).out).toEndWith("都定了\n");
+    expect(li.does("take").out).toBe("没有等着收的\n");
+    expect(li.takes(parcel, "all")).toBe("小王改的和加的页里，没有能直接收的");
+    expect(li.pages()).toHaveLength(5);
+
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect([li.title("pages/06-appendix.forge"), li.list(parcel)]).toEqual(["附录", [THERE]]);
+    expect(await li.labels()).toEqual(["小王加的「附录」", "小王加的「附录」"]);
+    li.refused(
+      parcel,
+      ["appendix"],
+      "appendix 已经定过了（收了）。要改主意，先在「改动历史」里撤掉那一条",
+    );
+    await li.undoes();
+    expect([li.pages().length, li.list(parcel)]).toEqual([5, [GONE]]);
+  });
+
+  test("在网页上删掉的：也能写明再收；先撤删除也行", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    await served(li.dir, async ask => {
+      expect((await deletes(li, ask, "pages/06-appendix.forge")).status).toBe(200);
+    });
+    const deleted = twin(li);
+    expect(li.list(parcel)).toEqual([GONE]);
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect([li.title("pages/06-appendix.forge"), li.list(parcel)]).toEqual(["附录", [THERE]]);
+    await deleted.undoes();
+    expect([deleted.pages().length, deleted.list(parcel)]).toEqual([6, [THERE]]);
+  });
+
+  test("他改的一页我收了又删了：写明再收，用原来的名字回来；写 --mine 说清楚已经不在了", async () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的概要");
+    const parcel = wang.back(li);
+    li.takes(parcel, "summary");
+    li.drops(SUMMARY);
+    li.refused(
+      parcel,
+      ["summary", "--mine"],
+      "summary 收过，后来从稿子里删掉了，现在就不在稿子里。要再收，去掉 --mine",
+    );
+    expect(li.takes(parcel, "summary")).toStartWith("收了 summary（第 ");
+    expect(li.list(parcel)).toEqual([expect.stringMatching(/^summary ✓ 第 \d 页，收了$/)]);
+    expect(li.pages()).toHaveLength(5);
+  });
+
+  test("带着程序的一页：再收也要写明信得过", () => {
+    const { li, wang } = team();
+    put(wang.dir, "assets/web/x.js", "1;");
+    wang.adds("pages/06-appendix.forge", "附录", { web: { js: "assets/web/x.js" } });
+    const parcel = wang.back(li);
+    li.takes(parcel, "appendix", "--with-scripts");
+    li.drops("pages/06-appendix.forge");
+    const asks =
+      "这一页带着一段程序（assets/web/x.js），收进来会在你的电脑上跑。信得过再加 --with-scripts";
+    li.refused(parcel, ["appendix"], asks);
+    expect(li.takes(parcel, "appendix", "--with-scripts")).toBe("收了 appendix（第 6 页）");
+  });
+
+  test("他加的一个样式我收了又从 deck.forge 里删了：写明就再收一次", () => {
+    const { li, wang } = team();
+    wang.deck(raw => void (raw.styles.强调 = "26pt, bold, #accent2"));
+    const parcel = wang.back(li);
+    li.takes(parcel, "样式/强调");
+    li.deck(raw => void delete raw.styles.强调);
+    expect(li.list(parcel)).toEqual(["样式/强调 ✓ 收了"]);
+    expect(li.takes(parcel, "样式/强调")).toBe("收了 样式/强调");
+    expect(li.json("deck.forge").styles.强调).toBe("26pt, bold, #accent2");
+  });
+
+  test("从别的稿子拿的一页删了以后：写明就再拿一次", () => {
+    const { li } = team(),
+      other = new Desk(deckIn(tempDir("forge-take-")), "小赵");
+    other.writes(SUMMARY, "别处的概要");
+    other.does("pack", "--by", "小赵");
+    copyFileSync(join(other.dir, PARCEL), join(li.dir, "别的.deck"));
+    li.takes("别的.deck", "summary");
+    const [page] = li.pages().filter(name => name.endsWith("summary-2.forge"));
+    li.drops(`pages/${page}`);
+    li.takes("别的.deck", "summary");
+    expect(li.pages().filter(name => /summary-\d/.test(name))).toHaveLength(1);
   });
 });
 
