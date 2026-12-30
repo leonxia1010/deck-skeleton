@@ -329,7 +329,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     expect(heard("pptx", dir)).toEqual(all.map(line => `转 PPTX 时注意，${line}`));
   }, 120_000);
 
-  test("三种线的阴影：网页和 PPTX 的偏移、模糊、颜色一样；线转了，影子还是朝原来的方向落", async () => {
+  test("三种线的阴影：网页和 PPTX 的偏移、模糊、颜色一样；线和形状转了，影子还是朝原来的方向落", async () => {
     const S = {
       stroke: "#FF0000",
       line_width: 3,
@@ -337,6 +337,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     };
     const blocks = [
       { id: "line", line: "0,0->100,40", bbox: [40, 40, 100, 40], ...S },
+      { id: "card", rect: "", bbox: [520, 40, 100, 40], rot: 30, ...S },
       { id: "lines", lines: "0,0 50,40 100,0", bbox: [200, 40, 100, 40], ...S },
       { id: "path", path: "M0,40 Q50,0 100,40", bbox: [360, 40, 100, 40], ...S },
       { id: "line-turned", line: "0,0->100,0", bbox: [40, 200, 100, 0], rot: 30, ...S },

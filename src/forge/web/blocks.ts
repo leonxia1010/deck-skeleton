@@ -251,7 +251,9 @@ function shadowCss(block: Block): string {
   if (!isObject(shadow)) return "";
   const at = (key: string, fallback: number) =>
     Object.hasOwn(shadow, key) ? toFloat(shadow[key]!) : fallback;
-  const [blur, distance, angle] = [at("blur", 4), at("dist", 3), (at("angle", 90) * Math.PI) / 180];
+  const mirrored = block.flip === "h" || block.flip === "v";
+  const [blur, distance] = [at("blur", 4), at("dist", 3)];
+  const angle = ((at("angle", 90) + turnOf(block) * (mirrored ? 1 : -1)) * Math.PI) / 180;
   const color = parseColor(str(Object.hasOwn(shadow, "color") ? shadow.color! : "#40000000"));
   if (color === null) return "";
   return `filter:drop-shadow(${px(distance * Math.cos(angle))} ${px(distance * Math.sin(angle))} ${px(blur / 2)} ${colorCss(color)});`;
@@ -540,7 +542,7 @@ function line(block: Block, ctx: Context, web: Web): Part {
     [x2 - ux * backs[1]!, y2 - uy * backs[1]!],
   ] as const;
   const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
-  const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
+  const box = `<svg class="g" style="${shadowCss(block)}left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
 }
 

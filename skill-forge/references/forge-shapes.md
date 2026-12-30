@@ -40,7 +40,7 @@
 | `opacity` | 0 到 1 的数 | 填色和边线一起变透明。1 是不透明 |
 | `rot` | 数，度 | 顺时针转多少度 |
 | `flip` | `"h"` 或 `"v"` | `"h"` 左右翻，`"v"` 上下翻 |
-| `shadow` | `{"blur": 4, "dist": 3, "angle": 90, "color": "#40000000"}` | 加阴影。`blur` 是模糊多少 pt，`dist` 是离形状多远 pt，`angle` 是往哪个方向偏（度，0 朝右，90 朝下），`color` 是阴影色。四样都能不写，不写就是例子里的值 |
+| `shadow` | `{"blur": 4, "dist": 3, "angle": 90, "color": "#40000000"}` | 加阴影。`blur` 是模糊多少 pt，`dist` 是离形状多远 pt，`angle` 是往哪个方向偏（度，0 朝右，90 朝下），`color` 是阴影色。四样都能不写，不写就是例子里的值。形状转了，影子还是朝 `angle` 那边偏 |
 
 只描边、不填色：不写 `fill`，写 `stroke` 和 `line_width`。
 
@@ -92,7 +92,7 @@
 | `path` | SVG 路径的写法，认 `M`、`L`、`H`、`V`、`Q`、`C`、`A`、`Z`，小写是相对坐标 | 照路径画 |
 | `bbox` | `[左, 上, 宽, 高]` | 写了 `bbox`，点的坐标从 `bbox` 的左上角算。不写，从页面左上角算 |
 
-- 线的颜色、粗细、虚线用 `stroke`、`line_width`、`dash`、`opacity`，写法和形状一样。
+- 线的颜色、粗细、虚线、透明用 `stroke`、`line_width`、`dash`、`opacity`，阴影用 `shadow`，写法和形状一样。
 - 三种线都能用 `rot` 转，绕着自己的中心转，写法和形状一样。`flip` 只管 `lines` 和 `path`；`line` 要反过来，对调两个点。
 - `line` 和 `lines` 不写 `stroke` 时画黑线。`path` 不写 `stroke` 时不画边线。
 - `lines` 写了 `fill`，把这些点首尾连起来围成的形状填色。`path` 写了 `fill`，填路径围出来的地方。
