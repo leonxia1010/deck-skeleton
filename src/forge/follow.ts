@@ -1,7 +1,7 @@
 import { textsIn } from "./archive.ts";
 import { allOrNothing, type Change, patchIn, readHistory, type Shown } from "./edit.ts";
 import type { Held } from "./held.ts";
-import { type Numbers, numbersIn } from "./numbers.ts";
+import { type Numbers, numbersIn, originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
 import { reseat, REVIEW_FILES } from "./review.ts";
 import { earlierOf, type Seat, seatOf, seatsOf } from "./standing.ts";
@@ -26,7 +26,7 @@ export function originsIn(
       return seat !== undefined && (seat.use === n || seat.asides.has(n));
     };
   return (page, n) => {
-    if (has(was, page, n)) return String(n);
+    if (has(was, page, n)) return originAt(start!.numbers ?? [], seatOf(was, page)!.name, n);
     const first = earlierOf(held, all).find(id => {
       const one = all.find(other => other.id === id);
       return !one || has(seats(one), page, n);

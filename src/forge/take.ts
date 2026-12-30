@@ -489,7 +489,10 @@ function listened(root: string, parcel: Parcel): ReturnType<typeof arrive> {
   try {
     const { came, back } = fresh
         ? gather(root, {
-            theirs: onPages(theirs, page => given.has(page)),
+            theirs: awaiting(
+              onPages(theirs, page => given.has(page)),
+              (page, n) => originAt(start.numbers ?? [], page, n),
+            ),
             known: [start.comments, ...earlier],
             by,
             nameOf: page => here.find(name => alike(name, page)) ?? page,

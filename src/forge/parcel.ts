@@ -19,6 +19,7 @@ import {
   type Sized,
   tooDeep,
 } from "./limits.ts";
+import { NUMBERS, type Numbers } from "./numbers.ts";
 import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
@@ -41,7 +42,7 @@ export type Header = {
   after: string[];
 };
 export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
-export type Kept = Manifest & { heard?: string[] };
+export type Kept = Manifest & { heard?: string[]; numbers?: Numbers };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
 export type Sizes = ReadonlyMap<string, number>;
 type Part = { place: string; node: Json; lists: Json[] };
@@ -91,7 +92,7 @@ const HEADER = object({
 });
 const LISTING_FIELDS = { header: HEADER, tree: LISTED_FILES, comments: json },
   MANIFEST = object(LISTING_FIELDS),
-  KEPT = object({ ...LISTING_FIELDS, heard: maybe(list(text)) });
+  KEPT = object({ ...LISTING_FIELDS, heard: maybe(list(text)), numbers: maybe(NUMBERS) });
 
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
 export const strange = (what: string) =>
@@ -382,8 +383,8 @@ function unpacked(zip: Buffer, { method, sum, packed, size, at }: Entry): Uint8A
 export function keptOf(words: string): Kept | null {
   const data = parsed(words);
   if (!KEPT.fits(data)) return null;
-  const { header, tree, comments, heard } = data;
-  return { header, tree, comments, ...(heard && { heard }) };
+  const { header, tree, comments, heard, numbers } = data;
+  return { header, tree, comments, ...(heard && { heard }), ...(numbers && { numbers }) };
 }
 
 function manifestIn(listing: Uint8Array): Manifest {

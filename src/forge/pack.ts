@@ -18,6 +18,7 @@ import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { drop, hold, ownRepo, sizesIn } from "./held.ts";
+import { numbersRead } from "./kept.ts";
 import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
@@ -414,7 +415,7 @@ export async function pack(
       sizesIn(root, [...files.values()]),
     ),
     read = readParcel(parcel);
-  hold(root, "given", read);
+  hold(root, "given", read, numbersRead(root));
   const undo = [() => drop(root, read.id, "given")];
   try {
     if (origin) {

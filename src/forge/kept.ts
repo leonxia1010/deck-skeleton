@@ -28,19 +28,22 @@ export function keepMoment(root: string, seen: Moment, keptAt: string): string |
     now.tree,
     keptAt,
     id => noteKept(root, id, now.history, now.ts),
-    () => numbered(now.history),
+    () => {
+      const numbers = numbersOf(now.history);
+      return numbers.length ? JSON.stringify(numbers) : null;
+    },
   );
 }
 
-function numbered(history: string | undefined): string | null {
+function numbersOf(history: string | undefined): Numbers {
   try {
-    const numbers = numbersIn(historyIn(history).applied);
-    return numbers.length ? JSON.stringify(numbers) : null;
+    return numbersIn(historyIn(history).applied);
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
-    return null;
+    return [];
   }
 }
+export const numbersRead = (root: string): Numbers => numbersOf(historyText(root));
 
 export function numbersAt(root: string, id: string): Numbers {
   const words = besideOf(root, id);
