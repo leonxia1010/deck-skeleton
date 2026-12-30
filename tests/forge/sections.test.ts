@@ -326,7 +326,7 @@ describe("节名写在这一版没有的页上，后面还有这一版的页", (
       .out.split("\n")
       .filter(line => line.includes("这一节的名字"));
 
-  test("每条写出一个版本的命令都说：哪一节、写在哪一页、还有几页、怎么办；头一页在的、一页都不剩的、没有节名的不说", () =>
+  test("写出网页和 PPTX 的命令都说：哪一节、写在哪一页、还有几页、怎么办；头一页在的、一页都不剩的、没有节名的不说；PDF 里没有节名，也不说", () =>
     mixed(async ({ dir }) => {
       expect(ran(dir, ["name", "一版"]).code).toBe(0);
       const all: [string[], string[]][] = [
@@ -337,7 +337,7 @@ describe("节名写在这一版没有的页上，后面还有这一版的页", (
         [["build", "--at", "一版", "--final"], OUTSIDE],
         [["pptx"], OUTSIDE],
         [["pptx", "--version", "internal"], INSIDE],
-        [["pdf"], OUTSIDE],
+        [["pdf"], []],
       ];
       for (const [args, sentences] of all)
         expect([args, saidBy(dir, ...args)]).toEqual([
