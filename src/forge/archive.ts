@@ -29,6 +29,7 @@ import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
 const LINE = "refs/deck-archive/main";
+export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
 const SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
 const PART: Record<string, string> = {
   master: "母版",
@@ -234,7 +235,7 @@ export function blobs(root: string, ids: Iterable<string>): Map<string, Buffer> 
   for (let at = 0; at < stdout.length;) {
     const end = stdout.indexOf(10, at),
       [id, type, size] = stdout.subarray(at, end).toString().split(" ");
-    if (type !== "blob") throw new ArchiveError("这份稿子的 git 里少了东西，这一份存档用不了");
+    if (type !== "blob") throw new ArchiveError(GONE);
     out.set(id!, stdout.subarray(end + 1, end + 1 + Number(size)));
     at = end + 2 + Number(size);
   }

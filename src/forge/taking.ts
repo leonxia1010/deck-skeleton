@@ -30,6 +30,7 @@ import {
   type Took,
   typedAs,
   typedOf,
+  type Waiting,
   waiting,
 } from "./take.ts";
 import { pageAt } from "./variant.ts";
@@ -108,6 +109,17 @@ function shows(
   for (const row of [...open, ...rows.filter(row => !isOpen(row))]) say(lineOf(row));
   if (!rows.length) say("没有要收的，页和设置都和这份稿子里的一样，或者对方没动过");
   else if (!open.length) say("都定了");
+}
+
+function showsWaiting(all: readonly Waiting[], say: (line: string) => void): void {
+  for (const one of all)
+    if (one.stuck === null) shows(one, say);
+    else {
+      say(one.by ? headOf(one) : "收到的一份");
+      say(`  ${one.stuck}`);
+    }
+  if (!all.length) say("没有等着收的");
+  if (all.some(({ stuck }) => stuck !== null)) say("读不出来的，在网页的「改动历史」里点 × 拿掉");
 }
 
 function hints(file: string, { rows, by }: Standing, say: (line: string) => void): void {
@@ -219,12 +231,7 @@ export async function taking(
   say: (line: string) => void,
 ): Promise<void> {
   mustBeDeck(root);
-  if (file === undefined) {
-    const all = waiting(root);
-    for (const standing of all) shows(standing, say);
-    if (!all.length) say("没有等着收的");
-    return;
-  }
+  if (file === undefined) return showsWaiting(waiting(root), say);
   const folder = existsSync(file) && statSync(file).isDirectory();
   if (!folder && !(existsSync(file) && statSync(file).isFile()))
     throw new DeckError(`找不到要收的文件：${file}`);

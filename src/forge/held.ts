@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
-import { gitBytes, whyUnavailable } from "../deck/archive.ts";
+import { ArchiveError, gitBytes, whyUnavailable } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
-import { blobs, fed, filesIn, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
+import { blobs, fed, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
 
@@ -10,6 +10,7 @@ export type Pile = "given" | "received";
 export type Held = { id: string; header: Header; tree: string; comments: Json | null };
 export type Doing = "打包" | "收稿" | "导出能写批注的网页";
 type Ref = { id: string; commit: string };
+type Pileful = { held: Held[]; unread: { id: string; error: unknown }[] };
 
 const REFS: Record<Pile, string> = {
   given: "refs/deck-given/",
@@ -85,13 +86,35 @@ function read(root: string, refs: readonly Ref[]): Held[] {
       refs.map((_, k) => found[2 * k]!.id),
     );
   return refs.map(({ id }, k) => {
-    const { header, comments } = JSON.parse(listings.get(found[2 * k]!.id)!.toString()) as Manifest,
+    const {
+        header,
+        tree: files,
+        comments,
+      } = JSON.parse(listings.get(found[2 * k]!.id)!.toString()) as Manifest,
       deck = found[2 * k + 1]!;
+    if (deck.type !== "tree" && Object.keys(files).length) throw new ArchiveError(GONE);
     return { id, header, tree: deck.type === "tree" ? deck.id : treeFrom(root, []), comments };
   });
 }
 
-export const allHeld = (root: string, pile: Pile): Held[] => read(root, refsIn(root, pile));
+export function eachHeld(root: string, pile: Pile): Pileful {
+  const refs = refsIn(root, pile),
+    out: Pileful = { held: [], unread: [] };
+  try {
+    return { ...out, held: read(root, refs) };
+  } catch {
+    for (const ref of refs)
+      try {
+        out.held.push(...read(root, [ref]));
+      } catch (error) {
+        out.unread.push({ id: ref.id, error });
+      }
+    return out;
+  }
+}
+export const allHeld = (root: string, pile: Pile): Held[] => eachHeld(root, pile).held;
+export const isHeld = (root: string, pile: Pile, id: string): boolean =>
+  refsIn(root, pile).some(ref => ref.id === id);
 export const heldIn = (root: string, pile: Pile, id: string): Held | null =>
   read(
     root,
@@ -147,6 +170,5 @@ export const giveNow = (root: string, id: string, manifest: Omit<Manifest, "tree
   });
 
 export function drop(root: string, id: string, pile: Pile = "received"): void {
-  if (refsIn(root, pile).some(ref => ref.id === id))
-    gitBytes(root, ["update-ref", "-d", REFS[pile] + id]);
+  if (isHeld(root, pile, id)) gitBytes(root, ["update-ref", "-d", REFS[pile] + id]);
 }
