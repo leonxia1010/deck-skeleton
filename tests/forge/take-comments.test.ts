@@ -1092,6 +1092,25 @@ describe("收一页，我的方案换了编号", () => {
     expect(numbers(li)).toEqual({ mv: 4, w: 3, onwang: 3, c: 2 });
   });
 
+  test("小王在换过编号的方案上写了一句、又删掉那个方案再发回：那一句不会落到他另一个方案上", () => {
+    const { li, wang } = team(),
+      chen = opened(wang, "小陈");
+    varied(wang);
+    wang.does("variant", "add", "summary");
+    wang.writes("pages/summary~3.forge", "小王的方案 3");
+    li.takes(wang.back(li), "summary", "--theirs");
+    varied(chen);
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    expect(bodies(wang)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", 4: "小王的方案 3" });
+    says(wang, "deleted", 3);
+    says(wang, "stays", 4);
+    wang.does("variant", "delete", "summary", "3");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 4: "小王的方案 3" });
+    expect(numbers(li)).toEqual({ stays: 4, deleted: undefined! });
+    expect(placeIn(li, "deleted") ?? "").not.toContain("方案 4");
+  });
+
   test("我收了第二次发回，才收到第一次的那个文件：他的方案还认得，下一次发回我的批注不丢", () => {
     const { li, wang } = team();
     says(wang, "page", 1);
@@ -1161,6 +1180,7 @@ describe("收一页，我的方案换了编号", () => {
       }),
       { id, manifest } = unchecked(old),
       git = (...args: string[]) => expect(spawn(["git", ...args], from.dir).code).toBe(0);
+    if (id === had) return;
     writeFileSync(file, old);
     git("update-ref", GIVEN + id, GIVEN + had);
     git("update-ref", "-d", GIVEN + had);
