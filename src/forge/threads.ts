@@ -140,24 +140,32 @@ function through(
 }
 
 export const carried = (state: ReviewState, replies: Replies): ReviewState =>
-  through(state, thread => withReplies(unwaited(thread), replies));
+  through(state, thread => withReplies(thread, replies));
 
-export const seatedWhere = (
-  state: ReviewState,
-  reads: (page: string, n: number) => boolean,
-): ReviewState =>
+export type Spot = { variant: number } | { waits: string };
+export type SpotOf = (page: string, spot: Spot) => Spot | null;
+
+export const placed = (state: ReviewState, spotOf: SpotOf): ReviewState =>
   through(state, (thread, page) => {
-    if (page === null || !raw.fits(thread) || typeof thread.variant !== "number") return thread;
-    const { variant, ...rest } = thread;
-    return reads(page, variant) ? thread : rest;
+    if (page === null || !raw.fits(thread)) return unwaited(thread);
+    const { waits, variant, ...rest } = thread,
+      awaited = typeof waits === "string" ? spotOf(page, { waits }) : null;
+    if (awaited) return { ...rest, ...awaited };
+    return typeof variant === "number"
+      ? { ...rest, ...spotOf(page, { variant }) }
+      : unwaited(thread);
   });
 
-export function arrived(state: ReviewState): { state: ReviewState; torn: boolean } {
-  const noted = (threads: Json[]) =>
-    threads
-      .filter(raw.fits)
-      .filter(thread => OPEN.fits(thread))
-      .map(thread => ({ ...(unwaited(thread) as Raw), to: "people" }));
+export function arrived(
+  sent: ReviewState,
+  spotOf: SpotOf = (_, spot) => spot,
+): { state: ReviewState; torn: boolean } {
+  const state = placed(sent, spotOf),
+    noted = (threads: Json[]) =>
+      threads
+        .filter(raw.fits)
+        .filter(thread => OPEN.fits(thread))
+        .map(thread => ({ ...thread, to: "people" }));
   const whole: ReviewState = {
     v: 2,
     deck: "",
@@ -236,24 +244,30 @@ function calledAs(
   };
 }
 
-export const awaiting = (state: Json, originOf: (page: string, n: number) => string): Json =>
+export const awaiting = (
+  state: Json,
+  originOf: (page: string, spot: Spot) => string | null,
+): Json =>
   raw.fits(state)
-    ? through(state, (thread, page) => {
-        const sent = unwaited(thread);
-        if (page === null || !raw.fits(sent) || typeof sent.variant !== "number") return sent;
-        const { variant, ...rest } = sent;
-        return { ...rest, waits: originOf(page, variant) };
+    ? placed(state, (page, spot) => {
+        const waits = originOf(page, spot);
+        return waits === null ? null : { waits };
       })
     : state;
 
-export function seated(state: ReviewState, was: Numbers, now: Numbers): ReviewState | null {
+export function seated(
+  state: ReviewState,
+  was: Numbers,
+  now: Numbers,
+  known: (page: string, origin: string) => string = (_, origin) => origin,
+): ReviewState | null {
   let turned = false;
   const next = through(state, (thread, page) => {
     if (page === null || !raw.fits(thread)) return thread;
     const { waits, variant, ...rest } = thread,
       of =
         typeof waits === "string"
-          ? waits
+          ? known(page, waits)
           : typeof variant === "number"
             ? originAt(was, page, variant)
             : null;

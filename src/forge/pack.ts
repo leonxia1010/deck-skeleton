@@ -19,8 +19,8 @@ import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw
 import { formatForge } from "./format.ts";
 import { drop, hold, ownRepo, sizesIn } from "./held.ts";
 import { numbersRead } from "./kept.ts";
-import { labelsNow, readsRight } from "./labels.ts";
-import type { Numbers } from "./numbers.ts";
+import { labelIn, labelsNow } from "./labels.ts";
+import { broughtBy, type Numbers } from "./numbers.ts";
 import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import type { Sending } from "./order.ts";
@@ -44,7 +44,7 @@ import {
 import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
 import { everyLine, inName, pathShown } from "./shown.ts";
 import { rawIn } from "./standing.ts";
-import { arrived, carried, isOld, seatedWhere, writtenSince } from "./threads.ts";
+import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
@@ -100,10 +100,17 @@ export function startFrom(root: string, { id, manifest }: Parcel): void {
     header: { by, ts, title },
     tree,
     comments,
+    origins = [],
   } = manifest;
   if (comments !== null && !isRaw(comments)) throw strange("批注");
   put(root, FROM, { v: 1, base: id, by, ts, title, tree, comments, sent: [] });
-  if (comments) put(root, COMMENTS, arrived(comments).state);
+  if (!comments) return;
+  const { state } = arrived(comments, (page, spot) => {
+    if ("variant" in spot) return spot;
+    const label = labelIn(origins, page, spot);
+    return label === null ? null : { waits: broughtBy(id, signed(by), label) };
+  });
+  put(root, COMMENTS, state);
 }
 
 export async function standing<T>(
@@ -351,7 +358,7 @@ export function packOf(root: string): Parcel {
         ...used.map(path => [path, shelf.read(path)] as const),
       ].map(([path, bytes]) => ({ path, bytes, id: blobId(bytes) })),
       origin = originOf(root),
-      origins = labelsNow(root, origin, texts, numbersRead(root));
+      { origins } = labelsNow(root, origin, texts, numbersRead(root));
     return readParcel(
       writeParcel(
         {
@@ -414,7 +421,7 @@ export async function pack(
   const news = back ? toSendBack(root, origin!, files, comments) : null,
     held = new Set(back ? Object.values(origin!.tree) : []),
     numbers = numbersRead(root),
-    origins = labelsNow(root, origin, texts, numbers);
+    { origins, spotOf } = labelsNow(root, origin, texts, numbers);
   if (news?.idle.length) say(`注意，${unsent(news.idle)}`);
   for (const path of news?.idle ?? []) files.delete(path);
   const manifest: Manifest = {
@@ -428,10 +435,7 @@ export async function pack(
       ...startOf(origin),
     },
     tree: Object.fromEntries(files),
-    comments:
-      origin && isRaw(comments)
-        ? seatedWhere(comments, readsRight(texts, numbers, origins))
-        : comments,
+    comments: isRaw(comments) ? placed(comments, spotOf) : null,
     ...labelled(origins),
   };
   const parcel = writeParcel(

@@ -1156,19 +1156,6 @@ describe("收一页，我的方案换了编号", () => {
     expect(numbers(li)).toEqual({ deleted: 2 });
   });
 
-  test("小王在自己新加的方案上写了一句、删掉、发回，后来又撤掉删除再发回：那一句先等着，方案来了就在它上面", async () => {
-    const { li, wang } = team();
-    varied(wang);
-    says(wang, "early", 2);
-    wang.does("variant", "delete", "summary", "2");
-    li.does("take", wang.back(li));
-    expect(numbers(li)).toEqual({ early: WAITS });
-    await wang.undoes();
-    li.takes(wang.back(li), "summary");
-    expect(bodies(li)).toEqual({ 2: "小王的方案 2" });
-    expect(numbers(li)).toEqual({ early: 2 });
-  });
-
   test.each([
     ["只看了一眼、没收", false],
     ["收下又撤掉了", true],
@@ -1235,11 +1222,10 @@ describe("收一页，我的方案换了编号", () => {
     wang.writes("pages/Summary~3.forge", "小王又改的方案");
     says(wang, "w2", 3, 6);
     wang.does("pack", "--by", "小王");
-    li.takes(wang.back(li), "summary", "--theirs");
-    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王又改的方案", 4: "小李的方案 2" });
+    li.takes(wang.back(li), "Summary", "--theirs");
     expect(numbers(li)).toEqual({ mv: 4, w: 3, onwang: 3, w2: 3, c: 2 });
-    const zhao = opens(wang, "小赵");
-    expect(Object.values(zhao.sources()).length).toBeGreaterThan(0);
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王又改的方案", 4: "小李的方案 2" });
+    expect(opens(wang, "小赵").pages()).toContain("Summary~3.forge");
   });
 
   test("我收了第二次发回，才收到第一次的那个文件：他的方案还认得，下一次发回我的批注不丢", () => {
@@ -1339,6 +1325,23 @@ describe("收一页，我的方案换了编号", () => {
     li.takes(wang.back(li), "summary", "--theirs");
     expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 3" });
     expect(numbers(li)).toEqual({ onchen: 2 });
+  });
+
+  test("0.27.0 发回的文件里，小王说的方案 2 已经删了；他下一次发回的方案 2 是小陈的：那一句不会落到小陈的方案上", () => {
+    const { li, wang, chen } = team();
+    varied(wang, chen);
+    says(wang, "early", 2);
+    wang.does("variant", "delete", "summary", "2");
+    const one = wang.back(li);
+    asBefore(wang, li, one);
+    li.does("take", one);
+    expect(numbers(li)).toEqual({ early: WAITS });
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    const two = wang.back(li);
+    asBefore(wang, li, two);
+    li.takes(two, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2" });
+    expect(numbers(li)).toEqual({ early: WAITS });
   });
 
   test("我给小王的稿子里有小陈的方案，小陈又直接发给我新的：小王发回旧的那个，两个都留着，小陈再发回也只换他自己那个", async () => {
@@ -1447,7 +1450,8 @@ describe("收一页，我的方案换了编号", () => {
     const { li, wang, parcels } = three();
     li.takes(parcels.wang, "summary", "--theirs");
     li.takes(parcels.chen, "summary", "--theirs");
-    const before = [bodies(li), numbers(li)],
+    const had = bodies(li),
+      sat = numbers(li),
       parcel = wang.back(li),
       file = `说谎-${parcel}`,
       { origins } = manifestIn(li, parcels.chen);
@@ -1464,9 +1468,9 @@ describe("收一页，我的方案换了编号", () => {
       }),
     );
     li.does("take", file);
-    expect(bodies(li)).toEqual(before[0]);
+    expect(bodies(li)).toEqual(had);
     expect(numbers(li)).toEqual({
-      ...before[1],
+      ...sat,
       lie0: undefined!,
       lie1: undefined!,
       lie2: WAITS,

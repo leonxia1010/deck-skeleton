@@ -1,14 +1,15 @@
 import { textsIn } from "./archive.ts";
 import { allOrNothing, type Change, patchIn, readHistory, type Shown } from "./edit.ts";
 import { type Held, heldAny, isHeld } from "./held.ts";
-import { numbersAtSeat } from "./labels.ts";
+import { labelIn, numbersAtSeat } from "./labels.ts";
 import { bringerIn, broughtBy, isOwn, type Numbers, numbersIn, originAt } from "./numbers.ts";
 import { originOf as copiedFrom, signed } from "./pack.ts";
 import { reseat, REVIEW_FILES } from "./review.ts";
 import { earlierOf, type Seat, seatOf, seatsOf } from "./standing.ts";
-import { seated } from "./threads.ts";
+import { seated, type Spot } from "./threads.ts";
 
 export type OriginOf = (page: string, n: number) => string;
+export type KnownAs = (page: string, origin: string) => string;
 
 export const REVIEWED = REVIEW_FILES.map(path => ({ path }));
 
@@ -18,6 +19,8 @@ export type Origins = {
   originOf: OriginOf;
   startedAs: OriginOf;
   broughtAs: OriginOf;
+  spokenOf: (page: string, spot: Spot) => string | null;
+  knownAs: KnownAs;
   isHis: (origin: string) => boolean;
 };
 
@@ -55,29 +58,38 @@ export function originsIn(
         return !one || one.late || carries(one, page, of);
       });
       return broughtBy(first ?? held.id, by, of);
+    },
+    bringer = (origin: string) => {
+      const from = bringerIn(origin);
+      return from?.by === by && [...earlier, held.id].includes(from.id) ? from : null;
     };
   let starts: OriginOf | undefined;
   const startedAs: OriginOf = (page, n) => (starts ??= startsAs(root, start, all))(page, n);
+  const calledAs = (page: string, of: string): string => {
+    const was = start && seatIn(start, page);
+    return was && isOwn(of) && numbersAtSeat(was).includes(Number(of))
+      ? startedAs(was.name, Number(of))
+      : named(page, of);
+  };
   return {
-    originOf: (page, n) => {
-      const of = labelOf(page, n),
-        was = start && seatIn(start, page);
-      return was && isOwn(of) && numbersAtSeat(was).includes(Number(of))
-        ? startedAs(was.name, Number(of))
-        : named(page, of);
-    },
+    originOf: (page, n) => calledAs(page, labelOf(page, n)),
     startedAs,
     broughtAs: (page, n) => named(page, labelOf(page, n)),
-    isHis: origin => {
-      const from = bringerIn(origin);
-      return from?.by === by && [...earlier, held.id].includes(from.id);
+    spokenOf: (page, spot) => {
+      const of = labelIn(held.origins ?? [], page, spot);
+      return of === null ? null : calledAs(page, of);
     },
+    knownAs: (page, origin) => {
+      const from = bringer(origin);
+      return from && !isOwn(from.of) ? named(page, from.of) : origin;
+    },
+    isHis: origin => bringer(origin) !== null,
   };
 }
 
-export function follow(root: string, was: Numbers): void {
+export function follow(root: string, was: Numbers, known?: KnownAs): void {
   const now = numbersNow(root);
-  reseat(root, state => seated(state, was, now));
+  reseat(root, state => seated(state, was, now, known));
 }
 
 export function followed<T>(

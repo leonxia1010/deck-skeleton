@@ -1,9 +1,11 @@
 import { textsIn } from "./archive.ts";
 import { heldAny, heldIn } from "./held.ts";
-import { isOwn, type Numbers, originAt, seatsAt } from "./numbers.ts";
+import { isLabel, isOwn, numberOf, type Numbers, originAt } from "./numbers.ts";
 import type { Origin } from "./pack.ts";
 import { sha1 } from "./parcel.ts";
 import { type Seat, seatOf, seatsOf } from "./standing.ts";
+import type { Spot } from "./threads.ts";
+import { folded } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
 
 type Sent = { seats: Seat[]; numbers: Numbers; origins: Numbers };
@@ -30,7 +32,9 @@ function sentBefore(root: string, { base, sent }: Origin): Sent[] {
   ];
 }
 
-function labelsOn(page: string, before: readonly Sent[], now: Omit<Sent, "origins">) {
+type LabelOf = (origin: string) => string;
+
+function labelsOn(page: string, before: readonly Sent[]): LabelOf {
   const labels = new Map<string, string>(),
     used = new Set<string>();
   const label = (of: string, wanted: string): string => {
@@ -44,43 +48,56 @@ function labelsOn(page: string, before: readonly Sent[], now: Omit<Sent, "origin
   for (const file of before)
     for (const n of numbersOn(file, page))
       label(originAt(file.numbers, page, n), originAt(file.origins, page, n));
+  return origin => label(origin, isOwn(origin) ? origin : sha1(origin));
+}
+
+function seatLabels(seat: Seat, numbers: Numbers, labelOf: LabelOf): Numbers[number]["at"] {
   const told = new Set<string>();
-  return numbersOn(now, page).map(n => {
-    const origin = originAt(now.numbers, page, n),
-      of = label(origin, isOwn(origin) ? origin : sha1(origin)),
+  return numbersAtSeat(seat).map(n => {
+    const origin = originAt(numbers, seat.name, n),
+      of = labelOf(origin),
       twice = told.has(of);
     told.add(of);
     return { n, of: twice ? sha1(`${origin}/${n}`) : of };
   });
 }
 
+export type Labelled = { origins: Numbers; spotOf: (page: string, spot: Spot) => Spot | null };
+
 export function labelsNow(
   root: string,
   origin: Origin | null,
   texts: Texts,
   numbers: Numbers,
-): Numbers {
-  if (!origin) return [];
+): Labelled {
+  if (!origin) return { origins: [], spotOf: (_, spot) => ("variant" in spot ? spot : null) };
   const before = sentBefore(root, origin),
-    pages = new Set(
+    seats = seatsOf({ texts }),
+    turned = new Set(
       [numbers, ...before.flatMap(file => [file.numbers, file.origins])].flatMap(all =>
-        all.map(({ page }) => page),
+        all.map(({ page }) => folded(page)),
       ),
-    ),
-    now = { seats: seatsOf({ texts }), numbers };
-  return [...pages]
-    .map(page => ({ page, at: labelsOn(page, before, now) }))
+    );
+  const origins = seats
+    .filter(({ name }) => turned.has(folded(name)))
+    .map(seat => ({
+      page: seat.name,
+      at: seatLabels(seat, numbers, labelsOn(seat.name, before)),
+    }))
     .filter(({ at }) => at.some(({ n, of }) => of !== String(n)));
+  return {
+    origins,
+    spotOf: (page, spot) => {
+      if ("variant" in spot && numbersOn({ seats }, page).includes(spot.variant)) return spot;
+      const meant = "waits" in spot ? spot.waits : originAt(numbers, page, spot.variant),
+        waits = labelsOn(page, before)(meant),
+        variant = numberOf(origins, page, waits);
+      return variant === null ? { waits } : { variant };
+    },
+  };
 }
 
-export function readsRight(
-  texts: Texts,
-  numbers: Numbers,
-  origins: Numbers,
-): (page: string, n: number) => boolean {
-  const seats = seatsOf({ texts });
-  return (page, n) =>
-    numbersOn({ seats }, page).includes(n) ||
-    (originAt(numbers, page, n) === String(n) &&
-      !seatsAt(origins, page).some(({ of }) => of === String(n)));
+export function labelIn(origins: Numbers, page: string, spot: Spot): string | null {
+  if ("variant" in spot) return originAt(origins, page, spot.variant);
+  return isLabel(spot.waits) && numberOf(origins, page, spot.waits) === null ? spot.waits : null;
 }

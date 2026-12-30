@@ -8,6 +8,7 @@ import { unescape } from "../deck/html.ts";
 import mimeTypes from "../deck/mime.json";
 import { MOST_REFERRED, tangled } from "./limits.ts";
 import { Recent } from "./recent.ts";
+import { caseless } from "./shown.ts";
 
 export type Walked = { left: number; from: Map<string, string[]> };
 export type Shelf = {
@@ -71,7 +72,6 @@ const DEEP = `套得太深了，一个网页里最多套 ${MOST_NESTED} 层。�
   HEAVY = (page: string) =>
     `${page} 连同它引的文件装成一个网页，超过 512 MB，浏览器放不出来。把大的图或视频压小，或者少引几次`;
 
-export const caseless = (said: string) => said.normalize().toLowerCase().toUpperCase().normalize();
 const plain = new Map<string, string>();
 export function folded(path: string): string {
   const known = plain.get(path);
