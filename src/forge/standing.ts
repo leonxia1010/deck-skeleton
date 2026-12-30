@@ -28,6 +28,7 @@ export type Item =
 export type Marks = ReadonlyMap<Item, string>;
 export type Taken = NonNullable<Change["take"]>;
 export type Decision = Taken & { file: string; alone: boolean };
+export type Counted = { one: Decision; k: number };
 export type Place = [page: string, section: string | null];
 export type Lists = { base: Place[]; theirs: Place[]; mine: Place[] };
 export type Row = {
@@ -227,11 +228,10 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
   ]);
 }
 
-export function countingIn(
+export function countedIn(
   applied: readonly Change[],
   line: ReadonlyMap<string, number>,
-  chain: readonly string[],
-): Decision[] {
+): Counted[] {
   const wentPast = (
     { restore }: Change,
     { item, kept, file }: Pick<Decision, "item" | "kept" | "file">,
@@ -244,21 +244,28 @@ export function countingIn(
     const [to, from] = [line.get(id), line.get(kept)];
     return covered && (to === undefined || from === undefined || to <= from);
   };
-  return applied
-    .flatMap(({ take, file }, k) => {
-      if (!take || !chain.includes(take.from)) return [];
-      const { variants: _, placed: _p, order: _o, with: came = [], ...rest } = take,
-        all: Decision[] = [
-          { ...take, file, alone: true },
-          ...came.map(one => ({ ...rest, ...one, file, alone: false })),
-        ];
-      return all
-        .filter(one => !applied.slice(k + 1).some(later => wentPast(later, one)))
-        .map(one => ({ one, k }));
-    })
+  return applied.flatMap(({ take, file }, k) => {
+    if (!take) return [];
+    const { variants: _, placed: _p, order: _o, with: came = [], ...rest } = take,
+      all: Decision[] = [
+        { ...take, file, alone: true },
+        ...came.map(one => ({ ...rest, ...one, file, alone: false })),
+      ];
+    return all
+      .filter(one => !applied.slice(k + 1).some(later => wentPast(later, one)))
+      .map(one => ({ one, k }));
+  });
+}
+
+export const countingIn = (
+  applied: readonly Change[],
+  line: ReadonlyMap<string, number>,
+  chain: readonly string[],
+): Decision[] =>
+  countedIn(applied, line)
+    .filter(({ one }) => chain.includes(one.from))
     .sort((a, b) => chain.indexOf(a.one.from) - chain.indexOf(b.one.from) || a.k - b.k)
     .map(({ one }) => one);
-}
 
 export function replacedBy<P extends { id: string; header: { after: string[]; ts: string } }>(
   id: string,
