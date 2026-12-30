@@ -6,8 +6,17 @@ import {
   onTheLine,
   whyUnavailable,
 } from "../deck/archive.ts";
-import { sha1 } from "../deck/serve.ts";
-import { type Kept, keptOn, keptTimes, newest, timeline, treeNow, treeOf } from "./archive.ts";
+import {
+  type Kept,
+  keptOn,
+  keptTimes,
+  LINE,
+  newest,
+  timeline,
+  treeNow,
+  treeOf,
+} from "./archive.ts";
+import { REFS } from "./held.ts";
 import type { Snapshot } from "./order.ts";
 
 const NAMES = "refs/deck-named/",
@@ -56,9 +65,14 @@ function refsNow(root: string): Ref[] {
   });
 }
 
-export function namesRev(root: string): string {
+export function refsListed(root: string): string {
+  const under = [LINE, NAMES, ...Object.values(REFS)];
   try {
-    return sha1(gitBytes(root, ["for-each-ref", NAMES])!);
+    return gitBytes(root, [
+      "for-each-ref",
+      "--format=%(refname) %(objectname)",
+      ...under,
+    ])!.toString();
   } catch {
     return "";
   }

@@ -453,11 +453,13 @@ export function history(into) {
   void refetch();
 }
 export function refetch() {
-  return Promise.all(["api/changes", "api/archives"].map(get))
-    .then(function (res) {
-      var got = res.map(function (x) {
-        return x.code === 200 ? x.body : { error: x.body.error };
+  return get("api/archives")
+    .then(function (kept) {
+      return get("api/changes").then(function (changes) {
+        return [changes.body, kept.body];
       });
+    })
+    .then(function (got) {
       if (!list.isConnected || same([last, archives], got)) return;
       last = got[0];
       archives = got[1];
@@ -465,9 +467,9 @@ export function refetch() {
     })
     .catch(function () {});
 }
-export function hearNames(names) {
-  if (!list.isConnected || !archives || archives.error) return;
-  if (archives.names !== names) void refetch();
+export function hearListed(listed) {
+  if (!list.isConnected || !archives) return;
+  if (archives.listed !== listed) void refetch();
   else if (behind) draw();
 }
 function signature() {

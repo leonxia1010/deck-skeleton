@@ -29,8 +29,8 @@ import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
-const LINE = "refs/deck-archive/main",
-  TRIES = 8;
+export const LINE = "refs/deck-archive/main";
+const TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
 const MOST_LISTED = 2 ** 25,
   MOST_TOLD = 2 ** 26;
