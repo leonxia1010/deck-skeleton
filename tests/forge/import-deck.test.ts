@@ -827,6 +827,19 @@ describe("PowerPoint 自己的图表", () => {
     ]);
   });
 
+  test("单独上色的点：柱子上有这个类别的搬进来，类别删掉后剩下的和面积图上的不搬，拼装时不为它们说话", () => {
+    const own = (at: number) => `<c:dPt><c:idx val="${at}"/>${paint("00FF00")}</c:dPt>`,
+      one = `<c:ser><c:idx val="0"/>${strings("tx", ["门店"])}${own(1)}${own(7)}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser>`;
+    const back = charts([
+      chartPart(`<c:barChart>${one}</c:barChart>${AXES}`),
+      chartPart(`<c:areaChart>${one}</c:areaChart>${AXES}`),
+    ]);
+    expect(back.pages.map(page => (page.zh.blocks[0].chart as Raw).series)).toEqual([
+      [{ value: "门店", points: [{ index: 1, fill: "#00FF00" }] }],
+      undefined,
+    ]);
+  });
+
   test("数字取存下来的那份：空的点、数字格式、重名和没名字的数据、日期类别、标题、图例、标签、轴；没搬的几样点名", () => {
     const bar = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${[
       `<c:ser><c:idx val="0"/>${strings("tx", ["门店"])}${paint("FF0000")}<c:dPt><c:idx val="1"/>${paint("00FF00")}</c:dPt><c:dLbls><c:numFmt formatCode="0.0" sourceLinked="0"/><c:dLblPos val="inEnd"/><c:showVal val="1"/></c:dLbls>${numbers("cat", ["45292", "45323", "45352"], "yyyy/m")}${numbers("val", ["8.5", "", "12"], "0.0")}</c:ser>`,
