@@ -245,6 +245,28 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       ]).toEqual([MINE, MINE, was, 0]);
     }));
 
+  test("保存还没完又改了一处，放弃了又去放弃一次：后改的放弃掉，说的一直是放弃了 1 处，不说它已经存好了", () =>
+    withDesk(async desk => {
+      const was = await tab.words("summary", "sub");
+      await tab.retype("summary", "title", MINE);
+      const open = desk.shut("/api/edit");
+      await tab.save();
+      await tab.retype("summary", "sub", "存到一半改的");
+      for (let times = 0; times < 2; times++) {
+        await tab.ui.command("save-discard");
+        await tab.ui.command("save-discard");
+      }
+      open();
+      await until("说放弃了 1 处", async () => (await tab.ui.toast()) === "放弃了 1 处改动");
+      await Bun.sleep(1000);
+      expect([
+        await tab.ui.toast(),
+        desk.words("summary", "title"),
+        await tab.words("summary", "sub"),
+        await tab.unsaved(),
+      ]).toEqual(["放弃了 1 处改动", MINE, was, 0]);
+    }));
+
   test("保存还没完又改了一处再撤掉：撤的是新改的那处，不动正在存的；中间又按的保存也算数", () =>
     withDesk(async desk => {
       await tab.retype("summary", "title", MINE);
