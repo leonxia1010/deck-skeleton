@@ -267,12 +267,17 @@ export const countingIn = (
     .sort((a, b) => chain.indexOf(a.one.from) - chain.indexOf(b.one.from) || a.k - b.k)
     .map(({ one }) => one);
 
-export function replacedBy<P extends { id: string; header: { after: string[]; ts: string } }>(
+type Sent = { after: string[]; ts: string; base: string | null; by: string };
+export function replacedBy<P extends { id: string; header: Sent }>(
   id: string,
   held: readonly P[],
 ): P | null {
+  const old = held.find(one => one.id === id)?.header;
   return held
-    .filter(({ header }) => header.after.includes(id))
+    .filter(
+      ({ header: { after, base, by } }) =>
+        after.includes(id) && base === old?.base && by === old.by,
+    )
     .reduce<P | null>(
       (newest, one) => (newest && newest.header.ts >= one.header.ts ? newest : one),
       null,
