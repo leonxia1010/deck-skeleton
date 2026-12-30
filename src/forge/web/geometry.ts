@@ -10,6 +10,7 @@ export type Outline = Readonly<{ layers: readonly Layer[]; insets: Insets; wrap?
 
 type Point = readonly [number, number];
 
+const ARC_PIECES = 4;
 const NONE: Insets = [0, 0, 0, 0];
 const ARC_DEFAULTS: Readonly<Record<string, readonly [number, number]>> = {
   arc: [270, 0],
@@ -96,9 +97,10 @@ function onEllipse(w: number, h: number, degrees: number, rx = w / 2, ry = h / 2
 }
 
 function arcTo(w: number, h: number, from: number, sweep: number, rx = w / 2, ry = h / 2): string {
-  const [x, y] = onEllipse(w, h, from + sweep, rx, ry);
-  const large = Math.abs(sweep) > 180 ? 1 : 0;
-  return `A${num(rx)},${num(ry)} 0 ${large} ${sweep > 0 ? 1 : 0} ${num(x)},${num(y)}`;
+  return Array.from({ length: ARC_PIECES }, (_, index) => {
+    const [x, y] = onEllipse(w, h, from + (sweep * (index + 1)) / ARC_PIECES, rx, ry);
+    return `A${num(rx)},${num(ry)} 0 0 ${sweep > 0 ? 1 : 0} ${num(x)},${num(y)}`;
+  }).join(" ");
 }
 
 function presetRoom(kind: string, block: Block, w: number, h: number): Insets {
