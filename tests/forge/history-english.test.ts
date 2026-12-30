@@ -572,7 +572,8 @@ function deskOf(dir: string, base: string): Desk {
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
   const edit: Desk["edit"] = async (page, op, more = {}) => {
-    const file = page === DECK ? DECK : fileOf(dir, page),
+    const file =
+        page === DECK ? DECK : page.includes("~") ? `pages/${page}.forge` : fileOf(dir, page),
       { revs } = (await ask("/api/edit")).body;
     const { status, body } = await ask("/api/edit", {
       file,
@@ -612,6 +613,24 @@ describe.skipIf(!hasChrome())("改动历史的每一行（真浏览器）", () =
       expect(await readIn("zh", ROWS.length)).toEqual(ROWS.map(([, chinese]) => chinese));
       expect(await readIn("en", ROWS.length)).toEqual(ROWS.map(([, , english]) => english));
     }, prepared));
+
+  test("改的是没在用的方案：中文页写第几页的方案几，英文页也写；那个方案删了，两边都写删掉的页", () =>
+    hands.withDeck(async (dir, base) => {
+      const desk = deskOf(dir, base),
+        rows = async (lang: string) => (await readIn(lang, 2)).map(line => line.split(" | ")[1]);
+      await did("stores", "variant-add")(desk);
+      await desk.edit("stores~2", "text", { id: "sub", value: "只改方案 2" });
+      await hands.load(base);
+      expect(await rows("zh")).toEqual(["第 3 页", "第 3 页的方案 2，中文"]);
+      expect(await rows("en")).toEqual(["Slide 3", "Slide 3, variant 2, Chinese"]);
+      await did("stores", "variant-del", { n: 2 })(desk);
+      await hands.load(base);
+      const after = async (lang: string) => (await readIn(lang, 3))[1]!.split(" | ")[1];
+      expect([await after("zh"), await after("en")]).toEqual([
+        "删掉的页，中文",
+        "Deleted slide, Chinese",
+      ]);
+    }));
 
   test("只改了一种语言、等着同步的那一行，英文页也说英文", () =>
     hands.withDeck(async (dir, base) => {
