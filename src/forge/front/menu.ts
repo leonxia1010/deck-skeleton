@@ -8,11 +8,13 @@ export type Choice = {
   readonly id?: CommandId | undefined;
   readonly icon?: IconName;
   readonly key?: string;
+  readonly tip?: string | undefined;
   readonly swatch?: string;
   readonly font?: string;
   readonly ticked?: boolean;
   readonly on?: boolean;
   readonly off?: boolean;
+  readonly faint?: boolean;
   readonly danger?: true;
   readonly sure?: string;
   readonly sub?: readonly Item[];
@@ -136,7 +138,13 @@ function grid(swatches: readonly Choice[], at: Spot): HTMLElement {
 function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   const row = el(
     "button",
-    ["fe-mi", item.danger && "fe-danger", item.ticked && "fe-ticked", item.on && "on"]
+    [
+      "fe-mi",
+      item.danger && "fe-danger",
+      item.faint && "fe-faint",
+      item.ticked && "fe-ticked",
+      item.on && "on",
+    ]
       .filter(Boolean)
       .join(" "),
   ) as HTMLButtonElement;
@@ -156,6 +164,10 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
     tail.append(icon("next"));
   }
   row.append(label, tail);
+  if (item.tip && !item.sub) {
+    row.title = item.tip;
+    row.ariaLabel = item.label;
+  }
   if (item.id) row.dataset.cmd = item.id;
   row.type = "button";
   row.disabled = !!item.off;

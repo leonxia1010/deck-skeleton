@@ -78,7 +78,7 @@ export function wholeMinute(ts: string): string {
     two = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
-function minute(ts: string): string {
+export function minute(ts: string): string {
   const whole = wholeMinute(ts),
     year = `${new Date().getFullYear()}-`;
   return whole.startsWith(year) ? whole.slice(year.length) : whole;

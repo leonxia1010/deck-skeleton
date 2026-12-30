@@ -1,3 +1,4 @@
+import type { ReviewMark } from "../build.ts";
 import type { Drawn } from "../drawn.ts";
 import type { Quiet } from "../web/live.ts";
 
@@ -27,6 +28,7 @@ type Facts = {
   readonly compare: string | null;
   readonly compareArchive?: string;
   readonly old: readonly string[];
+  readonly review?: ReviewMark;
 };
 type Handles = {
   viewport: () => Box | null;

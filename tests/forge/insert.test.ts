@@ -81,7 +81,7 @@ async function save(): Promise<void> {
 }
 const menu = (label: string) =>
   run(
-    `[...document.querySelectorAll('#fe-pop.open :is(.fe-mi, .fe-swatch)')].find(b => (b.title || b.querySelector('.fe-ml').textContent) === '${label}').click()`,
+    `[...document.querySelectorAll('#fe-pop.open :is(.fe-mi, .fe-swatch)')].find(b => (b.querySelector('.fe-ml')?.textContent ?? b.title) === '${label}').click()`,
   );
 async function pickIn(id: ButtonId, label: string): Promise<void> {
   await ui.command(id);

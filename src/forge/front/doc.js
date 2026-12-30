@@ -84,12 +84,14 @@ export var unseen = {},
   stash = {},
   laid = "",
   landing = null,
-  mustKeep = "";
+  mustKeep = "",
+  copied = false;
 
 export function open(body) {
   served = true;
   local = !!body.local;
   mustKeep = body.mustKeep || "";
+  copied = !!body.copy;
   revs = body.revs;
   raws = body.raws;
   var painted = host.drawn().revs;
@@ -818,6 +820,7 @@ export function follow() {
     });
     layPages();
     listing(was.map(nameIn), disk.map(nameIn));
+    document.dispatchEvent(new CustomEvent("deck:pages"));
     mourn(takes);
     return Promise.all(once(fresh.concat(takes.still)).map(reload)).then(function () {
       return function (f) {
@@ -907,6 +910,7 @@ export function settle(b) {
   if (b.variants) takeGroups(b.variants);
   if (!b.pages) return;
   disk = b.pages;
+  document.dispatchEvent(new CustomEvent("deck:pages"));
   if (b.rev) {
     revs[b.file] = b.rev;
     raws[b.file] = (b.raws || {})[b.file] || raws[b.file] || copy(work[b.file]) || {};

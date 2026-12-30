@@ -3,6 +3,7 @@ import { basename, join, relative } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import {
   KEPT_AFTER_RESTORE,
+  KEPT_AFTER_TAKE,
   KEPT_AT_BUILD,
   KEPT_AT_PAGE_SAVE,
   whyUnavailable,
@@ -26,7 +27,7 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs } from "./archive.ts";
+import { differs, keptOn, snapshot } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -45,6 +46,7 @@ import {
   listing,
   pageState,
   preview,
+  readHistory,
   redo,
   replaceAll,
   seenRaws,
@@ -55,8 +57,11 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
-import { askedAt, Exporter, orderIn } from "./export.ts";
+import { decisionOn } from "./decided.ts";
+import { followed } from "./follow.ts";
+import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
+import { drop, eachHeld, heldIds } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
@@ -64,10 +69,21 @@ import { Lent } from "./lent.ts";
 import { listed, nameKept, nameNow, namesRev, snapshotOf } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
+import type { Packing } from "./order.ts";
+import { changedHere, originOf, signed } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
-import { Past } from "./past.ts";
+import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
+import {
+  isOpen,
+  preview as previewTheirs,
+  receive,
+  standingOf,
+  take,
+  treeSent,
+  waiting,
+} from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -89,14 +105,23 @@ const WRITES = [
   "/api/ask",
   "/api/archive/restore",
   "/api/archive/name",
+  "/api/receive",
+  "/api/take",
+  "/api/received/drop",
 ];
-const EXPORTS = ["/api/export", "/api/export/reveal"];
+const EXPORTS = ["/api/export", "/api/export/reveal", "/api/export/changes"];
 const ARCHIVED = [
   "/api/archives",
   "/api/archive/view",
   "/api/archive/page",
   "/api/archive/compare",
   "/api/archive/cuts",
+];
+const RECEIVED = [
+  "/api/received",
+  "/api/received/page",
+  "/api/received/view",
+  "/api/received/decision",
 ];
 const NOT_NEAR = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 
@@ -159,7 +184,17 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
 }
 
 function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof undo> {
-  if (!isObj(body as Json) || (body as Raw).ask === undefined) return undo(root, shown, body);
+  if (!isObj(body as Json) || (body as Raw).ask === undefined) {
+    const { id, batch } = isObj(body as Json) ? (body as Raw) : ({} as Raw),
+      { applied } = readHistory(root),
+      change =
+        typeof id === "string"
+          ? applied.find(one => one.id === id)
+          : batch === undefined
+            ? applied.at(-1)
+            : undefined;
+    return followed(root, shown, change, () => undo(root, shown, body));
+  }
   const { ask, by = "" } = body as Raw;
   if (typeof ask !== "string" || typeof by !== "string")
     throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
@@ -169,11 +204,19 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
   return stays === undefined ? done : { ...done, stays };
 }
 
+const redone = (root: string, shown: Shown): Done =>
+  followed(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
+
 function foreign(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin" && site !== "none") return true;
   const origin = req.headers.get("origin");
   return origin !== null && origin !== new URL(req.url).origin;
+}
+
+function sealed(page: Response): Response {
+  page.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups");
+  return page;
 }
 
 export class ForgeService {
@@ -192,6 +235,8 @@ export class ForgeService {
   private readonly lent: Lent;
   private readonly exporter = new Exporter();
   private readonly sending: Past;
+  private readonly theirs: Past;
+  private readonly joined: Past;
   private readonly review: string;
   private readonly index: string;
 
@@ -201,6 +246,8 @@ export class ForgeService {
   ) {
     this.past = new Past(root);
     this.sending = new Past(root);
+    this.theirs = new Past(root, nothing);
+    this.joined = new Past(root, fontsIn);
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
@@ -392,8 +439,12 @@ export class ForgeService {
       if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     }
+    return this.told(() => job(body));
+  }
+
+  private async told(job: () => object | Promise<object>): Promise<Response> {
     try {
-      return json(200, (await job(body)) as Obj);
+      return json(200, (await job()) as Obj);
     } catch (e) {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
@@ -444,7 +495,8 @@ export class ForgeService {
     done: T,
     keptAt = KEPT_AT_PAGE_SAVE,
   ): Promise<object> {
-    if (!("change" in done) || done.change?.op !== "restore") return this.written(done);
+    if (!("change" in done) || !["restore", "take"].includes(done.change?.op ?? ""))
+      return this.written(done);
     await this.rebuildNow(keptAt);
     return { ...done, reload: true };
   }
@@ -457,26 +509,111 @@ export class ForgeService {
       await this.rested();
       return await this.serial(async () => {
         if (path === "/api/archive/view")
-          return reply(200, await this.past.view(id), "text/html; charset=utf-8");
-        if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
+          return sealed(
+            reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"),
+          );
+        if (path === "/api/archive/page")
+          return json(200, await this.past.apart(snapshot(this.root, id), page));
         if (path === "/api/archive/compare") {
-          const found = differs(this.root, id);
-          return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
+          const tree = snapshot(this.root, id),
+            found = differs(this.root, tree);
+          return json(200, {
+            id,
+            ts: keptOn(this.root, id),
+            ...found,
+            notes: noteDiff(this.root, tree, found.pages),
+          });
         }
         if (path === "/api/archive/cuts") {
           const at = snapshotOf(this.root, id),
-            { config, langs } = await this.past.deck(at.id);
+            { config, langs } = await this.past.deck(snapshot(this.root, at.id));
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
         const unavailable = whyUnavailable(this.root),
           names = namesRev(this.root);
-        return json(200, { unavailable, names, timeline: unavailable ? [] : listed(this.root) });
+        return json(200, {
+          unavailable,
+          names,
+          timeline: unavailable ? [] : listed(this.root),
+          received: unavailable ? [] : this.waiting(),
+        } as Obj);
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
       return path === "/api/archive/view"
         ? reply(409, e.message, "text/plain; charset=utf-8")
         : json(409, { error: e.message });
+    }
+  }
+
+  private waiting(): object[] {
+    const { held: all, unread } = eachHeld(this.root, "received");
+    if (!all.length && !unread.length) return [];
+    const given = heldIds(this.root, "given");
+    try {
+      return waiting(this.root).map(({ id, by, ts, title, whole, rows, stuck }) => {
+        const started = given.has(id)
+          ? []
+          : all.filter(({ header }) => header.base === id).map(({ header }) => signed(header.by));
+        return {
+          id,
+          by,
+          ts,
+          title,
+          whole,
+          open: rows.filter(isOpen).length,
+          ...(stuck !== null && { stuck }),
+          ...(started.length && { started }),
+        };
+      });
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return [];
+    }
+  }
+
+  private drops(body: ForgeJson): object {
+    const { id } = isObj(body as Json) ? (body as Raw) : ({} as Raw);
+    if (typeof id !== "string") throw new BadRequest("要写 id：哪一份");
+    drop(this.root, id);
+    return {};
+  }
+
+  private async takes(body: ForgeJson): Promise<object> {
+    const took = await take(this.root, this.past, body, this.shown);
+    if (took.changes.some(change => change.take?.side === "theirs"))
+      await this.rebuildNow(KEPT_AFTER_TAKE);
+    return { ...took, reload: true };
+  }
+
+  private async received(url: URL): Promise<Response> {
+    const id = url.searchParams.get("id") ?? "",
+      item = url.searchParams.get("item") ?? "",
+      after = url.searchParams.get("after") ?? undefined;
+    if (url.pathname === "/api/received")
+      return this.told(() => this.serial(() => standingOf(this.root, id)));
+    if (url.pathname === "/api/received/page")
+      return sealed(
+        await this.told(() =>
+          this.serial(async () => ({
+            ...(await previewTheirs(this.root, this.joined, id, item, after)),
+            pages: this.joined.names(),
+          })),
+        ),
+      );
+    if (url.pathname === "/api/received/decision")
+      return this.told(() => this.serial(() => ({ id: decisionOn(this.root, id, item) })));
+    try {
+      return sealed(
+        reply(
+          200,
+          await this.serial(() => this.theirs.view(treeSent(this.root, id))),
+          "text/html; charset=utf-8",
+        ),
+      );
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return reply(409, e.message, "text/plain; charset=utf-8");
     }
   }
 
@@ -543,7 +680,19 @@ export class ForgeService {
     });
   }
 
+  private async packs(packing: Packing): Promise<object> {
+    this.exporter.requireIdle();
+    await this.fresh();
+    return new Promise((started, failed) => {
+      this.serial(
+        () => new Promise<void>(over => started(this.exporter.pack(this.root, packing, over))),
+      ).catch(failed);
+    });
+  }
+
   private async export(body: ForgeJson): Promise<object> {
+    const packing = packingIn(body);
+    if (packing) return this.packs(packing);
     const at = askedAt(body);
     if (at !== undefined) return this.exportAt(at, body);
     await this.fresh();
@@ -552,6 +701,16 @@ export class ForgeService {
       requireImported(deck);
       return this.exporter.start({ deck }, orderIn({ deck }, body));
     });
+  }
+
+  private copyOf(): object | null {
+    try {
+      const origin = originOf(this.root);
+      return origin && { by: signed(origin.by), ts: origin.ts };
+    } catch (e) {
+      if (!(e instanceof BrokenFile)) throw e;
+      return null;
+    }
   }
 
   private kit(name: string | null): object {
@@ -649,11 +808,19 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/undo")
       return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
     if (req.method === "POST" && path === "/api/redo")
-      return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
+      return this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown)));
     if (req.method === "POST" && path === "/api/archive/restore")
       return this.onceRebuilt(req, async body =>
         this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
       );
+    if (req.method === "POST" && path === "/api/receive") {
+      const file = new Uint8Array(await req.arrayBuffer());
+      return this.told(() => this.serial(() => receive(this.root, file)));
+    }
+    if (req.method === "POST" && path === "/api/take")
+      return this.onceRebuilt(req, body => this.takes(body));
+    if (req.method === "POST" && path === "/api/received/drop")
+      return this.changeSource(req, body => this.drops(body));
     if (req.method === "POST" && path === "/api/archive/name")
       return this.changeSource(req, body => this.called(body));
     if (req.method === "POST" && path === "/api/replace")
@@ -685,6 +852,7 @@ export class ForgeService {
         ...editState(this.root, this.shown),
         local: near,
         mustKeep: near ? whyNotDelete(this.root) : "",
+        copy: near ? this.copyOf() : null,
       }));
     if (path === "/api/webs") {
       if (!near) return json(403, NOT_NEAR);
@@ -696,6 +864,8 @@ export class ForgeService {
         : json(404, { error: `找不到 ${file}` });
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
+    if (path === "/api/export/changes")
+      return this.told(() => this.serial(() => ({ told: changedHere(this.root) })));
     if (path === "/api/kit")
       return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend")
@@ -705,6 +875,7 @@ export class ForgeService {
     if (path === "/api/changes")
       return this.changeSource(req, () => ({ ...listing(this.root), local: near }));
     if (ARCHIVED.includes(path)) return near ? this.archived(url) : json(403, NOT_NEAR);
+    if (RECEIVED.includes(path)) return near ? this.received(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
       return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");

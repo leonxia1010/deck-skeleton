@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { ArchiveError, KEPT_AT_BUILD, whyUnavailable } from "../deck/archive.ts";
+import { inAssets } from "../deck/assets.ts";
 import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
@@ -13,7 +14,14 @@ import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
-import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
+import {
+  carriesNotes,
+  everyLayer,
+  type Held,
+  heldToo,
+  oursInside,
+  readerSeesNotes,
+} from "./audience.ts";
 import {
   type Audience,
   DECK_FILE,
@@ -31,6 +39,7 @@ import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { keepMoment, moment } from "./kept.ts";
+import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems, variantProblems } from "./stands.ts";
@@ -40,7 +49,7 @@ import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
-import { fileMark, SCALE } from "./web/paint.ts";
+import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 import { readyWeb, webSources } from "./webblock.ts";
 
@@ -67,6 +76,15 @@ export type Info = {
   web: Record<string, string>;
   frame: string;
   held: Map<string, Held>;
+  toComment: boolean;
+};
+export type ReviewMark = {
+  readonly base: string;
+  readonly by: string;
+  readonly ts: string;
+  readonly title: string;
+  readonly skeleton: string;
+  readonly file: string;
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -74,11 +92,13 @@ export const FRONT = BUNDLED
   ? import.meta.dir
   : join(import.meta.dir, "..", "..", "skill", "skeleton");
 const FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
+const NOWHERE = /<a href="#(?!\d+[/"])[^"]*"/g;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
 const AWAY = new HTMLRewriter().on("[data-off]", { element: el => void el.remove() });
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
-const WEB = "window.DECK.web={{WEB}};";
+const DRAWN_FILES = /(src=")(assets\/[^"]+)/g,
+  WHOLE = /^()(assets\/.+)$/gs;
 const ODD_NAME = /["'()&<>\s]/;
 
 export function front(name: string): string {
@@ -174,6 +194,16 @@ function assetUrl(root: string): (path: string) => string {
       : dataUri(path);
 }
 
+const withFiles = (root: string, html: string): string =>
+  inlineAssets(root, html, null, DRAWN_FILES);
+const iconTag = (root: string, icon: string): string =>
+  icon
+    ? `<link rel="icon" href="${escapeHtml(inAssets(icon) ? inlineAssets(root, icon, null, WHOLE) : icon)}">\n`
+    : "";
+const inScript = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+const filled = (shell: string, parts: Readonly<Record<string, string>>): string =>
+  shell.replace(/\{\{(\w+)\}\}/g, (_, key: string) => parts[key]!);
+
 function withFile(html: string, page: Page): string {
   return withEffects(html, page).replace(
     /^<section /,
@@ -226,6 +256,7 @@ function layerSections(deck: Deck, lang: string, editing = false): string[] {
 const plainNotes = (notes: Map<string, Map<string, string>>) =>
   Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 
+type Ready = (deck: Deck) => string[] | Promise<string[]>;
 export type PageHtml = {
   secs: string[];
   notes: Record<string, Record<string, string>>;
@@ -264,7 +295,7 @@ export function drawer(
         ...layerSections(deck, lang, true),
       ]);
       return {
-        secs: secs.map(html => inlineAssets(deck.root, html)),
+        secs: secs.map(html => withFiles(deck.root, html)),
         notes: plainNotes(notesOf(deck, deck.pages, null)),
         look: coloursIn(webs[0]!.web.css),
       };
@@ -274,7 +305,7 @@ export function drawer(
     if (!page) throw new DeckError(`${file} 不在稿子里了`);
     return {
       secs: sides.map(({ doc, given }) =>
-        inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page)),
+        withFiles(deck.root, withFile(renderPanelHtml(doc, k, given).html, page)),
       ),
       notes: plainNotes(notesOf(deck, [page], null)),
     };
@@ -348,7 +379,8 @@ export async function assemble(
   deck: Deck,
   cut: Cut | null,
   showing = true,
-  ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb,
+  ready: Ready = readyWeb,
+  review: ReviewMark | null = null,
 ): Promise<[string, Info]> {
   const view = cut && { ...cut, parked: false };
   const cfg = deck.config,
@@ -390,7 +422,7 @@ export async function assemble(
   const withNotes = showing && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config: Record<string, unknown> = {
-    id: basename(root),
+    id: review ? review.base : basename(root),
     size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
@@ -408,54 +440,52 @@ export async function assemble(
     config.versions = versions.map(({ same: _, ...version }) => version);
     config.guides = guideLines(deck.guides);
   }
-  const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
-  const pagesHtml = deck.langs
+  if (review) config.review = review;
+  const configJson = inScript(config);
+  const drawn = deck.langs
     .flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))])
     .join("\n");
+  const pagesHtml = review ? drawn.replace(NOWHERE, "<a") : drawn;
   if (final && FINAL_MARK.test(pagesHtml + configJson))
     throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for）或页面外面的东西，没出文件");
   const web = webSources(deck, pagesHtml),
     effects = /\sdata-(?:css|js)="/.test(pagesHtml);
-  const own = final ? null : await ownFront();
-  const parts: [string, string][] = [
-    ["{{LANG}}", deck.langs[0]!],
-    ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : ""],
-    ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
-    ["{{STYLE}}", front("deck.css")],
-    [
-      "{{REVIEW_STYLE}}",
-      own ? [...DEV_STYLE.map(front), own.css].join("\n") + audienceCss(cfg.versions) : "",
-    ],
-    ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
-    ["{{THEME}}", `${css}\n${shellCss(size)}`],
-    ["{{CONFIG}}", configJson],
-    ["{{SCRIPT}}", `${LIVE_SCRIPT}\n${front("deck.js")}`],
-    ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    [
-      "{{NOTES_SCRIPT}}",
-      [
+  const own = final && !review ? null : await ownFront();
+  const page = (fonts: string, webs: string) =>
+    filled(front("shell.html"), {
+      LANG: deck.langs[0]!,
+      FAVICON: iconTag(root, cfg.favicon),
+      TITLE: escape(cfg.title.get(deck.langs[0]!)!),
+      FONTS: fonts,
+      STYLE: front("deck.css"),
+      REVIEW_STYLE: final
+        ? (own?.css ?? "")
+        : [...DEV_STYLE.map(front), own!.css].join("\n") + audienceCss(cfg.versions),
+      NOTES_STYLE: withNotes ? front("notes.css") : "",
+      THEME: `${css}\n${shellCss(size)}`,
+      CONFIG: configJson,
+      SCRIPT: `${LIVE_SCRIPT}\n${front("deck.js")}`,
+      REVIEW_SCRIPT: final ? (own?.js ?? "") : [...DEV_SCRIPT.map(front), own!.js].join("\n"),
+      NOTES_SCRIPT: [
         withNotes ? front("notes.js") : "",
         LINEBREAK,
         SHELL_SCRIPT,
-        Object.keys(web).length ? WEB : "",
+        webs,
         effects ? EFFECTS_SCRIPT : "",
       ]
         .filter(Boolean)
         .join("\n"),
-    ],
-    ["{{PAGES}}", pagesHtml],
-  ];
-  let out = front("shell.html");
-  for (const [key, value] of parts) out = out.replaceAll(key, () => value);
+      PAGES: pagesHtml,
+    });
   const drawnByEffects = effectFiles(deck)
     .map(([, path]) => web[path] ?? "")
     .join("");
-  const fonts = cfg.fonts.length ? await fontFaces(root, out + drawnByEffects, cfg.fonts) : "";
-  out = inlineAssets(
+  const fonts = cfg.fonts.length
+    ? await fontFaces(root, page("", "") + drawnByEffects, cfg.fonts)
+    : "";
+  const out = withFiles(
     root,
-    out.replaceAll("{{FONTS}}", () => fonts),
-  ).replace(WEB, () =>
-    WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")),
+    page(fonts, Object.keys(web).length ? `window.DECK.web=${inScript(web)};` : ""),
   );
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
@@ -487,6 +517,7 @@ export async function assemble(
       web,
       frame,
       held,
+      toComment: review !== null,
     },
   ];
 }
@@ -511,18 +542,24 @@ function audiencesIn(deck: Deck): Set<string> {
   return out;
 }
 
-function skeletonVersion(root: string): string {
+export function skeletonVersion(root: string): string {
   const file = join(root, "skeleton", "VERSION");
   return existsSync(file) ? textAt(file).trim() : "dev";
 }
 
-function oursOf(deck: Deck, name: string, { view, withNotes, notes, held }: Info): string | null {
-  if (withNotes && notes.size) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
-  const all = [...held.values()].reduce(heldToo);
-  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+export function oursOf(
+  deck: Deck,
+  name: string,
+  { view, withNotes, notes, held, toComment }: Info,
+): string | null {
+  const all = [...held.values()].reduce(heldToo),
+    inside = oursInside(deck.config.versions, view ? all : everyLayer(all));
+  if (!withNotes || !notes.size) return inside;
+  if (!toComment) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  return [readerSeesNotes(name), ...(inside === null ? [] : [inside])].join("。");
 }
 
-function report(
+export function report(
   deck: Deck,
   name: string,
   out: string,
@@ -575,7 +612,12 @@ function report(
     "页号：" +
       info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "),
   );
-  for (const w of [...info.warnings, ...chartProblems(deck), ...variantProblems(deck)])
+  for (const w of [
+    ...info.warnings,
+    ...chartProblems(deck),
+    ...linkProblems(deck),
+    ...variantProblems(deck),
+  ])
     say("注意，" + w);
   const changed = drift(deck),
     kept = keptLine(deck);
@@ -622,10 +664,11 @@ async function put(
   view: Cut | null,
   name: string,
   say: (line: string) => void,
+  ready?: Ready,
 ): Promise<Info> {
   const file = outputOf(undefined, join(deck.home, name));
   checkOutput(file);
-  const [out, info] = await assemble(deck, view);
+  const [out, info] = await assemble(deck, view, undefined, ready);
   writeOutput(file, out);
   report(deck, name, out, info, say);
   return info;
@@ -641,12 +684,13 @@ export async function build(
   root: string,
   say: (line: string) => void = line => console.log(line),
   keptAt = KEPT_AT_BUILD,
+  ready?: Ready,
 ): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
   const written = stampIds(deck, say),
     seen = whyUnavailable(root) ? null : archiving(say, () => moment(root)),
-    info = await put(deck, null, "index.html", say);
+    info = await put(deck, null, "index.html", say, ready);
   if (seen && archiving(say, () => keepMoment(root, seen, keptAt)))
     say("存档：源文件和上一份不一样，留了一份");
   return { deck, info, written };

@@ -11,12 +11,16 @@ import {
   KINDS,
   type Made,
   type Order,
+  type Packing,
+  PARCELS,
   phrase,
   type Snapshot,
   type Told,
 } from "./order.ts";
+import { pack } from "./pack.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
+import { reviewPage } from "./reviewpage.ts";
 import { requireCut } from "./sent.ts";
 
 type Ended =
@@ -28,7 +32,8 @@ type Job = {
   readonly since: number;
   readonly end: Ended | null;
 };
-type Task = { readonly deck: Deck; readonly order: Order };
+type Cut = { readonly deck: Deck; readonly order: Order };
+type Task = Cut | { readonly root: string; readonly packing: Packing };
 
 const ENTRY = import.meta.path.endsWith(".ts") ? join(import.meta.dir, "cli.ts") : import.meta.path;
 const quiet = () => {};
@@ -43,9 +48,10 @@ const fieldsOf = (body: Json) =>
   >;
 
 export function askedAt(body: Json): string | undefined {
-  const { at } = fieldsOf(body);
+  const { at, kind } = fieldsOf(body);
   if (at !== undefined && typeof at !== "string")
     throw new BadRequest("at 要写存档的 id，不写就导出现在的样子");
+  if (at !== undefined && kind === "review") throw new BadRequest("导出的是现在的样子，不写 at");
   return at;
 }
 
@@ -56,26 +62,49 @@ export type Source = {
 };
 
 export function orderIn({ deck, at }: Source, body: Json): Order {
-  const { kind, version, lang, withNotes } = fieldsOf(body);
+  const { kind, version, lang, withNotes, by } = fieldsOf(body);
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind))
     throw new BadRequest(`kind 要是 ${Object.keys(KINDS).join("、")} 之一`);
   if (typeof version !== "string" || typeof lang !== "string" || typeof withNotes !== "boolean")
     throw new BadRequest("要写清 version、lang，withNotes 要写 true 或 false");
   if (kind === "pdf" && withNotes) throw new BadRequest("PDF 里不带讲稿");
+  if (by !== undefined && typeof by !== "string")
+    throw new BadRequest("by 要写成文字：导出的人叫什么");
   if (at) requireCut({ deck, at }, version, lang);
   if (!deck.langs.includes(lang)) throw new BadRequest(`这份稿子没有 ${lang} 这种语言`);
   cutOf(deck, { vid: version });
-  return { kind: kind as Kind, version, lang, withNotes };
+  return { kind: kind as Kind, version, lang, withNotes, ...(by === undefined ? {} : { by }) };
 }
 
-async function make({ deck, order: { kind, version, lang, withNotes } }: Task): Promise<Made> {
+export function packingIn(body: Json): Packing | null {
+  const { kind, by = "" } = fieldsOf(body);
+  if (typeof kind !== "string" || !Object.hasOwn(PARCELS, kind)) return null;
+  if (typeof by !== "string") throw new BadRequest("by 要写成文字：打包的人叫什么");
+  if (askedAt(body) !== undefined) throw new BadRequest("打包的是现在的样子，不写 at");
+  return { kind: kind as Packing["kind"], by };
+}
+
+async function packed(root: string, { kind, by }: Packing): Promise<Made> {
+  const warnings: string[] = [],
+    { file, told } = await pack(root, { by, back: kind === "changes" }, line =>
+      warnings.push(line),
+    );
+  return { file, ours: null, warnings, told };
+}
+
+async function make({ deck, order }: Cut): Promise<Made> {
+  const { kind, version, lang, withNotes, by = "" } = order;
   const view = cutOf(deck, { vid: version, withNotes });
   if (kind === "web") return web(deck, view, quiet);
+  if (kind === "review") return reviewPage(deck, view, by, quiet);
   return (await (kind === "pptx" ? pptx : pdf)(deck, view, [lang], quiet))[0]!;
 }
 
 export async function answerExport(): Promise<void> {
-  const ended: Ended = await make(workerData as Task).then(
+  const task = workerData as Task;
+  const ended: Ended = await (
+    "packing" in task ? packed(task.root, task.packing) : make(task)
+  ).then(
     made => ({ state: "done", made }),
     e => {
       const error = failure(e);
@@ -117,10 +146,23 @@ export class Exporter {
   }
 
   start({ deck, at, notes = [] }: Source, order: Order, done = quiet): Told {
+    return this.run({ kind: order.kind, ...(at && { at }) }, { deck, order }, notes, done);
+  }
+
+  pack(root: string, packing: Packing, done: () => void): Told {
+    return this.run({ kind: packing.kind }, { root, packing }, [], done);
+  }
+
+  private run(
+    asked: Pick<Job, "kind" | "at">,
+    task: Task,
+    notes: readonly string[],
+    done: () => void,
+  ): Told {
     this.requireIdle();
-    const job: Job = { kind: order.kind, ...(at && { at }), since: Date.now(), end: null };
+    const job: Job = { ...asked, since: Date.now(), end: null };
     this.job = job;
-    void aside({ deck, order }).then(end => {
+    void aside(task).then(end => {
       done();
       this.job = { ...job, end: noted(end, notes) };
     });

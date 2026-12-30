@@ -8,6 +8,10 @@ export type Field = {
   readonly composing: () => boolean;
 };
 
+export function hinted({ area, send }: Pick<Field, "area" | "send">, hint: string): void {
+  area.placeholder = hint;
+  send.title = t("发出（回车）", "Send (Enter)");
+}
 export function field(
   hint: string,
   value: string,
@@ -25,7 +29,7 @@ export function field(
   };
   const go = () => area.value.trim() && say(area.value.trim(), send);
   area.rows = 1;
-  area.placeholder = hint;
+  hinted({ area, send }, hint);
   area.value = value;
   area.oninput = () => {
     fit();
@@ -40,7 +44,6 @@ export function field(
     go();
   };
   send.type = "button";
-  send.title = t("发出（回车）", "Send (Enter)");
   send.append(icon("up"));
   send.onmousedown = e => e.preventDefault();
   send.onclick = go;

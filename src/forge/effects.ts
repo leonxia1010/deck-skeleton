@@ -1,4 +1,4 @@
-import { tokenize, TokenType } from "@csstools/css-tokenizer";
+import { tokenizer, TokenType } from "@csstools/css-tokenizer";
 import { type Deck, isRaw, type Json, type Page } from "./deck.ts";
 import { pack, type Shelf, textOf, wrongFile } from "./webfile.ts";
 import { EFFECT_GIVEN } from "./web/effects.ts";
@@ -27,18 +27,19 @@ export function effectsOf({ raw: { web } }: Page): [key: Kind, path: string][] {
 export const effectFiles = (deck: Deck) => deck.pages.flatMap(effectsOf);
 
 function cssFault(text: string): string | null {
-  const torn: number[] = [],
+  const torn = new Set<number>(),
     open: { what: string; line: number }[] = [];
-  const tokens = tokenize(
+  const tokens = tokenizer(
     { css: text },
-    { onParseError: ({ sourceStart }) => torn.push(sourceStart) },
+    { onParseError: ({ sourceStart }) => void torn.add(sourceStart) },
   );
   let line = 1;
-  for (const token of tokens) {
-    const [type, said, start] = token;
+  while (!tokens.endOfFile()) {
+    const token = tokens.nextToken(),
+      [type, said, start] = token;
     if (type === TokenType.AtKeyword && token[4].value.toLowerCase() === "import")
       return "里不能写 @import，把那份样式直接写进来";
-    if (torn.includes(start) && type !== TokenType.EOF)
+    if (torn.has(start) && type !== TokenType.EOF)
       return `写坏了：第 ${line} 行，引号、注释或 url(…) 没写完`;
     const opens = PAIRS.find(([, types]) => (types as readonly TokenType[]).includes(type)),
       closes = PAIRS.find(([, , end]) => end === type);

@@ -21,6 +21,7 @@ export type Thread = Omit<Target, "quote"> & {
   readonly id: string;
   readonly lang: string;
   readonly variant?: number;
+  readonly waits?: string;
   readonly quote: string;
   readonly msgs: Said[];
   to?: To;

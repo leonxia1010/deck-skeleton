@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { builtConfig, newDeck, ZH, type Deck } from "./harness.ts";
 
 const DEFAULT_VERSIONS = {
@@ -165,6 +167,16 @@ describe("WithMarks", () => {
     expect(deck.has("a-handout.html")).toBe(true);
     deck.runOk("build", "--version", "external");
     expect(deck.has("a.html")).toBe(true);
+  });
+
+  test("output 写成路径：对外版停下，稿子外面没多出文件；自己看的那份照样拼", async () => {
+    await using deck = newDeck();
+    deck.setConfig({ output: "../../outside.html" });
+    expect(refused(deck, "--version", "external")).toContain(
+      'deck.json 的 output 要写成文件名，不带文件夹，如 "store-plan"。改好再导出',
+    );
+    expect(existsSync(join(deck.dir, "..", "..", "outside.html"))).toBe(false);
+    deck.runOk("build");
   });
 
   test("不认识的给谁看会报出来", async () => {

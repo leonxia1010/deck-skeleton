@@ -1,3 +1,4 @@
+import { cssString } from "../../deck/css.ts";
 import type { SchemeRgb } from "../../pptx/theme.ts";
 import { isGradient } from "../../pptx/color.ts";
 import {
@@ -17,6 +18,7 @@ import {
   parseParagraphs,
   type TextDefaults,
 } from "../../pptx/text.ts";
+import { LINK } from "./link.ts";
 import { colorCss, escapeHtml, gradientCss, px } from "./paint.ts";
 
 export type Look = Readonly<{ latin: string; ea: string; scheme: SchemeRgb }>;
@@ -72,8 +74,8 @@ const ROMAN: readonly (readonly [number, string])[] = [
   [1, "i"],
 ];
 
-function family(name: string): string {
-  return `"${name.replaceAll('"', "")}"`;
+export function family(name: string, quote?: "'"): string {
+  return cssString(name.replace(/^"(.*)"$/s, "$1"), quote);
 }
 
 function faceList(style: Style, look: Look): string {
@@ -81,7 +83,7 @@ function faceList(style: Style, look: Look): string {
   const ea = style.eaFont ?? look.ea;
   return [latin, ea]
     .filter(name => name)
-    .map(family)
+    .map(name => family(name))
     .join(", ");
 }
 
@@ -247,15 +249,16 @@ function paragraphHtml(
     const letter = truthy(runSpacing) ? `;letter-spacing:${px(toFloat(runSpacing))}` : "";
     const body = eastAsian(text, run.lang === CJK_LANG, runStyle.eaFont ?? look.ea);
     const field = run.fieldName === "page" ? ` data-field="page"` : "";
-    const j = from[index] ?? -1;
+    const j = from[index] ?? -1,
+      href = run.href !== null && LINK.test(run.href) ? run.href : null;
     const shift = baseline(sourceRuns(source)[j]);
     const shown = shift ? mergeStyle(runStyle, { sizePt: size * SHIFTED }) : runStyle;
-    let span = `<span data-r="${k}:${j}"${field}${shift ? ` data-fs="${px(size)}"` : ""} style="${escapeHtml(fontCss(shown, look, run.href !== null))}${letter}">${body}</span>`;
+    let span = `<span data-r="${k}:${j}"${field}${shift ? ` data-fs="${px(size)}"` : ""} style="${escapeHtml(fontCss(shown, look, href !== null))}${letter}">${body}</span>`;
     if (shift)
       span = `<sup data-b="${shift}" style="vertical-align:${px((size * shift) / 100)};font-size:inherit;line-height:0">${span}</sup>`;
-    return run.href === null
+    return href === null
       ? span
-      : `<a href="${escapeHtml(run.href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
+      : `<a href="${escapeHtml(href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
   });
   if (!sizes.length) sizes.push(endStyle.sizePt ?? DEFAULT_SIZE);
   const size = Math.max(...sizes);

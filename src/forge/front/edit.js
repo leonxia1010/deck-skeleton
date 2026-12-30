@@ -8,6 +8,7 @@ import { mountFloat } from "./float.ts";
 import { mountFind } from "./find.ts";
 import { mountGoto } from "./goto.ts";
 import { greet } from "./kept.ts";
+import { mountReceived } from "./received.ts";
 import { mountMidway } from "./midway.ts";
 import { mountExport } from "./export.ts";
 import { explain, mountNotice } from "./notice.ts";
@@ -16,6 +17,7 @@ import { mountOverview } from "./overview.ts";
 import { mountPop } from "./pop.js";
 import { mountPrint } from "./print.ts";
 import { mountProps } from "./props.ts";
+import { mountReturn } from "./return.ts";
 import { drawBar, mountShow } from "./show.ts";
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from "./text.js";
 import { mountTakes } from "./variants.ts";
@@ -74,6 +76,11 @@ export function mount() {
       sel: one,
     },
   });
+  if (host.deck.review) {
+    host.hush("edit", false);
+    mountReturn();
+    return;
+  }
   var asking = /^http/.test(location.protocol) && !query.has("show"),
     watching = function () {
       host.hush("edit", false);
@@ -105,6 +112,7 @@ export function mount() {
         mountFloat,
         mountProps,
         mountCompare,
+        mountReceived,
         mountOutside,
         mountTakes,
       ].forEach(function (mount) {

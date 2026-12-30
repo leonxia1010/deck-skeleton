@@ -21,14 +21,18 @@ import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
+import { everyLine } from "./shown.ts";
 import { folderOf } from "./stills.ts";
 import { filesUsed, named as keyed } from "./uses.ts";
-import { checkWeb } from "./webblock.ts";
+import { checkWeb, webSources } from "./webblock.ts";
 import { onDisk } from "./webfile.ts";
 
+export type Drawn = { secs: string[]; look: string; fonts: string };
 export type Laid = { readonly deck: Deck; readonly lent: readonly string[] };
-type Held = Laid & { id: string; tmp: string; html?: string };
+type Held = Laid & { tree: string; tmp: string; html?: string };
 
+export const UNREADABLE = "那一份用现在的骨架拼不出来";
+const UNDRAWN = "那一页用现在的骨架画不出来";
 const HELD = /^deck-then-(\d+)-/;
 const open = new Set<Past>();
 
@@ -47,7 +51,7 @@ export async function drawable<T>(what: string, job: () => T | Promise<T>): Prom
     return await job();
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
-    throw new ArchiveError(`${what}：${e.message}`);
+    throw new ArchiveError(`${what}：${everyLine(e.message)}`);
   }
 }
 
@@ -66,12 +70,26 @@ const pictures = ({ raw, pages }: Deck): Set<string> =>
       .map(([, path]) => path),
   );
 
-function lend(root: string, deck: Deck): string[] {
-  const fonts = deck.config.fonts.map(({ file }) => file),
+function sourcesIn(deck: Deck, drawn: string): Record<string, string> {
+  try {
+    return webSources(deck, drawn);
+  } catch (e) {
+    if (!(e instanceof DeckError)) throw e;
+    return {};
+  }
+}
+
+type Lending = (deck: Deck) => string[];
+export const fontsIn: Lending = deck => deck.config.fonts.map(({ file }) => file);
+export const nothing: Lending = () => [];
+const allIn: Lending = deck => [...fontsIn(deck), ...named(deck)];
+
+function lend(root: string, deck: Deck, lending: Lending): string[] {
+  const fonts = fontsIn(deck),
     fromHome = pictures(deck),
     isFile = (path: string) => existsSync(path) && statSync(path).isFile(),
     lent: string[] = [];
-  for (const path of new Set([...fonts, ...named(deck)])) {
+  for (const path of new Set(lending(deck))) {
     const outside = fromHome.has(path) ? expandUser(path) : path;
     if (isAbsolute(outside)) {
       if (isFile(outside)) lent.push(path);
@@ -93,22 +111,25 @@ function lend(root: string, deck: Deck): string[] {
 export class Past {
   private held: Held | null = null;
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly lending = allIn,
+  ) {}
 
-  private async open(id: string): Promise<Held> {
-    if (this.held?.id === id) return this.held;
+  private async open(tree: string, unreadable = UNREADABLE): Promise<Held> {
+    if (this.held?.tree === tree) return this.held;
     this.close();
     if (!open.size) sweep();
     const tmp = mkdtempSync(join(tmpdir(), `deck-then-${process.pid}-`)),
       dir = join(tmp, this.root);
     try {
       mkdirSync(dir, { recursive: true });
-      layOut(this.root, id, dir);
-      const deck = await drawable("那一份用现在的骨架拼不出来", () => ({
+      layOut(this.root, tree, dir);
+      const deck = await drawable(unreadable, () => ({
         ...loadDeck(dir),
         home: this.root,
       }));
-      this.held = { id, tmp, deck, lent: lend(this.root, deck) };
+      this.held = { tree, tmp, deck, lent: lend(this.root, deck, this.lending) };
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw e;
@@ -125,19 +146,19 @@ export class Past {
     this.held = null;
   }
 
-  laid(id: string): Promise<Laid> {
-    return this.open(id);
+  laid(tree: string): Promise<Laid> {
+    return this.open(tree);
   }
 
-  async deck(id: string): Promise<Deck> {
-    return (await this.open(id)).deck;
+  async deck(tree: string, unreadable?: string): Promise<Deck> {
+    return (await this.open(tree, unreadable)).deck;
   }
 
-  async view(id: string): Promise<string> {
-    const held = await this.open(id),
+  async view(tree: string): Promise<string> {
+    const held = await this.open(tree),
       versions = held.deck.config.versions;
     return (held.html ??= (
-      await drawable("那一份用现在的骨架拼不出来", () =>
+      await drawable(UNREADABLE, () =>
         assemble(
           held.deck,
           cutOf(held.deck, {
@@ -150,11 +171,31 @@ export class Past {
     )[0]);
   }
 
-  async page(id: string, name: string): Promise<{ secs: string[]; look: string; fonts: string }> {
-    const { deck } = await this.open(id),
+  names(): string[] {
+    return this.held?.deck.pages.map(page => page.name) ?? [];
+  }
+
+  async apart(tree: string, name: string): Promise<Drawn & { web: Record<string, string> }> {
+    const { secs, ...drawn } = await this.page(tree, name),
+      { deck } = await this.open(tree),
+      still = secs.map(sec => sec.replaceAll(/ data-js="[^"]*"/g, ""));
+    return {
+      ...drawn,
+      secs: still.map(sec => sec.replaceAll(/ data-(web|css)="/g, `$&${tree}/`)),
+      web: Object.fromEntries(
+        Object.entries(sourcesIn(deck, still.join(""))).map(([path, source]) => [
+          `${tree}/${path}`,
+          source,
+        ]),
+      ),
+    };
+  }
+
+  async page(tree: string, name: string): Promise<Drawn> {
+    const { deck } = await this.open(tree),
       page = deck.pages.find(p => p.name === name);
     if (!page) throw new ArchiveError("那一份存档里没有这一页");
-    return drawable("那一页用现在的骨架画不出来", async () => {
+    return drawable(UNDRAWN, async () => {
       const { secs } = pageHtml(deck, `pages/${page.file}`);
       return {
         secs,

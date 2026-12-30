@@ -103,6 +103,7 @@ const SUFFIXES: Record<string, string> = {
 };
 const ENCODINGS = new Set([".gz", ".Z", ".bz2", ".xz", ".br"]);
 const MIME: Record<string, string> = mimeTypes;
+const NAMED_ASSETS = new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g");
 const DUP_SCRIPT =
   "<script>\n(function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});" +
   "document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();\n";
@@ -601,26 +602,28 @@ function refuseLinks(root: string, text: string): void {
     if (linkedOut(root, rel)) throw notOurs(root, rel);
 }
 
-export function inlineAssets(root: string, text: string, ref: string | null = null): string {
+export function inlineAssets(
+  root: string,
+  text: string,
+  ref: string | null = null,
+  named = NAMED_ASSETS,
+): string {
   const seen = new Set<string>();
-  const out = text.replace(
-    new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g"),
-    (_, prefix: string, rel: string) => {
-      const path = join(root, rel);
-      if (prefix === 'src="' && seen.has(rel)) return `data-dup="${rel}" src="`;
-      let data: Buffer;
-      if (linkedOut(root, rel)) throw notOurs(root, rel);
-      if (isFile(path)) data = readFileSync(path);
-      else if (ref) data = git(root, ["show", `${ref}:${rel}`]);
-      else throw new DeckError(`找不到文件 ${rel}`);
-      const uri = `data:${guessType(basename(path)) ?? "application/octet-stream"};base64,${data.toString("base64")}`;
-      if (prefix === 'src="') {
-        seen.add(rel);
-        return `data-k="${rel}" src="${uri}`;
-      }
-      return prefix + uri;
-    },
-  );
+  const out = text.replace(named, (_, prefix: string, rel: string) => {
+    const path = join(root, rel);
+    if (prefix === 'src="' && seen.has(rel)) return `data-dup="${rel}" src="`;
+    let data: Buffer;
+    if (linkedOut(root, rel)) throw notOurs(root, rel);
+    if (isFile(path)) data = readFileSync(path);
+    else if (ref) data = git(root, ["show", `${ref}:${rel}`]);
+    else throw new DeckError(`找不到文件 ${rel}`);
+    const uri = `data:${guessType(basename(path)) ?? "application/octet-stream"};base64,${data.toString("base64")}`;
+    if (prefix === 'src="') {
+      seen.add(rel);
+      return `data-k="${rel}" src="${uri}`;
+    }
+    return prefix + uri;
+  });
   return out.includes('data-dup="') ? out.replace("<script>\n", () => DUP_SCRIPT) : out;
 }
 

@@ -54,6 +54,7 @@ const WAY_TO = {
   "save": "bar",
   "save-discard": ["menu-save"],
   "history-open": ["menu-more"],
+  "receive-open": ["menu-more"],
   "page-new-dialog": "bar",
   "page-new-quick": PAGE,
   "page-duplicate": PAGE,
@@ -112,6 +113,8 @@ const WAY_TO = {
   "export-pptx": ["menu-export"],
   "export-pdf": ["menu-export"],
   "export-web": ["menu-export"],
+  "export-review": ["menu-export"],
+  "export-deck": ["menu-export"],
   "print": ["menu-export"],
   "lang-switch": "bar",
   "audience-switch": "bar",
@@ -151,7 +154,7 @@ const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
 const looked = (id: ButtonId, see: string) =>
   `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
 const menuItem = (menu: ButtonId, label: string) =>
-  `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
+  `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.querySelector('.fe-ml')?.textContent ?? b.title) === ${js(label)}))`;
 const CHOICE = `b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : '')`;
 const dialogItem = (label: string) =>
   `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
@@ -196,6 +199,7 @@ const ELSEWHERE = {
   "both-theirs": () => named(CLASH, "用外面的，我改的不要"),
   "both-keep": () => named(CLASH, "都留着，撞上的保存时再问"),
   "both-still-delete": () => named(CLASH, "还是删掉这一页"),
+  "export-changes": () => menuItem("menu-export", "发回改动"),
   "export-go": () => one("#fe-modal.open .fe-foot .fe-main"),
   "export-notes": () => one("#fe-modal.open .fe-export .fe-check input"),
   "export-reveal": () => named(all("#fe-exported button"), "在访达里显示"),
@@ -351,7 +355,7 @@ export class Ui {
     go: string;
   } | null> {
     return this.run(
-      `(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`,
+      `(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-goes, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`,
     );
   }
   exportEnd(): Promise<string[]> {

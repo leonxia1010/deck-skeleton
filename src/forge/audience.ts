@@ -25,6 +25,8 @@ export const readersOf = (v: Json | undefined): Readers =>
   Array.isArray(v) && v.length ? (v as string[]) : null;
 export const ONLY_OURS = "只给自己人。发给客户的用不带讲稿的对外版";
 export const carriesNotes = (file: string): string => `${file} 里带着讲稿，${ONLY_OURS}`;
+export const READER_SEES = "对方按 N 就能看到。不想让对方看讲稿，就用不带讲稿的";
+export const readerSeesNotes = (file: string): string => `${file} 里带着讲稿，${READER_SEES}`;
 export const audiences = (versions: readonly Version[]): string[] => [
   ...new Set(versions.map(v => v.audience)),
 ];

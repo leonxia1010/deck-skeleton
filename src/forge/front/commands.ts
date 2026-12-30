@@ -35,9 +35,20 @@ import {
   showResolvedToo,
   threadOpen,
 } from "./comments.ts";
-import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
+import {
+  act,
+  canRedo,
+  canUndo,
+  copied,
+  discard,
+  opFor,
+  rawOf,
+  redo,
+  undo,
+  unsaved,
+} from "./doc.js";
 import { t } from "./dom.js";
-import { exporting, openExport } from "./export.ts";
+import { exporting, openExport, openPack } from "./export.ts";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import { closeGoto, gotoOpen, openGoto } from "./goto.ts";
@@ -103,6 +114,7 @@ import {
   rowOf,
 } from "./pages.js";
 import { sectionMenu, startsHere, startSection } from "./sections.ts";
+import { askReceived } from "./received.ts";
 import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
@@ -1004,6 +1016,13 @@ const COMMANDS = {
     scope: "edit",
     run: () => revealSide("history"),
   },
+  "receive-open": {
+    name: ["收稿", "Take in changes"],
+    tip: "收别人发来的 .deck 文件：同事改过的稿子、对方写的批注、别的稿子里的页",
+    icon: "down",
+    scope: "edit",
+    run: () => askReceived(),
+  },
   "view-edit": {
     name: ["编辑", "Edit"],
     scope: "edit",
@@ -1105,6 +1124,28 @@ const COMMANDS = {
     grey: exporting,
     run: () => void openExport("web"),
   },
+  "export-review": {
+    name: ["导出能写批注的网页", "Export a page to comment on"],
+    tip: "对方只要有浏览器，就能在上面写批注，再发回来",
+    scope: "edit",
+    when: onPages,
+    grey: exporting,
+    run: () => void openExport("review"),
+  },
+  "export-deck": {
+    name: ["打包给同事", "Pack for a colleague"],
+    scope: "edit",
+    when: onPages,
+    grey: exporting,
+    run: () => void openPack("deck"),
+  },
+  "export-changes": {
+    name: ["发回改动", "Send changes back"],
+    scope: "edit",
+    when: () => onPages() && copied,
+    grey: exporting,
+    run: () => void openPack("changes"),
+  },
   "print": {
     name: ["打印，或存成 PDF", "Print or save as PDF"],
     scope: "edit",
@@ -1180,7 +1221,7 @@ const COMMANDS = {
     name: ["出血线", "Bleed guides"],
     keys: ["G"],
     scope: "any",
-    when: () => ui.view.at !== "over" && mine(),
+    when: () => ui.view.at !== "over" && mine() && !host.deck.review,
     on: () => document.body.classList.contains("guides"),
     run: () => toggleGuides(),
   },
@@ -1220,7 +1261,7 @@ const COMMANDS = {
     run: () => toggleBar(),
   },
   "compare-flip": {
-    name: ["和存档换着看", "Flip with the saved copy"],
+    name: ["换着看", "Flip between the two"],
     keys: ["Tab"],
     scope: "show",
     when: canFlip,
@@ -1350,11 +1391,12 @@ export function tipOf(id: CommandId): string {
   return tip ?? name[0] + (key && `（${key}）`);
 }
 export function menuItem(id: CommandId, more: Partial<Choice> = {}): Choice {
-  const { name, on } = commandOf(id);
+  const { name, on, tip } = commandOf(id);
   return {
     id,
     label: name[0],
     key: drawnKey(id),
+    tip,
     off: idle(id),
     on: on?.() ?? false,
     run: at => perform(id, { at }),

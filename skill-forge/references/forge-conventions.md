@@ -18,6 +18,7 @@
 ```
 
 - forge 文件是 JSON。
+- 页面和 `deck.json` 用到的图、字体、模板都放在 `assets/` 里。放在外面的，稿子打包给同事时带不过去，`pack` 会停下。
 - 页面文件名开头的数字只管顺序。后面那段是页面名字，批注按它存。调顺序只改数字，名字不动。
 - 排法固定：顶层的键一行一个，一块一行，一条讲稿一行，`group` 里的块一行一个。改完跑一次 `fmt`，它把排法理好，补上缺的 id，只写有变化的文件：
 
@@ -337,7 +338,7 @@ page.when("k1-fig", () => {
 |---|---|---|
 | `text` | 字 | 这一小段的字 |
 | `st` | 字的写法，能用 `@样式名` | 只管这一小段 |
-| `href` | 网址，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink` |
+| `href` | `http://`、`https://`、`mailto:`、`tel:` 或 `#` 开头，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink`。写成别的，网页上画成普通的字，点不开；`build` 和 `check` 会说是哪一页的哪个链接 |
 | `field` | `"page"` | 页码，见下面「页码」 |
 | `baseline` | 数，字号的百分之几；上标写 `30`，下标写 `-25` | 字往上（负数往下）挪这么多，字缩到三分之二大。和 PowerPoint 的上标、下标一样，如 `{"text": "2", "baseline": 30}` |
 
@@ -675,7 +676,8 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 | 键 | 写法 | 效果 |
 |---|---|---|
 | `title` | 一串字，或按语言写 `{"zh": "…", "en": "…"}` | 稿子的标题，写进 PPTX 的文件属性。不写用稿子目录的名字 |
-| `output` | 文件名的开头，如 `"store-plan"`。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
+| `output` | 文件名的开头，如 `"store-plan"`，不带文件夹。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
+| `fonts` | 一款一条 `{"file": "assets/fonts/Brand.ttf", "family": "Brand Sans", "weight": "400 700", "style": "normal"}`。`file` 和 `family` 一定要写，`family` 写什么名字，稿子里就用什么名字。`weight` 不写是 `"400"`，也能写 `"bold"`，可变字体写范围。`style` 不写是 `"normal"`，也能写 `"italic"`、`"oblique 10deg"`。这两样只用字母、数字、空格和 `. _ % + -`，别的字拼装会停下 | 把用到的字截出来装进网页，没装这款字体的电脑也照样显示 |
 | `versions` | 见下面 | 有哪几个版本，每版给谁看 |
 | `pptx.template` | 客户模板的路径，从稿子目录算。`import-template` 会写上 | 转 PPTX 时拿它当外壳。见上面「客户的 PPT 模板」 |
 

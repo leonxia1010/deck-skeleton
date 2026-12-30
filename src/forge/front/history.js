@@ -19,7 +19,7 @@ import {
   settle,
   unsaved,
 } from "./doc.js";
-import { keepFocus, keptRows, startOver } from "./kept.ts";
+import { gotRows, keepFocus, keptRows, startOver } from "./kept.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
 import { takeHeld } from "./outside.ts";
@@ -272,7 +272,7 @@ function spotOf(c) {
   return spot;
 }
 function oneRow(c, j) {
-  var there = here(c) && c.op !== "restore",
+  var there = here(c) && c.op !== "restore" && c.op !== "take",
     empty = t("（空）", "(empty)"),
     body = c.label
       ? words([
@@ -405,11 +405,15 @@ function draw() {
   entries.sort(function (a, b) {
     return Date.parse(b.ts) - Date.parse(a.ts);
   });
+  var got = archives && archives.timeline ? gotRows(archives) : [];
+  got.forEach(function (row) {
+    list.appendChild(row);
+  });
   var lastOpen = entries.findLastIndex(function (x) {
     return x.open;
   });
   shown = Math.max(shown, Math.ceil((lastOpen + 1) / PER_PAGE) * PER_PAGE);
-  if (!entries.length && last && !last.error)
+  if (!entries.length && !got.length && last && !last.error)
     list.appendChild(el("p", "fe-nothing", t("还没有存过改动", "No saved changes yet")));
   entries.slice(0, shown).forEach(function (x) {
     list.appendChild(x.node());

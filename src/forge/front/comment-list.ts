@@ -1,4 +1,5 @@
 import type { Did, View } from "../asks.ts";
+import { isWaiting } from "../threads.ts";
 import { commandButton } from "./buttons.ts";
 import { menuItem, tickItem } from "./commands.ts";
 import { heat } from "./comment-pins.ts";
@@ -11,6 +12,7 @@ import {
   hitOf,
   keepDesk,
   keepFromAi,
+  offered,
   openThread,
   redraw,
   remove,
@@ -20,7 +22,7 @@ import {
   write,
 } from "./comments.ts";
 import { el, t } from "./dom.js";
-import { action, type Field, field } from "./fields.ts";
+import { action, type Field, field, hinted } from "./fields.ts";
 import {
   asksOf,
   atWork,
@@ -47,6 +49,7 @@ import {
   resolve,
   save,
   served,
+  unkept,
   upgrade,
   legacyLost,
   marksOf,
@@ -130,9 +133,9 @@ export function commentTools(): HTMLElement[] {
     at => {
       mountMenu();
       openMenu(at, [
-        tickItem("comment-show-resolved"),
+        ...(host.deck.review ? [] : [tickItem("comment-show-resolved")]),
         menuItem("comment-copy-all"),
-        ...(!editing() && !host.isPresenter
+        ...(offered("history") && !editing()
           ? [{ label: t("改动历史", "History"), run: () => openSide("history") }]
           : []),
       ]);
@@ -142,6 +145,13 @@ export function commentTools(): HTMLElement[] {
   );
   const add = commandButton("comment-new", "icon");
   add.classList.add("fe-new");
+  if (host.deck.review)
+    return [
+      el("b", "fe-title", `${t("批注", "Comments")}${notes ? ` ${notes}` : ""}`),
+      el("span", "fe-gap"),
+      add,
+      more,
+    ];
   return [
     tab("ai", t("交给 AI 的", "For AI"), waits),
     tab("people", t("留言", "Notes"), notes),
@@ -285,17 +295,38 @@ export function changedHere(): Element[] {
     .flatMap(did => el.querySelector(`.b[data-id="${CSS.escape(did.block)}"]`) ?? []);
 }
 
-function message({ by, ts, text }: Shown): HTMLElement {
+const AT_ONCE = 10_000;
+const reach = new Map<string, number>();
+function lengthy(tag: string, look: string, said: string, text: string): HTMLElement[] {
+  const upTo = reach.get(said) ?? AT_ONCE;
+  if (text.length <= upTo) return [el(tag, look, text)];
+  const start = text.slice(0, upTo).replace(/[\uD800-\uDBFF]$/, "");
+  return [
+    el(tag, look, `${start}…`),
+    action(t("看后面的", "Show more"), () => {
+      reach.set(said, upTo + AT_ONCE);
+      drawComments();
+    }),
+  ];
+}
+function message({ by, ts, text }: Shown, thread: Thread): HTMLElement {
   const row = el("div", "fe-reply"),
     top = el("p", "fe-who-said");
   top.append(el("b", "", by || t("没署名", "No name")), el("span", "", ago(ts)));
-  row.append(top, el("p", "fe-said-text", text));
+  row.append(top, ...lengthy("p", "fe-said-text", `${thread.id} ${ts}`, text));
   return row;
 }
+const aboutAll = () => t("对整份稿子说一句", "About the whole deck"),
+  answerHere = () => t("回复", "Reply");
+export const lostHere = (): string =>
+  t(
+    "这个浏览器存不下批注，关掉页面就没了。写完马上复制出来",
+    "This browser cannot keep your comments. They are gone once you close this page. Copy them right after writing",
+  );
 function replyLine(thread: Thread): Field {
   if (reply?.id === thread.id) return reply.line;
   const line = field(
-    t("回复", "Reply"),
+    answerHere(),
     desk.replies[thread.id] ?? "",
     text => {
       if (text) desk.replies[thread.id] = text;
@@ -325,16 +356,17 @@ function actions(thread: Thread, turn: Turn | null): HTMLElement {
   const acts = el("div", "fe-acts"),
     done = closed(thread),
     answered = msgs(thread).some((one: Shown) => !one.mine);
-  acts.append(
-    action(done ? t("重新打开", "Reopen") : t("解决", "Resolve"), () => {
-      resolve(thread, !done);
-      if (!done) desk.open = null;
-      keepDesk();
-      heat(null);
-      save();
-      redraw();
-    }),
-  );
+  if (!host.deck.review)
+    acts.append(
+      action(done ? t("重新打开", "Reopen") : t("解决", "Resolve"), () => {
+        resolve(thread, !done);
+        if (!done) desk.open = null;
+        keepDesk();
+        heat(null);
+        save();
+        redraw();
+      }),
+    );
   if (canAsk() && !done && !turn && tabOf(thread) === "people")
     acts.append(action("交给 AI", at => pickWaiter(at, waiter => giveToAi(thread, waiter))));
   if (canAsk() && (turn?.is === "held" || (turn?.is === "waiting" && !answered)))
@@ -378,9 +410,10 @@ function isLost(thread: Thread, page: string): boolean {
   const { name, lang, el } = host.current();
   return (
     (!!page && host.pages().indexOf(page) < 0) ||
-    lost(thread) ||
-    !!legacyLost[thread.id as keyof typeof legacyLost] ||
-    (thread.kind === "el" && page === name && thread.lang === lang && !find(thread, el))
+    (!isWaiting(thread) &&
+      (lost(thread) ||
+        !!legacyLost[thread.id as keyof typeof legacyLost] ||
+        (thread.kind === "el" && page === name && thread.lang === lang && !find(thread, el))))
   );
 }
 function card({ thread, page }: Row): HTMLElement {
@@ -391,7 +424,8 @@ function card({ thread, page }: Row): HTMLElement {
   const row = el("div", ["fe-cc", open && "on", done && "fe-done"].filter(Boolean).join(" ")),
     main = el("button", "fe-cc-main") as HTMLButtonElement,
     top = el("span", "fe-cc-top"),
-    asks = asksOf(thread);
+    asks = asksOf(thread),
+    [words, ...further] = lengthy("span", "fe-cc-text", thread.id, first?.text ?? "");
   row.dataset.thread = thread.id;
   main.type = "button";
   top.append(
@@ -419,10 +453,10 @@ function card({ thread, page }: Row): HTMLElement {
           ? ` [${thread.lang}]`
           : ""),
     ),
-    el("span", "fe-cc-text", first?.text ?? ""),
+    words!,
   );
   main.onclick = () => (open ? closeThread() : openThread(thread.id));
-  row.append(main);
+  row.append(main, ...further);
   if (isLost(thread, page))
     row.append(
       said(
@@ -439,7 +473,7 @@ function card({ thread, page }: Row): HTMLElement {
     rest.forEach(one => {
       const ask = answers(one),
         latest = !!ask && !!turn && "ask" in turn && turn.ask.id === ask.id;
-      row.append(message(one));
+      row.append(message(one, thread));
       if (latest) row.append(statusOf(turn));
       if (ask?.state === "done") row.append(...outcome(ask));
       stated ||= latest;
@@ -490,6 +524,8 @@ export function drawComments(): void {
     typing = [whole, reply?.line].find(line => !!line && line.area === document.activeElement);
   (marksOf(name) as Thread[]).forEach(thread => thread.lang === lang && upgrade(thread, section));
   if (!whole) build();
+  hinted(whole!, aboutAll());
+  if (reply) hinted(reply.line, answerHere());
   drawScope();
   drawCalls(tab);
   const rows = rowsOf(tab),
@@ -503,19 +539,23 @@ export function drawComments(): void {
             "fe-none",
             tab === "ai"
               ? t("还没有交给 AI 的", "Nothing for AI yet")
-              : t("还没有留言", "No notes yet"),
+              : host.deck.review
+                ? t("还没有批注", "No comments yet")
+                : t("还没有留言", "No notes yet"),
           ),
         ]),
-    ...(served
+    ...(served || host.deck.review
       ? []
       : [
           el(
             "p",
             "fe-none",
-            t(
-              "没开本地服务，批注只存在这个浏览器里",
-              "No local server. Comments stay in this browser only",
-            ),
+            unkept
+              ? lostHere()
+              : t(
+                  "没开本地服务，批注只存在这个浏览器里",
+                  "No local server. Comments stay in this browser only",
+                ),
           ),
         ]),
   );
@@ -523,13 +563,30 @@ export function drawComments(): void {
   whole!.area.disabled = inMaster();
   if (typing?.area.isConnected) typing.area.focus({ preventScroll: true });
 }
+export function postDrafts(): void {
+  const words = desk.whole.trim();
+  if (words) {
+    desk.whole = "";
+    if (whole) {
+      whole.area.value = "";
+      whole.area.dispatchEvent(new Event("input"));
+    }
+    write({ kind: "deck" }, words, "people");
+  }
+  for (const [id, text] of Object.entries(desk.replies)) {
+    const thread = hitOf(id)?.th;
+    if (!thread || !text.trim()) continue;
+    if (reply?.id === id) reply = null;
+    answer(thread, text.trim());
+  }
+}
 export function seatList(id: string): void {
   list.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({ block: "nearest" });
   if (reply?.id === id) reply.line.area.focus({ preventScroll: true });
 }
 function build(): void {
   whole = field(
-    t("对整份稿子说一句", "About the whole deck"),
+    aboutAll(),
     desk.whole,
     text => {
       desk.whole = text;

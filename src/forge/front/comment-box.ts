@@ -6,7 +6,7 @@ import { el, stage, t } from "./dom.js";
 import { type Field, field } from "./fields.ts";
 import { canAsk, pickWaiter } from "./handoff.ts";
 import * as host from "./host.ts";
-import { say } from "./notice.ts";
+import { belowBanner, say } from "./notice.ts";
 import {
   areaTarget,
   blockAt,
@@ -20,6 +20,7 @@ import {
   type Target,
   targetOf,
 } from "./place.ts";
+import { callMe, me } from "./threads.js";
 import { editing, ui } from "./ui.ts";
 
 type Draft = {
@@ -81,6 +82,17 @@ export function closeBox(): boolean {
   return true;
 }
 
+export function nameField(hear: (name: string) => void): HTMLInputElement {
+  const typed = el("input", "fe-name") as HTMLInputElement;
+  typed.value = me();
+  typed.maxLength = 40;
+  typed.autocomplete = "off";
+  typed.setAttribute("data-1p-ignore", "");
+  typed.placeholder = t("你的名字", "Your name");
+  typed.setAttribute("aria-label", typed.placeholder);
+  typed.oninput = () => hear(typed.value);
+  return typed;
+}
 function build(): void {
   const toAi = canAsk() && desk.sendAi,
     row = el("div", "fe-cbox-row"),
@@ -107,6 +119,15 @@ function build(): void {
     label.append(tick, "发给 AI");
     foot.append(label);
   }
+  if (host.deck.review) {
+    const typed = nameField(callMe);
+    typed.onkeydown = e => {
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      line!.area.focus();
+    };
+    foot.append(typed);
+  }
   foot.append(el("span", "fe-gap"), line.send);
   box.replaceChildren(row, foot);
 }
@@ -120,6 +141,10 @@ function send(text: string, at: HTMLElement): void {
   };
   if (canAsk() && desk.sendAi) pickWaiter(at, waiter => post("ai", waiter));
   else post("people");
+}
+
+export function postDraft(): void {
+  if (draft?.text.trim()) send(draft.text.trim(), box);
 }
 
 export function drawBox(): void {
@@ -162,7 +187,7 @@ export function placeBox(): void {
           h: innerHeight,
         };
   hint.style.left = `${frame.x + frame.w / 2}px`;
-  hint.style.top = `${frame.y + 10}px`;
+  hint.style.top = `${Math.max(frame.y + 10, belowBanner())}px`;
   if (!draft) return;
   const [width] = host.deck.size,
     b = placeOf(draft.target) ?? {

@@ -24,6 +24,7 @@ import {
 import { keepNote, settleNote } from "./page-notes.ts";
 import { near, warnEl } from "./pop.js";
 import * as host from "./host.ts";
+import { LINK } from "../web/link.ts";
 
 var TYPED = ["tbox", "preset"].concat(SHAPES);
 var SHIFT = 30,
@@ -572,7 +573,7 @@ function runOf(p, list, weights, unders, slants) {
   if (tokens.length) run.st = tokens.join(", ");
   else delete run.st;
   if (p.href) run.href = p.href;
-  else delete run.href;
+  else if (LINK.test(run.href)) delete run.href;
   if (p.sup) run.baseline = p.sup;
   else delete run.baseline;
   run.text = p.text;
@@ -1218,15 +1219,15 @@ linkInput.onkeydown = function (e) {
       undoable(function () {
         document.execCommand("unlink");
       });
-    else if (/^(https?:\/\/|mailto:|#)/.test(url))
+    else if (LINK.test(url))
       undoable(function () {
         document.execCommand("createLink", false, url);
       });
     else
       host.toast(
         t(
-          "链接要以 https://、http://、mailto: 或 # 开头",
-          "A link must start with https://, http://, mailto: or #",
+          "链接要以 https://、http://、mailto:、tel: 或 # 开头",
+          "A link must start with https://, http://, mailto:, tel: or #",
         ),
         3000,
       );

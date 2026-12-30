@@ -10,7 +10,14 @@ export function forgeTips(): void {
     closed = -Infinity;
   function place(target: HTMLElement): void {
     const at = target.getBoundingClientRect(),
-      { width, height } = tip.getBoundingClientRect();
+      { width, height } = tip.getBoundingClientRect(),
+      menu = target.closest(".fe-menu")?.getBoundingClientRect();
+    if (menu) {
+      const beside = menu.right + GAP;
+      tip.style.left = `${Math.max(beside + width + EDGE <= innerWidth ? beside : menu.left - GAP - width, EDGE)}px`;
+      tip.style.top = `${Math.max(Math.min(at.top, innerHeight - height - EDGE), EDGE)}px`;
+      return;
+    }
     const below = at.bottom + GAP,
       top = below + height + EDGE <= innerHeight ? below : at.top - GAP - height;
     const left = Math.min(

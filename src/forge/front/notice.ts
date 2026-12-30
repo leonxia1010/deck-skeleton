@@ -7,7 +7,8 @@ import { followers, layerTitle } from "./pages.js";
 import { editing, inMaster, ui } from "./ui.ts";
 import { groupHere, takesBar } from "./variants.ts";
 
-type Way = readonly [label: string, run: () => void];
+export type Way = readonly [label: string, run: () => void];
+type Standing = { readonly text: string; readonly way: Way; readonly bad: boolean };
 type Outside = { readonly text: string; readonly way: Way };
 export const MV_NO = "母版视图里不能用，按 M 回到普通视图";
 
@@ -15,7 +16,9 @@ const banner = el("div");
 banner.id = "fe-banner";
 let warning: { readonly text: string; readonly way: Way | undefined } | null = null,
   barred: string | null = null,
+  unkept: Outside | null = null,
   outside: Outside | null = null,
+  standing: (() => Standing) | null = null,
   drawn: readonly [string, unknown] | null = null;
 
 export function say(text: string, way?: Way, ms = way ? 5500 : 4000): void {
@@ -42,6 +45,10 @@ export function explain(why: string): void {
   barred = why;
   drawBanner();
 }
+export function tellUnkept(news: Outside | null): void {
+  unkept = news;
+  drawBanner();
+}
 
 export function tellOutside(news: Outside | null): void {
   if (outside?.text === news?.text) return;
@@ -49,9 +56,26 @@ export function tellOutside(news: Outside | null): void {
   drawBanner();
 }
 
+export function stand(now: () => Standing): void {
+  standing = now;
+  drawBanner();
+}
+export function belowBanner(): number {
+  const { bottom, height } = banner.getBoundingClientRect();
+  return !editing() && height ? bottom + 8 : 0;
+}
+
 export function drawBanner(): void {
+  if (standing) {
+    const { text, way, bad } = standing();
+    banner.classList.add("open");
+    banner.classList.toggle("fe-warning", bad);
+    return kept(text, way[0], () => drawStanding(text, way, bad));
+  }
   const { view } = ui,
-    said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
+    said = editing()
+      ? warning
+      : (unkept ?? (barred === null ? null : { text: barred, way: undefined }));
   const comparing = said === null && canFlip(),
     waiting = said === null && !comparing && editing() ? outside : null;
   const takes =
@@ -83,6 +107,12 @@ function kept<T>(text: string, way: T, draw: (text: string, way: T) => void): vo
   if (drawn && drawn[0] === text && drawn[1] === way) return;
   drawn = [text, way];
   draw(text, way);
+}
+function drawStanding(text: string, [label, run]: Way, bad: boolean): void {
+  const go = el("button", "fe-b fe-main", label) as HTMLButtonElement;
+  go.title = t("把写好的批注存成一个文件，发回去", "Save your comments as a file to send back");
+  go.onclick = run;
+  banner.replaceChildren(...(bad ? [icon("warning")] : []), el("span", "fe-said", text), go);
 }
 function drawOutside(text: string, [label, run]: Way): void {
   const go = el("button", "fe-b fe-main", label) as HTMLButtonElement;

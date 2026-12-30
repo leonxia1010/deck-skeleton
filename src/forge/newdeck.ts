@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmdirSync,
   rmSync,
   statSync,
@@ -11,12 +12,14 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { gitBytes } from "../deck/archive.ts";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { FORGE_IGNORES, leavePagesOut, newIgnoreFile } from "../deck/history.ts";
 import {
   askWhoCommits,
   copySkeleton,
   hasSkeletonOf,
+  knowsWhoCommits,
   makeRepo,
   resolved,
   run,
@@ -25,9 +28,12 @@ import {
 } from "../deck/newdeck.ts";
 import { textAt } from "../deck/read.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
+import { layOut } from "./archive.ts";
 import { build } from "./build.ts";
-import { DECK_FILE, type Raw } from "./deck.ts";
+import { DECK_FILE, type Deck, isRaw, type Page, type Raw } from "./deck.ts";
+import { effectsOf } from "./effects.ts";
 import { formatForge } from "./format.ts";
+import { hasGit, hold } from "./held.ts";
 import { importTemplate, readLayers } from "./import.ts";
 import {
   importSlides,
@@ -38,11 +44,19 @@ import {
   type Source,
   unread,
 } from "./importdeck.ts";
+import { spare } from "./links.ts";
+import { minute } from "./named.ts";
+import { signed, startFrom, standing } from "./pack.ts";
+import { newerThan, type Parcel, readParcel } from "./parcel.ts";
 import { Pictures } from "./pictures.ts";
+import { arrived } from "./threads.ts";
+import { variantIn } from "./variants.ts";
+import { checkWeb } from "./webblock.ts";
 
 const NEW_USAGE =
-  "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
-const SHELL_DIR = "assets/tpl";
+  "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx，或同事给的 .deck]";
+const SHELL_DIR = "assets/tpl",
+  PACKED = /\.deck$/i;
 const UPGRADE_USAGE = "用法：bun <技能目录>/skeleton/cli.js upgrade <稿子目录>";
 
 function readJson(path: string): Raw {
@@ -104,6 +118,13 @@ export async function create(skill: string, argv: string[]): Promise<void> {
     );
   if (existsSync(deck) && readdirSync(deck).length)
     throw new DeckError(`目录已有内容，不覆盖：${deck}`);
+  if (values.from !== undefined && PACKED.test(values.from)) {
+    if (values.title !== undefined || langs !== null)
+      throw new UsageError(
+        `${NEW_USAGE}\n打开同事打包的 .deck 时不写 --title 和 --langs，标题和语言都在那个文件里`,
+      );
+    return open(skill, deck, values.from);
+  }
   if (!Bun.which("git"))
     throw new DeckError(
       "新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建",
@@ -153,12 +174,93 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   );
 }
 
-async function started(skill: string, deck: string, what: string): Promise<void> {
+function ownGit(deck: string): void {
   writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
   makeRepo(deck);
-  await build(deck);
+}
+
+function committed(skill: string, deck: string, what: string): void {
+  const commit = ["commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`];
   run(["git", "add", "-A"], deck);
-  run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
+  if (knowsWhoCommits(deck)) run(["git", ...commit], deck);
+  else gitBytes(deck, commit);
+}
+
+async function started(skill: string, deck: string, what: string): Promise<void> {
+  ownGit(deck);
+  await build(deck);
+  committed(skill, deck, what);
+}
+
+function parcelFrom(skill: string, given: string): Parcel {
+  const source = resolve(given),
+    here = versionOf(skill);
+  if (!existsSync(source) || !statSync(source).isFile())
+    throw new DeckError(`找不到要打开的文件：${given}`);
+  const parcel = readParcel(readFileSync(source)),
+    { kind, skeleton } = parcel.manifest.header;
+  if (kind !== "deck")
+    throw new DeckError(
+      `这个文件里只有${kind === "changes" ? "改动" : "批注"}，不是整份稿子。在原来那份稿子里点「收稿」`,
+    );
+  if (newerThan(skeleton, here))
+    throw new DeckError(
+      `这个文件是用骨架 ${skeleton} 做的，你装的是 ${here}，旧的读新的会读错。先更新技能，再打开`,
+    );
+  return parcel;
+}
+
+function scriptsLine({ root, pages }: Deck): string {
+  const on = new Map<string, { used: number[]; aside: string[] }>(),
+    at = (path: string) => on.get(path) ?? on.set(path, { used: [], aside: [] }).get(path)!,
+    scripts = (page: Page) =>
+      effectsOf(page).flatMap(([kind, path]) => (kind === "js" ? [path] : []));
+  for (const [k, page] of pages.entries())
+    for (const path of scripts(page)) at(path).used.push(k + 1);
+  for (const [file, page] of spare(root)) {
+    const { page: name, n } = variantIn(file)!,
+      number = pages.findIndex(own => own.name === name) + 1;
+    if (number)
+      for (const path of scripts(page)) at(path).aside.push(`第 ${number} 页的方案 ${n}（没在用）`);
+  }
+  return on.size
+    ? `里面有 ${on.size} 段放映时会自己运行的程序：${[...on]
+        .map(
+          ([path, { used, aside }]) =>
+            `${[...(used.length ? [`第 ${used.join("、")} 页`] : []), ...aside].join("、")}的 ${path}`,
+        )
+        .join("；")}`
+    : "";
+}
+
+async function open(skill: string, deck: string, given: string): Promise<void> {
+  if (!hasGit())
+    throw new DeckError(
+      "打开稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再打开",
+    );
+  const parcel = parcelFrom(skill, given),
+    { header, comments } = parcel.manifest,
+    who = signed(header.by);
+  const made = await allOrNothing(deck, async () => {
+    mkdirSync(deck, { recursive: true });
+    ownGit(deck);
+    layOut(deck, hold(deck, "received", parcel).tree, deck);
+    startFrom(deck, parcel);
+    copySkeleton(skill, deck);
+    const { deck: opened } = await standing(
+      () => build(deck, () => {}, undefined, checkWeb),
+      why => `这个文件里的稿子拼不出来，没打开：${why}。让对方用「打包给同事」重新打一份`,
+    );
+    committed(skill, deck, `打开${who}打包的 ${opened.pages.length} 页`);
+    return opened;
+  });
+  for (const line of [
+    `稿子打开了：${deck}，${made.pages.length} 页，${who} ${minute(header.ts)} 打包的`,
+    scriptsLine(made),
+    isRaw(comments) && arrived(comments).torn ? "里面有批注写坏了，那几条没带过来" : "",
+    "改完在「导出」里点「发回改动」，或跑 bun skeleton/cli.js pack --back",
+  ])
+    if (line) console.log(line);
 }
 
 async function importDeck(

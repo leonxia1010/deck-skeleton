@@ -43,6 +43,12 @@ export const GRID_KEYS = [
   "foot-bottom",
 ];
 export const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+export const FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
+export const FONT_WORDS = /^[\p{L}\p{N}\s._%+-]*$/u;
+export const FONT_LOOKS = {
+  weight: { usual: "400", like: '"400"、"bold"，可变字体写范围，如 "400 700"' },
+  style: { usual: "normal", like: '"normal"、"italic"、"oblique 10deg"' },
+} as const;
 export const DEFAULT_VERSIONS = {
   internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
   external: { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
@@ -122,12 +128,14 @@ function fontsIn(v: Json | undefined): Font[] {
     const file = text(f.file, `${where}.file`),
       family = text(f.family, `${where}.family`);
     if (!file || !family) bad(`的 ${where} 要写 file（字体文件）和 family（字体名）`);
-    return {
-      file,
-      family,
-      weight: asText("weight" in f ? f.weight : "400"),
-      style: asText("style" in f ? f.style : "normal"),
+    const look = (key: keyof typeof FONT_LOOKS): string => {
+      const { usual, like } = FONT_LOOKS[key],
+        said = asText(key in f ? f[key] : usual);
+      return FONT_WORDS.test(said)
+        ? said
+        : bad(`的 ${where}.${key} 不对，只用字母、数字、空格和 . _ % + -，如 ${like}`);
     };
+    return { file, family, weight: look("weight"), style: look("style") };
   });
 }
 
@@ -224,6 +232,8 @@ export function versionName(id: string, name: Obj): string {
 }
 
 export function outputName(root: string, cfg: Config, vid: string): string {
+  if (cfg.output && !FILE_NAME.test(cfg.output))
+    bad('的 output 要写成文件名，不带文件夹，如 "store-plan"。改好再导出');
   const base = cfg.output || basename(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
   return stem + (vid === "external" ? "" : "-" + vid) + ".html";

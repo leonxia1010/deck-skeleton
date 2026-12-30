@@ -44,6 +44,7 @@ export const CHANGED = {
   "variant-del": ["删方案", "Deleted a variant"],
   "ai-undo": ["撤销 AI 的改动", "Undid the AI’s changes"],
   "restore": ["退回", "Restored"],
+  "take": ["收稿", "Took in"],
 } as const satisfies Table;
 export const STYLED = {
   font_size: ["改字号", "Changed the text size"],
@@ -152,11 +153,79 @@ export const LABELS = {
   swapped: ["「{was}」→「{now}」", "“{was}” → “{now}”"],
   named: ["「{name}」", "“{name}”"],
 } as const satisfies Table;
+export const TAKEN = {
+  other: ["《{deck}》的第 {n} 页", "slide {n} of “{deck}”"],
+  dropped: ["{who}删的第 {n} 页", "slide {n}, deleted by {who}"],
+  changed: ["{who}的第 {n} 页", "slide {n} from {who}"],
+  added: ["{who}加的「{name}」", "“{name}”, added by {who}"],
+  part: ["{who}的{part}", "{part} from {who}"],
+  kept: ["第 {n} 页留了我的", "kept mine for slide {n}"],
+  declined: ["没收{who}的「{name}」", "declined “{name}” from {who}"],
+  keptPart: ["{part}留了我的", "kept mine: {part}"],
+} as const satisfies Table;
+export const PARTS = {
+  order: ["页的顺序", "the slide order"],
+  sections: ["分节", "the sections"],
+  orderAndSections: ["页的顺序和分节", "the slide order and the sections"],
+  theme: ["主题", "the theme"],
+  master: ["母版", "the master"],
+  guides: ["参考线", "the guides"],
+  settings: ["设置", "the settings"],
+  layout: ["版式「{name}」", "the layout “{name}”"],
+  style: ["样式「{name}」", "the style “{name}”"],
+} as const satisfies Table;
+export const SOMEONE: Words = ["同事", "a colleague"];
 export const PLACES = {
   master: ["母版", "Master"],
   layout: ["版式 {name}", "Layout {name}"],
   deck: ["整份稿子", "Whole deck"],
   variant: ["{name} 的方案 {n}", "{name}, variant {n}"],
+} as const satisfies Table;
+export const SPOTS = {
+  oneAndGone: ["第 {one} 页和删掉的页", "slide {one} and deleted slides"],
+  both: ["第 {names} 页和删掉的页", "slides {names} and deleted slides"],
+  one: ["第 {one} 页", "slide {one}"],
+  pages: ["第 {names} 页", "slides {names}"],
+  gone: ["删掉的页", "deleted slides"],
+} as const satisfies Table;
+export const LANGS = {
+  zh: ["中文", "Chinese"],
+  en: ["英文", "English"],
+} as const satisfies Table;
+export const TOLD = {
+  tookWith: [
+    "拿了《{deck}》的第 {n} 页，放在第 {page} 页，带上了{parts}",
+    "Took slide {n} of “{deck}”, now slide {page}, with {parts}",
+  ],
+  took: [
+    "拿了《{deck}》的第 {n} 页，放在第 {page} 页",
+    "Took slide {n} of “{deck}”, now slide {page}",
+  ],
+  copied: ["{langs}是照{lang}抄的，还没翻", "{langs}: copied from {lang}, not translated yet"],
+  left: [
+    "版式里有 {n} 样是那份模板的原件，带不过来",
+    "Parts of the layout that stay with the other template: {n}",
+  ],
+  unseenSome: [
+    "有 {n} 处标了只给 {names} 看，这份稿子没有这个版本，哪个版本都看不到",
+    "Marked only for {names}, a version this deck does not have, so no version shows them: {n}",
+  ],
+  unseen: [
+    "标了只给 {names} 看，这份稿子没有这个版本，哪个版本都看不到",
+    "Marked only for {names}, a version this deck does not have, so no version shows it",
+  ],
+  sizes: [
+    "那份稿子的页面是 {from}，这一份是 {to}，大小不一样，拿不过来",
+    "Slides of that deck are {from}, slides of this one are {to}. Slides of another size cannot come over",
+  ],
+  commentsAt: ["收到{who}的 {n} 条批注，在{spots}", "Comments from {who}: {n}, on {spots}"],
+  comments: ["收到{who}的 {n} 条批注", "Comments from {who}: {n}"],
+  noComments: ["{who}发回的文件里没有新的批注", "Nothing new in the file from {who}"],
+  stray: [
+    "有 {n} 串批注写在那个网页上没有的页，没收进来",
+    "Threads left out, on slides that page does not have: {n}",
+  ],
+  torn: ["有 {n} 串批注写坏了，没收进来", "Broken threads left out: {n}"],
 } as const satisfies Table;
 export const NONE: Words = ["无", "None"];
 export const FOLLOW: Words = ["跟整份稿", "Same as the deck"];
@@ -232,6 +301,13 @@ const WHATS = [
   ],
   LABELLED = phrases(LABELS),
   PLACED = phrases(PLACES),
+  TOOK = phrases(TAKEN),
+  PARTED = phrases(PARTS),
+  SPOTTED = phrases(SPOTS),
+  HEARD = [
+    ...Object.values(TOLD).map(([zh, en]) => phrase([`{before}。${zh}`, `{before}. ${en}`])),
+    ...phrases(TOLD),
+  ],
   REPLACED = phrase(SAID.replaced);
 const ONE_OF: Readonly<Record<string, Names>> = {
   kind: names(CHART_KINDS),
@@ -261,7 +337,14 @@ function english(
     if (Object.hasOwn(ONE_OF, hole)) return ONE_OF[hole]![said] ?? null;
     if (hole === "readers") return each(said, name => called(readers, name));
     if (hole === "names") return each(said, name => name);
+    if (hole === "one") return /^\d+$/.test(said) ? said : null;
     if (hole === "title") return called(TITLED, said);
+    if (hole === "who") return called(names({ SOMEONE }), said);
+    if (hole === "part") return english(PARTED, said);
+    if (hole === "parts") return each(said, part => english(PARTED, part) ?? part);
+    if (hole === "spots") return english(SPOTTED, said);
+    if (hole === "lang" || hole === "langs")
+      return each(said.trim(), name => called(names(LANGS), name));
     return hole === "was" || hole === "now" ? called(values, said.trim()) : said;
   };
   for (const one of known) {
@@ -276,6 +359,7 @@ function english(
 export const whatInEnglish = (what: string, readers: Names): string =>
   english(WHATS, what, VALUES, readers) ?? what;
 export const labelInEnglish = (op: string, label: string): string =>
-  english(LABELLED, label, SWAPPED[op]) ?? label;
+  english(op === "take" ? TOOK : LABELLED, label, SWAPPED[op]) ?? label;
 export const placeInEnglish = (place: string): string => english(PLACED, place) ?? place;
+export const toldInEnglish = (told: string): string => english(HEARD, told) ?? told;
 export const replacedIn = (what: string): Heard | null => heard(REPLACED, what);

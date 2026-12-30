@@ -1,5 +1,5 @@
 import type { NoteDiff } from "../note-diff.ts";
-import { el, get, sectionOf, stage } from "./dom.js";
+import { el, get, sectionOf, stage, t } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
 import { when } from "./history.js";
@@ -7,6 +7,7 @@ import { icon } from "./icons.ts";
 import { frameKept, restoreMenu } from "./kept.ts";
 import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
+import { HELD_RECEIVED, reopen } from "./received.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
@@ -20,9 +21,30 @@ export type Diff = {
   readonly notes: NoteDiff;
   readonly files: Readonly<Record<string, readonly string[]>>;
 };
-type Drawn = { readonly secs: readonly string[]; readonly look: string; readonly fonts: string };
+export type Drawn = {
+  readonly secs: readonly string[];
+  readonly look: string;
+  readonly fonts: string;
+  readonly web: Readonly<Record<string, string>>;
+  readonly pages?: readonly string[];
+};
+export type Sight = {
+  readonly at: string;
+  readonly instead?: (error: string) => string | null;
+  readonly lands?: (page: Drawn) => string | null;
+  readonly shown?: () => void;
+};
+export type Against = {
+  readonly id: string;
+  readonly held: () => string;
+  readonly sides: readonly [theirs: string, mine: string];
+  readonly sight: () => Sight | string;
+  readonly bar: (sides: HTMLElement) => HTMLElement[];
+  readonly refresh: () => Promise<Against | null>;
+  readonly left?: () => void;
+};
 type Past = {
-  readonly name: string;
+  readonly at: string;
   readonly on: string | null;
   readonly lang: string;
   readonly node: HTMLElement;
@@ -30,12 +52,12 @@ type Past = {
 
 const HELD = `deck-forge-compare:${location.pathname}`;
 const fonts: HTMLElement = el("style");
-const drawn = new Map<string, Promise<Drawn | null>>();
-let diff: Diff | null = null,
+const drawn = new Map<string, Promise<Drawn | string>>();
+let against: Against | null = null,
   past: Past | null = null,
   asked = 0;
 
-export const comparing = (): Diff | null => diff;
+export const comparing = (): Against | null => against;
 export const lookingBack = (): boolean => past !== null;
 export const pageSeen = (): HTMLElement => past?.node ?? host.current().el;
 function paint(): void {
@@ -84,87 +106,107 @@ function held(): string | null {
     return null;
   }
 }
-function hold(next: Diff | null): void {
-  diff = next;
-  paint();
+export function keepHeld(): void {
   try {
-    if (next) sessionStorage.setItem(HELD, next.id);
+    if (against) sessionStorage.setItem(HELD, against.held());
     else sessionStorage.removeItem(HELD);
   } catch {}
 }
-export async function compareWith(id: string): Promise<void> {
-  if (diff?.id !== id) {
+export function compareTo(next: Against | null): void {
+  if (against?.id !== next?.id) {
     see(null);
     drawn.clear();
   }
+  against = next;
+  paint();
+  keepHeld();
+}
+export async function compareWith(id: string): Promise<void> {
   const found = await diffWith(id);
-  if (found) hold(found);
+  if (found) compareTo(snapshot(found));
 }
-export function endCompare(): void {
-  see(null);
+export const endCompare = (): void => compareTo(null);
+export async function lookAgain(): Promise<void> {
+  if (!against) return;
+  const was = against,
+    fresh = await was.refresh();
+  if (against !== was) return;
   drawn.clear();
-  hold(null);
-}
-async function again(): Promise<void> {
-  if (!diff) return;
-  const { id } = diff,
-    fresh = await diffWith(id);
-  if (diff?.id !== id) return;
-  diff = fresh ?? diff;
+  against = fresh ?? was;
   drawBanner();
 }
 
-async function showThen(name: string): Promise<void> {
-  const { id, then, notes } = diff!,
-    { name: on, lang } = host.current();
-  if (!then.includes(name)) return say("那时还没有这一页");
-  see(null);
-  const mine = asked;
-  if (!drawn.has(name))
-    drawn.set(
-      name,
-      get(`api/archive/page?id=${id}&name=${encodeURIComponent(name)}`).then(
-        ({ code, body }) => {
-          if (code === 200) return body as Drawn;
-          say(body.error);
-          return null;
-        },
-        () => null,
-      ),
-    );
-  const page = await drawn.get(name)!;
-  if (!page) return void drawn.delete(name);
-  if (mine !== asked) return;
+const drawnAt = (at: string): Promise<Drawn | string> =>
+  get(at).then(
+    ({ code, body }) => (code === 200 ? (body as Drawn) : (body.error as string)),
+    () => "本地服务停了",
+  );
+function pageOf(page: Drawn, lang: string): HTMLElement {
+  for (const [path, source] of Object.entries(page.web)) host.lendWeb(path, source);
   const node = host.apart(sectionOf(page.secs[host.deck.langs.indexOf(lang)]!) as HTMLElement);
   for (const mark of ["data-file", "data-page"]) node.removeAttribute(mark);
   node.className = "slide old";
   node.setAttribute("style", `${page.look};${node.getAttribute("style") ?? ""}`);
   fonts.textContent = page.fonts;
+  return node;
+}
+export async function showThen(sight: Sight): Promise<void> {
+  const { at, instead, lands, shown } = sight;
+  if (past?.at !== at) see(null);
+  const mine = ++asked;
+  if (!drawn.has(at)) drawn.set(at, drawnAt(at));
+  const page = await drawn.get(at)!;
+  if (typeof page === "string") drawn.delete(at);
+  if (mine !== asked) return;
+  const why = typeof page === "string" ? page : null,
+    reason = why === null ? null : (instead?.(why) ?? null);
+  if (why !== null && reason === null) return say(why);
+  const spot = typeof page === "string" ? null : (lands?.(page) ?? null),
+    seat = spot === null ? -1 : host.list().findIndex(section => section.dataset.page === spot);
+  if (seat >= 0 && host.current().name !== spot) host.show(seat);
+  const { name: on, lang } = host.current(),
+    node = typeof page === "string" ? el("section", "slide old fe-wont") : pageOf(page, lang);
+  if (reason !== null) node.append(el("p", "", reason));
   commit();
   dropSels();
   host.showAllSteps();
-  see({ name, on, lang, node });
+  see({ at, on, lang, node });
+  if (typeof page === "string") return;
   rebreak(node);
   void document.fonts.ready.then(() => node.isConnected && rebreak(node));
-  if (notes[name])
-    say({ only: "这一页只有讲稿不一样", also: "这一页的讲稿也不一样" }[notes[name]!], [
-      "看那时的讲稿",
-      () => lookWhole(id),
-    ]);
+  shown?.();
 }
 export function flip(): void {
   if (past) return see(null);
-  const { name } = host.current();
-  if (name) void showThen(name);
+  const sight = against!.sight();
+  if (typeof sight === "string") say(sight);
+  else void showThen(sight);
+}
+export const showNow = (): void => see(null);
+export function showPage(name: string): void {
+  const at = host.list().findIndex(section => section.dataset.page === name);
+  see(null);
+  if (at >= 0 && name !== host.current().name) host.show(at);
 }
 
 export const lookWhole = (id: string): void =>
   void window.open(`api/archive/view?id=${id}`, "_blank");
-function look(name: string): void {
-  const at = host.list().findIndex(section => section.dataset.page === name);
-  if (at < 0) return void showThen(name);
-  see(null);
-  host.show(at);
+function sightOf({ id, then, notes }: Diff, name: string | null): Sight | string {
+  if (name === null || !then.includes(name)) return "那时还没有这一页";
+  return {
+    at: `api/archive/page?id=${id}&name=${encodeURIComponent(name)}`,
+    shown: () => {
+      if (notes[name])
+        say({ only: "这一页只有讲稿不一样", also: "这一页的讲稿也不一样" }[notes[name]!], [
+          "看那时的讲稿",
+          () => lookWhole(id),
+        ]);
+    },
+  };
+}
+function look(diff: Diff, name: string): void {
+  if (here(name)) return showPage(name);
+  void showThen(sightOf(diff, name) as Sight);
 }
 const here = (name: string) => host.pages().includes(name);
 const words = ({ notes, files }: Diff, name: string) =>
@@ -186,8 +228,8 @@ function differences(diff: Diff): Item[] {
       label: here(name)
         ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? words(diff, name) : "，那时还没有"}`
         : `那时的第 ${numberIn(then, name)} 页，现在删了`,
-      on: past ? past.name === name : host.current().name === name,
-      run: () => look(name),
+      on: past ? past.at === (sightOf(diff, name) as Sight).at : host.current().name === name,
+      run: () => look(diff, name),
     }));
   const rest = [...other, ...(reordered ? ["页的顺序"] : [])];
   return [
@@ -211,7 +253,11 @@ function told({ pages, other, reordered, notes, files }: Diff): string {
     .join("、");
 }
 
-function button(text: string, run: (at: HTMLElement) => void, menu = false): HTMLButtonElement {
+export function barButton(
+  text: string,
+  run: (at: HTMLElement) => void,
+  menu = false,
+): HTMLButtonElement {
   const node = el("button", "fe-b", text) as HTMLButtonElement;
   if (menu) node.append(icon("caret"));
   node.type = "button";
@@ -219,51 +265,69 @@ function button(text: string, run: (at: HTMLElement) => void, menu = false): HTM
   node.onclick = () => run(node);
   return node;
 }
+const snapshot = (now: Diff): Against => ({
+  id: now.id,
+  held: () => now.id,
+  sides: ["那时的", "现在的"],
+  sight: () => sightOf(now, host.current().name),
+  bar: sides => {
+    const what = told(now);
+    return [
+      el("span", "fe-said", `和${dated(now.ts).replace(/^\d/, " $&")}的存档对比`),
+      ...(what
+        ? [
+            barButton(`${what}不一样`, at => openMenu(at, differences(now)), true),
+            sides,
+            barButton("退回", at => void restoreMenu(at, now.id), true),
+          ]
+        : [el("span", "fe-alike", "现在的一样")]),
+    ];
+  },
+  refresh: async () => {
+    const fresh = await diffWith(now.id);
+    return fresh && snapshot(fresh);
+  },
+});
 export function compareBar(): HTMLElement[] {
-  const now = diff!,
-    what = told(now),
+  const now = against!,
     sides = el("span", "fe-sides"),
-    end = button("", endCompare);
+    end = barButton("", endCompare);
   const [old, live] = [
-    button("那时的", () => past || flip()),
-    button("现在的", () => past && flip()),
+    barButton(now.sides[0], () => past || flip()),
+    barButton(now.sides[1], () => past && flip()),
   ];
   old.classList.toggle("on", past !== null);
   live.classList.toggle("on", past === null);
-  old.disabled = !past && !now.then.includes(host.current().name ?? "");
-  old.title = live.title = "放映时按 Tab 换着看";
+  old.disabled = !past && typeof now.sight() === "string";
+  old.title = live.title = t("放映时按 Tab 换着看", "Press Tab to switch while presenting");
   sides.append(old, live);
   end.classList.add("fe-square");
-  end.title = "不对比了";
+  end.title = t("不对比了", "Stop comparing");
   end.append(icon("close"));
-  return [
-    el("span", "fe-said", `和${dated(now.ts).replace(/^\d/, " $&")}的存档对比`),
-    ...(what
-      ? [
-          button(`${what}不一样`, at => openMenu(at, differences(now)), true),
-          sides,
-          button("退回", at => void restoreMenu(at, now.id), true),
-        ]
-      : [el("span", "fe-alike", "现在的一样")]),
-    end,
-  ];
+  return [...now.bar(sides), end];
 }
 
 export function mountCompare(): void {
   document.head.append(fonts);
-  const id = held();
-  if (id) void compareWith(id);
+  const kept = held();
+  if (kept?.startsWith(HELD_RECEIVED)) void reopen(kept);
+  else if (kept) void compareWith(kept);
   let waiting = 0;
-  document.addEventListener("deck:swap", () => {
-    clearTimeout(waiting);
-    waiting = window.setTimeout(again, 400);
-  });
+  for (const news of ["deck:swap", "deck:pages"])
+    document.addEventListener(news, () => {
+      clearTimeout(waiting);
+      waiting = window.setTimeout(lookAgain, 400);
+    });
   document.addEventListener("deck:dirty", e => {
     if (past && (e as CustomEvent<{ unsaved: number }>).detail.unsaved) flip();
+  });
+  document.addEventListener("mousedown", e => {
+    if (!(e.target as Element).closest("#fe-banner, .fe-menu")) against?.left?.();
   });
   document.addEventListener("deck:show", () => {
     const { name, lang } = host.current();
     if (past && (inMaster() || past.on !== name || past.lang !== lang)) flip();
+    against?.left?.();
   });
 }
-export const canFlip = (): boolean => diff !== null && onPages() && ui.view.at !== "over";
+export const canFlip = (): boolean => against !== null && onPages() && ui.view.at !== "over";

@@ -97,12 +97,14 @@ export const webSource = (root: string, html: string) =>
   shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
-  const files = [
-    ...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const),
-    ...effectFiles(deck),
-  ];
+  const files = new Map(
+    [
+      ...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const),
+      ...effectFiles(deck),
+    ].map(file => [file[1], file]),
+  );
   return Object.fromEntries(
-    files
+    [...files.values()]
       .filter(([key, path]) => drawn.includes(fileMark(key, path)))
       .map(([key, path]) => [
         path,

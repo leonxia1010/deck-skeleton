@@ -1,4 +1,12 @@
-import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from "./compare.ts";
+import {
+  compareWith,
+  comparing,
+  dated,
+  diffWith,
+  endCompare,
+  lookWhole,
+  pageWords,
+} from "./compare.ts";
 import { redrawSide } from "./comments.ts";
 import { el, post, t, who } from "./dom.js";
 import { hold } from "./doc.js";
@@ -8,6 +16,7 @@ import { icon } from "./icons.ts";
 import { type Choice, openMenu } from "./menu.ts";
 import { keptExportMenu } from "./menus.ts";
 import { say } from "./notice.ts";
+import { compareReceived, lookReceived } from "./received.ts";
 import { naming, typeName } from "./pages.js";
 import { KEPT_AT_NAMING } from "../naming.ts";
 import { stayed } from "../stayed.ts";
@@ -24,7 +33,19 @@ type Kept = {
   readonly other: readonly string[];
   readonly reordered: boolean;
 };
-export type Archives = { readonly unavailable: string; readonly timeline: readonly Kept[] };
+type Got = {
+  readonly id: string;
+  readonly ts: string;
+  readonly by: string;
+  readonly open: number;
+  readonly stuck?: string;
+  readonly started?: readonly string[];
+};
+export type Archives = {
+  readonly unavailable: string;
+  readonly timeline: readonly Kept[];
+  readonly received?: readonly Got[];
+};
 
 const TOGETHER = 600_000,
   DONE = `deck-forge-restored:${location.pathname}`;
@@ -34,6 +55,8 @@ const KEPT_AT: Readonly<Record<string, Words>> = {
   "page-save": ["页面上保存时留的", "Kept by a save"],
   "before-restore": ["退回之前留的", "Kept before a restore"],
   "after-restore": ["退回之后留的", "Kept after a restore"],
+  "before-take": ["收稿之前留的", "Kept before taking in changes"],
+  "after-take": ["收稿之后留的", "Kept after taking in changes"],
   [KEPT_AT_NAMING]: ["起名时留的", "Kept when named"],
 };
 const PARTS: Readonly<Record<string, string>> = {
@@ -71,7 +94,7 @@ export function greet(): void {
   try {
     const said = sessionStorage.getItem(DONE);
     sessionStorage.removeItem(DONE);
-    if (said) say(said, ["改动历史", () => revealSide("history")]);
+    if (said) say(said, [t("改动历史", "History"), () => revealSide("history")]);
   } catch {}
 }
 
@@ -282,6 +305,63 @@ function row(kept: Kept, bare = false): HTMLElement {
   );
   return node;
 }
+
+async function removeGot(id: string): Promise<void> {
+  const { code, body } = await post("api/received/drop", { id }).catch(() => ({
+    code: 0,
+    body: { error: "没拿掉，本地服务停了" },
+  }));
+  if (code !== 200) return say(body.error);
+  if (comparing()?.id === id) endCompare();
+  await refetch();
+}
+function gotRow({ id, ts, by, open, stuck, started = [] }: Got): HTMLElement {
+  const node = el("div", "fe-kept fe-got"),
+    top = el("div", "fe-by"),
+    acts = el("div", "fe-kept-acts"),
+    asked =
+      (started.length
+        ? t(
+            `${started.join("、")}发回的那份是接着这一份改的，拿掉以后它就对不上了。`,
+            `The changes from ${started.join(", ")} started from this one and will no longer match. `,
+          )
+        : "") +
+      (stuck === undefined
+        ? t(`还有 ${open} 项没定，再点一次就拿掉`, `${open} still open. Click again to remove it`)
+        : t("再点一次就拿掉", "Click again to remove it")),
+    remove = act("", t("拿掉这一份", "Remove this one"), () => {
+      if (remove.textContent) return void removeGot(id);
+      remove.replaceChildren(asked);
+      remove.classList.add("fe-sure");
+    });
+  remove.append(icon("close"));
+  node.dataset.kept = id;
+  frame(node);
+  if (stuck === undefined)
+    acts.append(
+      act(
+        t("看", "View"),
+        t(`看${by}的整份稿子，开在新标签页里`, `See the whole deck from ${by}, in a new tab`),
+        () => lookReceived(id),
+      ),
+      act(
+        t("对比", "Compare"),
+        t("和现在换着看，一样一样收", "Flip between the two and take in what you want"),
+        () => void compareReceived(id),
+      ),
+    );
+  acts.append(remove);
+  top.append(
+    el("b", "", by ? t(`${by}发回的`, `From ${by}`) : t("收到的一份", "A file you received")),
+    el("span", "", ts && when(ts)),
+    acts,
+  );
+  node.append(top);
+  if (stuck !== undefined)
+    node.append(el("div", "fe-words", t(stuck, "This one cannot be read right now")));
+  return node;
+}
+export const gotRows = ({ received = [] }: Archives): HTMLElement[] => received.map(gotRow);
 
 function keepPlace(button: Element): () => HTMLButtonElement | undefined {
   const { kept: id = "" } = button.closest<HTMLElement>(".fe-kept")!.dataset,

@@ -92,6 +92,15 @@ async function mess(deck: Service): Promise<void> {
 }
 
 describe("留存档", () => {
+  test("图的名字里有控制字符：照样留得住，图也在里面", () => {
+    const dir = join(tempDir("forge-kept-"), "deck"),
+      odd = "assets/a\u0007\u001f\\b.svg";
+    expect(cli(REPO, "new", dir).code).toBe(0);
+    writeFileSync(join(dir, odd), SVG);
+    expect(cli(dir, "build", dir).out).toContain("存档：源文件和上一份不一样，留了一份");
+    expect(git(dir, "show", `refs/deck-archive/main:${odd}`)).toBe(SVG);
+  });
+
   test("新建稿子就有第一份，源文件没变时重拼不多留，发出去的版本不留", () => {
     const dir = join(tempDir("forge-kept-"), "deck"),
       line = () => git(dir, "log", "--format=%s", "refs/deck-archive/main").trim().split("\n");

@@ -14,6 +14,7 @@ import { type Cut, cutOf, flatten } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { PHOTO } from "./kit.ts";
 import { blanksIn } from "./kitfit.ts";
+import { linkProblems } from "./links.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
 import { chartProblems, variantProblems } from "./stands.ts";
@@ -114,6 +115,7 @@ export async function check(
     ...(changed ? [changed] : []),
     ...motionProblems(deck),
     ...chartProblems(deck, lang ? [lang] : deck.langs),
+    ...linkProblems(deck, lang ? [lang] : deck.langs),
     ...strayLinks(root),
     ...variantProblems(deck),
   ];

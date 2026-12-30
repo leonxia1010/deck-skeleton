@@ -68,6 +68,7 @@ const EDITIONS = [
     edition: "旧版",
     cli: CLI,
     lines: ["/*.html", "!/master.html"],
+    left: "拼好的网页",
     sources: ["master.html"],
     picture: (dir: string) =>
       rewrite(join(dir, "pages", "02-text.html"), text =>
@@ -81,7 +82,8 @@ const EDITIONS = [
   {
     edition: "forge 版",
     cli: join(REPO, "src", "forge", "cli.ts"),
-    lines: ["/*.html"],
+    lines: ["/*.html", "/*.deck"],
+    left: "拼好的网页和打包出来的 .deck 文件",
     sources: [] as string[],
     picture: (dir: string) =>
       onSummary(
@@ -253,7 +255,7 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     const lines = said.trimEnd().split("\n"),
       mb = (kib: number) => `${(kib / 1024).toFixed(1)} MB`;
     expect(lines.slice(-5)).toEqual([
-      `稿子的 .gitignore 里加了 ${edition.lines.join(" 和 ")}，拼好的网页以后不记进 git`,
+      `稿子的 .gitignore 里加了 ${edition.lines.join(" 和 ")}，${edition.left}以后不记进 git`,
       `不再记进 git 的网页：${WORK}、${OUT}。文件都还在稿子目录里`,
       "正在压紧这份稿子的 git 历史，稿子大的要一两分钟",
       `压紧了：${mb(was.kept)} → ${mb(kept(dir))}，以前的提交和存档都在`,
@@ -452,6 +454,22 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     expect(webPages(readdirSync(back))).toEqual(edition.sources);
     own(back);
     expect([WORK, OUT].map(name => onDisk(back, name))).toEqual(then);
+  });
+});
+
+describe("forge 版稿子打包出来的文件", () => {
+  const edition = EDITIONS[1]!;
+
+  test("只写了 /*.html 的 .gitignore，升级补上 /*.deck，说一句；稿子目录里的 .deck 文件从此不出现在 git status 里", () => {
+    const dir = fresh(edition);
+    writeFileSync(join(dir, ".gitignore"), `${MINE}\n/*.html\n`);
+    writeFileSync(join(dir, "同事发来的.deck"), "x");
+    expect(status(dir)).toContain("同事发来的.deck");
+    expect(upgraded(edition, dir)).toContain(
+      "稿子的 .gitignore 里加了 /*.deck，打包出来的 .deck 文件以后不记进 git",
+    );
+    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe(`${MINE}\n/*.html\n/*.deck\n`);
+    expect(status(dir)).not.toContain(".deck");
   });
 });
 
