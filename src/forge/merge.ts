@@ -21,7 +21,7 @@ import {
 import type { OriginOf } from "./follow.ts";
 import { patchForge } from "./format.ts";
 import { idsWithin } from "./newblock.ts";
-import { type Numbers, originAt, seatsAt } from "./numbers.ts";
+import { bringerIn, type Numbers, originAt, seatsAt } from "./numbers.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
 import {
@@ -58,7 +58,7 @@ export type Chain = {
   told: readonly Change[];
   numbers: Numbers;
   originOf: OriginOf;
-  whose: (origin: string) => string;
+  isHis: (origin: string) => boolean;
 };
 export type Spot = { after?: string | undefined };
 export type Planned = {
@@ -570,7 +570,7 @@ export function planned(
     next = mixed(
       came.bodies,
       had.bodies,
-      new Set([...had.bodies.keys()].filter(n => were.has(sits(n)))),
+      new Set([...had.bodies.keys()].filter(n => were.has(sits(n)) || chain.isHis(sits(n)))),
     ),
     stays = [...next.values()].filter(body => body.own);
   const deck = deckOf(mine),
@@ -644,7 +644,8 @@ export function planned(
     tree,
     file: list.find(path => pageName(path) === landing)!,
     told: renumbered.map(
-      ({ from, to }) => `${landing} 里${chain.whose(sits(from))}加的方案 ${from} 改成了方案 ${to}`,
+      ({ from, to }) =>
+        `${landing} 里${bringerIn(sits(from))?.by ?? "你"}加的方案 ${from} 改成了方案 ${to}`,
     ),
     fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
     came: fit.came,

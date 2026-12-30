@@ -19,6 +19,12 @@ export function numberOf(numbers: Numbers, page: string, of: string): number | n
   );
 }
 
+export const broughtBy = (id: string, by: string, n: number): string => `${id} ${by}/${n}`;
+export function bringerIn(origin: string): { id: string; by: string } | null {
+  const [, id, by] = /^(\S+) (.+)\/[^/]*$/.exec(origin) ?? [];
+  return id !== undefined && by !== undefined ? { id, by } : null;
+}
+
 export const firstNumber = (of: string): number => Number(of.slice(of.lastIndexOf("/") + 1));
 
 export const numbersIn = (applied: readonly Pick<Change, "take" | "restore">[]): Numbers => [

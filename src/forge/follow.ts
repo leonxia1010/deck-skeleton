@@ -1,7 +1,7 @@
 import { textsIn } from "./archive.ts";
 import { allOrNothing, type Change, patchIn, readHistory, type Shown } from "./edit.ts";
 import type { Held } from "./held.ts";
-import { type Numbers, numbersIn, originAt } from "./numbers.ts";
+import { bringerIn, broughtBy, type Numbers, numbersIn, originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
 import { reseat, REVIEW_FILES } from "./review.ts";
 import { earlierOf, type Seat, seatOf, seatsOf } from "./standing.ts";
@@ -18,29 +18,29 @@ export function originsIn(
   held: Held,
   start: Held | null,
   all: readonly Held[],
-): OriginOf {
-  const seats = ({ tree }: Held) => seatsOf({ texts: textsIn(root, tree) }),
-    was = start ? seats(start) : [],
-    has = (his: readonly Seat[], page: string, n: number) => {
-      const seat = seatOf(his, page);
-      return seat !== undefined && (seat.use === n || seat.asides.has(n));
+): { originOf: OriginOf; isHis: (origin: string) => boolean } {
+  const by = signed(held.header.by),
+    earlier = earlierOf(held, all),
+    read = new Map<string, Seat[]>(),
+    seatIn = ({ id, tree }: Held, page: string, n: number): Seat | undefined => {
+      if (!read.has(id)) read.set(id, seatsOf({ texts: textsIn(root, tree) }));
+      const seat = seatOf(read.get(id)!, page);
+      return seat && (seat.use === n || seat.asides.has(n)) ? seat : undefined;
     };
-  return (page, n) => {
-    if (has(was, page, n)) return originAt(start!.numbers ?? [], seatOf(was, page)!.name, n);
-    const first = earlierOf(held, all).find(id => {
-      const one = all.find(other => other.id === id);
-      return !one || has(seats(one), page, n);
-    });
-    return `${first ?? held.id}/${n}`;
-  };
-}
-
-export function whoseIn(all: readonly Held[]): (origin: string) => string {
-  return origin => {
-    const from = origin.slice(0, origin.lastIndexOf("/")),
-      one =
-        all.find(({ id }) => id === from) ?? all.find(({ header }) => header.after.includes(from));
-    return from && one ? signed(one.header.by) : "你";
+  return {
+    originOf: (page, n) => {
+      const was = start && seatIn(start, page, n);
+      if (was) return originAt(start.numbers ?? [], was.name, n);
+      const first = earlier.find(id => {
+        const one = all.find(other => other.id === id);
+        return !one || seatIn(one, page, n) !== undefined;
+      });
+      return broughtBy(first ?? held.id, by, n);
+    },
+    isHis: origin => {
+      const from = bringerIn(origin);
+      return from?.by === by && [...earlier, held.id].includes(from.id);
+    },
   };
 }
 
