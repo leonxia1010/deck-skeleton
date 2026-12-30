@@ -1,6 +1,6 @@
 import { el, get, NAME, norm, post, same, t, who } from "./dom.js";
 import { isLayer, numberOf } from "./address.js";
-import { nameAt } from "./variants.ts";
+import { nameAt, takeAt } from "./variants.ts";
 import { redrawSide } from "./comments.js";
 import {
   aimAt,
@@ -206,11 +206,15 @@ function here(c) {
   return !isLook(c) && (isLayer(c) || !!numberOf(c));
 }
 function placeOf(c) {
-  var page = isLayer(c)
-    ? t(c.page, placeInEnglish(c.page))
-    : numberOf(c)
-      ? t("第 " + numberOf(c) + " 页" + nameAt(c.file, "的"), "Slide " + numberOf(c))
-      : t("删掉的页", "Deleted slide");
+  var take = takeAt(c.file),
+    page = isLayer(c)
+      ? t(c.page, placeInEnglish(c.page))
+      : numberOf(c)
+        ? t(
+            "第 " + numberOf(c) + " 页" + nameAt(c.file, "的"),
+            "Slide " + numberOf(c) + (take ? ", variant " + take : ""),
+          )
+        : t("删掉的页", "Deleted slide");
   return [
     page,
     host.deck.langs.length > 1 && c.lang ? tongueOf(c.lang) : "",

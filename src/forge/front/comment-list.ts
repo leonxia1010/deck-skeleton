@@ -241,7 +241,10 @@ function didLine(did: Did, more: boolean): HTMLElement {
   if (did.new) row.append(el("ins", "", plain(did.new)));
   return row;
 }
+const stuckFiles = ({ left }: View): HTMLElement[] =>
+  left.length ? [said("fe-bad", icon("warning"), `${left.join("、")} 撤销时退不回，要自己改`)] : [];
 function outcome(ask: View): HTMLElement[] {
+  if (ask.state !== "done") return stuckFiles(ask);
   const open = looking === ask.id && !ask.undone,
     did = ask.did ?? [],
     acts = el("div", "fe-acts"),
@@ -262,8 +265,7 @@ function outcome(ask: View): HTMLElement[] {
   else if (checked && !ask.undone) notes.push(said("", "版面查过，没有问题"));
   else if (did.length && !ask.undone && Date.now() - Date.parse(ask.finished!) < LOOKED_AT)
     notes.push(said("", "正在查版面"));
-  if (ask.left.length)
-    notes.push(said("fe-bad", icon("warning"), `${ask.left.join("、")} 撤销时退不回，要自己改`));
+  notes.push(...stuckFiles(ask));
   if (ask.gone) notes.push(said("", "后来又改过，撤不了这处"));
   if (ask.stays) notes.push(said("", ask.stays));
   return [
@@ -475,7 +477,7 @@ function card({ thread, page }: Row): HTMLElement {
         latest = !!ask && !!turn && "ask" in turn && turn.ask.id === ask.id;
       row.append(message(one, thread));
       if (latest) row.append(statusOf(turn));
-      if (ask?.state === "done") row.append(...outcome(ask));
+      if (ask) row.append(...outcome(ask));
       stated ||= latest;
     });
     if (turn && !stated) row.append(statusOf(turn));
@@ -485,10 +487,7 @@ function card({ thread, page }: Row): HTMLElement {
   if (turn) row.append(statusOf(turn));
   const last = rest.at(-1);
   if (turn && "ask" in turn && (turn.is === "done" || turn.is === "failed"))
-    row.append(
-      el("p", "fe-cc-answer", turn.ask.reply ?? ""),
-      ...(turn.is === "done" ? outcome(turn.ask) : []),
-    );
+    row.append(el("p", "fe-cc-answer", turn.ask.reply ?? ""), ...outcome(turn.ask));
   else if (last && !turn && tabOf(thread) === "ai") row.append(el("p", "fe-cc-answer", last.text));
   row.append(...handAgain(thread, turn));
   if (tabOf(thread) === "people" && rest.length)

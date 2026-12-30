@@ -9,7 +9,8 @@ let hands: Hands,
   hereUrl = "";
 const PAGE = "03-stores",
   SECOND = "stores~2",
-  FIRST = "stores~1";
+  FIRST = "stores~1",
+  LOOKS = { css: "assets/web/looks.css", js: "assets/web/looks.js" };
 const at = (dir: string, page: string) => join(dir, "pages", `${page}.forge`);
 const file = (dir: string, page: string) => readFileSync(at(dir, page), "utf8");
 const click = (css: string, text?: string) =>
@@ -489,6 +490,97 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       60_000,
     );
 
+  const TYPED = "在方案一上打的字",
+    goneFirst = async (dir: string, leave: () => Promise<void>) => {
+      await hands.go("stores");
+      await typing("title", TYPED);
+      await byAI("variant-use", 2);
+      await byAI("variant-del", 1);
+      expect([await stillTyping(), await hands.words("title")]).toEqual([true, TYPED]);
+      await leave();
+      expect([
+        await hands.words("title"),
+        await hands.unsaved(),
+        words(dir, PAGE),
+        existsSync(at(dir, FIRST)),
+      ]).toEqual([TYPED, 1, "第二版", false]);
+    },
+    ends = async (dir: string, title: string) => {
+      await until("没有没保存的了", async () => (await hands.unsaved()) === 0);
+      await hands.settled();
+      expect([
+        await hands.words("title"),
+        words(dir, PAGE),
+        existsSync(at(dir, FIRST)),
+        existsSync(at(dir, SECOND)),
+        await hands.ui.clashShown(),
+        await hands.ui.saveButton(),
+      ]).toEqual([title, title, false, false, false, null]);
+    },
+    asks = async () => {
+      await told("外面删了第 3 页的方案");
+      expect(await texts("#fe-banner.open .fe-said")).toEqual([
+        "第 3 页你改了还没保存，外面也改了",
+      ]);
+    };
+
+  test(
+    "在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，再点到别处：打的字还在，没存，问选留哪份；选用外面的，就是方案 2 的字",
+    () =>
+      hands.withDeck(
+        async dir => {
+          await goneFirst(dir, () => hands.key("Escape"));
+          await asks();
+          await hands.ui.command("both-choose");
+          await hands.ui.command("both-theirs");
+          await ends(dir, "第二版");
+        },
+        beside(titled("第二版")),
+      ),
+    60_000,
+  );
+
+  test(
+    "在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，再点到别处，选都留着：保存时再问，用我的就写进现在这一页",
+    () =>
+      hands.withDeck(
+        async dir => {
+          await goneFirst(dir, () => hands.key("Escape"));
+          await asks();
+          await hands.ui.command("both-choose");
+          await hands.ui.command("both-keep");
+          await hands.settled();
+          expect([await hands.words("title"), await hands.unsaved()]).toEqual([TYPED, 1]);
+          await hands.key("s", META);
+          await until("问留哪份", () => hands.ui.clashShown());
+          expect(words(dir, PAGE)).toBe("第二版");
+          await hands.ui.command("clash-mine");
+          await ends(dir, TYPED);
+        },
+        beside(titled("第二版")),
+      ),
+    60_000,
+  );
+
+  for (const [label, choice, title] of [
+    ["用文件里的，就是方案 2 的字", "clash-theirs", "第二版"],
+    ["用我的，就写进现在这一页", "clash-mine", TYPED],
+  ] as const)
+    test(
+      `在方案 1 上字还没打完，外面换成方案 2 又删了方案 1，直接按保存：打的字还在，没存，当场问留哪份；${label}`,
+      () =>
+        hands.withDeck(
+          async dir => {
+            await goneFirst(dir, () => hands.key("s", META));
+            await until("问留哪份", () => hands.ui.clashShown());
+            await hands.ui.command(choice);
+            await ends(dir, title);
+          },
+          beside(titled("第二版")),
+        ),
+      60_000,
+    );
+
   test(
     "在方案 2 上字还没打完，外面把整页删了，再按保存：说清删了页，没保存的改动没了",
     () =>
@@ -736,6 +828,72 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await told("方案 2 画不出来");
         expect([await looking(), await hands.words("title")]).toEqual(["方案 1", words(dir, PAGE)]);
       }),
+    60_000,
+  );
+
+  test(
+    "只有没在用的方案 2 写了网页效果：放映时从改动历史点到方案 2，样式和脚本都跑起来，不重新加载；翻走就停，正在用的那个没有；外面改了那份样式，再点到它是新的样式",
+    () =>
+      hands.withDeck(
+        async dir => {
+          const outline = () =>
+              hands.run(
+                `(s => [s.dataset.file, getComputedStyle(s).outlineColor, getComputedStyle(s).outlineStyle])(window.DECK.current().el)`,
+              ),
+            ran = () => hands.run(`(window.ran || []).join()`),
+            row = () => hands.run(`document.querySelector('#rv .fe-change').click()`);
+          await hands.go("stores");
+          await click("#fe-banner .fe-sides .fe-b", "方案 2");
+          await sees("方案 2", "title", "第二版");
+          await retype("title", "在方案二上改的");
+          await hands.key("s", META);
+          await until("存进方案 2", async () => words(dir, SECOND) === "在方案二上改的");
+          expect([await outline(), await ran()]).toEqual([
+            [`pages/${SECOND}.forge`, expect.any(String), "none"],
+            "",
+          ]);
+          await hands.ui.setView("show");
+          expect([(await outline())[0], await ran()]).toEqual([`pages/${PAGE}.forge`, ""]);
+          await click("#fe-bar [data-cmd=comment-panel-toggle]");
+          await click(".fe-side-head .fe-square[title=更多]");
+          await click("#fe-pop.open .fe-mi .fe-ml", "改动历史");
+          await until("历史里有这一条", () =>
+            hands.run(`!!document.querySelector('#rv .fe-change')`),
+          );
+          await row();
+          await until("方案 2 的效果跑起来", async () => (await ran()) === "in");
+          expect(await outline()).toEqual([`pages/${SECOND}.forge`, "rgb(1, 2, 3)", "solid"]);
+          await hands.run(`window.DECK.go(1)`);
+          await until("翻走就停", async () => (await ran()) === "in,out");
+          await hands.run(`window.DECK.go(-1)`);
+          expect([(await outline())[0], (await outline())[2], await ran()]).toEqual([
+            `pages/${PAGE}.forge`,
+            "none",
+            "in,out",
+          ]);
+          await hands.ui.setView("edit");
+          writeFileSync(join(dir, LOOKS.css), `:scope { outline: 3px solid rgb(4, 5, 6) }`);
+          await until("网页拿到新的样式", () =>
+            hands.run(`window.DECK.web["${LOOKS.css}"].includes("4, 5, 6")`),
+          );
+          await hands.ui.setView("show");
+          await row();
+          await until("新的样式", async () => (await outline())[1] === "rgb(4, 5, 6)");
+          expect(await hands.reloaded()).toBe(false);
+        },
+        dir => {
+          mkdirSync(join(dir, "assets", "web"), { recursive: true });
+          writeFileSync(join(dir, LOOKS.css), `:scope { outline: 3px solid rgb(1, 2, 3) }`);
+          writeFileSync(
+            join(dir, LOOKS.js),
+            `page.when("title", () => { (window.ran ??= []).push("in"); return () => ran.push("out"); });`,
+          );
+          beside(raw => {
+            titled("第二版")(raw);
+            raw.web = LOOKS;
+          })(dir);
+        },
+      ),
     60_000,
   );
 

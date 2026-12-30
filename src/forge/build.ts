@@ -51,7 +51,7 @@ import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
-import { readyWeb, webSources } from "./webblock.ts";
+import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
 
 export type Listing = {
   id: string;
@@ -261,6 +261,7 @@ export type PageHtml = {
   secs: string[];
   notes: Record<string, Record<string, string>>;
   look?: string;
+  effects?: Effects;
 };
 
 export function drawer(
@@ -352,7 +353,14 @@ export function fileHtml(
   const { home, deck } = seated(root, file, given, pages),
     html = pageHtml(deck, home, spare),
     at = (path: string) => `data-file="${escape(path)}"`;
-  return { ...html, secs: html.secs.map(sec => sec.replace(at(home), () => at(file))) };
+  return {
+    ...html,
+    secs: html.secs.map(sec => sec.replace(at(home), () => at(file))),
+    ...effectsBeside(
+      root,
+      deck.pages.find(page => `pages/${page.file}` === home)!,
+    ),
+  };
 }
 
 function stampBeside(root: string): string[] {

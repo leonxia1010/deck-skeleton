@@ -1,8 +1,9 @@
 import { DeckError } from "../deck/error.ts";
-import type { Deck, Raw } from "./deck.ts";
+import type { Deck, Page, Raw } from "./deck.ts";
 import { GUEST_SCRIPT, OPEN_SHADOWS_SCRIPT } from "./web/live.ts";
 import { fileMark } from "./web/paint.ts";
-import { effectFiles } from "./effects.ts";
+import { effectFaults, effectFiles, effectsOf } from "./effects.ts";
+import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { faultsIn, webBlocks } from "./uses.ts";
 import { readyStills, stillOf } from "./stills.ts";
 import { onDisk, pack } from "./webfile.ts";
@@ -111,4 +112,18 @@ export function webSources(deck: Deck, drawn: string): Record<string, string> {
         key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text,
       ]),
   );
+}
+
+export type Effects = { files: Record<string, string>; run: string };
+export function effectsBeside(root: string, page: Page): { effects?: Effects } {
+  const shelf = onDisk(root),
+    named = effectsOf(page);
+  return !named.length || effectFaults(shelf, page).length
+    ? {}
+    : {
+        effects: {
+          files: Object.fromEntries(named.map(([, path]) => [path, pack(shelf, path).text])),
+          run: EFFECTS_SCRIPT,
+        },
+      };
 }

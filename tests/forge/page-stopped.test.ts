@@ -211,31 +211,35 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       });
     }));
 
+  const button = (label: string) =>
+    `[...document.querySelectorAll('#rv .fe-cc button')].find(b => b.textContent === ${JSON.stringify(label)})`;
+  const offered = (label: string) => until(`有「${label}」`, () => hands.run(`!!${button(label)}`));
+  const press = (label: string) => hands.run(`${button(label)}.click()`);
+  const answered = async (dir: string) => {
+    await hands.go("summary");
+    await hands.ui.addComment("title", "标题短一点");
+    const asks = join(dir, "review", "ai", "asks"),
+      ask = await until("交出去了", async () =>
+        existsSync(asks) ? readdirSync(asks).find(name => name.endsWith(".json")) : undefined,
+      );
+    const cli = (...args: string[]) =>
+      expect(
+        spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), ...args, dir], dir).code,
+      ).toBe(0);
+    cli("wait", "--by", "小助手");
+    outside(dir, PAGE, theirs);
+    cli("reply", String(ask).replace(".json", ""), "短了");
+    await hands.ui.openPanel("comments");
+    await offered("撤销这处");
+    await until("页面上是 AI 改的字", async () => (await hands.words("title")) === THEIRS);
+  };
+
   test("AI 改过的一处，服务停了再点「撤销这处」「恢复这处」：都说服务停了、起来再点；服务起来再点就做成", () =>
     hands.withDeck(async (dir, base, restart, stop) => {
       const was = block(dir, PAGE, "title").tbox;
-      const button = (label: string) =>
-        `[...document.querySelectorAll('#rv .fe-cc button')].find(b => b.textContent === ${JSON.stringify(label)})`;
-      const offered = (label: string) =>
-        until(`有「${label}」`, () => hands.run(`!!${button(label)}`));
-      const press = (label: string) => hands.run(`${button(label)}.click()`);
       const file = (words: string) =>
         until(`文件里是「${words}」`, async () => block(dir, PAGE, "title").tbox === words);
-      await hands.go("summary");
-      await hands.ui.addComment("title", "标题短一点");
-      const asks = join(dir, "review", "ai", "asks"),
-        ask = await until("交出去了", async () =>
-          existsSync(asks) ? readdirSync(asks).find(name => name.endsWith(".json")) : undefined,
-        );
-      const cli = (...args: string[]) =>
-        expect(
-          spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), ...args, dir], dir).code,
-        ).toBe(0);
-      cli("wait", "--by", "小助手");
-      outside(dir, PAGE, theirs);
-      cli("reply", String(ask).replace(".json", ""), "短了");
-      await hands.ui.openPanel("comments");
-      await offered("撤销这处");
+      await answered(dir);
       await stop();
       await press("撤销这处");
       await says(STOPPED);
@@ -254,6 +258,91 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
       await press("恢复这处");
       await file(THEIRS);
     }));
+
+  const heldRead = () =>
+    hands.run(
+      `(real => { window.sent = 0; window.fetch = (path, how) => { path = String(path); if (path.startsWith('api/undo')) window.sent++; return path.startsWith('api/page?') && !window.go ? new Promise(go => (window.go = go)).then(() => real(path, how)) : real(path, how); }; })(window.fetch)`,
+    );
+  const LATER = "能读了会自己换上";
+  const TORN_READS = [
+    [
+      "服务停了",
+      async (_dir: string, stop: () => Promise<unknown>, restart: () => Promise<unknown>) => {
+        await stop();
+        return restart;
+      },
+      () => "本地服务停了",
+    ],
+    [
+      "那个文件写坏了",
+      async (dir: string) => {
+        const mend = breaks(dir, PAGE);
+        return async () => mend();
+      },
+      () => `pages/${PAGE}.forge 写坏了`,
+    ],
+  ] as const;
+
+  test.each(TORN_READS)(
+    "撤销 AI 改的一处，撤完再读那一页时%s：说撤销了、页面没能重新读、为什么；再点不会再撤一次；能读了页面就换上",
+    (_, hurt, why) =>
+      hands.withDeck(async (dir, _base, restart, stop) => {
+        const was = block(dir, PAGE, "title").tbox;
+        await answered(dir);
+        await heldRead();
+        await press("撤销这处");
+        await until("撤完了，正在读那一页", () => hands.run(`!!window.go`));
+        expect(block(dir, PAGE, "title").tbox).toBe(was);
+        const mend = await hurt(dir, stop, restart);
+        await hands.run(`window.go()`);
+        const told = await until("说撤销了", async () => {
+          const words = String(await hands.ui.shownToast());
+          return words.startsWith("撤销了") && words;
+        });
+        expect(told).toStartWith(`撤销了 小助手 改的这一处。页面没能重新读：${why()}`);
+        expect(told).toEndWith(`。${LATER}恢复这处`);
+        expect([
+          await hands.run(`!${button("撤销这处")} && !!${button("恢复这处")}`),
+          await hands.run(`window.sent`),
+        ]).toEqual([true, 1]);
+        await mend();
+        await until("换成文件里的字", async () => (await hands.words("title")) === was);
+        expect(await hands.unsaved()).toBe(0);
+        await press("恢复这处");
+        await until("又是 AI 改的字", async () => (await hands.words("title")) === THEIRS);
+        expect(block(dir, PAGE, "title").tbox).toBe(THEIRS);
+      }),
+    60_000,
+  );
+
+  const aside = async (label: string) => {
+    const found = `[...document.querySelectorAll('#fe-banner .fe-b')].find(b => b.textContent === ${JSON.stringify(label)})`;
+    await until(`有「${label}」`, () => hands.run(`!!${found}`));
+    await hands.run(`${found}.click()`);
+  };
+
+  test("换方案，换完再读那一页时服务停了：说换了、页面没能重新读、为什么；服务起来页面就换上", () =>
+    hands.withDeck(
+      async (dir, _base, restart, stop) => {
+        await hands.go("stores");
+        await aside("方案 2");
+        await until("看着方案 2", async () => (await hands.words("title")) === "第二版");
+        await heldRead();
+        await aside("用这个");
+        await until("换完了，正在读那一页", () => hands.run(`!!window.go`));
+        await stop();
+        await hands.run(`window.go()`);
+        await says(`第 3 页换成了方案 2。页面没能重新读：本地服务停了。${LATER}撤销`);
+        await restart();
+        await until("换成方案 2 的字", async () => (await hands.words("title")) === "第二版");
+        expect(block(dir, OTHER, "title").tbox).toBe("第二版");
+      },
+      dir => {
+        const raw = JSON.parse(readFileSync(join(dir, "pages", `${OTHER}.forge`), "utf8"));
+        blockIn(raw.zh.blocks, "title").tbox = "第二版";
+        writeFileSync(join(dir, "pages", "stores~2.forge"), JSON.stringify(raw, null, 1) + "\n");
+      },
+    ));
 
   test("以前删不了页，原因已经排除，这时服务停了：说服务停了，不再报旧的原因；服务起来再点就删掉", () =>
     hands.withDeck(async (dir, _base, restart, stop) => {

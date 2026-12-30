@@ -176,6 +176,23 @@ describe("拼进网页", () => {
     expect(html).not.toContain("log.push");
   });
 
+  test.each([["--final"], ["--version", "internal"], []])(
+    "只有没在用的方案写了效果，拼装（%s）：拼出来的网页里没有那两个文件",
+    (...args) => {
+      const dir = deck([page(), page()]);
+      put(dir, { "pages/p1~2.forge": JSON.stringify(page({ web: WEB })) });
+      const html = readFileSync(built(dir, ...args), "utf8");
+      expect(sourcesIn(html)).toEqual({});
+      for (const held of ["show.css", "show.js", "drift", "log.push"])
+        expect(html).not.toContain(held);
+      said(dir, "variant", "use", "p1", "2", dir);
+      expect(Object.keys(sourcesIn(readFileSync(built(dir, ...args), "utf8"))).sort()).toEqual([
+        CSS,
+        JS,
+      ]);
+    },
+  );
+
   test("样式引了网上的东西照样拼，提醒断网放不出来", () => {
     const dir = deck([page({ web: { css: CSS } })], {
       ...FILES,
