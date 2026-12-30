@@ -10,18 +10,20 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { cleanUp, commandFor, Deck, REPO, type Server, spawn, tempDir, until } from "../harness.ts";
 import { NEVER } from "../never.ts";
+import { unzipSync } from "fflate";
 import { readPptx } from "../pptx.ts";
-import { PNG_BASE64 } from "../template.ts";
+import { PNG_BASE64, WEBP_BASE64 } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"),
   BROWSER = join(REPO, "tests", "fake-browser.ts");
 const PAGE = "pages/01-p1.forge",
   HTML = "assets/web/demo.html",
   POSTER = "assets/web/demo.png",
-  SHOT = `data:image/png;base64,${PNG_BASE64}`;
+  SHOT = `data:image/webp;base64,${WEBP_BASE64}`,
+  HEAVY = `data:image/png;base64,${PNG_BASE64}`;
 type Block = Record<string, unknown>;
 const demo = (more: Block = {}): Block => ({
   id: "demo",
@@ -73,13 +75,31 @@ class Stills extends Deck {
     );
   }
 
-  get cached(): string[] {
+  get shelved(): string[] {
     const shelf = join(this.tmp, "t", "deck-forge-stills");
     return existsSync(shelf)
-      ? readdirSync(shelf)
-          .flatMap(name => readdirSync(join(shelf, name)))
-          .filter(name => name.endsWith(".png"))
+      ? readdirSync(shelf).flatMap(name =>
+          readdirSync(join(shelf, name)).map(file => join(shelf, name, file)),
+        )
       : [];
+  }
+
+  get cached(): string[] {
+    return this.shelved.map(file => basename(file)).filter(name => name.endsWith(".png"));
+  }
+
+  get light(): string[] {
+    return this.shelved.filter(file => file.endsWith(".webp"));
+  }
+
+  get built(): string {
+    return this.read("index.html");
+  }
+
+  media(): string[] {
+    return Object.keys(unzipSync(readFileSync(join(this.tmp, "out.pptx"))))
+      .filter(name => name.startsWith("ppt/media/"))
+      .map(name => extname(name));
   }
 
   kinds(): Record<string, string> {
@@ -134,9 +154,28 @@ describe("没配静止图的网页块，自动截一张", () => {
       1,
       false,
     ]);
+    expect(deck.light).toHaveLength(1);
     deck.put({ id: "words", tbox: "字", bbox: [0, 0, 100, 40] });
     deck.runOk("build");
-    expect([deck.browsers.length, deck.cached]).toEqual([2, []]);
+    expect([deck.browsers.length, deck.cached, deck.light]).toEqual([2, [], []]);
+    await allGone(deck);
+  });
+
+  test("网页里放的是轻的那张，PPTX 里还是 PNG；以前只截过 PNG 的，再拼一次补上轻的", async () => {
+    await using deck = Stills.with(demo());
+    deck.runOk("build");
+    expect([deck.built.includes(SHOT), deck.built.includes(HEAVY)]).toEqual([true, false]);
+    deck.kinds();
+    expect(deck.media()).toEqual([".png"]);
+    rmSync(deck.light[0]!);
+    deck.runOk("pptx", "-o", join(deck.tmp, "out.pptx"));
+    expect(deck.media()).toEqual([".png"]);
+    deck.runOk("build");
+    expect([deck.light.length, deck.cached.length, deck.built.includes(SHOT)]).toEqual([
+      1,
+      1,
+      true,
+    ]);
     await allGone(deck);
   });
 

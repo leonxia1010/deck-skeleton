@@ -22,6 +22,9 @@ type Shot = { page: string; html: string; out: string; size: Size };
 type Lost = ReadonlyMap<string, string>;
 
 const SHARPNESS = 2;
+const BUSY_BYTES_A_PIXEL = 0.06;
+const LOSSLESS = 100;
+const NEAR_LOSSLESS = 95;
 const PAGE_SECONDS = 10;
 const WHOLE_SECONDS = 60;
 const SETTLE = `(async () => {
@@ -45,6 +48,9 @@ const stillsDir = () => join(tmpdir(), "deck-forge-stills");
 export const folderOf = (root: string) =>
   join(stillsDir(), createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
+const lightOf = (still: string) => still.replace(/png$/, "webp");
+export const forWeb = (image: string): string =>
+  dirname(dirname(image)) === stillsDir() && existsSync(lightOf(image)) ? lightOf(image) : image;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 const shelvesOf = ({ root, home }: Deck): string[] =>
   [...new Set([root, home])]
@@ -60,7 +66,9 @@ export function stillOf(deck: Deck, block: Raw, editing: boolean): string | null
     taken = shelvesOf(deck);
   return (
     taken.find(still => basename(still) === exact) ??
-    (editing ? taken.find(still => basename(still).startsWith(`${sha}-`)) : undefined) ??
+    (editing
+      ? taken.find(still => basename(still).startsWith(`${sha}-`) && still.endsWith(".png"))
+      : undefined) ??
     null
   );
 }
@@ -88,7 +96,7 @@ async function shoot(
   { html, out, size: [width, height] }: Shot,
 ): Promise<void> {
   const file = join(work, "still.html"),
-    taken = join(work, "still.png");
+    taken = join(work, "still");
   writeFileSync(file, `\ufeff${html}`);
   await chrome.call(
     "Emulation.setDeviceMetricsOverride",
@@ -96,10 +104,19 @@ async function shoot(
     s,
   );
   await load(chrome, s, file, "", SETTLE);
-  const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
-  writeFileSync(taken, Buffer.from(data, "base64"));
+  const shot = async (how: object) =>
+    Buffer.from((await chrome.call("Page.captureScreenshot", how, s)).data, "base64");
+  const png = await shot({ format: "png" }),
+    busy = png.length > width * height * SHARPNESS ** 2 * BUSY_BYTES_A_PIXEL,
+    light = await shot({ format: "webp", quality: busy ? NEAR_LOSSLESS : LOSSLESS });
   mkdirSync(dirname(out), { recursive: true });
-  renameSync(taken, out);
+  for (const [bytes, to] of [
+    [light, lightOf(out)],
+    [png, out],
+  ] as const) {
+    writeFileSync(taken, bytes);
+    renameSync(taken, to);
+  }
 }
 
 async function shootAll(shots: readonly Shot[]): Promise<Lost> {
@@ -176,7 +193,7 @@ async function ready(deck: Deck): Promise<string[]> {
       bare: block.poster === undefined,
     };
   });
-  const kept = new Set(shots.map(({ out }) => out));
+  const kept = new Set(shots.flatMap(({ out }) => [out, lightOf(out)]));
   for (const name of inside(folder))
     if (name !== OWNER && !kept.has(join(folder, name)))
       rmSync(join(folder, name), { force: true });
@@ -185,7 +202,10 @@ async function ready(deck: Deck): Promise<string[]> {
     missing = [
       ...new Map(
         shots
-          .filter(({ bare, out }) => bare && !taken.has(basename(out)))
+          .filter(
+            ({ bare, out }) =>
+              bare && ![out, lightOf(out)].every(file => taken.has(basename(file))),
+          )
           .map(shot => [shot.out, shot]),
       ).values(),
     ],

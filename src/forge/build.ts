@@ -51,6 +51,7 @@ import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
+import { forWeb } from "./stills.ts";
 import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
 
 export type Listing = {
@@ -191,7 +192,7 @@ function assetUrl(root: string): (path: string) => string {
   return path =>
     path.startsWith(assets) && !ODD_NAME.test(relative(root, path))
       ? relative(root, path).split(sep).join("/")
-      : dataUri(path);
+      : dataUri(forWeb(path));
 }
 
 const withFiles = (root: string, html: string): string =>
