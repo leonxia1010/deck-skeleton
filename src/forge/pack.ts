@@ -361,15 +361,7 @@ export function packOf(root: string): Parcel {
   }
 }
 
-export function writtenIn(root: string): number {
-  try {
-    const origin = originOf(root);
-    return origin ? writtenSince(commentsOf(root), origin.comments) : 0;
-  } catch (e) {
-    if (plainMessage(e) === null) throw e;
-    return 0;
-  }
-}
+export const writtenIn = (root: string): Json => (originOf(root) ? commentsOf(root) : null);
 
 export async function pack(
   root: string,

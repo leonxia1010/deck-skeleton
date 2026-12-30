@@ -29,7 +29,8 @@ import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
-const LINE = "refs/deck-archive/main";
+const LINE = "refs/deck-archive/main",
+  TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
 const MOST_LISTED = 2 ** 25,
   MOST_TOLD = 2 ** 26;
@@ -192,12 +193,22 @@ export function keep(
   keptAt: string,
   first: (id: string) => void,
 ): string | null {
-  const parent = newest(root);
-  if (parent && treeOf(root, parent) === tree) return null;
-  const commit = git(root, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", keptAt])!;
-  first(commit);
-  git(root, ["update-ref", LINE, commit, ...(parent ? [parent] : [])]);
-  return commit;
+  for (let tries = 0; tries < TRIES; tries++) {
+    Bun.sleepSync(Math.random() * 20 * tries);
+    const parent = newest(root);
+    if (parent && treeOf(root, parent) === tree) return null;
+    const commit = git(root, [
+      "commit-tree",
+      tree,
+      ...(parent ? ["-p", parent] : []),
+      "-m",
+      keptAt,
+    ])!;
+    first(commit);
+    if (git(root, ["update-ref", LINE, commit, parent ?? ""], { tolerate: [1, 128] }) !== null)
+      return commit;
+  }
+  throw new ArchiveError("这会儿往稿子的 git 里留不了存档，再试一次");
 }
 
 function movesIn(raw: string): Move[] {

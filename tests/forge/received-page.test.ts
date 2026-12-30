@@ -3,7 +3,18 @@ import { copyFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
-import { COVER, handedOut, NEXT, pic, RECEIVED, SALES, STORES, SUMMARY, team } from "./desks.ts";
+import {
+  COVER,
+  type Desk,
+  handedOut,
+  NEXT,
+  pic,
+  RECEIVED,
+  SALES,
+  STORES,
+  SUMMARY,
+  team,
+} from "./desks.ts";
 import { picture, put, relist, repoint, run as cli } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 import { PNG_BASE64 } from "../template.ts";
@@ -753,6 +764,119 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
         expect(said).toMatch(/^小王后来又发过一份（\d\d-\d\d \d\d:\d\d），这一份里有的那一份都有/);
         await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
         await sees("第二版");
+      }),
+    90_000,
+  );
+
+  test.each([
+    ["在条上点收", () => press("收")],
+    [
+      "点清单上那一行的对比",
+      () =>
+        tab.run(
+          `[...document.querySelectorAll('#rv .fe-got button')].find(n => n.textContent === '对比').click()`,
+        ),
+    ],
+    ["稿子在别处改了", (li: Desk) => li.writes(COVER, "小李改的封面")],
+    ["刷新页面", (_: Desk, url: string) => tab.visit(url)],
+  ] as [string, (li: Desk, url: string) => unknown][])(
+    "条上开着他的第一份，命令收进了第二份，%s：说他后来又发过，换成新的那份，不说都定了",
+    (how, act) =>
+      site(async ({ li, wang, url }) => {
+        wang.writes(SUMMARY, "第一版");
+        await receives(li, wang, "1 项没定");
+        await sees("第一版");
+        if (how.includes("清单")) await history("小王发回的");
+        wang.writes(SUMMARY, "第二版");
+        wang.writes(SALES, "小王改的销售额");
+        const second = wang.back(li);
+        li.list(second);
+        await act(li, url);
+        await says("小王后来又发过一份（", "），这一份里有的那一份都有");
+        await shows("小王发回的", "2 项没定", "[小王的] 我的", "收", "不收");
+        await sees("第二版");
+        expect(li.title(SUMMARY)).not.toContain("版");
+        await presses("收");
+        await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
+        expect([li.title(SUMMARY), li.list(second)]).toEqual([
+          "第二版",
+          ["sales 第 4 页，小王改了", "summary ✓ 第 2 页，收了"],
+        ]);
+      }),
+    90_000,
+  );
+
+  test(
+    "收了、整份退回、又收：历史里前一条撤不了，说现在算数的是哪一条；条上的撤掉照样撤，撤完还能收",
+    () =>
+      site(async ({ li, wang, url }) => {
+        li.does("build");
+        const mine = li.title(SUMMARY);
+        wang.writes(SUMMARY, "小王改的三件事");
+        const post = (path: string, body: object) =>
+          fetch(`${url}api/${path}`, { method: "POST", body: js(body) }).then(r => r.json());
+        await receives(li, wang, "1 项没定");
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        const { timeline } = (await (await fetch(`${url}api/archives`)).json()) as Block;
+        await post("archive/restore", { id: timeline.at(-1).id });
+        await shows("小王发回的", "1 项没定", "小王的 [我的]", "收", "不收");
+        expect(li.title(SUMMARY)).toBe(mine);
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        await history("整份退回");
+        await still(li, "撤不掉前一条", async () => {
+          await tab.ui.command("history-undo-one", 2);
+          await says("这一条不算数了", "现在算数的是后面那一条：小王的第 2 页（", "就撤那一条");
+        });
+        expect(li.title(SUMMARY)).toBe("小王改的三件事");
+        await presses("撤掉");
+        await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
+        expect(li.title(SUMMARY)).toBe(mine);
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        expect(li.title(SUMMARY)).toBe("小王改的三件事");
+      }),
+    90_000,
+  );
+
+  test.each([
+    ["在别处", (li: Desk) => li.drops(APPENDIX)],
+    [
+      "在页面上",
+      async () => {
+        await tab.go("appendix");
+        await tab.ui.command("page-delete");
+        await tab.ui.command("save");
+      },
+    ],
+  ] as [string, (li: Desk) => unknown][])(
+    "收过的页后来%s删掉了：清单上那一行给的是再收一次，收了又回来，那一行又给撤掉",
+    (_, deletes) =>
+      site(async ({ li, wang }) => {
+        wang.adds(APPENDIX, "附录");
+        await receives(li, wang, "1 项没定");
+        await presses("收");
+        await shows("小王发回的", "都定了", "(小王的) [我的]");
+        await deletes(li);
+        await until("文件没有了", async () => !li.pages().includes("06-appendix.forge"));
+        await until("页面上没有那一页了", () => tab.run(`!window.DECK.pages.includes("appendix")`));
+        const row = "✓ 你删掉的「附录」，收了";
+        await until("清单换上了", async () => {
+          const rows = await opens();
+          if (rows.includes(`${row} ▸`)) return true;
+          await tab.press("Escape");
+          return false;
+        });
+        await choose(row);
+        expect(await under()).toEqual(["再收一次"]);
+        await choose("再收一次", "sub");
+        await says("收了「附录」", "改动历史");
+        expect(li.title(APPENDIX)).toBe("附录");
+        expect(await opens()).toEqual(["✓ 第 6 页，收了 ▸", "-", "看小王的整份稿子"]);
+        await choose("✓ 第 6 页，收了");
+        expect(await under()).toEqual(["撤掉"]);
+        await tab.press("Escape");
       }),
     90_000,
   );

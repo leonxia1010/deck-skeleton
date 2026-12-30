@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { KEPT_AFTER_TAKE } from "../deck/archive.ts";
-import { DeckError } from "../deck/error.ts";
+import { DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { mustBeDeck } from "./deck.ts";
@@ -20,6 +20,7 @@ import {
   EVERY,
   isOpen,
   laterSaid,
+  newWords,
   placeOf,
   placesOf,
   quoted,
@@ -202,7 +203,7 @@ async function takes(
 ): Promise<Took> {
   const past = new Past(root);
   try {
-    const took = await take(
+    return await take(
       root,
       past,
       {
@@ -216,10 +217,28 @@ async function takes(
       new Shown(root),
       BY_COMMAND,
     );
-    if (took.changes.length && side !== "mine") keepMoment(root, moment(root), KEPT_AFTER_TAKE);
-    return took;
   } finally {
     past.close();
+  }
+}
+
+function keptAfter(root: string): string[] {
+  try {
+    keepMoment(root, moment(root), KEPT_AFTER_TAKE);
+    return [];
+  } catch (e) {
+    if (plainMessage(e) === null) throw e;
+    return ["收下的都在稿子里，只是收完的样子没留成一份存档"];
+  }
+}
+
+function writtenNew(root: string, folder: string, { id, whole }: Received): number {
+  if (whole) return 0;
+  try {
+    return newWords(root, id, writtenIn(folder));
+  } catch (e) {
+    if (plainMessage(e) === null) throw e;
+    return 0;
   }
 }
 
@@ -245,7 +264,7 @@ export async function taking(
       `这个文件里只有批注，没有页可收。去掉后面写的那几样，再收一次：take ${quoted(file)}`,
     );
   const came = arrive(root, parcel),
-    written = folder && !came.received.whole ? writtenIn(file) : 0,
+    written = folder ? writtenNew(root, file, came.received) : 0,
     unheard = written
       ? [`那一份里新写了 ${written} 条批注，读目录不带批注。要带过来，让对方打包发回，再收那个文件`]
       : [];
@@ -281,6 +300,7 @@ async function answered(
       took = rows.length ? await takes(root, id, rows, wanted) : null;
     landed = took?.changes.length ?? 0;
     if (took?.stopped && !landed) throw new DeckError(stopLine(took));
+    const unkept = landed && wanted.side !== "mine" ? keptAfter(root) : [];
     const lines = took
       ? [
           ...(whole
@@ -289,7 +309,13 @@ async function answered(
           ...took.told,
         ]
       : [whole ? `${titled(received)}里没有能直接拿的页` : `${by}改的和加的页里，没有能直接收的`];
-    for (const line of [...lines, ...brings(root, comments), ...unheard, ...tornIn(comments)])
+    for (const line of [
+      ...lines,
+      ...brings(root, comments),
+      ...unheard,
+      ...tornIn(comments),
+      ...unkept,
+    ])
       say(line);
     if (took?.stopped) throw new DeckError(stopLine(took));
     if (what[0] === EVERY) leftOpen(file, received, took?.changes ?? [], say);

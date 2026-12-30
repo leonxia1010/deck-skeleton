@@ -25,7 +25,7 @@ import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { everyLine } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
-import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
+import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES, unheardIn } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
   alike,
@@ -34,6 +34,7 @@ import {
   isPageItem,
   type Item,
   lastTaken,
+  isGone,
   type Marks,
   listsIn,
   mapped,
@@ -78,6 +79,7 @@ export type Took = {
 export type Asked = { side?: Taken["side"] | undefined; scripts?: boolean | undefined };
 export type Voice = {
   settled: (row: Row) => string;
+  gone: (row: Row) => string;
   settledOther: (row: Row) => string;
   both: (row: Row, by: string) => string;
   wont: (row: Row, why: string) => string;
@@ -145,6 +147,7 @@ export const placeOf = ({ item, page, number, title }: Row): string =>
 
 const ON_PAGE: Voice = {
   settled: row => `${placeOf(row)}已经定过了。要改主意，先撤掉那一条`,
+  gone: row => `${placeOf(row)}收过，后来从稿子里删掉了，现在就不在稿子里，不用再留我的`,
   settledOther: row => `${placeOf(row)}已经拿过了。要重新拿，先撤掉那一条`,
   both: row => `${placeOf(row)}两边都改了，没收。写明用谁的再收`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}`,
@@ -156,6 +159,7 @@ const ON_PAGE: Voice = {
 export const BY_COMMAND: Voice = {
   settled: row =>
     `${typedOf(row)} 已经定过了（${row.side === "theirs" ? "收了" : "没收"}）。要改主意，先在「改动历史」里撤掉那一条`,
+  gone: row => `${typedOf(row)} 收过，后来从稿子里删掉了，现在就不在稿子里。要再收，去掉 --mine`,
   settledOther: row => `${typedOf(row)} 已经拿过了。要重新拿，先在「改动历史」里撤掉那一条`,
   both: (row, by) => `${placeOf(row)}两边都改了，没收。用${by}的加 --theirs，留我的加 --mine`,
   wont: (row, why) => `${placeOf(row)}收不了：${why}。留我的加 --mine`,
@@ -217,7 +221,9 @@ function caseOf(
     counting,
     mine,
     rows: (start ? rows : asOther(rows, theirs)).map(row =>
-      isPageItem(row.item) && isOpen(row) && row.how !== "dropped" ? { ...row, wont } : row,
+      isPageItem(row.item) && (isOpen(row) || isGone(row)) && row.how !== "dropped"
+        ? { ...row, wont }
+        : row,
     ),
   };
 }
@@ -353,17 +359,33 @@ const talkOf = ({ held, start }: Case) => ({
   known: [start?.comments ?? null],
 });
 
+function toldBefore(root: string, now: Case, all: readonly Held[]): Json[] {
+  const { seated } = namesHere(now);
+  return all
+    .filter(({ id }) => now.held.header.after.includes(id))
+    .map(({ tree, comments }) => {
+      const had = seatsOf({ texts: textsIn(root, tree) });
+      return onPages(comments, page => seated(page) !== undefined || !among(had, page));
+    });
+}
+
 function heard(root: string, now: Case, all: readonly Held[]): Gathered {
   if (!now.start) return NOTHING;
   const { known, ...talk } = talkOf(now),
-    { seated, nameOf } = namesHere(now),
-    told = all
-      .filter(({ id }) => now.held.header.after.includes(id))
-      .map(({ tree, comments }) => {
-        const had = seatsOf({ texts: textsIn(root, tree) });
-        return onPages(comments, page => seated(page) !== undefined || !among(had, page));
-      });
-  return gather(root, { ...talk, known: [...known, ...told], nameOf });
+    { nameOf } = namesHere(now);
+  return gather(root, { ...talk, known: [...known, ...toldBefore(root, now, all)], nameOf });
+}
+
+export function newWords(root: string, id: string, theirs: Json): number {
+  if (theirs === null) return 0;
+  const now = caseOf(root, received(root, id), treeNow(root)),
+    { known, by } = talkOf(now);
+  return unheardIn(root, {
+    theirs,
+    by,
+    known: [...known, ...toldBefore(root, now, worksReceived(root))],
+    nameOf: page => page,
+  });
 }
 
 export function placesOf(root: string, pages: readonly string[]): string {
@@ -553,7 +575,8 @@ export function checked(
   voice: Voice,
 ): Row {
   if (!row) throw new Conflict(SAME);
-  if (row.state === "settled") throw new Conflict(voice.settled(row));
+  if (isGone(row) && side === "mine") throw new Conflict(voice.gone(row));
+  if (!isOpen(row) && !isGone(row)) throw new Conflict(voice.settled(row));
   if (row.state === "both" && side === undefined) throw new Conflict(voice.both(row, by));
   if (side === "mine") return row;
   if (row.wont !== null) throw new Conflict(voice.wont(row, row.wont));

@@ -137,6 +137,37 @@ describe.skipIf(!hasChrome())("别的稿子的页，在页面上看了再拿（�
   );
 
   test(
+    "拿过的页后来删掉了：清单上那一行给的是再拿一次，拿了放在我现在这一页后面",
+    () =>
+      site(async ({ li }) => {
+        const file = parcel(elsewhere(), li);
+        await picks(file);
+        await shows(BAR, "1 页", "[那份的] 我的", "拿这一页");
+        await presses("拿这一页");
+        await says(`拿了《${OTHER}》的第 6 页`);
+        const [page] = li.pages().filter(name => name.endsWith("-pricing.forge"));
+        li.drops(`pages/${page}`);
+        await until("页面上没有那一页了", () => tab.run(`!window.DECK.pages.includes("pricing")`));
+        await tab.go("stores");
+        const row = "✓ 第 6 页 门店模型，拿了";
+        let given: string[] = [];
+        await until("那一行换了", async () => {
+          expect(await opens()).toContain(`${row} ▸`);
+          await choose(row);
+          given = await under();
+          if (given[0] !== "撤掉") return true;
+          await tab.press("Escape");
+          return false;
+        });
+        expect(given).toEqual(["再拿一次"]);
+        await choose("再拿一次", "sub");
+        await says(`拿了《${OTHER}》的第 6 页，放在第 4 页`, "改动历史");
+        expect(li.pages().map(name => name.slice(3, -".forge".length))[3]).toBe("pricing");
+      }),
+    90_000,
+  );
+
+  test(
     "挑好了再翻到别的页：先看到我的，点「那份的」才画在新的位置上；拿进来排在那一页后面；放映时 Tab 换着看；关掉就不在了，历史里也不列",
     () =>
       site(async ({ li }) => {

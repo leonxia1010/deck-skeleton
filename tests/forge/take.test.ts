@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, spawn, tempDir } from "../harness.ts";
 import {
+  type Ask,
   answered,
   copied,
   COVER,
@@ -29,7 +30,19 @@ import {
   team,
   twin,
 } from "./desks.ts";
-import { altered, CLI, damage, type Env, picture, put, refs, relist, run } from "./parcels.ts";
+import {
+  altered,
+  CLI,
+  damage,
+  deckIn,
+  type Env,
+  PARCEL,
+  picture,
+  put,
+  refs,
+  relist,
+  run,
+} from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -109,6 +122,43 @@ describe("几位同事", () => {
     expect(li.list(two)).toEqual(["summary 第 2 页，两边都改了"]);
     expect(li.list(one)).toEqual(["summary ✓ 第 2 页，收了"]);
   });
+
+  test("一位同事的文件里写着自己接在另一位的后面：两份都列，各收各的", async () => {
+    const { li, wang, chen } = team();
+    chen.writes(SUMMARY, "小陈的");
+    wang.writes(STORES, "小王的");
+    const [hers, his] = [chen.back(li), wang.back(li)],
+      { manifest, bytes } = readParcel(readFileSync(join(li.dir, his)));
+    manifest.header.after = [readParcel(readFileSync(join(li.dir, hers))).id];
+    writeFileSync(join(li.dir, his), writeParcel(manifest, bytes));
+    expect(li.list(hers)).toEqual(["summary 第 2 页，小陈改了"]);
+    expect(li.list(his)).toEqual(["stores 第 3 页，小王改了"]);
+    const waits = li.does("take").out;
+    expect(waits).toContain("summary     第 2 页，小陈改了");
+    expect(waits).toContain("stores      第 3 页，小王改了");
+    await served(li.dir, async ask => {
+      const file = new Uint8Array(readFileSync(join(li.dir, hers))),
+        { body } = await ask("POST", "/api/receive", file);
+      expect([body.newer, body.rows.length]).toEqual([null, 1]);
+    });
+    expect(li.takes(hers, "summary")).toBe("收了 summary（第 2 页）");
+    expect(li.takes(his, "stores")).toBe("收了 stores（第 3 页）");
+    expect([li.title(SUMMARY), li.title(STORES)]).toEqual(["小陈的", "小王的"]);
+  });
+
+  test("同一份拷贝，第二次发回换了个名字：两份都列", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    const first = wang.back(li),
+      renamed = new Desk(wang.dir, "王五");
+    renamed.writes(STORES, "王五的");
+    const second = renamed.back(li);
+    expect(li.list(second)).toEqual(["summary 第 2 页，王五改了", "stores 第 3 页，王五改了"]);
+    expect(li.list(first)).toEqual(["summary 第 2 页，小王改了"]);
+    li.takes(second, "all");
+    expect(li.list(first)).toEqual([]);
+    expect(li.does("take").out).toBe("没有等着收的\n");
+  });
 });
 
 describe("加的页", () => {
@@ -186,6 +236,115 @@ describe("加的页", () => {
       { after: "summary", theirs: null, mine: null },
       { after: "next", theirs: "附录", mine: "附录" },
     ]);
+  });
+});
+
+describe("收过的页后来不在稿子里了", () => {
+  const GONE = "appendix ✓ 你删掉的「附录」，收了",
+    THERE = "appendix ✓ 第 6 页，收了";
+  const added = () => {
+    const { li, wang } = team();
+    li.does("build");
+    wang.adds("pages/06-appendix.forge", "附录");
+    return { li, wang, parcel: wang.back(li) };
+  };
+  const deletes = (li: Desk, ask: Ask, page: string) =>
+    ask("GET", `/api/page?file=${encodeURIComponent(page)}`).then(({ body }) =>
+      ask("POST", "/api/edit", {
+        op: "page-del",
+        file: page,
+        rev: body.rev,
+        pages: li.pages().map(name => `pages/${name}`),
+      }),
+    );
+
+  test("在外面删了文件的：写明那一页就再收一次，两次都在历史里；全收不带它，也不算没定", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    li.drops("pages/06-appendix.forge");
+    expect(li.list(parcel)).toEqual([GONE]);
+    expect(li.does("take", parcel).out).toEndWith("都定了\n");
+    expect(li.does("take").out).toBe("没有等着收的\n");
+    expect(li.takes(parcel, "all")).toBe("小王改的和加的页里，没有能直接收的");
+    expect(li.pages()).toHaveLength(5);
+
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect([li.title("pages/06-appendix.forge"), li.list(parcel)]).toEqual(["附录", [THERE]]);
+    expect(await li.labels()).toEqual(["小王加的「附录」", "小王加的「附录」"]);
+    li.refused(
+      parcel,
+      ["appendix"],
+      "appendix 已经定过了（收了）。要改主意，先在「改动历史」里撤掉那一条",
+    );
+    await li.undoes();
+    expect([li.pages().length, li.list(parcel)]).toEqual([5, [GONE]]);
+  });
+
+  test("在网页上删掉的：也能写明再收；先撤删除也行", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    await served(li.dir, async ask => {
+      expect((await deletes(li, ask, "pages/06-appendix.forge")).status).toBe(200);
+    });
+    const deleted = twin(li);
+    expect(li.list(parcel)).toEqual([GONE]);
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect([li.title("pages/06-appendix.forge"), li.list(parcel)]).toEqual(["附录", [THERE]]);
+    await deleted.undoes();
+    expect([deleted.pages().length, deleted.list(parcel)]).toEqual([6, [THERE]]);
+  });
+
+  test("他改的一页我收了又删了：写明再收，用原来的名字回来；写 --mine 说清楚已经不在了", async () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的概要");
+    const parcel = wang.back(li);
+    li.takes(parcel, "summary");
+    li.drops(SUMMARY);
+    li.refused(
+      parcel,
+      ["summary", "--mine"],
+      "summary 收过，后来从稿子里删掉了，现在就不在稿子里。要再收，去掉 --mine",
+    );
+    expect(li.takes(parcel, "summary")).toStartWith("收了 summary（第 ");
+    expect(li.list(parcel)).toEqual([expect.stringMatching(/^summary ✓ 第 \d 页，收了$/)]);
+    expect(li.pages()).toHaveLength(5);
+  });
+
+  test("带着程序的一页：再收也要写明信得过", () => {
+    const { li, wang } = team();
+    put(wang.dir, "assets/web/x.js", "1;");
+    wang.adds("pages/06-appendix.forge", "附录", { web: { js: "assets/web/x.js" } });
+    const parcel = wang.back(li);
+    li.takes(parcel, "appendix", "--with-scripts");
+    li.drops("pages/06-appendix.forge");
+    const asks =
+      "这一页带着一段程序（assets/web/x.js），收进来会在你的电脑上跑。信得过再加 --with-scripts";
+    li.refused(parcel, ["appendix"], asks);
+    expect(li.takes(parcel, "appendix", "--with-scripts")).toBe("收了 appendix（第 6 页）");
+  });
+
+  test("他加的一个样式我收了又从 deck.forge 里删了：写明就再收一次", () => {
+    const { li, wang } = team();
+    wang.deck(raw => void (raw.styles.强调 = "26pt, bold, #accent2"));
+    const parcel = wang.back(li);
+    li.takes(parcel, "样式/强调");
+    li.deck(raw => void delete raw.styles.强调);
+    expect(li.list(parcel)).toEqual(["样式/强调 ✓ 收了"]);
+    expect(li.takes(parcel, "样式/强调")).toBe("收了 样式/强调");
+    expect(li.json("deck.forge").styles.强调).toBe("26pt, bold, #accent2");
+  });
+
+  test("从别的稿子拿的一页删了以后：写明就再拿一次", () => {
+    const { li } = team(),
+      other = new Desk(deckIn(tempDir("forge-take-")), "小赵");
+    other.writes(SUMMARY, "别处的概要");
+    other.does("pack", "--by", "小赵");
+    copyFileSync(join(other.dir, PARCEL), join(li.dir, "别的.deck"));
+    li.takes("别的.deck", "summary");
+    const [page] = li.pages().filter(name => name.endsWith("summary-2.forge"));
+    li.drops(`pages/${page}`);
+    li.takes("别的.deck", "summary");
+    expect(li.pages().filter(name => /summary-\d/.test(name))).toHaveLength(1);
   });
 });
 
@@ -769,6 +928,207 @@ describe("收几页，撤几页", () => {
   });
 });
 
+describe("收、撤、退回，先后怎么排，清单说的都和稿子一样", () => {
+  const AT = "（\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d）",
+    HIS = "小王的封面",
+    OPEN = "cover 第 1 页，小王改了",
+    TAKEN = "cover ✓ 第 1 页，收了";
+
+  function deciding(li: Desk, ask: Ask, given: string) {
+    let parcel = given;
+    const ok = async (path: string, body?: unknown): Promise<Block> => {
+        const reply = await ask(body === undefined ? "GET" : "POST", path, body);
+        expect([reply.status, reply.body.error], path).toEqual([200, undefined]);
+        return reply.body;
+      },
+      received = () => ok("/api/receive", readFileSync(join(li.dir, parcel)));
+    const takes = async (items: string[], side = "theirs") => {
+        const { id } = await received();
+        await ok("/api/take", { id, items: items.map(item => ({ item })), side });
+      },
+      snapshots = async (): Promise<string[]> =>
+        (await ok("/api/archives")).timeline.map((one: Block) => one.id).reverse();
+    return {
+      takes,
+      mine: (...items: string[]) => takes(items, "mine"),
+      goesOn: (next: string) => void (parcel = next),
+      restores: async (nth: number, page?: string) =>
+        void (await ok("/api/archive/restore", { id: (await snapshots()).at(nth)!, page })),
+      undoes: (nth: number) => ok("/api/undo", { id: li.history().at(nth)!.id }),
+      redoes: () => ok("/api/redo", {}),
+      cannotUndo: async (nth: number, why: string) => {
+        const before = li.kept(),
+          { status, body } = await ask("POST", "/api/undo", { id: li.history().at(nth)!.id });
+        expect([status, body.error]).toEqual([409, expect.stringMatching(new RegExp(`^${why}$`))]);
+        expect(li.kept()).toEqual(before);
+      },
+      takesBack: async (item: string) => {
+        const { id } = await received(),
+          found = await ok(`/api/received/decision?id=${id}&item=${encodeURIComponent(item)}`);
+        await ok("/api/undo", { id: found.id });
+      },
+      row: () => li.list(parcel)[0],
+    };
+  }
+  const passed = (label: string) =>
+    `这一条不算数了，后来退回存档的时候已经退掉了。现在算数的是后面那一条：${label}${AT}，要改主意就撤那一条`;
+
+  type Look = (li: Desk) => unknown;
+  const pages: Look = li => li.pages().map(name => name.slice(3, -".forge".length)),
+    colour: Look = li => li.json("deck.forge").theme.colors.accent1,
+    cover: Look = li => li.title(COVER);
+  test.each([
+    ["改的一页", "page/cover", "theirs", cover, OPEN, TAKEN, "小王的第 1 页"],
+    ["留我的", "page/cover", "mine", cover, OPEN, "cover ✓ 第 1 页，没收", "第 1 页留了我的"],
+    [
+      "加的一页",
+      "page/appendix",
+      "theirs",
+      pages,
+      "appendix 小王加的「附录」",
+      "appendix ✓ 第 6 页，收了",
+      "小王加的「附录」",
+    ],
+    [
+      "删的一页",
+      "page/next",
+      "theirs",
+      pages,
+      "next 第 5 页，小王删了",
+      "next ✓ 第 5 页，收了",
+      "小王删的第 5 页",
+    ],
+    ["主题", "theme", "theirs", colour, "主题 小王改了", "主题 ✓ 收了", "小王的主题"],
+  ] as [string, string, string, Look, string, string, string][])(
+    "%s：定了，整份退回，再定一次。前一条撤不了，说现在算数的是哪一条；清单上的撤掉照样能撤",
+    async (_, item, side, look, open, settled, label) => {
+      const { li, wang } = team();
+      li.does("build");
+      if (item === "page/cover") wang.writes(COVER, HIS);
+      if (item === "page/appendix") wang.adds("pages/06-appendix.forge", "附录");
+      if (item === "page/next") wang.drops(NEXT);
+      if (item === "theme") wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+      const parcel = wang.back(li),
+        mine = look(li);
+      await served(li.dir, async ask => {
+        const { takes, restores, cannotUndo, takesBack, row } = deciding(li, ask, parcel);
+        await takes([item], side);
+        const his = look(li);
+        expect(row()).toBe(settled);
+        li.writes(SALES, "我后来改的");
+        await restores(0);
+        expect([look(li), row()]).toEqual([mine, open]);
+        await takes([item], side);
+        await cannotUndo(0, passed(label));
+        expect([look(li), row()]).toEqual([his, settled]);
+        await takesBack(item);
+        expect([look(li), row()]).toEqual([mine, open]);
+        await takes([item], side);
+        expect([look(li), row()]).toEqual([his, settled]);
+      });
+    },
+    60_000,
+  );
+
+  test("一次收了几样，其中一页单独退回：那一页的一条撤不了，别的照样能撤；没有再收过的，说去撤那次退回", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    const mine = li.title(COVER);
+    wang.writes(COVER, HIS);
+    wang.writes(SUMMARY, "小王的概要");
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, restores, undoes, cannotUndo, row } = deciding(li, ask, parcel);
+      await takes(["page/cover", "page/summary"]);
+      await restores(0, "cover");
+      expect(li.list(parcel)).toEqual([OPEN, "summary ✓ 第 2 页，收了"]);
+      await cannotUndo(
+        0,
+        "这一条不算数了，稿子现在的样子是后来退回存档定的。要改主意，就撤掉那次退回",
+      );
+      await undoes(1);
+      expect(li.list(parcel)).toEqual([OPEN, "summary 第 2 页，小王改了"]);
+      expect(li.title(COVER)).toBe(mine);
+      await undoes(1);
+      expect([li.title(COVER), li.list(parcel)[1]]).toEqual([HIS, TAKEN]);
+      await undoes(0);
+      expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+    });
+  }, 60_000);
+
+  test("退回以后又留了我的：那次退回先不能撤，撤掉留我的再撤", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    wang.writes(COVER, HIS);
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, mine, restores, undoes, cannotUndo, takesBack, row } = deciding(
+        li,
+        ask,
+        parcel,
+      );
+      await takes(["page/cover"]);
+      await restores(0);
+      await mine("page/cover");
+      await cannotUndo(1, `退回以后又定过：第 1 页留了我的${AT}。先撤掉那一条，再撤这次退回`);
+      await takesBack("page/cover");
+      await undoes(1);
+      expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
+    });
+  }, 60_000);
+
+  test("他发来第二份，两份里的同一页都收了：先收的那一条先不能撤", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    const mine = li.title(COVER);
+    wang.writes(COVER, HIS);
+    const first = wang.back(li);
+    rewrite(wang.dir, COVER, raw => void (raw.zh.blocks[1].tbox = "小王加的第二行"));
+    const second = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, goesOn, undoes, cannotUndo, takesBack, row } = deciding(li, ask, first);
+      await takes(["page/cover"]);
+      goesOn(second);
+      await takes(["page/cover"]);
+      await cannotUndo(0, `后面又收过：小王的第 1 页${AT}。先撤掉那一条，再撤这一条`);
+      expect(row()).toBe(TAKEN);
+      await takesBack("page/cover");
+      expect([li.title(COVER), row()]).toEqual([HIS, OPEN]);
+      await undoes(0);
+      expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+    });
+  }, 60_000);
+
+  test.each([
+    ["收了、整份退回、撤掉退回", "restores"],
+    ["收了、撤掉、重做", "undoes"],
+  ] as const)(
+    "%s以后，再退到页是我的那一刻：又列出来",
+    async (_, how) => {
+      const { li, wang } = team();
+      li.does("build");
+      const mine = li.title(COVER);
+      wang.writes(COVER, HIS);
+      const parcel = wang.back(li);
+      await served(li.dir, async ask => {
+        const { takes, restores, undoes, redoes, row } = deciding(li, ask, parcel);
+        await takes(["page/cover"]);
+        if (how === "restores") {
+          await restores(0);
+          await undoes(1);
+        } else {
+          await undoes(0);
+          await redoes();
+        }
+        expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
+        await restores(2);
+        expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+      });
+    },
+    60_000,
+  );
+});
+
 describe("清单和提示", () => {
   test("两边都改了的那一句提示写的是对方的名字", () => {
     const { li, wang } = team();
@@ -939,6 +1299,103 @@ describe("清单和提示", () => {
       expect(done.err, what.join(" ")).toContain("review/changes.json");
       expect(li.kept(), what.join(" ")).toEqual(before);
     }
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+  });
+});
+
+describe("留存档的时候，别的程序也在留", () => {
+  const TAKEN = ["收了 summary（第 2 页）", "收了 sales（第 4 页）"],
+    CAME = "带来 1 条批注，在第 2 页",
+    UNKEPT = "收下的都在稿子里，只是收完的样子没留成一份存档";
+
+  function overtaking(): string {
+    const bin = tempDir("forge-take-git-");
+    writeFileSync(
+      join(bin, "git"),
+      [
+        "#!/bin/sh",
+        'case " $* " in',
+        `  *" update-ref ${LINE} "*)`,
+        '    n=$(($(cat "$TRIES" 2>/dev/null || echo 0) + 1))',
+        '    echo "$n" > "$TRIES"',
+        '    if [ "$n" -ge "$FROM" ] && [ "$n" -le "$TO" ]; then',
+        `      tip=$("$REAL_GIT" -C "$DECK" rev-parse ${LINE})`,
+        '      other=$("$REAL_GIT" -C "$DECK" -c user.name=a -c user.email=a@b commit-tree "$tip^{tree}" -p "$tip" -m page-save)',
+        `      "$REAL_GIT" -C "$DECK" update-ref ${LINE} "$other"`,
+        "    fi",
+        "    ;;",
+        "esac",
+        'exec "$REAL_GIT" "$@"',
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    return bin;
+  }
+
+  function overtaken(from: number, to: number) {
+    const { li, wang } = team(),
+      ts = "2026-12-28T07:00:00.000Z",
+      marks = [
+        {
+          id: "m1",
+          kind: "page",
+          lang: "zh",
+          quote: "",
+          to: "people",
+          msgs: [{ by: "小王", ts, text: "看看" }],
+        },
+      ];
+    li.does("build");
+    li.writes(NEXT, "我改的下一步");
+    wang.writes(SUMMARY, "小王的概要");
+    wang.writes(SALES, "小王的销售额");
+    put(
+      wang.dir,
+      "review/comments.json",
+      JSON.stringify({ v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } }),
+    );
+    const parcel = wang.back(li),
+      before = li.kept(),
+      done = run(li.dir, ["take", parcel, "summary", "sales", "--by", "小李"], {
+        PATH: `${overtaking()}:${process.env.PATH}`,
+        REAL_GIT: Bun.which("git")!,
+        TRIES: join(tempDir("forge-take-"), "tries"),
+        DECK: li.dir,
+        FROM: String(from),
+        TO: String(to),
+      }),
+      line = spawn(["git", "log", "--format=%s", LINE], li.dir).out.trim().split("\n");
+    return { li, parcel, before, done, line };
+  }
+
+  test.each([
+    ["收之前那一份", 1, ["after-take", "before-take", "page-save", "build"]],
+    ["收之后那一份", 2, ["after-take", "page-save", "before-take", "build"]],
+  ])("%s被别的程序抢先了一步：接在它后面再留，页照收", (_, nth, line) => {
+    const { li, done, ...got } = overtaken(nth, nth);
+    expect(done).toEqual({ code: 0, err: "", out: [...TAKEN, CAME, ""].join("\n") });
+    expect(got.line).toEqual(line);
+    expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的概要", "小王的销售额"]);
+  });
+
+  test("收完那一份怎么也留不上：收了就说收了，页、批注和收到的那一份都在，多说一句没留成", () => {
+    const { li, parcel, done } = overtaken(2, 1000);
+    expect(done).toEqual({ code: 0, err: "", out: [...TAKEN, CAME, UNKEPT, ""].join("\n") });
+    expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的概要", "小王的销售额"]);
+    expect(Object.keys(li.json("review/comments.json").pages)).toEqual(["summary"]);
+    expect(refs(li.dir, RECEIVED)).toHaveLength(1);
+    expect(li.list(parcel)).toEqual(["summary ✓ 第 2 页，收了", "sales ✓ 第 4 页，收了"]);
+  });
+
+  test("收之前那一份怎么也留不上：一页都不收，说清怎么办，不说 git 的原话", () => {
+    const { li, before, done } = overtaken(1, 1000);
+    expect(done).toEqual({
+      code: 1,
+      out: "",
+      err: "第 2 页收不了：这会儿往稿子的 git 里留不了存档，再试一次。后面 1 页没动\n",
+    });
+    expect(li.kept().files).toEqual(before.files);
     expect(refs(li.dir, RECEIVED)).toEqual([]);
   });
 });

@@ -43,6 +43,8 @@ const picker = el("input") as HTMLInputElement;
 
 const isPage = ({ item }: Row) => item.startsWith("page/");
 const isOpen = ({ state }: Row) => state !== "settled";
+const isGone = ({ state, how, side }: Row) =>
+  state === "settled" && how === "added" && side === "theirs";
 const openIn = (rows: readonly Row[]) => rows.filter(isOpen).length;
 const unsaid = (error: string) => (): Reply => ({ code: 0, body: { error } });
 const partOf = ({ item, title }: Row) =>
@@ -228,11 +230,16 @@ function theirs(now: Standing, place: Place): Compared {
       : isOpen(row)
         ? partOf(row)
         : `${partOf(row)}，${verdict(row)}`;
+    const sure = asks(row, by);
+    if (isGone(row))
+      return {
+        label: `✓ ${label}`,
+        sub: [{ label: "再收一次", ...(sure && { sure }), run: () => void decide(row, "theirs") }],
+      };
     if (!isOpen(row))
       return { label: `✓ ${label}`, sub: [{ label: "撤掉", run: () => void undo(row) }] };
     if (isPage(row))
       return { label, faint: grey(row, place), on: row === here(), run: () => pick(row) };
-    const sure = asks(row, by);
     return {
       label,
       sub: [
@@ -299,10 +306,7 @@ function theirs(now: Standing, place: Place): Compared {
         ...(row ? acts(row) : []),
       ];
     },
-    refresh: async () => {
-      const fresh = await standingOf(id);
-      return fresh && theirs(fresh, { ...place, sure: false });
-    },
+    refresh: () => refreshed(id, place),
     left: () => {
       const was = place.sure;
       place.sure = false;
@@ -365,6 +369,14 @@ function another(now: Standing, place: Place): Compared {
   };
   const nameOf = (row: Row) =>
     t(row.label, `Slide ${row.number}: ${row.title ?? ""}${isOpen(row) ? "" : ", taken"}`);
+  const again = (row: Row): Choice => {
+    const sure = asks(row, by);
+    return {
+      label: t("再拿一次", "Take again"),
+      ...(sure && { sure }),
+      run: () => void takeIt(row),
+    };
+  };
   const menu = (): Item[] => [
     ...rows.map((row): Choice =>
       isOpen(row)
@@ -376,7 +388,9 @@ function another(now: Standing, place: Place): Compared {
           }
         : {
             label: `✓ ${nameOf(row)}`,
-            sub: [{ label: t("撤掉", "Undo"), run: () => void undo(row) }],
+            sub: [
+              isGone(row) ? again(row) : { label: t("撤掉", "Undo"), run: () => void undo(row) },
+            ],
           },
     ),
     "-",
@@ -428,10 +442,7 @@ function another(now: Standing, place: Place): Compared {
         ...(row && !isOpen(row) ? settledActs(row, t("拿了", "Taken")) : [takeButton(row)]),
       ];
     },
-    refresh: async () => {
-      const fresh = await standingOf(id);
-      return fresh && another(fresh, { ...place, sure: false });
-    },
+    refresh: () => refreshed(id, place),
     left: () => {
       const was = place.sure;
       place.sure = false;
@@ -444,21 +455,50 @@ function another(now: Standing, place: Place): Compared {
   };
 }
 
-function enter(
-  now: Standing,
-  item: string | undefined = now.rows.find(row => isPage(row) && isOpen(row))?.item,
-): void {
+const placeAt = (): Place => ({
+  item: null,
+  on: null,
+  sure: false,
+  refused: new Map(),
+  after: new Map(),
+});
+const barOf = (now: Standing, place: Place): Compared => (now.whole ? another : theirs)(now, place);
+
+async function latest(now: Standing): Promise<Standing | null> {
+  if (now.newer === null) return now;
+  const later = await standingOf(now.newer);
+  return later && latest(later);
+}
+const saysLater = ({ by }: Standing, { ts }: Standing): void =>
+  say(`${by}后来又发过一份（${dayAndMinute(ts)}），这一份里有的那一份都有`);
+
+async function refreshed(id: string, place: Place): Promise<Compared | null> {
+  const now = await standingOf(id),
+    last = now && (await latest(now));
+  if (!last || comparing()?.id !== id) return null;
+  if (last === now) return barOf(now, { ...place, sure: false });
+  const next = barOf(last, placeAt()),
+    row = last.rows.find(one => one.item === place.item && isOpen(one)),
+    looking = lookingBack();
+  compareTo(next);
+  if (row && looking) next.pick(row);
+  saysLater(now!, last);
+  return null;
+}
+
+async function enter(now: Standing, wanted?: string): Promise<void> {
+  const last = await latest(now);
+  if (!last) return;
+  const item =
+    last === now && wanted !== undefined
+      ? wanted
+      : last.rows.find(row => isPage(row) && isOpen(row))?.item;
   if (ui.view.at !== "edit" && ui.view.at !== "show") go({ at: "edit" });
-  const against = (now.whole ? another : theirs)(now, {
-      item: null,
-      on: null,
-      sure: false,
-      refused: new Map(),
-      after: new Map(),
-    }),
-    row = now.rows.find(one => one.item === item && isPage(one));
+  const against = barOf(last, placeAt()),
+    row = last.rows.find(one => one.item === item && isPage(one));
   compareTo(against);
-  if (row && (isOpen(row) || (now.whole && row.page !== null))) against.pick(row);
+  if (row && (isOpen(row) || (last.whole && row.page !== null))) against.pick(row);
+  if (last !== now) saysLater(now, last);
 }
 function toComments({ pages }: Received["comments"]): void {
   const first = host.pages().find(name => pages.includes(name));
@@ -469,11 +509,11 @@ function toComments({ pages }: Received["comments"]): void {
 export async function reopen(kept: string): Promise<void> {
   const [id, item] = kept.slice(HELD_RECEIVED.length).split(/:(.*)/s),
     now = await standingOf(id!);
-  if (now) enter(now, item);
+  if (now) await enter(now, item);
 }
 export async function compareReceived(id: string): Promise<void> {
   const now = await standingOf(id);
-  if (now) enter(now);
+  if (now) await enter(now);
 }
 
 function dayAndMinute(ts: string): string {
@@ -488,12 +528,7 @@ async function receive(file: File): Promise<void> {
   const { code, body }: Reply = await send("api/receive", file).catch(unsaid(STOPPED));
   if (code !== 200) return warn(code === 413 ? TOO_BIG : body.error);
   const { by, title, rows, comments, id, whole, newer, told } = body as Received;
-  if (newer !== null) {
-    const later = await standingOf(newer);
-    if (!later) return;
-    enter(later);
-    return say(`${by}后来又发过一份（${dayAndMinute(later.ts)}），这一份里有的那一份都有`);
-  }
+  if (newer !== null) return enter(body);
   if (told)
     return say(
       inWords(told),
@@ -526,7 +561,7 @@ async function receive(file: File): Promise<void> {
       comments.added ? `带来 ${comments.added} 条批注` : "",
       comments.dropped ? `有 ${comments.dropped} 串批注写坏了，没收进来` : "",
     ].filter(Boolean);
-  if (rows.length) enter(body);
+  if (rows.length) await enter(body);
   say(said.join("，"), comments.added ? ["看批注", () => showTab("people")] : undefined);
 }
 async function receiveAll(files: readonly File[]): Promise<void> {

@@ -137,6 +137,7 @@ import {
   SOMEONE,
   TAKEN as TOOK,
 } from "./recorded.ts";
+import { barTo, countAgain, revivedBy } from "./recount.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import {
   absent,
@@ -4000,8 +4001,10 @@ function replay(root: string, shown: Shown, forward: boolean): Done {
     : [history.applied, history.undone];
   const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
-  const trails = trailsIn(allToday(history.applied).map(x => x.change))(c.id);
+  const trails = trailsIn(allToday(history.applied).map(x => x.change))(c.id),
+    again = forward ? [c] : revivedBy(root, history.applied, history.applied.length - 1);
   return allOrNothing(root, shown, filesOf(c), () => {
+    countAgain(root, again);
     const { rev, ...wrote } = rewound(root, shown, history, c, forward, trails);
     to.push(from.pop()!);
     writeHistory(root, history);
@@ -4037,10 +4040,28 @@ function recallLaid(root: string, history: History, turning: readonly Change[]):
   }
 }
 
+const entryNamed = ({ ts, take }: Change) => `${tookIn(take!)}（${local(ts)}）`;
+function notBarred(root: string, applied: readonly Change[], at: number): void {
+  const bar = barTo(root, applied, at);
+  if (!bar) return;
+  const { why, by, after } = bar;
+  throw new Conflict(
+    why === "since"
+      ? `退回以后又定过：${entryNamed(by!)}。先撤掉那一条，再撤这次退回`
+      : why === "later"
+        ? `后面又收过：${entryNamed(by!)}。先撤掉那一条，再撤这一条`
+        : by
+          ? `这一条不算数了，后来退回存档的时候已经退掉了。现在算数的是${after ? "后面" : "前面"}那一条：${entryNamed(by)}，要改主意就撤那一条`
+          : "这一条不算数了，稿子现在的样子是后来退回存档定的。要改主意，就撤掉那次退回",
+  );
+}
+
 function undoOne(root: string, shown: Shown, id: string): Done {
   const history = readHistory(root);
   const at = history.applied.findIndex(x => x.id === id);
   if (at < 0) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
+  notBarred(root, history.applied, at);
+  const again = new Set(revivedBy(root, history.applied, at).map(({ id }) => id));
   if (at < history.applied.length - 1) recallLaid(root, history, [history.applied[at]!]);
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id),
     { change: c, lost, rest } = takeOut(history.applied, at);
@@ -4055,6 +4076,10 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   return allOrNothing(root, shown, filesOf(c), () => {
     history.applied = rest;
     history.undone.push(c);
+    countAgain(
+      root,
+      rest.filter(({ id }) => again.has(id)),
+    );
     const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
     writeHistory(root, history);
     return { ...done(c.file, rev, c, history), ...wrote };

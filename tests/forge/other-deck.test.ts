@@ -696,6 +696,32 @@ describe("拷贝的目录里的批注", () => {
     expect(li.text(COMMENTS)).toBe(emptied);
   });
 
+  test("他发回过的批注我这里都有了：读目录不说这一句；他后来再回一句、再写一条，只数新的", () => {
+    const { li } = pair();
+    const copy = copyOf(li),
+      sent = "小王发回的.deck",
+      first = mark("w1", "数对吗"),
+      noticed = () => lines(li, copy.dir).join("\n");
+    put(copy.dir, COMMENTS, talk({ summary: [first] }));
+    expect(noticed()).toContain("那一份里新写了 1 条批注，读目录不带批注");
+    copy.does("pack", "--back", "--by", "小王", "-o", join(li.dir, sent));
+    li.list(sent);
+    expect(noticed()).not.toContain("读目录不带批注");
+    expect(li.takes(copy.dir, "summary")).toBe("收了 summary（第 2 页）");
+    expect(noticed()).not.toContain("读目录不带批注");
+
+    const more = { by: "小王", ts: "2026-12-21T01:00:00.000Z", text: "再看一眼" };
+    put(
+      copy.dir,
+      COMMENTS,
+      talk({ summary: [{ ...first, msgs: [...first.msgs, more] }], cover: [mark("w3", "字大点")] }),
+    );
+    expect(noticed()).toContain(SAID);
+    copy.does("pack", "--back", "--by", "小王", "-o", join(li.dir, sent));
+    li.list(sent);
+    expect(noticed()).not.toContain("读目录不带批注");
+  });
+
   test("没写过批注的拷贝、别的稿子的目录：不说这一句", () => {
     const { li, zhang } = pair();
     const copy = copyOf(li);
