@@ -6,6 +6,8 @@ const escaped = (said: string, hidden: RegExp) =>
     return code.length > 2 ? `\\u${code.padStart(4, "0")}` : `\\x${code.padStart(2, "0")}`;
   });
 
+export const caseless = (said: string): string =>
+  said.normalize().toLowerCase().toUpperCase().normalize();
 export const oneLine = (said: string): string =>
   escaped(said, /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu);
 export const manyLines = (said: string): string => escaped(said, /[^\P{Cc}\n\t]/gu);

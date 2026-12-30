@@ -13,17 +13,18 @@ import {
   listingFits,
   listingReadable,
   LONGEST_PATH,
+  MOST_ORIGINS,
   MOST_SAID,
   mustFit,
   mustRead,
   type Sized,
   tooDeep,
 } from "./limits.ts";
-import { NUMBERS, type Numbers } from "./numbers.ts";
+import { NUMBERS, type Numbers, ORIGINS } from "./numbers.ts";
 import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
-import { isRecord, pageOf, variantIn } from "./variants.ts";
+import { inUse, isRecord, pageOf, recordOf, variantIn } from "./variants.ts";
 import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
@@ -31,7 +32,7 @@ import type { Texts } from "./worked.ts";
 export { shown };
 
 export type Header = {
-  v: 1;
+  v: 1 | 2;
   kind: "deck" | "changes" | "comments";
   ts: string;
   by: string;
@@ -41,8 +42,13 @@ export type Header = {
   baseBy: string;
   after: string[];
 };
-export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
-export type Kept = Manifest & { heard?: string[]; numbers?: Numbers };
+export type Manifest = {
+  header: Header;
+  tree: Record<string, string>;
+  comments: Json | null;
+  origins?: Numbers;
+};
+export type Kept = Manifest & { heard?: string[]; numbers?: Numbers; late?: true };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
 export type Sizes = ReadonlyMap<string, number>;
 type Part = { place: string; node: Json; lists: Json[] };
@@ -80,7 +86,7 @@ export const ID = leaf("编号", isId),
     (v): v is Record<string, string> => isRaw(v as Json) && Object.values(v as Raw).every(isId),
   );
 const HEADER = object({
-  v: leaf("1", (v): v is 1 => v === 1),
+  v: leaf("1 或 2", (v): v is 1 | 2 => v === 1 || v === 2),
   kind: oneOf(["deck", "changes", "comments"]),
   by: text,
   title: text,
@@ -90,9 +96,19 @@ const HEADER = object({
   ts: rule(like(STAMP), ts => (Number.isNaN(Date.parse(ts)) ? { at: "", says: "不对" } : null)),
   base: leaf("编号或 null", (v): v is string | null => v === null || isId(v)),
 });
-const LISTING_FIELDS = { header: HEADER, tree: LISTED_FILES, comments: json },
+const LISTING_FIELDS = {
+    header: HEADER,
+    tree: LISTED_FILES,
+    comments: json,
+    origins: maybe(ORIGINS),
+  },
   MANIFEST = object(LISTING_FIELDS),
-  KEPT = object({ ...LISTING_FIELDS, heard: maybe(list(text)), numbers: maybe(NUMBERS) });
+  KEPT = object({
+    ...LISTING_FIELDS,
+    heard: maybe(list(text)),
+    numbers: maybe(NUMBERS),
+    late: maybe(leaf("true", (v): v is true => v === true)),
+  });
 
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
 export const strange = (what: string) =>
@@ -380,11 +396,23 @@ function unpacked(zip: Buffer, { method, sum, packed, size, at }: Entry): Uint8A
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
 }
 
+export const besidesIn = ({
+  origins,
+  heard,
+  numbers,
+  late,
+}: Pick<Kept, "origins" | "heard" | "numbers" | "late">) => ({
+  ...(origins?.length && { origins }),
+  ...(heard && { heard }),
+  ...(numbers?.length && { numbers }),
+  ...(late && { late }),
+});
+
 export function keptOf(words: string): Kept | null {
   const data = parsed(words);
   if (!KEPT.fits(data)) return null;
-  const { header, tree, comments, heard, numbers } = data;
-  return { header, tree, comments, ...(heard && { heard }), ...(numbers && { numbers }) };
+  const { header, tree, comments, ...more } = data;
+  return { header, tree, comments, ...besidesIn(more) };
 }
 
 function manifestIn(listing: Uint8Array): Manifest {
@@ -392,7 +420,7 @@ function manifestIn(listing: Uint8Array): Manifest {
   listingReadable(words);
   const data = parsed(words),
     header = data?.header;
-  if (isRaw(header) && typeof header.v === "number" && header.v > 1)
+  if (isRaw(header) && typeof header.v === "number" && header.v > 2)
     throw new DeckError(
       `这个文件是用骨架 ${shown(String(header.skeleton))} 做的，这里的骨架旧，读不了。先更新技能，再打开`,
     );
@@ -402,7 +430,54 @@ function manifestIn(listing: Uint8Array): Manifest {
     header: { v, kind, ts, by, title, skeleton, base, baseBy, after },
     tree: data.tree,
     comments: data.comments,
+    ...besidesIn({ origins: data.origins }),
   };
+}
+
+function numbersIn(tree: Manifest["tree"], texts: Texts): Map<string, Set<number | null>> {
+  const files = Object.keys(tree),
+    known = (record: string) => !Object.hasOwn(tree, record) || Object.hasOwn(texts, record);
+  const seats = new Map(
+    files
+      .filter(file => isPage(file) && isPageFile(file) && !variantIn(file))
+      .map(pageName)
+      .map((page): [string, Set<number | null>] => [
+        page,
+        new Set(known(recordOf(page)) ? inUse(texts, page) : [null]),
+      ]),
+  );
+  for (const file of files) {
+    const variant = variantIn(file);
+    if (variant) seats.get(variant.page)?.add(variant.n);
+  }
+  return seats;
+}
+
+const isTwice = (all: readonly unknown[]) => new Set(all).size < all.length;
+
+export function mustSeat({ origins = [], tree }: Manifest, texts: Texts): void {
+  if (!origins.length) return;
+  const seats = numbersIn(tree, texts);
+  const fits = ({ page, at }: Numbers[number]) => {
+    const here = seats.get(page),
+      told = new Map(at.map(({ n, of }) => [n, of])),
+      strays = at.filter(({ n }) => !here?.has(n));
+    return (
+      here !== undefined &&
+      strays.length <= (here.has(null) ? 1 : 0) &&
+      !isTwice(at.map(({ n }) => n)) &&
+      !isTwice([
+        ...told.values(),
+        ...[...here].flatMap(n => (n === null || told.has(n) ? [] : [String(n)])),
+      ])
+    );
+  };
+  if (
+    origins.reduce((sum, { at }) => sum + at.length, 0) > MOST_ORIGINS ||
+    isTwice(origins.map(({ page }) => page)) ||
+    !origins.every(fits)
+  )
+    throw broken();
 }
 
 function listed({ header: { kind }, tree }: Manifest, sizes: Sizes): void {
@@ -454,6 +529,7 @@ function unzipped(zip: Buffer): Parcel {
     ),
   );
   mustRead(texts, "打开");
+  mustSeat(manifest, texts);
   const [fault] = unfit(texts);
   if (fault) throw strange(fault.where);
   return { id: sha1(said), manifest, bytes };
@@ -462,7 +538,8 @@ function unzipped(zip: Buffer): Parcel {
 function comments(listing: Uint8Array): Parcel {
   if (listing.length > MOST_SAID) throw wordy();
   const manifest = manifestIn(listing);
-  if (manifest.header.kind !== "comments" || Object.keys(manifest.tree).length) throw broken();
+  if (manifest.header.kind !== "comments" || Object.keys(manifest.tree).length || manifest.origins)
+    throw broken();
   return { id: sha1(listing), manifest, bytes: new Map() };
 }
 

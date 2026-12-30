@@ -1,6 +1,7 @@
 import { NAME, t } from "./dom.js";
 import { busyTyping, redraw } from "./comments.ts";
 import * as host from "./host.ts";
+import { numberOf, originAt } from "../numbers.ts";
 import { isClosed, isForAi, reviewMd, spokenIn, squash } from "../threads.ts";
 
 var REVIEW = host.deck.review,
@@ -23,7 +24,9 @@ export var served = false,
 export var serverTarget = {},
   legacyLost = {};
 var seq = 0,
-  called = null;
+  called = null,
+  numbers = null,
+  meant = {};
 
 export function me() {
   if (called !== null) return called;
@@ -123,6 +126,7 @@ export function addThread(th, page) {
   if (th.kind === "deck") state.all.push(th);
   else marksOf(page, true).push(th);
   if (th.at && served) serverTarget[th.id] = th.at.e;
+  if (th.variant && numbers) meant[th.id] = originAt(numbers, page, th.variant);
 }
 export function reply(th, m) {
   th.msgs.push(m);
@@ -186,6 +190,11 @@ function reseated(mine, theirs) {
   });
   return off.length > 0;
 }
+function resettled(id, th, page) {
+  if (!(id in meant)) return false;
+  var n = numberOf(numbers, page, meant[id]);
+  return reseated(th, n === null ? { waits: meant[id] } : { variant: n });
+}
 function merge(file) {
   if (!file || file.v !== 2) file = blank();
   var was = threadsOf(base),
@@ -221,7 +230,9 @@ function merge(file) {
     moved = true;
   });
   Object.keys(mine).forEach(function (id) {
-    if (theirs[id] || !was[id] || canon(mine[id].th) !== canon(was[id].th)) return;
+    if (theirs[id]) return;
+    if (!was[id] && resettled(id, mine[id].th, mine[id].page)) moved = true;
+    if (!was[id] || canon(mine[id].th) !== canon(was[id].th)) return;
     var list = mine[id].page ? marksOf(mine[id].page) : state.all;
     list.splice(list.indexOf(mine[id].th), 1);
     moved = true;
@@ -241,6 +252,7 @@ function hear(s) {
   doneIds = s.done || [];
   replies = s.replies || {};
   ai = s.ai || { waiting: [], asks: [] };
+  numbers = s.numbers;
   Object.assign(serverTarget, s.where || {});
   return was !== JSON.stringify([doneIds, replies, ai]);
 }
@@ -514,6 +526,7 @@ export function upgrade(m, root) {
   save();
 }
 export function refreshWhere() {
+  numbers = null;
   if (served)
     void flush().then(function () {
       redraw();
