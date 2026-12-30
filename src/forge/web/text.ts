@@ -212,12 +212,6 @@ function runIndexes(paragraph: Json): number[] {
   });
 }
 
-function baseline(run: Json | undefined): number {
-  return isObject(run) && typeof run.baseline === "number" && Number.isFinite(run.baseline)
-    ? run.baseline
-    : 0;
-}
-
 function paragraphHtml(
   spec: ParagraphSpec,
   defaults: TextDefaults,
@@ -251,7 +245,7 @@ function paragraphHtml(
     const field = run.fieldName === "page" ? ` data-field="page"` : "";
     const j = from[index] ?? -1,
       href = run.href !== null && LINK.test(run.href) ? run.href : null;
-    const shift = baseline(sourceRuns(source)[j]);
+    const shift = run.baseline;
     const shown = shift ? mergeStyle(runStyle, { sizePt: size * SHIFTED }) : runStyle;
     let span = `<span data-r="${k}:${j}"${field}${shift ? ` data-fs="${px(size)}"` : ""} style="${escapeHtml(fontCss(shown, look, href !== null))}${letter}">${body}</span>`;
     if (shift)

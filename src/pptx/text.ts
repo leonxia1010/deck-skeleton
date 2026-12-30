@@ -110,6 +110,7 @@ export type RunSpec = Readonly<{
   charSpacing: Json;
   lang: string;
   href: string | null;
+  baseline: number;
 }>;
 
 export type ParagraphSpec = Readonly<{
@@ -251,6 +252,7 @@ function runs(
   fieldName: Json = null,
   charSpacing: Json = null,
   href: string | null = null,
+  baseline = 0,
 ): RunSpec[] {
   const lang = CJK.test(text) ? CJK_LANG : LATIN_LANG;
   const found: RunSpec[] = [];
@@ -264,10 +266,20 @@ function runs(
         charSpacing,
         lang,
         href: null,
+        baseline: 0,
       });
     const cleaned = piece.replace(INVALID_XML, "");
     if (cleaned || truthy(fieldName))
-      found.push({ text: cleaned, style, fieldName, lineBreak: false, charSpacing, lang, href });
+      found.push({
+        text: cleaned,
+        style,
+        fieldName,
+        lineBreak: false,
+        charSpacing,
+        lang,
+        href,
+        baseline,
+      });
   });
   return found;
 }
@@ -298,13 +310,15 @@ function paragraphsFromObject(node: JsonObject): ParagraphSpec[] {
   if (Object.hasOwn(node, "runs")) {
     const found = iterate(node.runs!).flatMap(item => {
       if (!isObject(item)) return runs(str(item));
-      const href = get(item, "href");
+      const href = get(item, "href"),
+        baseline = get(item, "baseline");
       return runs(
         str(get(item, "text", "")),
         styled(item),
         get(item, "field"),
         get(item, "char_spacing"),
         typeof href === "string" && href ? href : null,
+        typeof baseline === "number" && Number.isFinite(baseline) ? baseline : 0,
       );
     });
     return [{ ...shared, runs: found }];
@@ -413,6 +427,7 @@ function paragraphElement(txBody: Element, spec: ParagraphSpec, defaults: TextDe
       ? sub(paragraph, "a:fld", { id: `{${crypto.randomUUID().toUpperCase()}}`, type: fieldType })
       : sub(paragraph, "a:r");
     const runElement = runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing);
+    if (run.baseline) runElement.setAttribute("baseline", xmlValue(roundInt(run.baseline * 1000)));
     if (run.href && defaults.link !== null)
       runElement.appendChild(hyperlink(paragraph, defaults.link(run.href)));
     holder.appendChild(runElement);
