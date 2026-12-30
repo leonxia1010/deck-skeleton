@@ -121,22 +121,44 @@ export function damage(dir: string, object: string, garbage: string | null): voi
   else writeFileSync(at, garbage);
 }
 
-export function relist(dir: string, ref: string, listing: string): void {
-  const git = (args: string[], input = "") => {
+function gitIn(dir: string): (args: string[], input?: string) => string {
+  return (args, input = "") => {
     const done = Bun.spawnSync(
-      ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-C", dir, ...args],
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@localhost",
+        "-c",
+        "core.quotePath=false",
+        "-C",
+        dir,
+        ...args,
+      ],
       { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe" },
     );
     if (done.exitCode !== 0) throw new Error(`git ${args.join(" ")}：${done.stderr.toString()}`);
     return done.stdout.toString().trimEnd();
   };
-  const blob = git(["hash-object", "-w", "--stdin"], listing),
-    rows = git(["ls-tree", ref])
-      .split("\n")
-      .map(row => (row.endsWith("\tparcel.json") ? `100644 blob ${blob}\tparcel.json` : row));
-  git([
-    "update-ref",
-    ref,
-    git(["commit-tree", git(["mktree"], `${rows.join("\n")}\n`), "-m", "x"]),
-  ]);
 }
+
+export function repoint(dir: string, ref: string, path: string, blob: string): void {
+  const git = gitIn(dir);
+  const swapped = (tree: string, [name, ...rest]: string[]): string => {
+    const rows = git(["ls-tree", tree])
+      .split("\n")
+      .map(row => {
+        if (!row.endsWith(`\t${name}`)) return row;
+        return rest.length
+          ? `040000 tree ${swapped(row.split(/[ \t]/)[2]!, rest)}\t${name}`
+          : `100644 blob ${blob}\t${name}`;
+      });
+    return git(["mktree", "--missing"], `${rows.join("\n")}\n`);
+  };
+  const tree = swapped(`${ref}^{tree}`, path.split("/"));
+  git(["update-ref", ref, git(["commit-tree", tree, "-m", "x"])]);
+}
+
+export const relist = (dir: string, ref: string, listing: string): void =>
+  repoint(dir, ref, "parcel.json", gitIn(dir)(["hash-object", "-w", "--stdin"], listing));

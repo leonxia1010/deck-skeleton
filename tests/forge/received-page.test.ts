@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
 import { Tab } from "./desk.ts";
 import { COVER, handedOut, NEXT, pic, RECEIVED, SALES, STORES, SUMMARY, team } from "./desks.ts";
-import { damage, picture, put, run as cli } from "./parcels.ts";
+import { picture, put, relist, repoint, run as cli } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { receiving } from "./receiving.ts";
@@ -664,7 +664,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
               `[...document.querySelectorAll(${js(GOT)})].at(${row}).querySelectorAll('button').values().find(n => (n.textContent || n.title) === ${js(label)}).click()`,
             ),
           his = (await kept()).find(one => one.by === "小王")!.id;
-        damage(li.dir, `${RECEIVED}${his}:deck/${SUMMARY}`, "坏了");
+        repoint(li.dir, RECEIVED + his, `deck/${SUMMARY}`, "f".repeat(40));
         expect(await redrawn(LOST)).toEqual([
           "小陈发回的｜看｜对比｜拿掉这一份",
           `小王发回的｜拿掉这一份｜${LOST}`,
@@ -675,7 +675,7 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
           "From 小王｜Remove this one｜This one cannot be read right now",
         ]);
         await tab.speak("zh");
-        damage(li.dir, `${RECEIVED}${his}:parcel.json`, null);
+        relist(li.dir, RECEIVED + his, "{");
         expect((await redrawn("收到的一份")).at(-1)).toBe(`收到的一份｜拿掉这一份｜${LOST}`);
         await act(-1, "拿掉这一份");
         expect([(await got()).at(-1), (await kept()).length]).toEqual([

@@ -595,7 +595,7 @@ describe("太大的文件", () => {
       "三千多页",
       () =>
         Object.fromEntries(
-          Array.from({ length: 3000 }, (_, k) => [`pages/${100 + k}-p.forge`, "{}"]),
+          Array.from({ length: 3000 }, (_, k) => [`pages/${100 + k}-p${k}.forge`, "{}"]),
         ),
       "的页太多，没打开。最多 3000 页，加起来最多 64 MB。让对方把稿子拆成几份，或者删掉用不着的页，再打包一次",
     ],
@@ -603,7 +603,10 @@ describe("太大的文件", () => {
       "所有页加起来超过 64 MB",
       () =>
         Object.fromEntries(
-          Array.from({ length: 9 }, (_, k) => [`pages/${10 + k}-p.forge`, words(7_500_000 + k)]),
+          Array.from({ length: 9 }, (_, k) => [
+            `pages/${10 + k}-p${k}.forge`,
+            words(7_500_000 + k),
+          ]),
         ),
       "的页太多，没打开。最多 3000 页，加起来最多 64 MB。让对方把稿子拆成几份，或者删掉用不着的页，再打包一次",
     ],

@@ -17,7 +17,6 @@ import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, spawn, tempDir, until } from "../harness.ts";
 import {
   altered,
-  damage,
   deckIn,
   files,
   GIVEN,
@@ -25,6 +24,7 @@ import {
   put,
   refs,
   relist,
+  repoint,
   run,
   sources,
   TITLE,
@@ -982,7 +982,7 @@ describe("收到的几份", () => {
     const [one, two] = [await li.receives(his), await li.receives(hers)];
     const { names, timeline, received } = await li.gets("/api/archives"),
       LOST = "这份稿子的 git 里少了东西，这一份存档用不了";
-    damage(li.dir, `${RECEIVED}${one.id}:deck/${SUMMARY}`, "坏了");
+    repoint(li.dir, RECEIVED + one.id, `deck/${SUMMARY}`, "f".repeat(40));
     const stuck = { id: one.id, by: "小王", ts: one.ts, title: one.title, whole: false, open: 0 };
     expect(await li.gets("/api/archives")).toEqual({
       unavailable: "",
@@ -992,17 +992,6 @@ describe("收到的几份", () => {
     });
     expect((await li.asks("GET", `/api/received?id=${one.id}`)).body.error).toBe(LOST);
     await li.refuses("/api/take", { id: one.id, items: [{ item: page("summary") }] }, LOST);
-    damage(li.dir, `${RECEIVED}${one.id}:parcel.json`, null);
-    expect((await li.gets("/api/archives")).received).toEqual([
-      received[0],
-      {
-        ...stuck,
-        by: "",
-        ts: "",
-        title: "",
-        stuck: LOST,
-      },
-    ]);
     expect((await li.receives(hers)).id).toBe(two.id);
     for (const listing of ["{oops", JSON.stringify({ tree: {} }), JSON.stringify({ header: {} })]) {
       relist(li.dir, RECEIVED + one.id, listing);
