@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readBuild, readEnter, readStep } from "../../pptx/animation.ts";
 import { PRESETS } from "../../pptx/blocks/presets.ts";
-import { parseSvgPath, type Segment } from "../../pptx/blocks/geometry.ts";
+import { parseSvgPath, type Point, type Segment } from "../../pptx/blocks/geometry.ts";
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
 import { opacityOf } from "../../pptx/blocks/shapes.ts";
 import { type Gradient, isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
@@ -35,6 +35,7 @@ import {
   type JsonObject,
   SOURCE_KEY,
 } from "../../pptx/schema.ts";
+import { turnOf } from "../offpage.ts";
 import {
   ARROW_DIRECTIONS,
   outlineSvg,
@@ -70,6 +71,7 @@ const MIME: Readonly<Record<string, string>> = {
 };
 const DASHES: Readonly<Record<string, readonly number[]>> = { dashed: [4, 3], dotted: [1, 1] };
 const ENDS = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
+const SEEN = 1;
 const DEFAULT_LINE_WIDTH = 0.75;
 const MARKER = 3;
 const MARKER_FLOOR = 2;
@@ -201,14 +203,9 @@ function wrap(block: Block, kind: string, part: Part): string {
   if (Array.isArray(audience) && audience.length)
     attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
   const css = [part.rect === null ? "left:0;top:0" : rectCss(part.rect)];
-  const rotation = block.rot;
+  const rotation = turnOf(block);
   const turns: string[] = [];
-  if (
-    part.rect !== null &&
-    (typeof rotation === "number" || typeof rotation === "boolean") &&
-    Number(rotation)
-  )
-    turns.push(`rotate(${num(mod(Number(rotation), 360))}deg)`);
+  if (part.rect !== null && rotation) turns.push(`rotate(${num(mod(rotation, 360))}deg)`);
   if (part.transform) turns.push(part.transform);
   if (turns.length) css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
@@ -250,12 +247,13 @@ function textTurn(block: Block, web: Web): string {
   return x === 1 && y === 1 ? "" : `scale(${x},${y})`;
 }
 
-function shadowCss(block: Block): string {
+function shadowCss(block: Block, mirrored = block.flip === "h" || block.flip === "v"): string {
   const shadow = block.shadow;
   if (!isObject(shadow)) return "";
   const at = (key: string, fallback: number) =>
     Object.hasOwn(shadow, key) ? toFloat(shadow[key]!) : fallback;
-  const [blur, distance, angle] = [at("blur", 4), at("dist", 3), (at("angle", 90) * Math.PI) / 180];
+  const [blur, distance] = [at("blur", 4), at("dist", 3)];
+  const angle = ((at("angle", 90) + turnOf(block) * (mirrored ? 1 : -1)) * Math.PI) / 180;
   const color = parseColor(str(Object.hasOwn(shadow, "color") ? shadow.color! : "#40000000"));
   if (color === null) return "";
   return `filter:drop-shadow(${px(distance * Math.cos(angle))} ${px(distance * Math.sin(angle))} ${px(blur / 2)} ${colorCss(color)});`;
@@ -325,8 +323,7 @@ function strokeAttributes(
 ): string {
   const stroke = paint(ctx, "stroke");
   if (stroke === null) return ` stroke="none"`;
-  const given = get(ctx, "line_width");
-  const lineWidth = given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
+  const lineWidth = widthOf(ctx);
   const dash = DASHES[str(get(ctx, "dash") ?? "")];
   const dashText = dash
     ? ` stroke-dasharray="${dash.map(step => num(step * lineWidth)).join(" ")}"`
@@ -342,7 +339,8 @@ function svg(
   extra = "",
 ): string {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
-  return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
+  const [w, h] = [Math.max(width, SEEN), Math.max(height, SEEN)];
+  return `<svg class="g" style="${extra}width:${px(w)};height:${px(h)}" viewBox="0 0 ${num(w)} ${num(h)}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
 
 function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null {
@@ -498,6 +496,49 @@ function stroked(ctx: Context): Context {
   return get(ctx, "stroke") !== null ? ctx : child(ctx, { stroke: "#000000" });
 }
 
+function widthOf(ctx: Context): number {
+  const given = get(ctx, "line_width");
+  return given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
+}
+
+const lineEnds = (block: Block): readonly Json[] =>
+  Array.isArray(block.line_ends) ? block.line_ends : [];
+
+const capOf = (block: Block): string =>
+  lineEnds(block).includes("round") ? ` stroke-linecap="round"` : "";
+
+function headsOf(block: Block): readonly [start: string | null, end: string | null] {
+  const [start, end] = [0, 1].map(index => {
+    const kind = str(lineEnds(block)[index] ?? "none");
+    return ENDS.has(kind) ? kind : null;
+  });
+  return [start!, end!];
+}
+
+function markers(
+  heads: readonly (string | null)[],
+  backs: readonly number[],
+  ctx: Context,
+  opacity: number,
+  web: Web,
+  defs: string[],
+): string {
+  const stroke = paint(ctx, "stroke");
+  const color =
+    stroke === null
+      ? "none"
+      : colorCss(isGradient(stroke) ? stroke.stops.at(-1)! : stroke, opacity);
+  return ["start", "end"]
+    .map((side, index) => {
+      const kind = heads[index] ?? null;
+      if (kind === null) return "";
+      const id = nextId(web, "m");
+      defs.push(marker(kind, id, color, widthOf(ctx), backs[index]!));
+      return ` marker-${side}="url(#${id})"`;
+    })
+    .join("");
+}
+
 function line(block: Block, ctx: Context, web: Web): Part {
   const text = str(block.line!);
   const at = text.indexOf("->");
@@ -511,40 +552,25 @@ function line(block: Block, ctx: Context, web: Web): Part {
     originX + end![0],
     originY + end![1],
   ];
-  const ends: readonly Json[] = Array.isArray(block.line_ends) ? block.line_ends : [];
   const rect: BBox = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   const lineCtx = stroked(ctx);
-  const given = get(lineCtx, "line_width");
-  const width = given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
+  const width = widthOf(lineCtx);
   const pad = 10 + markerSize(width);
   const defs: string[] = [];
   const opacity = opacityOf(block);
   const strokeText = strokeAttributes(lineCtx, rect[2], rect[3], web, opacity, defs);
-  const strokePaint = paint(lineCtx, "stroke");
-  const strokeColor =
-    strokePaint === null
-      ? "none"
-      : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1)! : strokePaint, opacity);
   const length = Math.hypot(x2 - x1, y2 - y1);
-  const backs = [0, 1].map(index =>
-    ENDS.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]!), width, length) : 0,
-  );
-  const markers = ["start", "end"].flatMap((side, index) => {
-    const kind = str(ends[index] ?? "none");
-    if (!ENDS.has(kind)) return [];
-    const id = nextId(web, "m");
-    defs.push(marker(kind, id, strokeColor, width, backs[index]!));
-    return [` marker-${side}="url(#${id})"`];
-  });
-  const cap = ends.includes("round") ? ` stroke-linecap="round"` : "";
+  const heads = headsOf(block);
+  const backs = heads.map(kind => (kind === null ? 0 : tuck(kind, width, length)));
+  const markerText = markers(heads, backs, lineCtx, opacity, web, defs);
   const [l, t] = [rect[0] - pad, rect[1] - pad];
   const [ux, uy] = length ? [(x2 - x1) / length, (y2 - y1) / length] : [0, 0];
   const [a, b] = [
     [x1 + ux * backs[0]!, y1 + uy * backs[0]!],
     [x2 - ux * backs[1]!, y2 - uy * backs[1]!],
   ] as const;
-  const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
-  const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
+  const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${capOf(block)}${markerText}/>`;
+  const box = `<svg class="g" style="${shadowCss(block, false)}left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
 }
 
@@ -565,6 +591,54 @@ function lines(block: Block, ctx: Context, web: Web): Part | null {
     ...points.slice(1).map((item): Segment => ["L", [item]]),
   ];
   return freeform(block, "lines", segments, stroked(ctx), web, Object.hasOwn(block, "fill"));
+}
+
+const samePoint = (a: Point, b: Point): boolean => a[0] === b[0] && a[1] === b[1];
+
+function withoutStandstills(segments: readonly Segment[]): Segment[] {
+  let at: Point | undefined;
+  return segments.filter(([command, points]) => {
+    const from = at;
+    at = points.at(-1);
+    return command === "M" || !from || !at || !points.every(item => samePoint(item, from));
+  });
+}
+
+function openEnds(segments: readonly Segment[]): readonly [start: boolean, end: boolean] {
+  const stop = segments.findIndex(([command], index) => index > 0 && "MZ".includes(command));
+  return [segments[stop]?.[0] !== "Z", segments.at(-1)![0] !== "Z"];
+}
+
+function pullIn(points: readonly Point[], kind: string | null, width: number) {
+  const tip = points[0]!;
+  const count = points.findIndex(item => !samePoint(item, tip));
+  if (kind === null || count < 0) return { back: 0, count: 0, by: [0, 0] as const };
+  const [dx, dy] = [points[count]![0] - tip[0], points[count]![1] - tip[1]];
+  const length = Math.hypot(dx, dy);
+  const back = tuck(kind, width, length);
+  return { back, count, by: [(dx / length) * back, (dy / length) * back] as const };
+}
+
+function headed(given: readonly Segment[], block: Block, ctx: Context) {
+  const wanted = headsOf(block);
+  if (paint(ctx, "stroke") === null || wanted.every(kind => kind === null))
+    return { segments: given, heads: [], backs: [] };
+  const open = openEnds(given);
+  const heads = wanted.map((kind, index) => (open[index] ? kind : null));
+  const segments = withoutStandstills(given);
+  const points = segments.flatMap(([, group]) => group);
+  const width = widthOf(ctx);
+  const start = pullIn(points, heads[0]!, width);
+  const end = pullIn(points.toReversed(), heads[1]!, width);
+  const moved = points.map(([x, y], index): Point => {
+    const near = index < start.count ? start : index >= points.length - end.count ? end : null;
+    return near ? [x + near.by[0], y + near.by[1]] : [x, y];
+  });
+  return {
+    segments: segments.map(([command, group]): Segment => [command, moved.splice(0, group.length)]),
+    heads,
+    backs: [start.back, end.back],
+  };
 }
 
 function freeform(
@@ -595,7 +669,9 @@ function freeform(
     ? paintAttribute(paint(ctx, "fill"), width, height, ctx, web, opacity, defs)
     : "none";
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
-  const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
+  const { segments: drawn, heads, backs } = headed(segments, block, ctx);
+  const ends = capOf(block) + markers(heads, backs, ctx, opacity, web, defs);
+  const body = `<path d="${segmentsPath(drawn)}" fill="${escapeHtml(fill)}"${stroke}${ends}/>`;
   const content: Json = Object.hasOwn(block, "text") ? block.text! : "";
   const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return {

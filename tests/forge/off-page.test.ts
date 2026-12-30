@@ -246,6 +246,22 @@ describe("放在页面外面的块出现在哪些文件里", () => {
     expect(whole(made(forge(local, "pptx", "--version", "internal")))).toContain(SECRET);
   });
 
+  test("写了 rot 的表格不转，按正着放的框算在不在外面：框整个在外面就不进，框在页面上就进", () => {
+    const grid = (id: string, words: string, bbox: number[]): Raw => ({
+      id,
+      table: [[words]],
+      row_heights: [bbox[3]!],
+      bbox,
+      rot: 90,
+    });
+    const turned = deck([
+      grid("out", SECRET, [970, 100, 40, 300]),
+      grid("in", ON_PAGE, [930, 100, 20, 300]),
+    ]);
+    for (const file of [sent(turned), whole(made(forge(turned, "pptx")))])
+      expect([file.includes(SECRET), file.includes(ON_PAGE)]).toEqual([false, true]);
+  });
+
   test("平滑切换：组里的一块在后一页挪到外面，剩下那块照样配成一对，从原来的位置滑过去", () => {
     const pages = deck([
       { id: "mix", group: [rect("in", [100, 100, 40, 40]), word([200, 100, 100, 40])] },

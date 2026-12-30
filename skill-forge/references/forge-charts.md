@@ -17,6 +17,8 @@
 | `st` | 图表里所有字的默认写法。图例、轴、数据标签各自的 `st` 盖过它 |
 | `chart_engine` | 不用写。写的话只能写 `"mso"`（PowerPoint 图表），写别的值画一个灰色占位框并打印「注意」 |
 
+图表转不了。写了 `rot` 不起作用，网页和 PPTX 里都正着放，`build`、`check`、`pptx` 打印「注意」。
+
 不写 `chart_engine` 时，`chart` 里不能有 `mark`、`encoding`、`layout`、`nodes` 这几个键。有了就不当 PowerPoint 图表，画占位框。
 
 ## type：图表种类

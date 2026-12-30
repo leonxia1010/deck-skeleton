@@ -42,7 +42,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
-import { chartProblems, sectionProblems, variantProblems } from "./stands.ts";
+import { chartProblems, sectionProblems, turnProblems, variantProblems } from "./stands.ts";
 import { align, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
@@ -623,6 +623,7 @@ export function report(
   for (const w of [
     ...info.warnings,
     ...chartProblems(deck),
+    ...turnProblems(deck),
     ...linkProblems(deck),
     ...variantProblems(deck),
   ])
