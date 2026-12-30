@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
@@ -92,6 +92,23 @@ const board = async (rows: [string, string, string][]) => {
     async () => JSON.stringify((seen = await tiles())) === JSON.stringify(rows),
   ).catch(() => expect(seen).toEqual(rows));
 };
+const waiting = {
+    id: "w",
+    kind: "el",
+    lang: "zh",
+    quote: "",
+    at: { e: "only-his", text: "他那个方案里的一块" },
+    to: "people",
+    waits: "0123456789abcdef 小王/2",
+    msgs: [{ by: "小王", ts: "2026-12-20T01:02:00.000Z", text: "这一块去掉" }],
+  },
+  talk = (thread: object) => ({
+    v: 2,
+    deck: "",
+    pages: { stores: { marks: [thread] } },
+    all: [],
+    choices: {},
+  });
 const onTile = (n: number, css: string, text?: string) =>
   click(`#fe-over .fe-take[data-n="${n}"] ${css}`, text);
 
@@ -774,6 +791,41 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
             titled("只有方案里有")(raw);
             raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] });
           })(dir),
+      ),
+    60_000,
+  );
+
+  test(
+    "批注说的方案不在稿子里：卡片只写第几页，不写方案几，也不说找不到；看哪个方案它都在。方案来了才写上",
+    () =>
+      hands.withDeck(
+        async dir => {
+          const cards = () => texts("#rv .fe-cc-top em"),
+            bad = () => texts("#rv .fe-cc .fe-bad");
+          await hands.go("stores");
+          await hands.ui.openPanel("comments");
+          await until("卡片画好", async () => (await cards()).length === 1);
+          for (const [side, title] of [
+            ["方案 1", words(dir, PAGE)],
+            ["方案 2", "我的方案 2"],
+          ] as const) {
+            await click("#fe-banner .fe-sides .fe-b", side);
+            await sees(side, "title", title);
+            await hands.settled();
+            expect([await cards(), await bad()]).toEqual([["第 3 页"], []]);
+          }
+          const { waits: _, ...rest } = waiting;
+          writeFileSync(
+            join(dir, "review/comments.json"),
+            JSON.stringify(talk({ ...rest, variant: 2 })),
+          );
+          await until("写上方案几", async () => (await cards())[0] === "第 3 页，方案 2");
+        },
+        dir => {
+          beside(titled("我的方案 2"))(dir);
+          mkdirSync(join(dir, "review"), { recursive: true });
+          writeFileSync(join(dir, "review/comments.json"), JSON.stringify(talk(waiting)));
+        },
       ),
     60_000,
   );
