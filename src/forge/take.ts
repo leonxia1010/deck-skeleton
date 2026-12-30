@@ -17,7 +17,7 @@ import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { landTree, still } from "./restore.ts";
-import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
+import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES, unheardIn } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
   alike,
@@ -303,17 +303,33 @@ const talkOf = ({ held, start }: Case) => ({
   known: [start?.comments ?? null],
 });
 
+function toldBefore(root: string, now: Case, all: readonly Held[]): Json[] {
+  const { seated } = namesHere(now);
+  return all
+    .filter(({ id }) => now.held.header.after.includes(id))
+    .map(({ tree, comments }) => {
+      const had = seatsOf({ texts: textsIn(root, tree) });
+      return onPages(comments, page => seated(page) !== undefined || !among(had, page));
+    });
+}
+
 function heard(root: string, now: Case, all: readonly Held[]): Gathered {
   if (!now.start) return NOTHING;
   const { known, ...talk } = talkOf(now),
-    { seated, nameOf } = namesHere(now),
-    told = all
-      .filter(({ id }) => now.held.header.after.includes(id))
-      .map(({ tree, comments }) => {
-        const had = seatsOf({ texts: textsIn(root, tree) });
-        return onPages(comments, page => seated(page) !== undefined || !among(had, page));
-      });
-  return gather(root, { ...talk, known: [...known, ...told], nameOf });
+    { nameOf } = namesHere(now);
+  return gather(root, { ...talk, known: [...known, ...toldBefore(root, now, all)], nameOf });
+}
+
+export function newWords(root: string, id: string, theirs: Json): number {
+  if (theirs === null) return 0;
+  const now = caseOf(root, received(root, id), treeNow(root)),
+    { known, by } = talkOf(now);
+  return unheardIn(root, {
+    theirs,
+    by,
+    known: [...known, ...toldBefore(root, now, worksReceived(root))],
+    nameOf: page => page,
+  });
 }
 
 export function placesOf(root: string, pages: readonly string[]): string {

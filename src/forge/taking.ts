@@ -20,6 +20,7 @@ import {
   EVERY,
   isOpen,
   laterSaid,
+  newWords,
   placeOf,
   placesOf,
   type Received,
@@ -223,6 +224,16 @@ function keptAfter(root: string): string[] {
   }
 }
 
+function writtenNew(root: string, folder: string, { id, whole }: Received): number {
+  if (whole) return 0;
+  try {
+    return newWords(root, id, writtenIn(folder));
+  } catch (e) {
+    if (plainMessage(e) === null) throw e;
+    return 0;
+  }
+}
+
 export async function taking(
   root: string,
   file: string | undefined,
@@ -250,7 +261,7 @@ export async function taking(
       `这个文件里只有批注，没有页可收。去掉后面写的那几样，再收一次：take ${quoted(file)}`,
     );
   const came = arrive(root, parcel),
-    written = folder && !came.received.whole ? writtenIn(file) : 0,
+    written = folder ? writtenNew(root, file, came.received) : 0,
     unheard = written
       ? [`那一份里新写了 ${written} 条批注，读目录不带批注。要带过来，让对方打包发回，再收那个文件`]
       : [];

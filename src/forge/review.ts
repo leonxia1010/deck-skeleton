@@ -100,6 +100,13 @@ function restored(files: readonly File[], made: string | null): void {
   if (made !== null && !readdirSync(made).length) rmdirSync(made);
 }
 
+const mineIn = (root: string) => stateIn(plain(reviewFile(root, "comments.json")));
+
+export function unheardIn(root: string, { theirs, known, by, nameOf, only }: Coming): number {
+  const his = shed(stateIn(theirs), plain(repliesNow(root)) as Raw);
+  return joined(mineIn(root), his, known.map(stateIn), by, nameOf, only).added;
+}
+
 export function gather(root: string, coming: Coming): Gathered {
   const { theirs, known, by, nameOf, only } = coming,
     his = stateIn(theirs),
@@ -117,7 +124,7 @@ export function gather(root: string, coming: Coming): Gathered {
       const at = inside(root, path);
       return { at, was: bytesAt(at) };
     });
-  const mine = stateIn(plain(reviewFile(root, "comments.json"))),
+  const mine = mineIn(root),
     { state, ...came } = join(mine, shed(his, replies));
   if (!came.added) return { came, back: () => true };
   if (isOld(mine))
