@@ -14,9 +14,17 @@ import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { run } from "./parcels.ts";
+import { named, rewrite } from "./service.ts";
 
 type Message = { text: string };
-type Thread = { id: string; kind: string; msgs: Message[]; at?: { e: string }; resolved?: boolean };
+type Thread = {
+  id: string;
+  kind: string;
+  msgs: Message[];
+  at?: { e: string };
+  variant?: number;
+  resolved?: boolean;
+};
 type State = { v: number; all: Thread[]; pages: Record<string, { marks: Thread[] }> };
 type Tab = {
   run: (js: string) => Promise<any>;
@@ -26,7 +34,13 @@ type Tab = {
   seen: () => Promise<string[]>;
   toast: () => Promise<string>;
 };
-type Desk = { dir: string; stop: () => void; state: () => State; tabs: Tab[] };
+type Desk = {
+  dir: string;
+  stop: () => void;
+  again: () => Promise<void>;
+  state: () => State;
+  tabs: Tab[];
+};
 
 const HELPERS = `(() => {
   const D = window.DECK;
@@ -110,15 +124,19 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       (await chrome.call("Target.getTargets")).targetInfos
         .filter((t: { type: string }) => t.type === "page")
         .map((t: { targetId: string }) => t.targetId);
-    const had = await pages(),
-      service = new ForgeService(dir);
-    await service.start();
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: req => service.handle(req, "127.0.0.1"),
-      error: e => new Response(plainMessage(e) ?? "出错了", { status: 500 }),
-    });
+    const serve = async (port: number) => {
+      const service = new ForgeService(dir);
+      await service.start();
+      return Bun.serve({
+        hostname: "127.0.0.1",
+        port,
+        fetch: req => service.handle(req, "127.0.0.1"),
+        error: e => new Response(plainMessage(e) ?? "出错了", { status: 500 }),
+      });
+    };
+    const had = await pages();
+    let server = await serve(0);
+    const port = server.port!;
     try {
       const tabs: Tab[] = [];
       for (let k = 0; k < count; k++) tabs.push(await openTab(`http://127.0.0.1:${server.port}/`));
@@ -126,6 +144,7 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
         dir,
         tabs,
         stop: () => void server.stop(true),
+        again: async () => void (server = await serve(port)),
         state: () =>
           existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 2, all: [], pages: {} },
       });
@@ -196,6 +215,67 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
         ["副标题换一句"],
       ]);
     }));
+
+  test("服务停着的时候我回了一句，这时用命令收稿，我的方案从 2 变成 3：服务再开，那一串在方案 3 上，回复也在", () =>
+    withTabs(
+      1,
+      async ({ dir, tabs: [tab], state, stop, again }) => {
+        const up = tempDir("forge-comments-wang-"),
+          wang = join(up, "拷贝"),
+          [given, back] = ["给同事.deck", "发回.deck"].map(name => join(up, name)) as [
+            string,
+            string,
+          ];
+        const does = (at: string, ...args: string[]) => {
+          const { code, err } = run(at, args);
+          expect({ code, err }, args.join(" ")).toEqual({ code: 0, err: "" });
+        };
+        const seat = () => marks(state()).map(({ variant }) => variant);
+        does(dir, "pack", "--by", "小李", "-o", given);
+        does(up, "new", wang, "--from", given);
+        for (const [at, words] of [
+          [dir, "小李的方案"],
+          [wang, "小王的方案"],
+        ] as const) {
+          does(at, "variant", "add", "summary");
+          rewrite(at, "pages/summary~2.forge", raw => {
+            named(raw.zh.blocks, "title").tbox = words;
+          });
+        }
+        does(wang, "pack", "--back", "--by", "小王", "-o", back);
+        stop();
+        await tab!.reply("我这个方案再短一点", "也换张图");
+        await until("说没存上", async () => (await tab!.toast()).includes("本地服务停了"));
+        does(dir, "take", back, "summary", "--theirs", "--by", "小李");
+        expect(seat()).toEqual([3]);
+        await again();
+        await until("回复存进文件", async () =>
+          marks(state()).some(one => said(one).includes("也换张图")),
+        );
+        const mine = marks(state()).find(({ id }) => id === "mv")!;
+        expect([mine.variant, said(mine)]).toEqual([3, ["也换张图", "我这个方案再短一点"].sort()]);
+      },
+      {
+        v: 2,
+        deck: "",
+        all: [],
+        choices: {},
+        pages: {
+          summary: {
+            marks: [
+              {
+                id: "mv",
+                kind: "page",
+                lang: "zh",
+                quote: "",
+                variant: 2,
+                msgs: [{ by: "小李", ts: "2026-12-20T01:01:00.000Z", text: "我这个方案再短一点" }],
+              },
+            ],
+          },
+        },
+      },
+    ));
 
   test("存批注的地方是指到稿子外面的链接：页面说出是哪个、怎么办，不说服务停了；外面什么都没写", () =>
     withTabs(1, async ({ dir, tabs: [tab] }) => {
