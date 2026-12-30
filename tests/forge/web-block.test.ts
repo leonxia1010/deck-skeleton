@@ -348,6 +348,36 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
       { [HTML]: `<img src="../../deck.json">` },
       `${HTML} 引的 ../../deck.json 不在 assets/ 里`,
     ],
+    [
+      "一层套一层，套得太深",
+      {},
+      Object.fromEntries([
+        [HTML, `<iframe src="d1.html"></iframe>`],
+        ...Array.from({ length: 40 }, (_, k) => [
+          `assets/web/d${k + 1}.html`,
+          k < 39 ? `<iframe src="d${k + 2}.html"></iframe>` : "<p>到底了</p>",
+        ]),
+      ]),
+      "assets/web/d32.html 引的 d33.html 套得太深了，一个网页里最多套 32 层。去掉几层",
+    ],
+    [
+      "引了一千多个文件",
+      {},
+      Object.fromEntries([
+        [HTML, Array.from({ length: 1001 }, (_, k) => `<img src="n${k}.svg">`).join("")],
+        ...Array.from({ length: 1001 }, (_, k) => [`assets/web/n${k}.svg`, "<svg/>"]),
+      ]),
+      `${HTML} 引的文件太多，一个网页最多引 1000 个。少引几个，或者把小图拼成一张`,
+    ],
+    [
+      "同一个大文件引了很多次，装起来超过 512 MB",
+      {},
+      {
+        [HTML]: `<img src="big.svg">`.repeat(30),
+        "assets/web/big.svg": `<svg/>${" ".repeat(15_000_000)}`,
+      },
+      `${HTML} 连同它引的文件装成一个网页，超过 512 MB，浏览器放不出来。把大的图或视频压小，或者少引几次`,
+    ],
   ])("%s", (_, block, files, why) => {
     const dir = deck([page(demo(block))], { ...FILES, ...files });
     for (const command of ["build", "pptx"]) {
@@ -356,6 +386,22 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
       expect(done.err).toContain(at);
       expect(done.err).toContain(why);
     }
+  });
+
+  test("两页各放一个三百多 MB 的网页，加起来超过 512 MB：拼装停下，说是整份稿子的", () => {
+    const other = "assets/web/other.html",
+      many = `<img src="big.svg">`.repeat(16),
+      dir = deck([page(demo()), page(demo({ html: other }))], {
+        ...FILES,
+        [HTML]: many,
+        [other]: many,
+        "assets/web/big.svg": `<svg/>${" ".repeat(15_000_000)}`,
+      }),
+      done = cli(dir, ["build", dir]);
+    expect([done.code, done.err.trim()]).toEqual([
+      1,
+      "pages/02-p2.forge 的 zh 里的块 demo：稿子里的网页加起来超过 512 MB，浏览器放不出来。把大的图或视频压小，或者少放几个网页",
+    ]);
   });
 
   test.each([

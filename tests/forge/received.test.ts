@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { strFromU8, strToU8, zipSync } from "fflate";
 import {
   copyFileSync,
   existsSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
+import { blobId, type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, spawn, tempDir, until } from "../harness.ts";
 import { deckIn, files, GIVEN, picture, put, refs, run, sources, TITLE } from "./parcels.ts";
@@ -216,6 +217,25 @@ class Person {
   changes = async (): Promise<string[]> =>
     (await this.gets("/api/changes")).changes.map((c: Block) => `${c.by}：${c.what}　${c.label}`);
   undoes = (): Promise<Block> => this.ok("POST", "/api/undo");
+}
+
+function repacked(
+  file: Uint8Array,
+  more: Record<string, string>,
+  change: (raw: Block) => void,
+): Uint8Array {
+  const { manifest, bytes } = readParcel(file),
+    all = new Map(bytes),
+    tree = { ...manifest.tree },
+    raw = JSON.parse(strFromU8(all.get(tree[SUMMARY]!)!));
+  change(raw);
+  all.delete(tree[SUMMARY]!);
+  for (const [path, text] of Object.entries({ ...more, [SUMMARY]: JSON.stringify(raw) })) {
+    const body = strToU8(text);
+    tree[path] = blobId(body);
+    all.set(tree[path], body);
+  }
+  return writeParcel({ ...manifest, tree }, all);
 }
 
 const line = ({ item, label, state }: Block) =>
@@ -442,6 +462,79 @@ describe("收一个文件", () => {
     expect(refs(li.dir, RECEIVED)).toEqual([]);
   });
 
+  test.each<[string, Record<string, string>]>([
+    ["一个 srcset 里几千个逗号", { [BOX]: `<html><img srcset="${",".repeat(3500)}">` }],
+    ["网址里一长串问号", { [BOX]: `<html><img src="${"?".repeat(120_000)}\nx">` }],
+    [
+      "一层套一层，每层把下一层引两次",
+      Object.fromEntries(
+        Array.from({ length: 17 }, (_, k) => {
+          const frame = `<iframe src="${k ? "" : "deep/"}${k + 1}.html"></iframe>`;
+          return [
+            k ? `assets/web/deep/${k}.html` : BOX,
+            `<html>${k}${k < 16 ? frame + frame : ""}`,
+          ];
+        }),
+      ),
+    ],
+  ])(
+    "网页块里%s：照样收，几秒内答；改动历史和稿子也照样答",
+    async (_, web) => {
+      const { li, wang } = await team();
+      wang.writes(SUMMARY, "小王的");
+      const file = await wang.sendsBack(),
+        stuffed = repacked(file, web, raw => {
+          raw.zh.blocks.push({ id: "box", html: BOX, bbox: [0, 0, 9, 9] });
+        });
+      const began = performance.now(),
+        { id, rows } = await li.receives(stuffed);
+      expect(rows.map((row: Block) => row.item)).toEqual([page("summary")]);
+      expect((await li.gets("/api/archives")).received.map((one: Block) => one.id)).toEqual([id]);
+      expect((await li.asks("GET", "/api/edit")).status).toBe(200);
+      expect(performance.now() - began).toBeLessThan(4000);
+    },
+    120_000,
+  );
+
+  test("他只改了套在最里面的那个网页：引着它的那一页算改了", async () => {
+    const inner = "assets/web/deep/2.html",
+      { li, wang } = await team(
+        handedOut(dir => {
+          put(dir, BOX, '<html><iframe src="deep/1.html"></iframe><iframe src="deep/1.html">');
+          put(dir, "assets/web/deep/1.html", '<html><iframe src="2.html"></iframe>');
+          put(dir, inner, "<html>原来的");
+          rewrite(dir, NEXT, raw => {
+            raw.zh.blocks.push({ id: "box", html: BOX, bbox: [0, 0, 9, 9] });
+          });
+        }),
+      );
+    put(wang.dir, inner, "<html>小王改的");
+    const { rows } = await li.receives(await wang.sendsBack());
+    expect(rows.map((row: Block) => row.item)).toEqual([page("next")]);
+  });
+
+  test("几 KB 的文件，列的东西摊开有 1 GB 多：不收，说为什么，磁盘上什么都不留", async () => {
+    const { li, wang } = await team(
+      handedOut(dir => put(dir, "assets/big.bin", new Uint8Array(3_000_000))),
+    );
+    wang.writes(SUMMARY, "小王的");
+    const file = await wang.sendsBack(),
+      { manifest, bytes } = readParcel(file),
+      tree = { ...manifest.tree };
+    for (let k = 0; k < 400; k++) tree[`assets/c${k}.bin`] = tree["assets/big.bin"]!;
+    const small = zipSync({
+      "parcel.json": strToU8(JSON.stringify({ ...manifest, tree })),
+      ...Object.fromEntries([...bytes].map(([id, body]) => [`files/${id}`, body])),
+    });
+    expect(small.length).toBeLessThan(10_000);
+    await li.refuses(
+      "/api/receive",
+      small,
+      "这个文件里的东西太多，没打开。最多 20000 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次",
+    );
+    expect(refs(li.dir, RECEIVED)).toEqual([]);
+  });
+
   test("稿子放在另一个 git 仓库里面：收不了，说怎么办", async () => {
     const outer = tempDir("forge-received-");
     expect(spawn(["git", "init", "-q"], outer).code).toBe(0);
@@ -580,6 +673,20 @@ describe("看他的一页、他的整份", () => {
     expect(body.text).not.toContain("小李的下一步");
     expect(await li.kept()).toEqual(before);
   });
+
+  test("他有一页放了六万个块：几秒内打得开", async () => {
+    const { li, wang } = await team();
+    wang.writes(SUMMARY, "小王的");
+    const file = await wang.sendsBack(),
+      crowded = repacked(file, {}, raw => {
+        for (let k = 0; k < 60_000; k++)
+          raw.zh.blocks.push({ id: `b${k}`, tbox: "字", bbox: [0, 0, 9, 9] });
+      }),
+      { id } = await li.receives(crowded),
+      began = performance.now();
+    expect((await li.asks("GET", `/api/received/view?id=${id}`)).status).toBe(200);
+    expect(performance.now() - began).toBeLessThan(8000);
+  }, 120_000);
 
   test("我这边用着 git 不收的网页块、字体和网页图标：看他的一页照样能看，不会说收不了", async () => {
     const { li, wang } = await team();
