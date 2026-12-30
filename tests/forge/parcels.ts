@@ -120,3 +120,23 @@ export function damage(dir: string, object: string, garbage: string | null): voi
   if (garbage === null) rmSync(at);
   else writeFileSync(at, garbage);
 }
+
+export function relist(dir: string, ref: string, listing: string): void {
+  const git = (args: string[], input = "") => {
+    const done = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-C", dir, ...args],
+      { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe" },
+    );
+    if (done.exitCode !== 0) throw new Error(`git ${args.join(" ")}：${done.stderr.toString()}`);
+    return done.stdout.toString().trimEnd();
+  };
+  const blob = git(["hash-object", "-w", "--stdin"], listing),
+    rows = git(["ls-tree", ref])
+      .split("\n")
+      .map(row => (row.endsWith("\tparcel.json") ? `100644 blob ${blob}\tparcel.json` : row));
+  git([
+    "update-ref",
+    ref,
+    git(["commit-tree", git(["mktree"], `${rows.join("\n")}\n`), "-m", "x"]),
+  ]);
+}

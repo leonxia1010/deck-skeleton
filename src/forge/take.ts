@@ -116,7 +116,6 @@ const SEATED = (by: string) => `${by}发回的页照他那边的位置放，不�
 
 export const EVERY = "all";
 const AS_PAGE = "页/",
-  AS_OPTION = "-",
   BARE: ReadonlySet<string> = new Set([
     EVERY,
     ...(["order", "theme", "master", "guides", "settings"] as const).map(wordOf),
@@ -124,7 +123,11 @@ const AS_PAGE = "页/",
   ]);
 export const quoted = (word: string): string =>
   /^(?!~)[\p{L}\p{N}_./~-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-const inShort = (name: string) => !BARE.has(name) && !name.startsWith(AS_OPTION);
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{White_Space}]/gu;
+function inShort(name: string): boolean {
+  const seen = name.replace(UNSEEN, "");
+  return !BARE.has(seen) && !/^\p{Dash}/u.test(seen);
+}
 export const typedAs = (row: Pick<Row, "item" | "title">): string[] => {
   if (!isPageItem(row.item)) return [nameOf(row), wordOf(row.item)];
   const name = nameIn(row.item);

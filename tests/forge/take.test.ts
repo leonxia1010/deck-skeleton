@@ -29,7 +29,7 @@ import {
   team,
   twin,
 } from "./desks.ts";
-import { altered, CLI, damage, type Env, picture, put, refs, run } from "./parcels.ts";
+import { altered, CLI, damage, type Env, picture, put, refs, relist, run } from "./parcels.ts";
 import { type Block, named, rewrite } from "./service.ts";
 
 afterAll(cleanUp);
@@ -664,7 +664,8 @@ describe("收几页，撤几页", () => {
     const { li, wang, chen } = team();
     wang.writes(SUMMARY, "小王的");
     chen.writes(SALES, "小陈的");
-    li.list(wang.back(li));
+    const parcel = wang.back(li);
+    li.list(parcel);
     const [his] = refs(li.dir, RECEIVED);
     li.list(chen.back(li));
     const GONE = "这份稿子的 git 里少了东西，这一份存档用不了",
@@ -697,7 +698,29 @@ describe("收几页，撤几页", () => {
       DROP,
     ]);
     expect(broken(his!, null)).toEqual([...rest, "收到的一份", `  ${GONE}`, DROP]);
-  }, 60_000);
+    const whole = JSON.parse(
+        spawn(["git", "cat-file", "blob", `${his}:parcel.json`], li.dir).out,
+      ) as Manifest,
+      { after: _, ...short } = whole.header;
+    for (const listing of [
+      "{oops",
+      "null",
+      "[]",
+      JSON.stringify({ tree: {} }),
+      JSON.stringify({ ...whole, header: null }),
+      JSON.stringify({ ...whole, header: short }),
+      JSON.stringify({ ...whole, tree: { "deck.forge": 3 } }),
+    ]) {
+      const copy = twin(li);
+      relist(copy.dir, his!, listing);
+      const done = run(copy.dir, ["take"]);
+      expect(
+        [done.code, done.err, done.out.replaceAll(new RegExp(WHEN, "g"), "时间").trimEnd()],
+        listing.slice(0, 40),
+      ).toEqual([0, "", [...rest, "收到的一份", `  ${GONE}`, DROP].join("\n")]);
+      copy.refused(parcel, [], GONE);
+    }
+  }, 180_000);
 
   test("AI 改一页的时候收了几页：不算 AI 改的，撤销 AI 也不动它们", async () => {
     const { li, wang } = team();
@@ -843,7 +866,8 @@ describe("清单和提示", () => {
     const { li, wang } = team(),
       ODD = ["--with-scripts", "--theirs", "--mine", "--after", "--by", "-h", "all"];
     wang.adds("pages/06-prices.forge", "报价");
-    for (const [k, name] of [...ODD, "prices --with-scripts", "~x", "a;b"].entries())
+    const UNSEEN = ["\u200b--with-scripts", " --theirs", "\u2010-mine", "a\u200bll"];
+    for (const [k, name] of [...ODD, "prices --with-scripts", "~x", "a;b", ...UNSEEN].entries())
       wang.adds(`pages/${String(k + 7).padStart(2, "0")}-${name}.forge`, `附录${k}`);
     put(wang.dir, "assets/web/new.js", "root.dataset.x = 1;\n");
     wang.adds("pages/99-plan.forge", "计划", { web: { js: "assets/web/new.js" } });
@@ -869,6 +893,7 @@ describe("清单和提示", () => {
       "'prices --with-scripts'",
       "'~x'",
       "'a;b'",
+      ...UNSEEN.map(name => `'页/${name}'`),
       "plan",
     ]);
     expect(out).toContain(
@@ -885,6 +910,11 @@ describe("清单和提示", () => {
       code: 0,
       out: "收了 prices（第 6 页）\n",
     });
+    expect(typed(...UNSEEN.map(name => `'页/${name}'`))).toMatchObject({
+      code: 0,
+      out: UNSEEN.map((name, k) => `收了 ${name}（第 ${k + 7} 页）\n`).join(""),
+    });
+    expect(typed("'\u200b--with-scripts'").err).toContain("页/--theirs、页/--mine、");
     expect(typed("页/--with-scripts", "--with-scripts")).toMatchObject({
       code: 0,
       out: "收了 --with-scripts（第 7 页）\n",

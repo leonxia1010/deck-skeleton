@@ -399,6 +399,11 @@ function unzipped(zip: Buffer): { listing: Uint8Array; bytes: Map<string, Uint8A
   return { listing: unpacked(zip, listing), bytes };
 }
 
+export function manifestOf(words: string): Manifest | null {
+  const data = parsed(words);
+  return MANIFEST.fits(data) ? data : null;
+}
+
 function manifestIn(listing: Uint8Array): Manifest {
   const data = parsed(new TextDecoder("utf-8", { fatal: true }).decode(listing)),
     header = data?.header;

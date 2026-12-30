@@ -23,6 +23,7 @@ import {
   picture,
   put,
   refs,
+  relist,
   run,
   sources,
   TITLE,
@@ -872,12 +873,13 @@ describe("收到的几份", () => {
     chen.writes(SALES, "小陈的销售额");
     const [his, hers] = [await wang.sendsBack(), await chen.sendsBack()];
     const [one, two] = [await li.receives(his), await li.receives(hers)];
-    const { timeline, received } = await li.gets("/api/archives"),
+    const { names, timeline, received } = await li.gets("/api/archives"),
       LOST = "这份稿子的 git 里少了东西，这一份存档用不了";
     damage(li.dir, `${RECEIVED}${one.id}:deck/${SUMMARY}`, "坏了");
     const stuck = { id: one.id, by: "小王", ts: one.ts, title: one.title, whole: false, open: 0 };
     expect(await li.gets("/api/archives")).toEqual({
       unavailable: "",
+      names,
       timeline,
       received: [received[0], { ...stuck, stuck: LOST }],
     });
@@ -895,9 +897,18 @@ describe("收到的几份", () => {
       },
     ]);
     expect((await li.receives(hers)).id).toBe(two.id);
+    for (const listing of ["{oops", JSON.stringify({ tree: {} }), JSON.stringify({ header: {} })]) {
+      relist(li.dir, RECEIVED + one.id, listing);
+      expect((await li.gets("/api/archives")).received, listing).toEqual([
+        received[0],
+        { ...stuck, by: "", ts: "", title: "", stuck: LOST },
+      ]);
+      await li.refuses("/api/receive", his, LOST);
+      expect((await li.receives(hers)).id).toBe(two.id);
+    }
     await li.ok("POST", "/api/received/drop", { id: one.id });
     expect((await li.gets("/api/archives")).received).toEqual(received.slice(0, 1));
-  }, 30_000);
+  }, 60_000);
 
   test("以前留下的一份里两页一个名字：收下一页以后剩下的列不出来，回答照样说收了什么", async () => {
     const { li, wang } = await team();

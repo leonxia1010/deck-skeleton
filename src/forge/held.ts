@@ -4,7 +4,15 @@ import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
 import { blobs, fed, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
-import { type Header, type Manifest, type Parcel, shown, strange, unfit } from "./parcel.ts";
+import {
+  type Header,
+  type Manifest,
+  manifestOf,
+  type Parcel,
+  shown,
+  strange,
+  unfit,
+} from "./parcel.ts";
 
 export type Pile = "given" | "received";
 export type Held = { id: string; header: Header; tree: string; comments: Json | null };
@@ -86,13 +94,11 @@ function read(root: string, refs: readonly Ref[]): Held[] {
       refs.map((_, k) => found[2 * k]!.id),
     );
   return refs.map(({ id }, k) => {
-    const {
-        header,
-        tree: files,
-        comments,
-      } = JSON.parse(listings.get(found[2 * k]!.id)!.toString()) as Manifest,
+    const listing = manifestOf(listings.get(found[2 * k]!.id)!.toString()),
       deck = found[2 * k + 1]!;
-    if (deck.type !== "tree" && Object.keys(files).length) throw new ArchiveError(GONE);
+    if (!listing || (deck.type !== "tree" && Object.keys(listing.tree).length))
+      throw new ArchiveError(GONE);
+    const { header, comments } = listing;
     return { id, header, tree: deck.type === "tree" ? deck.id : treeFrom(root, []), comments };
   });
 }
