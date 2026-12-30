@@ -377,6 +377,151 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
         ).toEqual([true, true]);
         await tab.press("Escape");
       }, threeUnnamed));
+    describe("列表已经画满 200 行，起的名字又多出一行", () => {
+      const threeAndOne = (dir: string) => {
+        ownRepo(dir);
+        for (const [k, minutesAgo] of [60, 33, 31, 30].entries()) {
+          retitle(dir, `第 ${k} 次`);
+          builds(dir, minutesAgo);
+        }
+      };
+      const ROWS = "#rv .fe-changes > :is(.fe-kept, .fe-change)",
+        rowCount = () => tab.run(`document.querySelectorAll(${js(ROWS)}).length`);
+      const earlier = () =>
+        tab.run(
+          `document.querySelector('#rv .fe-changes > .fe-older')?.textContent ?? ''`,
+        ) as Promise<string>;
+      const row = (id: string) => `document.querySelector('#rv .fe-kept[data-kept="${id}"]')`;
+      const button = (id: string, label: string) =>
+        `[...${row(id)}.querySelectorAll(':scope > .fe-by .fe-back')].find(n => n.textContent === ${js(label)})`;
+      const changes = async (desk: Desk, count: number, drawn: string) => {
+        let rev = (await (await fetch(`${desk.url}api/edit`)).json()).revs[SUMMARY];
+        for (let k = 0; k < count; k++) {
+          const { status, body } = await desk.post("edit", {
+            file: SUMMARY,
+            rev,
+            lang: "zh",
+            op: "text",
+            id: "title",
+            value: `改 ${k}`,
+          });
+          expect(status).toBe(200);
+          rev = body.rev ?? body.revs[SUMMARY];
+        }
+        await tab.visit(desk.url);
+        await tab.ui.openPanel("history");
+        await until("画满了", async () => (await rowCount()) === 200);
+        expect(await earlier()).toBe(drawn);
+      };
+      const writes = async (id: string, text: string) => {
+        await mouse(button(id, "起名"));
+        await until("框开了", () => tab.run(`!!document.querySelector('#rv .fe-changes input')`));
+        await chrome.call("Input.insertText", { text }, tab["session"]);
+      };
+      const inSight = (node: string) =>
+        tab.run(
+          `(b => (at => at === b || b.contains(at))(document.elementFromPoint(...(({ left, top, width, height }) => [left + width / 2, top + height / 2])(b.getBoundingClientRect()))))(${node})`,
+        );
+      const besideMenu = (node: string) =>
+        tab.run(
+          `((b, m) => [Math.min(Math.abs(m.top - b.bottom), Math.abs(m.bottom - b.top)) < 12, m.left < b.right && b.left < m.right])(${node}.getBoundingClientRect(), document.querySelector('#fe-pop.open').getBoundingClientRect())`,
+        );
+
+      test.each(["对比", "导出", "退回"] as const)(
+        "给上面的一份起名，点的最后一行被挤到「更早的」后面：「%s」照样做在这一行上",
+        label =>
+          withDeck(async desk => {
+            const unnamed = (await kept(desk)).slice(-4).map(k => k.id),
+              [newest, , , oldest] = unnamed as [string, string, string, string];
+            await changes(desk, 197, "");
+            await writes(newest, "改到一半");
+            await mouse(button(oldest, label));
+            await until("记下了", async () => (await names()).includes("改到一半"));
+            await until(`「${label}」管用`, () => DOES[label]());
+            expect(await inSight(button(oldest, label))).toBe(true);
+            if (label !== "对比")
+              expect(await besideMenu(button(oldest, label))).toEqual([true, true]);
+            await tab.press("Escape");
+          }, threeAndOne),
+      );
+
+      test.each(["对比", "导出", "退回"] as const)(
+        "给折在最后一行里的一份起名，接着点它自己的「%s」：它自己被挤到「更早的」后面，照样做在它上面",
+        label =>
+          withDeck(async desk => {
+            const [newest, middle] = (await kept(desk)).slice(-4).map(k => k.id) as [
+              string,
+              string,
+            ];
+            await changes(desk, 198, "更早的 1 条");
+            await mouse(`${row(newest)}.querySelector('.fe-older')`);
+            await writes(middle, "改到一半");
+            await mouse(button(middle, label));
+            await until("记下了", async () => (await kept(desk)).some(k => k.name === "改到一半"));
+            await until(`「${label}」管用`, () => DOES[label]());
+            expect(await inSight(button(middle, label))).toBe(true);
+            if (label !== "对比")
+              expect(await besideMenu(button(middle, label))).toEqual([true, true]);
+            await tab.press("Escape");
+          }, threeAndOne),
+      );
+
+      test("给折在最后一行里的一份起名，按回车：起了名的那一行还在列表里，焦点在它的「改名」上", () =>
+        withDeck(async desk => {
+          const [newest, middle] = (await kept(desk)).slice(-4).map(k => k.id) as [string, string];
+          await changes(desk, 198, "更早的 1 条");
+          await mouse(`${row(newest)}.querySelector('.fe-older')`);
+          await writes(middle, "终稿");
+          await tab.press("Enter");
+          await until("记下了", async () => (await kept(desk)).some(k => k.name === "终稿"));
+          await until("名字在列表里", async () => (await names()).includes("终稿"));
+          expect(await focused()).toEqual(["终稿", "改名"]);
+        }, threeAndOne));
+
+      test("给最后一行起名，字还没写完别处给上面折着的一份起了名：按回车，起了名的那一行还在列表里，焦点在它的「改名」上", () =>
+        withDeck(async desk => {
+          const [, middle, , oldest] = (await kept(desk)).slice(-4).map(k => k.id) as [
+            string,
+            string,
+            string,
+            string,
+          ];
+          await changes(desk, 197, "");
+          await writes(oldest, "终稿");
+          expect((await desk.post("archive/name", { id: middle, name: "别处起的" })).status).toBe(
+            200,
+          );
+          await tab.press("Enter");
+          await until("记下了", async () => (await kept(desk)).some(k => k.name === "终稿"));
+          await until("名字在列表里", async () => (await names()).includes("终稿"));
+          expect(await focused()).toEqual(["终稿", "改名"]);
+        }, threeAndOne));
+
+      test("起完名往上翻着看，别处又起了一个名：列表停在翻到的地方，不跳回刚才那一行", () =>
+        withDeck(async desk => {
+          const [newest, middle, , oldest] = (await kept(desk)).slice(-4).map(k => k.id) as [
+            string,
+            string,
+            string,
+            string,
+          ];
+          const scroller = `(n => { while (n && !(n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement; return n; })(document.querySelector('#rv .fe-changes'))`,
+            scrolled = () => tab.run(`${scroller}.scrollTop`);
+          await changes(desk, 198, "更早的 1 条");
+          await mouse(`${row(newest)}.querySelector('.fe-older')`);
+          await writes(middle, "终稿");
+          await tab.press("Enter");
+          await until("名字在列表里", async () => (await names()).includes("终稿"));
+          expect(await focused()).toEqual(["终稿", "改名"]);
+          await tab.run(`void (${scroller}.scrollTop = 600)`);
+          expect(await scrolled()).toBe(600);
+          expect((await desk.post("archive/name", { id: oldest, name: "别处起的" })).status).toBe(
+            200,
+          );
+          await until("别处起的名字在列表里", async () => (await names()).includes("别处起的"), 5);
+          expect([await scrolled(), await focused()]).toEqual([600, ["终稿", "改名"]]);
+        }, threeAndOne));
+    });
     test("清空了再点「导出」：名字不变，菜单照开", () =>
       withDeck(async () => {
         await renames("");

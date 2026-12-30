@@ -144,7 +144,11 @@ function act(
     const named = settled();
     if (!named) return run(button);
     const again = unfolded(button);
-    void named.then(saved => saved && again()?.click());
+    void named.then(saved => {
+      const now = saved ? again() : undefined;
+      now?.scrollIntoView({ block: "nearest" });
+      now?.click();
+    });
   };
   return button;
 }
@@ -162,7 +166,7 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<boolean
   const { id, name: was = "" } = kept;
   const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
     code: 0,
-    body: { error: "名字没记上，本地服务停了" },
+    body: { error: t("名字没记上，本地服务停了", "Not named: the local server stopped") },
   }));
   if (code !== 200) {
     say(body.error);
@@ -171,8 +175,12 @@ async function call(kept: Kept, name: string, entered: boolean): Promise<boolean
     else if (name) refused.set(id, name);
     return false;
   }
-  if (!name) opened.add(id);
-  say(name ? `记下了：「${body.name}」` : `拿掉了名字「${was}」`);
+  opened.add(id);
+  say(
+    name
+      ? t(`记下了：「${body.name}」`, `Named “${body.name}”`)
+      : t(`拿掉了名字「${was}」`, `Removed the name “${was}”`),
+  );
   await refetch();
   return true;
 }
@@ -197,7 +205,10 @@ function rename(kept: Kept, typed = refused.get(kept.id)): void {
     name,
     (now: string | null, keep: boolean, entered: boolean) => {
       label.textContent = name;
-      const called = now !== null && (now || entered) ? call(kept, now, entered) : undefined;
+      const asIs = !!now && now === typed && !entered;
+      if (asIs) refused.set(id, now);
+      const called =
+        now !== null && (now || entered) && !asIs ? call(kept, now, entered) : undefined;
       if (entered || !keep) redrawSide();
       return called;
     },
@@ -292,14 +303,14 @@ export function keepFocus(list: HTMLElement): () => void {
   const at = document.activeElement;
   if (!list.contains(at) || !at!.closest(".fe-kept")) return () => {};
   const again = keepPlace(at!);
-  return () => again()?.focus();
+  return () => again()?.focus({ preventScroll: true });
 }
 
 export function keptRows(
   { timeline }: Archives,
   redraw: () => void,
   onlyNamed: boolean,
-): { ts: string; node: HTMLElement }[] {
+): { ts: string; node: HTMLElement; open: boolean }[] {
   const groups: Kept[][] = [];
   let last: Kept[] | undefined;
   for (const kept of timeline) {
@@ -310,16 +321,16 @@ export function keptRows(
   }
   return groups.map(group => {
     const [newest, ...rest] = group,
-      node = row(newest!, onlyNamed);
-    if (!rest.length) return { ts: newest!.ts, node };
-    const open = group.some(({ id }) => opened.has(id)),
-      more = el(
-        "button",
-        "fe-older",
-        open
-          ? t("收起", "Show less")
-          : t(`这十分钟里还有 ${rest.length} 份`, `${rest.length} more in these ten minutes`),
-      );
+      node = row(newest!, onlyNamed),
+      open = group.some(({ id }) => opened.has(id));
+    if (!rest.length) return { ts: newest!.ts, node, open };
+    const more = el(
+      "button",
+      "fe-older",
+      open
+        ? t("收起", "Show less")
+        : t(`这十分钟里还有 ${rest.length} 份`, `${rest.length} more in these ten minutes`),
+    );
     more.onclick = () => {
       for (const { id } of group)
         if (open) opened.delete(id);
@@ -332,6 +343,6 @@ export function keptRows(
       kids.append(...rest.map(kept => row(kept)));
       node.append(kids);
     }
-    return { ts: newest!.ts, node };
+    return { ts: newest!.ts, node, open };
   });
 }

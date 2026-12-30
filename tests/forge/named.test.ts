@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, REPO, spawn, tempDir, until } from "../harness.ts";
-import { type Block, DECK, named, ownRepo, Service, SUMMARY } from "./service.ts";
+import { cleanUp, copyDemo, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
+import { type Block, DECK, named, ownRepo, rewrite, Service, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 const running = new Set<Bun.Subprocess>();
@@ -340,7 +340,10 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
       expect(["甲", "乙"]).toContain(shown);
       expect(listed()).toContain(`「${shown}」 ${id}\n`);
       expect((await said(deck, { name: "丙" }))[1]).toContain(`已经叫「${shown}」了`);
-      expect((await give(deck, { id, name: "丙" })).status).toBe(200);
+      expect(await give(deck, { id, name: "丙" })).toEqual({
+        status: 200,
+        body: { id, name: "丙", replaced: "乙、甲" },
+      });
       expect(git(deck.dir, "for-each-ref", "--format=%(refname)", "refs/deck-named/")).toBe(
         hex("丙"),
       );
@@ -410,6 +413,8 @@ describe("给以前的一份起名、改名、拿掉名字", () => {
           "只能在开着这个服务的那台电脑上改。这里能看、能提意见",
         ]);
         expect(git(deck.dir, "for-each-ref", "refs/deck-named/")).toBe("");
+        git(deck.dir, "update-ref", hex(FIRST), LINE);
+        expect((await deck.call("GET", "/api/mtime?names")).body.names).toBeUndefined();
       },
       ownRepo,
       "192.168.1.20",
@@ -735,6 +740,117 @@ describe("两边同时起名", () => {
           hex("网页的"),
         );
       }));
+  });
+});
+
+describe("三个服务开着同一份稿子，三个改名的请求一起来", () => {
+  type Asked = { id: string; name: string; was?: string };
+  type Answer = Asked & { status: number; replaced: string[]; error?: string };
+  const ROUNDS = 6;
+  const serves = async (dir: string) => {
+    const port = await freePort(),
+      base = `http://127.0.0.1:${port}`;
+    running.add(
+      Bun.spawn([process.execPath, CLI, "serve", dir, "--port", String(port)], {
+        cwd: dir,
+        stdout: "ignore",
+        stderr: "ignore",
+      }),
+    );
+    await until("服务起来", () =>
+      fetch(`${base}/api/mtime`).then(
+        res => res.ok,
+        () => false,
+      ),
+    );
+    return base;
+  };
+  const refs = (dir: string) =>
+    git(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/deck-named/")
+      .split("\n")
+      .filter(Boolean)
+      .map(line => {
+        const [ref, id] = line.split(" ") as [string, string];
+        return { id, name: Buffer.from(ref.split("/").at(-1)!, "hex").toString() };
+      });
+  const together = (bases: string[], asked: Asked[]): Promise<Answer[]> =>
+    Promise.all(
+      asked.map(async (body, k) => {
+        const res = await fetch(`${bases[k]}/api/archive/name`, {
+            method: "POST",
+            body: JSON.stringify(body),
+          }),
+          { replaced, error } = (await res.json()) as { replaced?: string; error?: string };
+        return {
+          ...body,
+          status: res.status,
+          replaced: replaced?.split("、") ?? [],
+          ...(error && { error }),
+        };
+      }),
+    );
+  const holds = async (dir: string, bases: string[], answers: Answer[]) => {
+    const now = refs(dir),
+      won = answers.filter(({ status }) => status === 200),
+      still = ({ id, name }: Asked) => now.some(ref => ref.id === id && ref.name === name),
+      told = answers.flatMap(({ replaced }) => replaced);
+    expect(new Set(now.map(({ id }) => id)).size).toBe(now.length);
+    expect(new Set(now.map(({ name }) => name)).size).toBe(now.length);
+    expect({
+      answers,
+      untrue: won.filter(one => !still(one) && !(one.was === undefined && told.includes(one.name))),
+    }).toEqual({ answers, untrue: [] });
+    for (const { status, error } of answers)
+      if (status !== 200) expect([status, error]).toEqual([409, expect.stringMatching(/名字|叫/)]);
+    for (const base of bases) {
+      const { timeline } = (await (await fetch(`${base}/api/archives`)).json()) as {
+        timeline: Block[];
+      };
+      expect(
+        timeline
+          .flatMap(({ id, name }) => (name === undefined ? [] : [`${id} ${name}`]))
+          .toSorted(),
+      ).toEqual(now.map(({ id, name }) => `${id} ${name}`).toSorted());
+    }
+  };
+  const threeKept = (dir: string) => {
+    ownRepo(dir);
+    for (const text of ["一", "二", "三"]) {
+      rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "title").tbox = text));
+      expect(cli(dir, "build", dir).code).toBe(0);
+    }
+  };
+  const nameOf = (dir: string, id: string) => refs(dir).find(ref => ref.id === id)?.name ?? "";
+  const KINDS: Record<string, (dir: string, ids: string[], round: number) => Asked[]> = {
+    "同一份、都说对了原来的名字": (dir, [id], round) =>
+      [1, 2, 3].map(k => ({ id: id!, name: `甲 ${round} ${k}`, was: nameOf(dir, id!) })),
+    "同一份、原来没有名字": (dir, [id], round) => {
+      refs(dir).forEach(({ name }) => git(dir, "update-ref", "-d", hex(name)));
+      return [1, 2, 3].map(k => ({ id: id!, name: `乙 ${round} ${k}`, was: "" }));
+    },
+    "同一份、都没说原来的名字": (_, [id], round) =>
+      [1, 2, 3].map(k => ({ id: id!, name: `丙 ${round} ${k}` })),
+    "同一份、原来没有名字也没说": (dir, [id], round) => {
+      refs(dir).forEach(({ name }) => git(dir, "update-ref", "-d", hex(name)));
+      return [1, 2, 3].map(k => ({ id: id!, name: `丁 ${round} ${k}` }));
+    },
+    "三份要同一个名字": (dir, ids, round) =>
+      ids.map(id => ({ id, name: `戊 ${round}`, was: nameOf(dir, id) })),
+  };
+
+  test("每次过后：一个名字只在一份上，一份最多一个名字，说成了的都还在或者有人说换掉了它，列表和 git 里的一样", async () => {
+    const dir = tempDir("forge-three-");
+    copyDemo(dir);
+    threeKept(dir);
+    const bases = [await serves(dir), await serves(dir), await serves(dir)],
+      { timeline } = (await (await fetch(`${bases[0]}/api/archives`)).json()) as {
+        timeline: Block[];
+      },
+      ids = timeline.map(({ id }) => id as string);
+    expect(ids).toHaveLength(3);
+    for (const asks of Object.values(KINDS))
+      for (let round = 0; round < ROUNDS; round++)
+        await holds(dir, bases, await together(bases, asks(dir, ids, round)));
   });
 });
 

@@ -1,9 +1,11 @@
 import { t } from "./dom.js";
 import { busyTyping } from "./comments.ts";
+import { hearNames } from "./history.js";
 import { midway, unfinished } from "./midway.ts";
 import { catchUp, swapsIn } from "./outside.ts";
 import { dirty, drawLater, drawNow, flush, rev, unsent } from "./threads.js";
 import { clearWarning, warn } from "./notice.ts";
+import { ui } from "./ui.ts";
 import * as host from "./host.ts";
 
 var mtime = null;
@@ -18,7 +20,7 @@ function reopen() {
 }
 export function watch() {
   setInterval(function () {
-    fetch("api/mtime")
+    fetch(ui.side === "history" ? "api/mtime?names" : "api/mtime")
       .then(function (r) {
         return r.json();
       })
@@ -33,6 +35,7 @@ export function watch() {
           warn(t("写进去了，但重拼失败：", "Saved, but the rebuild failed: ") + j.error);
         else if (buildError && !j.error) clearWarning();
         buildError = j.error;
+        if (j.names !== undefined) hearNames(j.names);
         if (swapsIn()) catchUp(news || needReload, reopen);
         else if (news || needReload) {
           needReload = true;

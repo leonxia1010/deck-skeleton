@@ -61,7 +61,7 @@ import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
-import { listed, nameKept, nameNow, snapshotOf } from "./named.ts";
+import { listed, nameKept, nameNow, namesRev, snapshotOf } from "./named.ts";
 import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import { pagesNow } from "./pages.ts";
@@ -468,8 +468,9 @@ export class ForgeService {
             { config, langs } = await this.past.deck(at.id);
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
-        const unavailable = whyUnavailable(this.root);
-        return json(200, { unavailable, timeline: unavailable ? [] : listed(this.root) });
+        const unavailable = whyUnavailable(this.root),
+          names = namesRev(this.root);
+        return json(200, { unavailable, names, timeline: unavailable ? [] : listed(this.root) });
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
@@ -716,6 +717,7 @@ export class ForgeService {
         error: this.error,
         fonts: sha1(this.fonts),
         review: this.reviewRev(),
+        ...(near && url.searchParams.has("names") && { names: namesRev(this.root) }),
       });
     }
     return reply(404, "not found", "text/plain");
