@@ -51,6 +51,7 @@ import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
+import { forWeb } from "./stills.ts";
 import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
 
 export type Listing = {
@@ -186,12 +187,12 @@ function listing(deck: Deck): Listing[] {
   return out;
 }
 
-function assetUrl(root: string): (path: string) => string {
+function assetUrl(root: string, light = true): (path: string) => string {
   const assets = join(root, "assets") + sep;
   return path =>
     path.startsWith(assets) && !ODD_NAME.test(relative(root, path))
       ? relative(root, path).split(sep).join("/")
-      : dataUri(path);
+      : dataUri(light ? forWeb(path) : path);
 }
 
 const withFiles = (root: string, html: string): string =>
@@ -412,7 +413,7 @@ export async function assemble(
       baseDir: root,
       pages: pages.map(p => p.name),
       lang,
-      assetUrl: assetUrl(root),
+      assetUrl: assetUrl(root, showing),
       marks: !final,
     });
     css = web.css;

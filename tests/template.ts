@@ -7,6 +7,7 @@ export const BRAND = "品牌内页";
 export const EXTRAS = "Section Header";
 export const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+export const WEBP_BASE64 = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
 
 type Edits = Readonly<Record<string, (text: string) => string>>;
 

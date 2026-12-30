@@ -10,18 +10,20 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { cleanUp, commandFor, Deck, REPO, type Server, spawn, tempDir, until } from "../harness.ts";
 import { NEVER } from "../never.ts";
+import { unzipSync } from "fflate";
 import { readPptx } from "../pptx.ts";
-import { PNG_BASE64 } from "../template.ts";
+import { PNG_BASE64, WEBP_BASE64 } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"),
   BROWSER = join(REPO, "tests", "fake-browser.ts");
 const PAGE = "pages/01-p1.forge",
   HTML = "assets/web/demo.html",
   POSTER = "assets/web/demo.png",
-  SHOT = `data:image/png;base64,${PNG_BASE64}`;
+  SHOT = `data:image/webp;base64,${WEBP_BASE64}`,
+  HEAVY = `data:image/png;base64,${PNG_BASE64}`;
 type Block = Record<string, unknown>;
 const demo = (more: Block = {}): Block => ({
   id: "demo",
@@ -54,8 +56,15 @@ class Stills extends Deck {
     return deck;
   }
 
+  lightless = false;
+
   override get env(): Record<string, string | undefined> {
-    return { ...super.env, CHROME: BROWSER, BROWSERS: join(this.tmp, "browsers") };
+    return {
+      ...super.env,
+      CHROME: BROWSER,
+      BROWSERS: join(this.tmp, "browsers"),
+      ...(this.lightless ? { NO_LIGHT: "1" } : {}),
+    };
   }
 
   put(...blocks: Block[]): void {
@@ -73,13 +82,31 @@ class Stills extends Deck {
     );
   }
 
-  get cached(): string[] {
+  get shelved(): string[] {
     const shelf = join(this.tmp, "t", "deck-forge-stills");
     return existsSync(shelf)
-      ? readdirSync(shelf)
-          .flatMap(name => readdirSync(join(shelf, name)))
-          .filter(name => name.endsWith(".png"))
+      ? readdirSync(shelf).flatMap(name =>
+          readdirSync(join(shelf, name)).map(file => join(shelf, name, file)),
+        )
       : [];
+  }
+
+  get cached(): string[] {
+    return this.shelved.map(file => basename(file)).filter(name => name.endsWith(".png"));
+  }
+
+  get light(): string[] {
+    return this.shelved.filter(file => file.endsWith(".webp"));
+  }
+
+  get built(): string {
+    return this.read("index.html");
+  }
+
+  media(): string[] {
+    return Object.keys(unzipSync(readFileSync(join(this.tmp, "out.pptx"))))
+      .filter(name => name.startsWith("ppt/media/"))
+      .map(name => extname(name));
   }
 
   kinds(): Record<string, string> {
@@ -100,8 +127,9 @@ const alive = (pid: number) => {
 };
 const allGone = (deck: Stills) =>
   until("浏览器和临时文件都没了", async () => !deck.browsers.some(alive) && !deck.temps.length);
-const stillOn = async (server: Server) =>
-  (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(SHOT);
+const shown = async (server: Server, picture: string) =>
+  (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(picture);
+const stillOn = (server: Server) => shown(server, SHOT);
 const change = async (server: Server, op: string, more: object) => {
   const { revs } = (await server.get("/api/edit")).body;
   expect(
@@ -134,9 +162,50 @@ describe("没配静止图的网页块，自动截一张", () => {
       1,
       false,
     ]);
+    expect(deck.light).toHaveLength(1);
     deck.put({ id: "words", tbox: "字", bbox: [0, 0, 100, 40] });
     deck.runOk("build");
-    expect([deck.browsers.length, deck.cached]).toEqual([2, []]);
+    expect([deck.browsers.length, deck.cached, deck.light]).toEqual([2, [], []]);
+    await allGone(deck);
+  });
+
+  test("网页里放的是轻的那张，PPTX 和拿去印 PDF 的那一页里还是 PNG；以前只截过 PNG 的，再拼一次补上轻的", async () => {
+    await using deck = Stills.with(demo());
+    deck.runOk("build");
+    expect([deck.built.includes(SHOT), deck.built.includes(HEAVY)]).toEqual([true, false]);
+    const printed = `const { assemble } = await import("${REPO}/src/forge/build.ts"), { loadDeck } = await import("${REPO}/src/forge/deck.ts"), { cutOf } = await import("${REPO}/src/forge/flatten.ts"); const deck = loadDeck("${deck.dir}"), [html] = await assemble(deck, cutOf(deck, { vid: "external" }), false); console.log(JSON.stringify([html.includes("${SHOT}"), html.includes("${HEAVY}")]));`;
+    expect(spawn([process.execPath, "-e", printed], deck.dir, deck.env).out.trim()).toBe(
+      "[false,true]",
+    );
+    deck.kinds();
+    expect(deck.media()).toEqual([".png"]);
+    rmSync(deck.light[0]!);
+    deck.runOk("pptx", "-o", join(deck.tmp, "out.pptx"));
+    expect(deck.media()).toEqual([".png"]);
+    deck.runOk("build");
+    expect([deck.light.length, deck.cached.length, deck.built.includes(SHOT)]).toEqual([
+      1,
+      1,
+      true,
+    ]);
+    await allGone(deck);
+  });
+
+  test("轻的那张截不成：PNG 照样在，网页和 PPTX 里都是图，不说没有静止图；以前只截过 PNG 的也一样；能截了就补上", async () => {
+    await using deck = Stills.with(demo());
+    deck.lightless = true;
+    expect(deck.runOk("build")).not.toContain("没有静止图");
+    expect([deck.cached.length, deck.light.length, deck.built.includes(HEAVY)]).toEqual([
+      1,
+      0,
+      true,
+    ]);
+    expect(deck.kinds()).toEqual({ demo: "pic" });
+    expect(deck.runOk("build")).not.toContain("没有静止图");
+    expect(deck.built.includes(HEAVY)).toBe(true);
+    deck.lightless = false;
+    deck.runOk("build");
+    expect([deck.light.length, deck.built.includes(SHOT)]).toEqual([1, true]);
     await allGone(deck);
   });
 
@@ -305,6 +374,14 @@ describe("开着本地服务", () => {
     deck.write(HTML, "<!doctype html><p>好了</p>");
     await server.get("/api/mtime");
     expect([await stillOn(server), deck.browsers.length]).toEqual([true, 2]);
+  });
+
+  test("轻的那张截不成，页面上是 PNG；只要没改就不再开浏览器去试", async () => {
+    await using deck = Stills.with(demo());
+    const server = await deck.serve({ env: { NO_LIGHT: "1" } });
+    expect([await shown(server, HEAVY), deck.browsers.length]).toEqual([true, 1]);
+    await change(server, "bbox", { value: [120, 120, 400, 200] });
+    expect([await shown(server, HEAVY), deck.browsers.length]).toEqual([true, 1]);
   });
 
   test("一次保存里网页块改了八回大小：只按最后的大小截一张，存完页面上就是它；不改大小的一次保存不开浏览器", async () => {

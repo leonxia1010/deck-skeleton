@@ -22,7 +22,11 @@ type Shot = { page: string; html: string; out: string; size: Size };
 type Lost = ReadonlyMap<string, string>;
 
 const SHARPNESS = 2;
+const BUSY_BYTES_A_PIXEL = 0.06;
+const LOSSLESS = 100;
+const NEAR_LOSSLESS = 95;
 const PAGE_SECONDS = 10;
+const LIGHT_SECONDS = 5;
 const WHOLE_SECONDS = 60;
 const SETTLE = `(async () => {
   const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -39,12 +43,16 @@ const OWNER = "deck.txt";
 const LOOSE = /^[0-9a-f]{40}-\d+x\d+\.png$/;
 
 const lostBefore = new Map<string, Lost>();
+const unlit = new Map<string, ReadonlySet<string>>();
 const turns = new Map<string, Promise<unknown>>();
 
 const stillsDir = () => join(tmpdir(), "deck-forge-stills");
 export const folderOf = (root: string) =>
   join(stillsDir(), createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
+const lightOf = (still: string) => still.replace(/png$/, "webp");
+export const forWeb = (image: string): string =>
+  dirname(dirname(image)) === stillsDir() && existsSync(lightOf(image)) ? lightOf(image) : image;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 const shelvesOf = ({ root, home }: Deck): string[] =>
   [...new Set([root, home])]
@@ -60,7 +68,9 @@ export function stillOf(deck: Deck, block: Raw, editing: boolean): string | null
     taken = shelvesOf(deck);
   return (
     taken.find(still => basename(still) === exact) ??
-    (editing ? taken.find(still => basename(still).startsWith(`${sha}-`)) : undefined) ??
+    (editing
+      ? taken.find(still => basename(still).startsWith(`${sha}-`) && still.endsWith(".png"))
+      : undefined) ??
     null
   );
 }
@@ -81,14 +91,24 @@ async function studio(chrome: Chrome): Promise<string> {
   return s;
 }
 
+const captured = async (chrome: Chrome, s: string, how: object) =>
+  Buffer.from((await chrome.call("Page.captureScreenshot", how, s)).data, "base64");
+
+function placed(work: string, to: string, bytes: Buffer): Buffer {
+  const taken = join(work, "still");
+  writeFileSync(taken, bytes);
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(taken, to);
+  return bytes;
+}
+
 async function shoot(
   chrome: Chrome,
   s: string,
   work: string,
   { html, out, size: [width, height] }: Shot,
-): Promise<void> {
-  const file = join(work, "still.html"),
-    taken = join(work, "still.png");
+): Promise<Buffer> {
+  const file = join(work, "still.html");
   writeFileSync(file, `\ufeff${html}`);
   await chrome.call(
     "Emulation.setDeviceMetricsOverride",
@@ -96,16 +116,29 @@ async function shoot(
     s,
   );
   await load(chrome, s, file, "", SETTLE);
-  const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
-  writeFileSync(taken, Buffer.from(data, "base64"));
-  mkdirSync(dirname(out), { recursive: true });
-  renameSync(taken, out);
+  return placed(work, out, await captured(chrome, s, { format: "png" }));
+}
+
+async function lighten(
+  chrome: Chrome,
+  s: string,
+  work: string,
+  { out, size: [width, height] }: Shot,
+  png: Buffer,
+): Promise<void> {
+  const busy = png.length > width * height * SHARPNESS ** 2 * BUSY_BYTES_A_PIXEL;
+  placed(
+    work,
+    lightOf(out),
+    await captured(chrome, s, { format: "webp", quality: busy ? NEAR_LOSSLESS : LOSSLESS }),
+  );
 }
 
 async function shootAll(shots: readonly Shot[]): Promise<Lost> {
   const lost = new Map<string, string>(),
-    work = workDir("deck-still-"),
-    end = Date.now() + WHOLE_SECONDS * 1000;
+    work = workDir("deck-still-");
+  let end = Date.now() + WHOLE_SECONDS * 1000,
+    lighting = true;
   const losing = (some: readonly Shot[], e: unknown, late: boolean) => {
     if (!(e instanceof DeckError)) throw e;
     for (const { out } of some) lost.set(out, late ? "网页太久没加载完" : e.message);
@@ -118,12 +151,25 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
         chrome.until = end;
         s ??= await studio(chrome);
         chrome.until = Math.min(end, Date.now() + PAGE_SECONDS * 1000);
+        let png: Buffer;
         try {
-          await shoot(chrome, s, work.path, shot);
+          png = await shoot(chrome, s, work.path, shot);
         } catch (e) {
-          losing([shot], e, Date.now() >= chrome.until);
+          losing(existsSync(shot.out) ? [] : [shot], e, Date.now() >= chrome.until);
+          s = null;
+          continue;
+        }
+        if (!lighting) continue;
+        const from = Date.now();
+        chrome.until = from + LIGHT_SECONDS * 1000;
+        try {
+          await lighten(chrome, s, work.path, shot, png);
+        } catch (e) {
+          losing([], e, false);
+          lighting = false;
           s = null;
         }
+        end += Date.now() - from;
       }
     } finally {
       await chrome.close();
@@ -176,22 +222,26 @@ async function ready(deck: Deck): Promise<string[]> {
       bare: block.poster === undefined,
     };
   });
-  const kept = new Set(shots.map(({ out }) => out));
+  const kept = new Set(shots.flatMap(({ out }) => [out, lightOf(out)]));
   for (const name of inside(folder))
     if (name !== OWNER && !kept.has(join(folder, name)))
       rmSync(join(folder, name), { force: true });
   if (!kept.size) rmSync(folder, { recursive: true, force: true });
   const taken = new Set(shelvesOf(deck).map(still => basename(still))),
-    missing = [
-      ...new Map(
-        shots
-          .filter(({ bare, out }) => bare && !taken.has(basename(out)))
-          .map(shot => [shot.out, shot]),
-      ).values(),
-    ],
+    has = (file: string) => taken.has(basename(file)),
+    bare = [...new Map(shots.filter(shot => shot.bare).map(shot => [shot.out, shot])).values()],
+    missing = bare.filter(({ out }) => !has(out)),
+    dim = unlit.get(folder) ?? new Set<string>(),
+    heavy = bare.filter(({ out }) => has(out) && !has(lightOf(out)) && !dim.has(out)),
     before = lostBefore.get(folder) ?? new Map<string, string>();
-  const untried = missing.filter(({ out }) => !before.has(out)),
+  const untried = [...missing.filter(({ out }) => !before.has(out)), ...heavy],
     now = untried.length ? await shootAll(untried) : new Map<string, string>();
+  const tried = new Set([...dim, ...untried.map(({ out }) => out)]),
+    stillDim = new Set(
+      bare.map(({ out }) => out).filter(out => tried.has(out) && !existsSync(lightOf(out))),
+    );
+  if (stillDim.size) unlit.set(folder, stillDim);
+  else unlit.delete(folder);
   if (existsSync(folder) && !existsSync(join(folder, OWNER)))
     writeFileSync(join(folder, OWNER), deck.root);
   tidy();
