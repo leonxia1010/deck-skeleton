@@ -1204,6 +1204,18 @@ describe("收一页，我的方案换了编号", () => {
     expect(numbers(zhao)).toMatchObject({ c: 2, w: WAITS, deleted: WAITS });
   });
 
+  test("小王收过小陈的以后，手动删掉自己那个方案的文件、再加一个方案：新加的不顶原来那个的编号，说原来那个的两串在我这里等着", () => {
+    const { li, wang, second } = relay();
+    li.takes(second, "summary", "--theirs");
+    rmSync(join(wang.dir, "pages/summary~3.forge"));
+    wang.does("variant", "add", "summary");
+    expect(Object.keys(bodies(wang))).toEqual(["2", "4"]);
+    wang.writes("pages/summary~4.forge", "小王新加的");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 4: "小王新加的" });
+    expect(numbers(li)).toEqual({ w: WAITS, onwang: WAITS, c: 2 });
+  });
+
   test("小王把那一页的文件名只改了大小写：照样打包、发回，我收下以后每一串都在它说的那个方案上", () => {
     const { li, wang, second } = relay(true);
     li.takes(second, "summary", "--theirs");
