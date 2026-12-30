@@ -9,7 +9,8 @@ let hands: Hands,
   hereUrl = "";
 const PAGE = "03-stores",
   SECOND = "stores~2",
-  FIRST = "stores~1";
+  FIRST = "stores~1",
+  LOOKS = { css: "assets/web/looks.css", js: "assets/web/looks.js" };
 const at = (dir: string, page: string) => join(dir, "pages", `${page}.forge`);
 const file = (dir: string, page: string) => readFileSync(at(dir, page), "utf8");
 const click = (css: string, text?: string) =>
@@ -736,6 +737,72 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await told("方案 2 画不出来");
         expect([await looking(), await hands.words("title")]).toEqual(["方案 1", words(dir, PAGE)]);
       }),
+    60_000,
+  );
+
+  test(
+    "只有没在用的方案 2 写了网页效果：放映时从改动历史点到方案 2，样式和脚本都跑起来，不重新加载；翻走就停，正在用的那个没有；外面改了那份样式，再点到它是新的样式",
+    () =>
+      hands.withDeck(
+        async dir => {
+          const outline = () =>
+              hands.run(
+                `(s => [s.dataset.file, getComputedStyle(s).outlineColor, getComputedStyle(s).outlineStyle])(window.DECK.current().el)`,
+              ),
+            ran = () => hands.run(`(window.ran || []).join()`),
+            row = () => hands.run(`document.querySelector('#rv .fe-change').click()`);
+          await hands.go("stores");
+          await click("#fe-banner .fe-sides .fe-b", "方案 2");
+          await sees("方案 2", "title", "第二版");
+          await retype("title", "在方案二上改的");
+          await hands.key("s", META);
+          await until("存进方案 2", async () => words(dir, SECOND) === "在方案二上改的");
+          expect([await outline(), await ran()]).toEqual([
+            [`pages/${SECOND}.forge`, expect.any(String), "none"],
+            "",
+          ]);
+          await hands.ui.setView("show");
+          expect([(await outline())[0], await ran()]).toEqual([`pages/${PAGE}.forge`, ""]);
+          await click("#fe-bar [data-cmd=comment-panel-toggle]");
+          await click(".fe-side-head .fe-square[title=更多]");
+          await click("#fe-pop.open .fe-mi .fe-ml", "改动历史");
+          await until("历史里有这一条", () =>
+            hands.run(`!!document.querySelector('#rv .fe-change')`),
+          );
+          await row();
+          await until("方案 2 的效果跑起来", async () => (await ran()) === "in");
+          expect(await outline()).toEqual([`pages/${SECOND}.forge`, "rgb(1, 2, 3)", "solid"]);
+          await hands.run(`window.DECK.go(1)`);
+          await until("翻走就停", async () => (await ran()) === "in,out");
+          await hands.run(`window.DECK.go(-1)`);
+          expect([(await outline())[0], (await outline())[2], await ran()]).toEqual([
+            `pages/${PAGE}.forge`,
+            "none",
+            "in,out",
+          ]);
+          await hands.ui.setView("edit");
+          writeFileSync(join(dir, LOOKS.css), `:scope { outline: 3px solid rgb(4, 5, 6) }`);
+          await until("网页拿到新的样式", () =>
+            hands.run(`window.DECK.web["${LOOKS.css}"].includes("4, 5, 6")`),
+          );
+          await hands.ui.setView("show");
+          await row();
+          await until("新的样式", async () => (await outline())[1] === "rgb(4, 5, 6)");
+          expect(await hands.reloaded()).toBe(false);
+        },
+        dir => {
+          mkdirSync(join(dir, "assets", "web"), { recursive: true });
+          writeFileSync(join(dir, LOOKS.css), `:scope { outline: 3px solid rgb(1, 2, 3) }`);
+          writeFileSync(
+            join(dir, LOOKS.js),
+            `page.when("title", () => { (window.ran ??= []).push("in"); return () => ran.push("out"); });`,
+          );
+          beside(raw => {
+            titled("第二版")(raw);
+            raw.web = LOOKS;
+          })(dir);
+        },
+      ),
     60_000,
   );
 
