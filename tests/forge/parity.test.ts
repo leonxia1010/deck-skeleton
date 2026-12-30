@@ -365,6 +365,14 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       { id: "lines", lines: "0,0 50,40 100,0", bbox: [200, 40, 100, 40], ...S },
       { id: "path", path: "M0,40 Q50,0 100,40", bbox: [360, 40, 100, 40], ...S },
       { id: "line-turned", line: "0,0->100,0", bbox: [40, 200, 100, 0], rot: 30, ...S },
+      {
+        id: "line-flipped",
+        line: "0,0->100,0",
+        bbox: [40, 300, 100, 0],
+        rot: 30,
+        flip: "h",
+        ...S,
+      },
       { id: "path-turned", path: "M0,0 L100,0", bbox: [200, 200, 100, 0], rot: 30, ...S },
       {
         id: "path-flipped",
