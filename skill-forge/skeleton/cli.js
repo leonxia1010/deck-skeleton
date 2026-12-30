@@ -44737,6 +44737,13 @@ function refsNow(root) {
     return refOf2(regular(name)) === ref ? [{ ref, id, name }] : [];
   });
 }
+function namesRev(root) {
+  try {
+    return sha1(gitBytes(root, ["for-each-ref", NAMES2]));
+  } catch {
+    return "";
+  }
+}
 function onLine(root, id) {
   try {
     return onTheLine(root, id) === id;
@@ -44785,7 +44792,7 @@ function settle2(root, id, name, believed) {
     const ref = refOf2(name), put = mine ? `verify ${ref} ${id}` : held ? `update ${ref} ${id} ${held.id}` : `create ${ref} ${id}`;
     const done = moved2(root, [...name ? [put] : [], ...others.map(drop2)]);
     if (done && others.length)
-      return others[0].name;
+      return others.map((r) => r.name).join("\u3001");
     wrote = done;
   }
   throw new ArchiveError(NOT_DONE);
@@ -49190,9 +49197,10 @@ class ForgeService {
           const at = snapshotOf(this.root, id), { config, langs } = await this.past.deck(snapshot(this.root, at.id));
           return json(200, { at, versions: versionList(config.versions), langs });
         }
-        const unavailable = whyUnavailable(this.root);
+        const unavailable = whyUnavailable(this.root), names = namesRev(this.root);
         return json(200, {
           unavailable,
+          names,
           timeline: unavailable ? [] : listed7(this.root),
           received: unavailable ? [] : this.waiting()
         });
@@ -49494,7 +49502,8 @@ class ForgeService {
         mtime,
         error: this.error,
         fonts: sha1(this.fonts),
-        review: this.reviewRev()
+        review: this.reviewRev(),
+        ...near && url.searchParams.has("names") && { names: namesRev(this.root) }
       });
     }
     return reply(404, "not found", "text/plain");

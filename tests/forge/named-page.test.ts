@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
@@ -413,15 +413,55 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       expect([(await names())[0], (await named(desk))[0]]).toEqual([FIRST, FIRST]);
     }, older));
 
+  test("英文页面上起名、改名、拿掉名字、服务停了：说的话都是英文", () =>
+    withDeck(async desk => {
+      const heard = async (did: Promise<unknown>) => {
+        await did;
+        const said = await until("说了话", async () => {
+          const now = await tab.ui.shownToast();
+          return now && now !== last && now;
+        });
+        return (last = said);
+      };
+      let last = "";
+      await tab.ui.command("language", "EN");
+      await until("标题换了", async () => (await wording()).includes("History"));
+      await click(-1, "Name");
+      await insert("First");
+      expect(await heard(enter())).toBe("Named “First”");
+      await until("名字在列表里", async () => (await names()).at(-1) === "First");
+      await click(-1, "Rename");
+      await insert("Final");
+      expect(await heard(enter())).toBe("Named “Final”");
+      await until("换成新名字", async () => (await names()).at(-1) === "Final");
+      await click(-1, "Rename");
+      await tab.run(`document.execCommand('delete')`);
+      expect(await heard(enter())).toBe("Removed the name “Final”");
+      expect((await named(desk)).join("")).toBe("");
+      await tab.run(
+        `(real => void (window.fetch = (path, how) => (path === 'api/archive/name' ? Promise.reject(new TypeError('Failed to fetch')) : real(path, how))))(window.fetch)`,
+      );
+      await click(-1, "Name");
+      await insert("Last");
+      expect(await heard(enter())).toBe("Not named: the local server stopped");
+    }, older));
+
   const SWAPPED = "这份存档刚被叫成「命令起的」了，名字没换。要换就再改一次";
   const face = () =>
     tab.run(
       `(row => [row.querySelector('.fe-called').textContent, row.querySelector('.fe-rename').textContent])(document.querySelector(${js(ROW)}))`,
     ) as Promise<[string, string]>;
   const inField = () => tab.run(`document.activeElement.value`);
+  const unheard = async () => {
+    await tab.run(
+      `(real => void (window.fetch = (path, how) => (path.startsWith('api/mtime') ? new Promise(() => {}) : real(path, how))))(window.fetch)`,
+    );
+    await Bun.sleep(200);
+  };
 
   test("命令刚给这一份起了名，网页的那一行还是「起名」：写了按回车，不换，说清现在叫什么；那一行换成现在的名字，再点「改名」写过的字还在，这回才换", () =>
     withDeck(async desk => {
+      await unheard();
       await desk.post("archive/name", { name: "命令起的" });
       expect(await face()).toEqual(["", "起名"]);
       await click(0, "起名");
@@ -445,6 +485,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await desk.post("archive/name", { name: FIRST });
       await tab.go("sales");
       await until("名字在列表里", async () => (await names())[0] === FIRST);
+      await unheard();
       await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: "命令起的" });
       await click(0, "改名");
       await tab.run(`document.execCommand('delete')`);
@@ -461,6 +502,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await desk.post("archive/name", { name: FIRST });
       await tab.go("sales");
       await until("名字在列表里", async () => (await names())[0] === FIRST);
+      await unheard();
       await desk.post("archive/name", { id: (await listed(desk))[0]!.id, name: "" });
       await click(0, "改名");
       await insert("终稿");
@@ -473,6 +515,130 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await tab.press("Escape");
       await click(0, "起名");
       expect(await inField()).toBe("");
+    }, older));
+
+  const leaves = () => tab.run(`document.querySelector(${js(NOW)}).focus()`);
+  const tries = (desk: Desk) => desk.times("/api/archive/name");
+  const leavesAsIs = async (desk: Desk, wrote: string) => {
+    const before = tries(desk);
+    expect(await inField()).toBe(wrote);
+    await leaves();
+    await Bun.sleep(400);
+    expect([await fields(), tries(desk) - before, (await tab.ui.shownToast()) || ""]).toEqual([
+      0,
+      0,
+      expect.not.stringContaining("记下了"),
+    ]);
+  };
+
+  test.each([
+    ["起名", "", undefined],
+    ["改名", FIRST, FIRST],
+  ] as const)(
+    "点「%s」写的名字被拒了，因为别处刚起了名：再点开，框里还是写过的字，一个字没动就点别处，不记也不说话，别处起的名还在；再点开按回车才换",
+    (label, seen, given) =>
+      withDeck(async desk => {
+        const { id } = (await listed(desk))[0]!;
+        if (given) {
+          await desk.post("archive/name", { id, name: given });
+          await tab.go("sales");
+          await until("名字在列表里", async () => (await names())[0] === given);
+        }
+        await unheard();
+        await desk.post("archive/name", { id, name: "命令起的" });
+        expect(await face()).toEqual([seen, label]);
+        await click(0, label);
+        await insert("网页接着起");
+        await leaves();
+        await says(SWAPPED);
+        await until("那一行换了", async () => (await face()).join() === "命令起的,改名");
+        for (let twice = 0; twice < 2; twice++) {
+          await click(0, "改名");
+          await leavesAsIs(desk, "网页接着起");
+          expect([await face(), (await named(desk))[0]]).toEqual([
+            ["命令起的", "改名"],
+            "命令起的",
+          ]);
+        }
+        await click(0, "改名");
+        await enter();
+        await says("记下了：「网页接着起」");
+        expect((await named(desk))[0]).toBe("网页接着起");
+      }, older),
+  );
+
+  test("名字被占了，框自己又开着：一个字没动就点别处，不再问一次，也不再说一次；再点开写过的字还在，改了再点别处就记下", () =>
+    withDeck(async desk => {
+      await desk.post("archive/name", { name: FIRST });
+      await click(-1, "起名");
+      await insert(FIRST);
+      await enter();
+      await says(`已经有一份叫「${FIRST}」的存档了`);
+      await until("框又开着", () => tab.run(`document.activeElement.value === ${js(FIRST)}`));
+      await leavesAsIs(desk, FIRST);
+      expect((await named(desk)).at(-1)).toBe("");
+      await click(-1, "起名");
+      expect(await inField()).toBe(FIRST);
+      await insert("，改过");
+      await leaves();
+      await says(`记下了：「${FIRST}，改过」`);
+      expect((await named(desk)).at(-1)).toBe(`${FIRST}，改过`);
+    }, older));
+
+  test("开着改动历史，在命令行里给现在的样子起名：列表自己换上，页面不用动", () =>
+    withDeck(async desk => {
+      expect(await names()).toEqual([""]);
+      const done = spawn([process.execPath, CLI, "name", FIRST, desk.dir], desk.dir);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      await until("名字在列表里", async () => (await names())[0] === FIRST, 5);
+      expect(await rows()).toEqual([[FIRST, "拼装时留的"]]);
+    }));
+
+  test("开着改动历史，别的页面给以前的一份起名、改名、拿掉名字：列表每次都自己跟上", () =>
+    withDeck(async desk => {
+      const { id } = (await listed(desk)).at(-1)!;
+      for (const name of [FIRST, "终稿", ""]) {
+        await desk.post("archive/name", { id, name });
+        await until(`变成「${name}」`, async () => (await names()).at(-1) === name, 5);
+      }
+      expect(await only()).toEqual([false, false]);
+    }, older));
+
+  test("改名的框开着时别处给另一份起了名：框和写的字都不动；一个字没改就点别处，关上以后列表跟上", () =>
+    withDeck(async desk => {
+      await click(-1, "起名");
+      await insert("一半");
+      await desk.post("archive/name", { name: FIRST });
+      await Bun.sleep(2500);
+      expect([await fields(), await inField(), (await names())[0]]).toEqual([1, "一半", ""]);
+      await tab.run(`document.execCommand('delete')`);
+      await tab.run(`document.execCommand('delete')`);
+      await leaves();
+      await until("名字在列表里", async () => (await names())[0] === FIRST, 5);
+      expect([await fields(), (await named(desk)).filter(Boolean)]).toEqual([0, [FIRST]]);
+    }, older));
+
+  test("开着改动历史什么都不动：页面每秒只问一句有没有变；存档读不了时也一样，不一遍遍重取", () =>
+    withDeck(async desk => {
+      const asked = async () => {
+        await tab.run(`performance.clearResourceTimings()`);
+        await Bun.sleep(3200);
+        return tab.run(
+          `[...new Set(performance.getEntriesByType('resource').map(e => new URL(e.name).pathname))]`,
+        );
+      };
+      expect(await asked()).toEqual(["/api/mtime"]);
+      const ref = join(desk.dir, ".git", LINE),
+        whole = readFileSync(ref);
+      writeFileSync(ref, `${"1".repeat(40)}\n`);
+      try {
+        await tab.ui.openPanel("format");
+        await tab.ui.openPanel("history");
+        await until("说了存档读不了", async () => (await lines("#rv .rv-hint")).length > 0, 5);
+        expect(await asked()).toEqual(["/api/mtime"]);
+      } finally {
+        writeFileSync(ref, whole);
+      }
     }, older));
 
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>
