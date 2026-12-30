@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { builtConfig, cleanUp, spawn, tempDir, until } from "../harness.ts";
 import {
@@ -23,10 +31,12 @@ import {
   altered,
   CLI,
   deckIn,
+  GIVEN,
   PARCEL,
   picture,
   put,
   refs,
+  relist,
   run,
   TITLE,
   unchecked,
@@ -962,6 +972,542 @@ describe("收一页，我的方案换了编号", () => {
     await backTo(li, beforeTake(li));
     li.takes(parcel, "appendix");
     expect(seats()).toEqual(landed);
+  });
+
+  const packed = (from: Desk): Desk => {
+    from.does("pack", "--by", from.name);
+    return from;
+  };
+  const opens = (from: Desk, name: string): Desk => {
+    const desk = new Desk(join(tempDir("forge-talk-"), TITLE), name),
+      done = run(join(desk.dir, ".."), ["new", desk.dir, "--from", join(from.dir, PARCEL)]);
+    expect([done.code, done.err]).toEqual([0, ""]);
+    return desk;
+  };
+  const opened = (from: Desk, name: string) => opens(packed(from), name);
+  const says = (desk: Desk, id: string, n: number, minute = 2) =>
+    adds(desk, "summary", {
+      ...thread(id, said(desk.name, minute, `${desk.name}说${id}`)),
+      variant: n,
+    });
+  const relay = (mine = false) => {
+    const { li, wang } = team(),
+      chen = opened(wang, "小陈");
+    if (mine) {
+      varied(li);
+      adds(li, "summary", mineAt(2));
+    }
+    varied(wang);
+    says(wang, "w", 2);
+    const first = wang.back(li);
+    li.takes(first, "summary", "--theirs");
+    says(li, "onwang", 2);
+    varied(chen);
+    says(chen, "c", 2);
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    expect(bodies(wang)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2" });
+    expect(numbers(wang)).toEqual({ w: 3, c: 2 });
+    return { li, wang, chen, first, second: wang.back(li) };
+  };
+
+  test("小王两次发回之间收了小陈的方案，他自己的从 2 变成 3：我这里说他那个方案的两串都跟到 3，小陈的在 2", () => {
+    const { li, second } = relay();
+    li.takes(second, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2" });
+    expect(numbers(li)).toEqual({ w: 3, onwang: 3, c: 2 });
+  });
+
+  test("小王中间收过小陈的，我收下以后撤销、重做、整份退回再收：每一串都在它说的那个方案上", async () => {
+    const { li, second } = relay();
+    const before = [li.sources(), li.json(COMMENTS)];
+    li.takes(second, "summary", "--theirs");
+    const after = [bodies(li), numbers(li)];
+    expect(after[1]).toEqual({ w: 3, onwang: 3, c: 2 });
+    await li.undoes();
+    expect(li.sources()).toEqual(before[0]!);
+    expect(numbers(li)).toEqual({ w: 2, onwang: 2, c: WAITS });
+    await asks(li, "/api/redo");
+    expect([bodies(li), numbers(li)]).toEqual(after);
+    await backTo(li, li.history().at(-1)!.take.kept);
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2" });
+    expect(numbers(li)).toEqual({ w: 2, onwang: 2, c: WAITS });
+    li.takes(second, "summary", "--theirs");
+    expect([bodies(li), numbers(li)]).toEqual(after);
+  });
+
+  test("小王中间收过小陈的，我自己也有一个方案挡着：我的让开，说一声，三个人的方案都在，批注各跟各的", () => {
+    const { li, second } = relay(true);
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2" });
+    expect(li.takes(second, "summary", "--theirs").split("\n")).toContain(
+      "summary 里你加的方案 3 改成了方案 4",
+    );
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", 4: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, onwang: 3, c: 2 });
+  });
+
+  test("小王收过小陈的以后又发回两次：换掉的是他上次带来的那几个，我写在小陈方案上的一直跟着小陈的", () => {
+    const { li, wang, chen, second } = relay(true);
+    li.takes(second, "summary", "--theirs");
+    says(li, "onchen", 2, 5);
+    wang.writes("pages/summary~3.forge", "小王又改的方案");
+    says(wang, "w2", 3, 6);
+    li.takes(wang.back(li), "summary", "--theirs");
+    const all = { mv: 4, w: 3, onwang: 3, w2: 3, c: 2, onchen: 2 };
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王又改的方案", 4: "小李的方案 2" });
+    expect(numbers(li)).toEqual(all);
+    chen.writes(ASIDE, "小陈又改的方案");
+    chen.does("variant", "add", "summary");
+    chen.writes("pages/summary~3.forge", "小陈的另一个");
+    says(chen, "c3", 3, 7);
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    expect(bodies(wang)).toEqual({ 2: "小陈又改的方案", 3: "小陈的另一个", 4: "小王又改的方案" });
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ ...bodies(wang), 5: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 5, w: 4, onwang: 4, w2: 4, c: 2, onchen: 2, c3: 3 });
+  });
+
+  test("小王带来过小陈的方案，后来自己撤掉了再发回：小陈的跟着走，说它的批注等着，说小王方案的回到 2", async () => {
+    const { li, wang, second } = relay(true);
+    li.takes(second, "summary", "--theirs");
+    says(li, "onchen", 2, 5);
+    await wang.undoes();
+    wang.writes(ASIDE, "小王又改的方案");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王又改的方案", 4: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 4, w: 2, onwang: 2, c: WAITS, onchen: WAITS });
+  });
+
+  test("小陈的批注经小王带来：我还没收小陈那个方案，它就等着；小王的新批注落在他那个方案现在的编号上", () => {
+    const { li, wang, chen, second } = relay();
+    says(wang, "w2", 3, 6);
+    says(chen, "c2", 2, 7);
+    wang.does("take", chen.back(wang));
+    expect(numbers(wang)).toEqual({ w: 3, w2: 3, c: 2, c2: 2 });
+    li.does("take", second);
+    expect(numbers(li)).toEqual({ w: 2, onwang: 2, c: WAITS });
+    const third = wang.back(li);
+    li.does("take", third);
+    expect(numbers(li)).toEqual({ w: 2, onwang: 2, c: WAITS, w2: 2, c2: WAITS });
+    li.takes(third, "summary", "--theirs");
+    expect(numbers(li)).toEqual({ w: 3, onwang: 3, c: 2, w2: 3, c2: 2 });
+  });
+
+  test("小王第二次发来的是整份稿子，不是改动：一样各跟各的", () => {
+    const { li, wang } = relay(true);
+    wang.does("pack", "--by", "小王");
+    li.takes(join(wang.dir, PARCEL), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", 4: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, onwang: 3, c: 2 });
+  });
+
+  test("小王在换过编号的方案上写了一句、又删掉那个方案再发回：那一句不会落到他另一个方案上", () => {
+    const { li, wang } = team(),
+      chen = opened(wang, "小陈");
+    varied(wang);
+    wang.does("variant", "add", "summary");
+    wang.writes("pages/summary~3.forge", "小王的方案 3");
+    li.takes(wang.back(li), "summary", "--theirs");
+    varied(chen);
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    expect(bodies(wang)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", 4: "小王的方案 3" });
+    says(wang, "deleted", 3);
+    says(wang, "stays", 4);
+    wang.does("variant", "delete", "summary", "3");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 4: "小王的方案 3" });
+    expect(numbers(li)).toEqual({ stays: 4, deleted: WAITS });
+    expect(placeIn(li, "deleted") ?? "").not.toContain("方案 4");
+  });
+
+  test.each([
+    ["小陈的", 2, "小陈的方案 2"],
+    ["他自己的、换过编号的", 3, "小王的方案 2"],
+  ])(
+    "小王写了一句、又删掉那个方案再发回（%s）：我还留着那个方案，那一句就在它上面；收了他的删除，它等着；他撤掉删除再发回，又在它上面",
+    async (_, n, body) => {
+      const { li, wang, second } = relay(true);
+      li.takes(second, "summary", "--theirs");
+      says(wang, "deleted", n, 6);
+      wang.does("variant", "delete", "summary", String(n));
+      const parcel = wang.back(li);
+      expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 2 页"));
+      expect(bodies(li)[numbers(li).deleted!]).toBe(body);
+      const before = bodies(li);
+      li.takes(parcel, "summary", "--theirs");
+      expect(Object.values(bodies(li))).not.toContain(body);
+      expect(numbers(li)).toMatchObject({ mv: 4, deleted: WAITS });
+      await wang.undoes();
+      li.takes(wang.back(li), "summary", "--theirs");
+      expect(bodies(li)).toEqual(before);
+      expect(bodies(li)[numbers(li).deleted!]).toBe(body);
+    },
+  );
+
+  test("小王自己没有方案，写在小陈方案上、删掉再发回：没有哪个编号变过，我这里那一句还在小陈的方案上", () => {
+    const { li, wang } = team(),
+      chen = opened(wang, "小陈");
+    varied(chen);
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    li.takes(wang.back(li), "summary", "--theirs");
+    says(wang, "deleted", 2);
+    wang.does("variant", "delete", "summary", "2");
+    li.does("take", wang.back(li));
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2" });
+    expect(numbers(li)).toEqual({ deleted: 2 });
+  });
+
+  test.each([
+    ["只看了一眼、没收", false],
+    ["收下又撤掉了", true],
+  ])(
+    "小陈的批注比他的方案先到我这里（小王%s就发回）：它先等着，小王收了那个方案再发回，它就在那个方案上",
+    async (_, undone) => {
+      const { li, wang } = team(),
+        chen = opened(wang, "小陈");
+      varied(wang, chen);
+      says(wang, "w", 2);
+      says(chen, "c", 2);
+      const his = chen.back(wang);
+      if (undone) {
+        wang.takes(his, "summary", "--theirs");
+        await wang.undoes();
+      } else wang.does("take", his);
+      const one = wang.back(li);
+      expect(JSON.stringify(manifestIn(li, one))).not.toContain(`小陈/`);
+      expect(manifestIn(li, one)).not.toHaveProperty("origins");
+      expect(manifestIn(li, one).header.v).toBe(1);
+      li.takes(one, "summary");
+      expect(numbers(li)).toEqual({ w: 2, c: WAITS });
+      says(chen, "c2", 2, 7);
+      wang.takes(undone ? chen.back(wang) : his, "summary", "--theirs");
+      expect(numbers(wang)).toMatchObject({ w: 3, c: 2 });
+      const two = wang.back(li);
+      li.does("take", two);
+      expect(numbers(li)).toMatchObject({ w: 2, c: WAITS });
+      li.takes(two, "summary", "--theirs");
+      expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2" });
+      expect(numbers(li)).toMatchObject({ w: 3, c: 2 });
+      await li.undoes();
+      expect(numbers(li)).toMatchObject({ w: 2, c: WAITS });
+      await asks(li, "/api/redo");
+      expect(numbers(li)).toMatchObject({ w: 3, c: 2 });
+    },
+  );
+
+  test("小王写在删掉的方案上的一句，跟着整份稿子到小赵手里：说的是一个不在稿子里的方案，小赵新加的方案不顶它", () => {
+    const { wang } = relay();
+    says(wang, "deleted", 3, 6);
+    wang.does("variant", "delete", "summary", "3");
+    const zhao = opened(wang, "小赵");
+    expect(numbers(zhao)).toMatchObject({ c: 2, w: WAITS, deleted: WAITS });
+    zhao.does("variant", "add", "summary");
+    expect(numbers(zhao)).toMatchObject({ c: 2, w: WAITS, deleted: WAITS });
+  });
+
+  test("小王收过小陈的以后，手动删掉自己那个方案的文件、再加一个方案：新加的不顶原来那个的编号，说原来那个的两串在我这里等着", () => {
+    const { li, wang, second } = relay();
+    li.takes(second, "summary", "--theirs");
+    rmSync(join(wang.dir, "pages/summary~3.forge"));
+    wang.does("variant", "add", "summary");
+    expect(Object.keys(bodies(wang))).toEqual(["2", "4"]);
+    wang.writes("pages/summary~4.forge", "小王新加的");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 4: "小王新加的" });
+    expect(numbers(li)).toEqual({ w: WAITS, onwang: WAITS, c: 2 });
+  });
+
+  test("小王把那一页的文件名只改了大小写：照样打包、发回，我收下以后每一串都在它说的那个方案上", () => {
+    const { li, wang, second } = relay(true);
+    li.takes(second, "summary", "--theirs");
+    for (const [from, to] of [
+      ["02-summary.forge", "02-Summary.forge"],
+      ["summary~2.forge", "Summary~2.forge"],
+      ["summary~3.forge", "Summary~3.forge"],
+    ]) {
+      const [was, now] = [from!, to!].map(name => join(wang.dir, "pages", name)) as [
+        string,
+        string,
+      ];
+      renameSync(was, `${now}.x`);
+      renameSync(`${now}.x`, now);
+    }
+    wang.writes("pages/Summary~3.forge", "小王又改的方案");
+    says(wang, "w2", 3, 6);
+    wang.does("pack", "--by", "小王");
+    li.takes(wang.back(li), "Summary", "--theirs");
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, onwang: 3, w2: 3, c: 2 });
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王又改的方案", 4: "小李的方案 2" });
+    expect(opens(wang, "小赵").pages()).toContain("Summary~3.forge");
+  });
+
+  test("我收了第二次发回，才收到第一次的那个文件：他的方案还认得，下一次发回我的批注不丢", () => {
+    const { li, wang } = team();
+    says(wang, "page", 1);
+    const late = wang.back(li);
+    varied(wang);
+    li.takes(wang.back(li), "summary", "--theirs");
+    says(li, "onwang", 2);
+    li.does("take", late);
+    wang.writes(ASIDE, "小王又改的方案");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王又改的方案" });
+    expect(numbers(li)).toMatchObject({ onwang: 2 });
+  });
+
+  test("小陈接着小王给他的那一份改，直接发给我：换掉的是小王那一个，我自己的方案还在", () => {
+    const { li, wang } = team();
+    varied(li, wang);
+    adds(li, "summary", mineAt(2));
+    const chen = opened(wang, "小陈");
+    li.does("take", join(wang.dir, PARCEL));
+    chen.writes(ASIDE, "小陈改过的小王的方案");
+    says(chen, "c", 2);
+    li.takes(chen.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈改过的小王的方案", 3: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 3, c: 2 });
+  });
+
+  test("小王和小陈都从我这一份开始，里面有我的方案 2：小王收小陈改过的，换掉的是同一个，不多出来", () => {
+    const { li } = team();
+    varied(li);
+    adds(li, "summary", mineAt(2));
+    const [wang, chen] = [opened(li, "小王"), opens(li, "小陈")];
+    chen.writes(ASIDE, "小陈改过的小李的方案");
+    wang.takes(chen.back(wang), "summary");
+    expect(bodies(wang)).toEqual({ 2: "小陈改过的小李的方案" });
+    expect(numbers(wang)).toEqual({ mv: 2 });
+    li.takes(wang.back(li), "summary");
+    expect(bodies(li)).toEqual({ 2: "小陈改过的小李的方案" });
+    expect(numbers(li)).toEqual({ mv: 2 });
+  });
+
+  const manifestIn = (desk: Desk, parcel: string): Block =>
+    unchecked(readFileSync(join(desk.dir, parcel))).manifest;
+
+  test("编号没变过的文件和以前一样；接着我的稿子改、编号又变过的，写成新一版格式，旧程序不会读错", () => {
+    const { li, wang, first, second } = relay();
+    expect(manifestIn(li, first)).not.toHaveProperty("origins");
+    expect(manifestIn(li, first).header.v).toBe(1);
+    expect(manifestIn(li, second).header.v).toBe(2);
+    expect(JSON.stringify(manifestIn(li, second).origins)).not.toContain("小陈");
+    wang.does("pack", "--by", "小王");
+    expect(manifestIn(wang, PARCEL).header.v).toBe(2);
+    li.takes(second, "summary", "--theirs");
+    li.does("pack", "--by", "小李");
+    expect(manifestIn(li, PARCEL)).not.toHaveProperty("origins");
+    expect(manifestIn(li, PARCEL).header.v).toBe(1);
+    const next = opened(li, "小赵");
+    expect(numbers(next)).toEqual({ w: 3, onwang: 3, c: 2 });
+  });
+
+  const asBefore = (from: Desk, to: Desk, parcel: string): void => {
+    const file = join(to.dir, parcel),
+      had = unchecked(readFileSync(file)).id,
+      old = altered(readFileSync(file), manifest => {
+        delete manifest.origins;
+        manifest.header.v = 1;
+      }),
+      { id, manifest } = unchecked(old),
+      git = (...args: string[]) => expect(spawn(["git", ...args], from.dir).code).toBe(0);
+    if (id === had) return;
+    writeFileSync(file, old);
+    git("update-ref", GIVEN + id, GIVEN + had);
+    git("update-ref", "-d", GIVEN + had);
+    const kept = spawn(["git", "show", `${GIVEN}${id}:parcel.json`], from.dir).out;
+    relist(
+      from.dir,
+      GIVEN + id,
+      JSON.stringify({ ...JSON.parse(kept), ...manifest, origins: undefined }),
+    );
+    put(from.dir, "review/from.json", from.text("review/from.json").replace(had, id));
+  };
+
+  test("0.27.0 发回的文件没写出处，里面是小陈的方案；升级以后再发回，我写在它上面的批注还在它上面", () => {
+    const { li, wang } = team(),
+      chen = opened(wang, "小陈");
+    varied(chen);
+    wang.takes(chen.back(wang), "summary");
+    const old = wang.back(li);
+    asBefore(wang, li, old);
+    expect(manifestIn(li, old)).not.toHaveProperty("origins");
+    li.takes(old, "summary");
+    says(li, "onchen", 2);
+    wang.does("variant", "add", "summary");
+    wang.writes("pages/summary~3.forge", "小王的方案 3");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 3" });
+    expect(numbers(li)).toEqual({ onchen: 2 });
+  });
+
+  test("0.27.0 发回的文件里，小王说的方案 2 已经删了；他下一次发回的方案 2 是小陈的：那一句不会落到小陈的方案上", () => {
+    const { li, wang, chen } = team();
+    varied(wang, chen);
+    says(wang, "early", 2);
+    wang.does("variant", "delete", "summary", "2");
+    const one = wang.back(li);
+    asBefore(wang, li, one);
+    li.does("take", one);
+    expect(numbers(li)).toEqual({ early: WAITS });
+    wang.takes(chen.back(wang), "summary", "--theirs");
+    const two = wang.back(li);
+    asBefore(wang, li, two);
+    li.takes(two, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2" });
+    expect(numbers(li)).toEqual({ early: WAITS });
+  });
+
+  test("我给小王的稿子里有小陈的方案，小陈又直接发给我新的：小王发回旧的那个，两个都留着，小陈再发回也只换他自己那个", async () => {
+    const { li, chen } = team();
+    varied(chen);
+    li.takes(chen.back(li), "summary");
+    const wang = opened(li, "小王");
+    wang.does("variant", "delete", "summary", "2");
+    li.takes(wang.back(li), "summary");
+    expect(bodies(li)).toEqual({});
+    chen.writes(ASIDE, "小陈又改的方案");
+    li.takes(chen.back(li), "summary", "--theirs");
+    says(li, "onchen", 2);
+    await wang.undoes();
+    wang.writes(ASIDE, "小王改过的小陈的方案");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王改过的小陈的方案", 3: "小陈又改的方案" });
+    expect(numbers(li)).toEqual({ onchen: 3 });
+    chen.writes(ASIDE, "小陈第三次改的方案");
+    li.takes(chen.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈第三次改的方案", 3: "小王改过的小陈的方案" });
+    expect(numbers(li)).toEqual({ onchen: 2 });
+  });
+
+  const claims = (desk: Desk, parcel: string, origins: unknown): string => {
+    const file = `说谎-${parcel}`;
+    writeFileSync(
+      join(desk.dir, file),
+      altered(readFileSync(join(desk.dir, parcel)), manifest => {
+        (manifest as Block).origins = origins;
+      }),
+    );
+    return file;
+  };
+  const seated = (...seats: [unknown, unknown][]) => seats.map(([n, of]) => ({ n, of })),
+    SOMEBODY = "a".repeat(40);
+
+  test.each<[string, unknown]>([
+    ["不是列表", { summary: 2 }],
+    ["没写页名", [{ at: seated([2, "2"]) }]],
+    ["没写编号", [{ page: "summary" }]],
+    ["编号是字", [{ page: "summary", at: seated(["2", "2"]) }]],
+    ["出处是数", [{ page: "summary", at: seated([2, 2]) }]],
+    ["出处是空的", [{ page: "summary", at: seated([2, ""]) }]],
+    ["出处里有控制字符", [{ page: "summary", at: seated([2, "3\u0007"]) }]],
+    ["出处里有看不见的字符", [{ page: "summary", at: seated([2, `${SOMEBODY}\u200b`]) }]],
+    ["出处很长", [{ page: "summary", at: seated([2, "9".repeat(5000)]) }]],
+    ["说的是文件里没有的页", [{ page: "nowhere", at: seated([1, "2"]) }]],
+    ["页名是个内置的名字", [{ page: "__proto__", at: seated([1, "2"]) }]],
+    ["说的是文件里没有的方案", [{ page: "summary", at: seated([7, "2"]) }]],
+    ["编号不是整数", [{ page: "summary", at: seated([2.5, "2"]) }]],
+    ["一页说了两遍", [1, 2].map(n => ({ page: "summary", at: seated([n, "3"]) }))],
+    ["一个编号说了两遍", [{ page: "summary", at: seated([2, "2"], [2, "3"]) }]],
+    ["两个编号说是同一个方案", [{ page: "summary", at: seated([1, "1"], [2, "1"]) }]],
+    ["长得没边", [{ page: "summary", at: seated(...Array(30_000).fill([2, "2"])) }]],
+  ])("文件里写的方案出处不对（%s）：不收、不打开，什么都没写", (_, origins) => {
+    const { li, second } = relay(),
+      sentence = "这个文件坏了或没下完，让对方再发一次";
+    li.refused(claims(li, second, origins), ["summary", "--theirs"], sentence);
+    li.does("pack", "--by", "小李");
+    const dir = join(tempDir("forge-talk-"), TITLE),
+      done = run(li.dir, ["new", dir, "--from", claims(li, PARCEL, origins)]);
+    expect([done.code, done.out, done.err]).toEqual([1, "", `${sentence}\n`]);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test("页里用着的是方案 2、只写了一个别的编号：没改过那一页的文件里也查得出来", () => {
+    const { li } = team();
+    varied(li);
+    li.does("variant", "use", "summary", "2");
+    const wang = opened(li, "小王");
+    wang.writes(COVER, "封面改了");
+    const parcel = wang.back(li),
+      claim = (n: number) => claims(li, parcel, [{ page: "summary", at: seated([n, SOMEBODY]) }]);
+    li.refused(claim(3), [], "这个文件坏了或没下完，让对方再发一次");
+    li.does("take", claim(2));
+  });
+
+  test.each<[string, unknown]>([
+    ["是数", 2],
+    ["是空的", ""],
+    ["有控制字符", "3\u0007"],
+    ["有看不见的字符", `${SOMEBODY}\u200b`],
+    ["很长", "9".repeat(5000)],
+    ["写成我这里记的名字", `${SOMEBODY} 小陈/2`],
+    ["说的是文件里就有的方案", "1"],
+  ])("文件里一条批注在等的方案写得不对（%s）：当成说这一页的，稿子里不留下它", (_, waits) => {
+    const { li, second } = relay(true),
+      file = `说谎-${second}`,
+      { variant: _n, ...odd } = { ...thread("odd", said("小王", 9, "看这里")), variant: 1, waits };
+    writeFileSync(
+      join(li.dir, file),
+      altered(readFileSync(join(li.dir, second)), manifest => {
+        (manifest as Block).comments.pages.summary.marks.push(odd);
+      }),
+    );
+    li.takes(file, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", 4: "小李的方案 2" });
+    const marks = marksOf(li, "summary");
+    expect(marks.find(({ id }) => id === "odd")).toMatchObject({ msgs: [{ text: "看这里" }] });
+    expect(marks.filter(one => "waits" in one)).toEqual([]);
+    expect(numbers(li)).toMatchObject({ mv: 4, w: 3, onwang: 3, c: 2, odd: undefined });
+  });
+
+  test("文件里的批注谎说在等我的、小陈的方案：只有那几条批注的位置听它的，三个人的方案和别的批注都不动", () => {
+    const { li, wang, parcels } = three();
+    li.takes(parcels.wang, "summary", "--theirs");
+    li.takes(parcels.chen, "summary", "--theirs");
+    const had = bodies(li),
+      sat = numbers(li),
+      parcel = wang.back(li),
+      file = `说谎-${parcel}`,
+      { origins } = manifestIn(li, parcels.chen);
+    expect(origins).toBeUndefined();
+    writeFileSync(
+      join(li.dir, file),
+      altered(readFileSync(join(li.dir, parcel)), manifest => {
+        (manifest as Block).comments.pages.summary.marks.push(
+          ...["2", "77", SOMEBODY].map((waits, k) => ({
+            ...thread(`lie${k}`, said("小王", 9 + k, "看这里")),
+            waits,
+          })),
+        );
+      }),
+    );
+    li.does("take", file);
+    expect(bodies(li)).toEqual(had);
+    expect(numbers(li)).toEqual({
+      ...sat,
+      lie0: undefined!,
+      lie1: undefined!,
+      lie2: WAITS,
+    });
+  });
+
+  test.each<[string, unknown]>([
+    ["说他的方案 2 是方案 3、4", seated([2, "4"])],
+    ["说他的方案 2 是别人的", seated([1, SOMEBODY], [2, "b".repeat(40)])],
+    ["把两个对调", seated([1, "2"], [2, "1"])],
+  ])("文件里写的方案出处是编的（%s）：小陈的、我的都还在，说它们的批注也在", (_, seats) => {
+    const { li, wang, parcels } = three();
+    li.takes(parcels.wang, "summary", "--theirs");
+    li.takes(parcels.chen, "summary", "--theirs");
+    wang.writes(ASIDE, "小王又改的方案 2");
+    const lie = claims(li, wang.back(li), [{ page: "summary", at: seats }]);
+    li.takes(lie, "summary", "--theirs");
+    expect(Object.values(bodies(li)).sort()).toEqual([
+      "小李的方案 2",
+      "小王又改的方案 2",
+      "小陈的方案 2",
+    ]);
+    const now = numbers(li),
+      sits = bodies(li);
+    expect([sits[now.mv!], sits[now.c!]]).toEqual(["小李的方案 2", "小陈的方案 2"]);
   });
 });
 

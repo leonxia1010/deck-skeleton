@@ -495,6 +495,103 @@ describe("转 PPT 的图表", () => {
     expect(sheet).not.toContain("<f");
   });
 
+  const lone = (chart: Record<string, unknown>) => {
+    const rendered = render([
+      {
+        chart: {
+          data: {
+            table: [
+              ["k", "A"],
+              ["x", 3],
+              ["y", 2],
+              ["z", 4],
+            ],
+          },
+          ...chart,
+        },
+        bbox: [0, 0, 300, 200],
+      },
+    ]);
+    const frame = shapes(rendered.slide).find(shape =>
+      find(shape, "a:graphic/a:graphicData/c:chart"),
+    );
+    return {
+      warnings: rendered.warnings,
+      drawn: frame ? plot(chartSpace(rendered, frame)) : undefined,
+    };
+  };
+
+  test("图表里超出范围的数取最近的一头，图照样在，说一次", () => {
+    const value = (drawn: Element | undefined, path: string, name = "val") =>
+      find(drawn, path)?.getAttribute(name);
+    for (const [chart, path, name, used, said] of [
+      [
+        { type: "bar", bar_gap: 600 },
+        "c:gapWidth",
+        "val",
+        "500",
+        "chart bar_gap must be 0 to 500, not 600; 500 was used",
+      ],
+      [
+        { type: "column", bar_gap: -5 },
+        "c:gapWidth",
+        "val",
+        "0",
+        "chart bar_gap must be 0 to 500, not -5; 0 was used",
+      ],
+      [
+        { type: "line", series: [{ value: "A", marker: { size: 1 } }] },
+        "c:ser/c:marker/c:size",
+        "val",
+        "2",
+        "marker size must be 2 to 72, not 1; 2 was used",
+      ],
+      [
+        { type: "bar", series: [{ value: "A", labels: { st: "5000pt" } }] },
+        "c:ser/c:dLbls/c:txPr/a:p/a:pPr/a:defRPr",
+        "sz",
+        "400000",
+        "chart font size must be 1 to 4000, not 5000; 4000 was used",
+      ],
+    ] as const) {
+      const { warnings, drawn } = lone(chart);
+      expect([value(drawn, path, name), warnings]).toEqual([used, [`[slide 1] blocks/0: ${said}`]]);
+    }
+  });
+
+  test("单独上色的点：柱子、折线、饼图和环形图写进这个点，面积图不写并说一声；对不上类别的不写，图照样在", () => {
+    const colours = (type: string, index: number) => {
+      const { warnings, drawn } = lone({
+        type,
+        series: [{ value: "A", points: [{ index, fill: "#FF0000" }] }],
+      });
+      return [
+        findAll(drawn, "c:ser/c:dPt").map(point => [
+          find(point, "c:idx")!.getAttribute("val"),
+          findAll(point, ".//a:srgbClr").map(node => node.getAttribute("val")),
+        ]),
+        warnings,
+      ];
+    };
+    for (const type of ["bar", "column", "line", "pie", "doughnut"])
+      expect([type, colours(type, 1)]).toEqual([type, [[["1", ["FF0000"]]], []]]);
+    expect(colours("area", 1)).toEqual([
+      [],
+      ["[slide 1] blocks/0: series points do not work on area; ignored"],
+    ]);
+    for (const index of [-1, 3]) {
+      expect(
+        lone({ type: "bar", series: [{ value: "A", points: [{ index }] }] }).drawn,
+      ).toBeDefined();
+      expect(colours("bar", index)).toEqual([
+        [],
+        [
+          `[slide 1] blocks/0: series points index must be a whole number from 0 to 2, not ${index}; ignored`,
+        ],
+      ]);
+    }
+  });
+
   test("没有数据的图表跳过", () => {
     const { slide, warnings } = render([
       { chart: { type: "bar" }, chart_engine: "mso", bbox: [0, 0, 100, 50] },

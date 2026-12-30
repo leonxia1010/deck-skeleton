@@ -13317,12 +13317,6 @@ function item(value, index) {
     return value[index];
   throw new KeyError(String(index));
 }
-function at(items, index) {
-  const found = items[index < 0 ? items.length + index : index];
-  if (index < -items.length || found === undefined)
-    throw new IndexError("list index out of range");
-  return found;
-}
 var SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 var EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 var LEFT_SPACE = new RegExp(`^[${SPACE}]+`);
@@ -14069,7 +14063,7 @@ var CONTEXT = 30;
 function norm(text) {
   return text.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
 }
-function at2(sec, k) {
+function at(sec, k) {
   const node = sec.els[k];
   const [before, after] = sec.around(node);
   return {
@@ -22209,7 +22203,7 @@ function short(source, n = 60) {
   return points.length <= n ? text : points.slice(0, n).join("") + "\u2026";
 }
 function atJson(sec, k) {
-  const a = at2(sec, k);
+  const a = at(sec, k);
   return { e: BigInt(a.e), tag: a.tag, text: a.text, before: a.before, after: a.after };
 }
 function known(oldInner) {
@@ -25140,7 +25134,8 @@ function rootContext(env) {
     offset: [0, 0],
     path: "blocks",
     link: null,
-    parked: false
+    parked: false,
+    grouped: false
   };
 }
 var MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"];
@@ -26243,7 +26238,7 @@ function plainText(content) {
 ` : run.text).join("")).join(`
 `);
 }
-function runs(text, style = {}, fieldName = null, charSpacing = null, href = null) {
+function runs(text, style = {}, fieldName = null, charSpacing = null, href = null, baseline = 0) {
   const lang = CJK2.test(text) ? CJK_LANG : LATIN_LANG;
   const found = [];
   text.split(/[\v\n]/).forEach((piece, index) => {
@@ -26255,11 +26250,21 @@ function runs(text, style = {}, fieldName = null, charSpacing = null, href = nul
         lineBreak: true,
         charSpacing,
         lang,
-        href: null
+        href: null,
+        baseline: 0
       });
     const cleaned = piece.replace(INVALID_XML, "");
     if (cleaned || truthy(fieldName))
-      found.push({ text: cleaned, style, fieldName, lineBreak: false, charSpacing, lang, href });
+      found.push({
+        text: cleaned,
+        style,
+        fieldName,
+        lineBreak: false,
+        charSpacing,
+        lang,
+        href,
+        baseline
+      });
   });
   return found;
 }
@@ -26290,8 +26295,8 @@ function paragraphsFromObject(node) {
     const found = iterate(node.runs).flatMap((item) => {
       if (!isObject(item))
         return runs(str(item));
-      const href = get3(item, "href");
-      return runs(str(get3(item, "text", "")), styled(item), get3(item, "field"), get3(item, "char_spacing"), typeof href === "string" && href ? href : null);
+      const href = get3(item, "href"), baseline = get3(item, "baseline");
+      return runs(str(get3(item, "text", "")), styled(item), get3(item, "field"), get3(item, "char_spacing"), typeof href === "string" && href ? href : null, typeof baseline === "number" && Number.isFinite(baseline) ? baseline : 0);
     });
     return [{ ...shared, runs: found }];
   }
@@ -26381,6 +26386,8 @@ function paragraphElement(txBody, spec, defaults) {
     const text = run.fieldName === "page" ? String(defaults.pageNumber) : run.text;
     const holder = fieldType ? sub(paragraph, "a:fld", { id: `{${crypto.randomUUID().toUpperCase()}}`, type: fieldType }) : sub(paragraph, "a:r");
     const runElement = runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing);
+    if (run.baseline)
+      runElement.setAttribute("baseline", xmlValue(roundInt(run.baseline * 1000)));
     if (run.href && defaults.link !== null)
       runElement.appendChild(hyperlink(paragraph, defaults.link(run.href)));
     holder.appendChild(runElement);
@@ -26924,7 +26931,7 @@ function renderShape(shapes, block, kind, ctx) {
     const outline = roundedRectSegments(width, height, radius, partial);
     spPr.replaceChild(customGeometry(spPr.ownerDocument, outline, width, height), find(spPr, "a:prstGeom"));
   } else {
-    const [preset, adjustments] = kind === "tbox" ? ["rect", []] : geometry(kind, block, width, height, ctx);
+    const [preset, adjustments] = kind === "tbox" ? ["rect", []] : geometry(kind, block, width, height, (message) => warn(ctx, message));
     setPresetGeometry(spPr, preset, adjustments);
   }
   applyAppearance(spPr, block, ctx);
@@ -26996,18 +27003,18 @@ function lineElement(near, block, ctx, opacity) {
   });
   return line;
 }
-function applyTransform(properties, block) {
-  const transform = find(properties, "a:xfrm");
-  if (!transform)
-    return;
+function applyRotation(properties, block) {
   const rotation = block.rot;
   if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation)
-    transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+    find(properties, "a:xfrm")?.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+}
+function applyTransform(properties, block) {
+  applyRotation(properties, block);
   const flip = block.flip;
   if (flip === "h")
-    transform.setAttribute("flipH", "1");
+    find(properties, "a:xfrm")?.setAttribute("flipH", "1");
   else if (flip === "v")
-    transform.setAttribute("flipV", "1");
+    find(properties, "a:xfrm")?.setAttribute("flipV", "1");
 }
 function applyText(txBody, content, block, ctx) {
   configureBody(txBody, {
@@ -27066,7 +27073,7 @@ function number2(block, key) {
   const value = block[key];
   return typeof value === "number" ? value : null;
 }
-function geometry(kind, block, width, height, ctx) {
+function geometry(kind, block, width, height, say = () => {}) {
   const shorter = (height < width ? height : width) || 1;
   if (kind === "rect") {
     const radius = number2(block, "corner_radius");
@@ -27094,7 +27101,7 @@ function geometry(kind, block, width, height, ctx) {
     const direction = Object.hasOwn(block, "direction") ? block.direction : "right";
     let preset = lookup(ARROWS, direction) ?? "";
     if (!preset) {
-      warn(ctx, `unknown arrow direction ${repr(direction)}; drawn pointing right`);
+      say(`unknown arrow direction ${repr(direction)}; drawn pointing right`);
       preset = "rightArrow";
     }
     const length = preset === "rightArrow" || preset === "leftArrow" ? width : height;
@@ -27127,7 +27134,7 @@ function geometry(kind, block, width, height, ctx) {
   const text = str(given);
   const name = text.startsWith("ppt.") ? text.slice(4) : text;
   if (!name || !PRESETS.has(name)) {
-    warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
+    say(`unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
     return ["rect", []];
   }
   return [name, []];
@@ -27169,10 +27176,9 @@ var GROUPINGS = {
   percent: "percentStacked"
 };
 var LEGEND_RIGHT = "r";
-var DEFAULT_GAP = 150n;
-var GAP_RANGE = [0n, 500n];
-var FONT_SIZE_RANGE = [100n, 400000n];
-var POINT_INDEX_RANGE = [0n, 4294967295n];
+var DEFAULT_GAP = 150;
+var GAP_RANGE = [0, 500];
+var FONT_SIZE_RANGE = [1, 4000];
 var EMU_PER_POINT = 12700;
 var EMU_PER_CENTIPOINT = 127n;
 var LINE_WIDTH = 2.25;
@@ -27410,19 +27416,31 @@ function renderChart(shapes, block, ctx) {
   renumberAxes(chartSpace);
   removeChildren(chart, ["c:title"]);
   getOrAddIn(chart, "c:autoTitleDeleted", CHART_SEQUENCE).setAttribute("val", "1");
-  applyFont(defaultRunProperties(find(chartSpace, "c:txPr")), ctx.style);
+  applyFont(defaultRunProperties(find(chartSpace, "c:txPr")), sizedStyle(ctx.style, ctx));
   const plot = elements(find(chart, "c:plotArea")).find(isPlot);
   const bars = barsOf(kind, spec, ctx);
   if (bars && (bars.horizontal || bars.stacked !== "no"))
     arrange(plot, bars);
-  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind, bars, markerOf(seriesSpecs[index].spec, index, kind, ctx), kind === "area" ? blanksIn(columns[index]) : []));
-  const gap = spec.bar_gap;
-  if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean"))
-    setGapWidth(plot, toInt(gap));
+  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind, bars, markerOf(seriesSpecs[index].spec, index, kind, ctx), pointPaints(seriesSpecs[index].spec, rows.length, kind, ctx), kind === "area" ? blanksIn(columns[index]) : [], ctx));
+  const gap = bars && gapOf(spec, ctx);
+  if (gap !== null)
+    setGapWidth(plot, gap);
   if (!ROUND2.has(kind))
-    styleAxes(chart, spec.axes, bars);
-  styleLegend(chart, spec.legend, ROUND2.has(kind) || seriesSpecs.length > 1);
+    styleAxes(chart, spec.axes, bars, ctx);
+  styleLegend(chart, spec.legend, ROUND2.has(kind) || seriesSpecs.length > 1, ctx);
   finish(frame, block, "chart", bbox, ctx);
+}
+function broughtInto([least, most], given, what, ctx) {
+  const used = Math.min(most, Math.max(least, given));
+  if (used !== given)
+    warn(ctx, `${what} must be ${least} to ${most}, not ${repr(given)}; ${used} was used`);
+  return used;
+}
+function gapOf({ bar_gap: gap }, ctx) {
+  return typeof gap === "number" || typeof gap === "boolean" ? Math.trunc(broughtInto(GAP_RANGE, Number(gap), "chart bar_gap", ctx)) : null;
+}
+function sizedStyle(style, ctx) {
+  return style.sizePt ? { ...style, sizePt: broughtInto(FONT_SIZE_RANGE, style.sizePt, "chart font size", ctx) } : style;
 }
 function barsOf(kind, spec, ctx) {
   const upright = kind === "bar" || kind === "column";
@@ -27452,13 +27470,31 @@ function markerOf(spec, index, kind, ctx) {
   if (!known)
     warn(ctx, `marker symbol ${repr(symbol)} is not one of ${SYMBOLS.join(", ")}; a circle was drawn`);
   const own = paintOf(spec.fill) ?? parsePaint(`#accent${index % ACCENTS + 1}`);
-  const [least, most] = MARKER_RANGE, points = typeof size === "number" ? Math.min(most, Math.max(least, Math.round(size))) : MARKER_SIZE;
+  const points = typeof size === "number" ? Math.round(broughtInto(MARKER_RANGE, size, "marker size", ctx)) : MARKER_SIZE;
   return {
     symbol: known ?? "circle",
     size: points,
     fill: look.fill === "none" ? null : paintOf(look.fill) ?? own,
     stroke: look.stroke === "none" ? null : paintOf(look.stroke) ?? own
   };
+}
+function pointPaints(spec, count, kind, ctx) {
+  const points = Array.isArray(spec.points) ? spec.points : [];
+  const painted = points.flatMap((point) => {
+    const paint = isObject(point) ? paintOf(point.fill) : null;
+    return paint ? [[point.index ?? null, paint]] : [];
+  });
+  if (kind === "area") {
+    if (painted.length)
+      warn(ctx, "series points do not work on area; ignored");
+    return new Map;
+  }
+  return new Map(painted.flatMap(([index, paint]) => {
+    if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count)
+      return [[index, paint]];
+    warn(ctx, `series points index must be a whole number from 0 to ${count - 1}, not ${repr(index)}; ignored`);
+    return [];
+  }));
 }
 function gridOf(axes) {
   const y = isObject(axes) && isObject(axes.y) ? axes.y : {}, grid = y.grid ?? false;
@@ -27507,14 +27543,8 @@ function setFill(holder, sequence, paint, asLine) {
   }
 }
 function pointFor(series, index) {
-  const wanted = toInt(index).toString();
-  const existing = findAll(series, "c:dPt").find((point) => find(point, "c:idx")?.getAttribute("val") === wanted);
-  if (existing)
-    return existing;
   const point = insertBefore(series, make(series.ownerDocument, "c:dPt"), after(SERIES_SEQUENCE, "c:dPt"));
-  const idx = sub(point, "c:idx");
-  const value = inRange(toInt(index), POINT_INDEX_RANGE);
-  idx.setAttribute("val", typeof index === "boolean" ? index ? "True" : "False" : value);
+  sub(point, "c:idx", { val: String(index) });
   return point;
 }
 function newDataLabels(series) {
@@ -27552,21 +27582,15 @@ function defaultRunProperties(properties) {
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
 var blanksIn = ({ values }) => values.flatMap((value, index) => value === null ? [index] : []);
-function styleSeries(series, spec, kind, bars, marker, unlabelled) {
+function styleSeries(series, spec, kind, bars, marker, points, unlabelled, ctx) {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null)
     setFill(series, SERIES_SEQUENCE, fill, asLine);
   if (marker)
     drawMarker(series, marker);
-  const points = spec.points;
-  for (const point of Array.isArray(points) ? points : []) {
-    const pointFill = isObject(point) ? paintOf(point.fill) : null;
-    const index = isObject(point) ? point.index : undefined;
-    if (pointFill !== null && (typeof index === "number" && Number.isInteger(index) || typeof index === "boolean")) {
-      setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
-    }
-  }
+  for (const [index, paint] of points)
+    setFill(pointFor(series, index), POINT_SEQUENCE, paint, asLine);
   const labels = labelsOf(spec);
   if (!labels)
     return;
@@ -27587,14 +27611,14 @@ function styleSeries(series, spec, kind, bars, marker, unlabelled) {
   if (position !== undefined && POSITIONED_LABELS.has(kind) && !outside)
     getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
   const font = defaultRunProperties(textProperties(dataLabels, after(LABELS_SEQUENCE, "c:txPr")));
-  applyFont(font, parseSt(labels.st));
+  applyFont(font, sizedStyle(parseSt(labels.st), ctx));
 }
 function setGapWidth(plot, gap) {
   const gapWidth = getOrAddIn(plot, "c:gapWidth", BAR_SEQUENCE);
   if (gap === DEFAULT_GAP)
     gapWidth.removeAttribute("val");
   else
-    gapWidth.setAttribute("val", inRange(gap, GAP_RANGE));
+    gapWidth.setAttribute("val", String(gap));
 }
 function axisSequence(axis) {
   return is(axis, "c:catAx") ? CATEGORY_AXIS_SEQUENCE : VALUE_AXIS_SEQUENCE;
@@ -27616,7 +27640,7 @@ function setSolidColor(parent, choices, successors, color) {
   else
     changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", color.rgb);
 }
-function styleAxes(chart, axes, bars) {
+function styleAxes(chart, axes, bars, ctx) {
   const given = isObject(axes) ? axes : {};
   const plotArea = find(chart, "c:plotArea");
   const valueAxis = find(plotArea, "c:valAx");
@@ -27663,7 +27687,7 @@ function styleAxes(chart, axes, bars) {
     const labels = spec.labels;
     if (isObject(labels) && truthy(labels.st)) {
       const font = defaultRunProperties(textProperties(axis, after(axisSequence(axis), "c:txPr")));
-      applyFont(font, parseSt(labels.st));
+      applyFont(font, sizedStyle(parseSt(labels.st), ctx));
     }
     if (key === "y") {
       const scaling = find(axis, "c:scaling");
@@ -27680,7 +27704,7 @@ function styleAxes(chart, axes, bars) {
     }
   }
 }
-function styleLegend(chart, legend, shownByDefault) {
+function styleLegend(chart, legend, shownByDefault, ctx) {
   const given = isObject(legend) ? legend : {};
   if (!truthy(Object.hasOwn(given, "show") ? given.show : shownByDefault)) {
     removeChildren(chart, ["c:legend"]);
@@ -27697,12 +27721,12 @@ function styleLegend(chart, legend, shownByDefault) {
       legendPosition.setAttribute("val", position);
   }
   const font = defaultRunProperties(textProperties(element, after(LEGEND_SEQUENCE, "c:txPr")));
-  applyFont(font, parseSt(given.st));
+  applyFont(font, sizedStyle(parseSt(given.st), ctx));
 }
 function applyFont(properties, style) {
   if (style.sizePt) {
     const centipoints = toInt(style.sizePt * EMU_PER_POINT) / EMU_PER_CENTIPOINT;
-    properties.setAttribute("sz", inRange(centipoints, FONT_SIZE_RANGE));
+    properties.setAttribute("sz", centipoints.toString());
   }
   if (style.bold !== undefined)
     properties.setAttribute("b", style.bold ? "1" : "0");
@@ -27748,7 +27772,11 @@ function renderGroup(shapes, block, ctx) {
   }
   const group = addGroupShape(shapes.tree);
   const origin = [ctx.offset[0] + bbox[0], ctx.offset[1] + bbox[1]];
-  renderBlocks({ ...shapes, tree: group }, children2(members), { ...childCtx, offset: origin });
+  renderBlocks({ ...shapes, tree: group }, children2(members), {
+    ...childCtx,
+    offset: origin,
+    grouped: true
+  });
   setGroupFrame(group, [emu(bbox[0]), emu(bbox[1]), emu(bbox[2]), emu(bbox[3])]);
   applyTransform(find(group, "p:grpSpPr"), block);
   const id = block.id;
@@ -28562,7 +28590,9 @@ function renderLine(shapes, block, ctx) {
   const [endX, endY] = [originX + end[0], originY + end[1]];
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
   stripThemeStyle(connector);
-  applyAppearance(find(connector, "p:spPr"), block, stroked(ctx), false);
+  const spPr = find(connector, "p:spPr");
+  applyAppearance(spPr, block, stroked(ctx), false);
+  applyRotation(spPr, block);
   const drawn = [
     least2(beginX, endX),
     least2(beginY, endY),
@@ -28712,27 +28742,72 @@ var ANCHOR2 = {
 };
 var DEFAULT_BORDER = { rgb: "000000", alpha: 1 };
 var MARGIN_NAMES = ["marL", "marR", "marT", "marB"];
-var MERGED = "range contains one or more merged cells";
-var position = (row, column) => `${row},${column}`;
-function renderTable(shapes, block, ctx) {
+var COVERED = 'a merged cell covers this cell, so its text is not drawn; write it as {"merged": true} or make the rowspan/colspan smaller';
+function tableGrid(block, ctx) {
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, "table has no usable bbox; skipped");
-    return;
+    return null;
   }
   const rows = iterate(block.table).map((node) => isObject(node) ? [Object.hasOwn(node, "tr") ? node.tr : [], node] : [node, {}]);
   const rowCount = rows.length;
   const columnCount = rows.reduce((most, [cells]) => Math.max(most, len(cells)), 0);
   if (!rowCount || !columnCount) {
     warn(ctx, "table has no cells; skipped");
-    return;
+    return null;
   }
-  if (is(shapes.tree, "p:grpSp")) {
+  if (ctx.grouped) {
     warn(ctx, "a table cannot be placed inside a PowerPoint group; skipped");
-    return;
+    return null;
   }
+  const widths = sizes2(block, "col_widths", columnCount, bbox[2], ctx), heights = sizes2(block, "row_heights", rowCount, bbox[3], ctx);
+  checkStyle(block, ctx);
+  const owners = rows.map(() => Array.from({ length: columnCount }, () => {
+    return;
+  }));
+  rows.forEach(([values, rowNode], row) => {
+    for (let column = 0;column < columnCount; column += 1) {
+      const value = column < len(values) ? item(values, column) : "";
+      const node = isObject(value) ? value : {};
+      if (truthy(node.merged))
+        continue;
+      const path = `${ctx.path}/table/${row}/tr/${column}`;
+      if (owners[row][column]) {
+        const hidden = content(value);
+        if (hidden !== null && hidden !== "")
+          warn({ ...ctx, path }, COVERED);
+        continue;
+      }
+      const regions = regionsAt(block.table_style, rowCount, columnCount, row, column), own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, path);
+      const [rowSpan, columnSpan] = merge(owners, node, row, column, cellCtx);
+      const cell = {
+        row,
+        column,
+        rowSpan,
+        columnSpan,
+        content: content(value),
+        ctx: cellCtx,
+        borders: bordersOf(cellCtx, regions, own, {
+          top: row,
+          bottom: row + rowSpan - 1,
+          left: column,
+          right: column + columnSpan - 1
+        })
+      };
+      for (const cells of owners.slice(row, row + rowSpan))
+        cells.fill(cell, column, column + columnSpan);
+    }
+  });
+  return { bbox, widths, heights, owners };
+}
+function renderTable(shapes, block, ctx) {
+  const grid = tableGrid(block, ctx);
+  if (grid === null)
+    return;
+  const { bbox, widths, heights, owners } = grid;
   const [left, top, width, height] = bbox;
-  const frame = addTable(shapes.tree, rowCount, columnCount, [
+  const frame = addTable(shapes.tree, heights.length, widths.length, [
     emu(left),
     emu(top),
     emu(width),
@@ -28742,61 +28817,32 @@ function renderTable(shapes, block, ctx) {
   clear(find(table, "a:tblPr"));
   const extent = find(find(frame, "p:xfrm"), "a:ext");
   const gridColumns = findAll(find(table, "a:tblGrid"), "a:gridCol");
-  sizes2(block, "col_widths", columnCount, width, ctx).forEach((size, index) => {
+  widths.forEach((size, index) => {
     gridColumns[index].setAttribute("w", inRange(BigInt(emu(size)), COORDINATE));
     extent.setAttribute("cx", inRange(total(gridColumns, "w"), POSITIVE_COORDINATE));
   });
-  if (!Object.hasOwn(block, "row_heights"))
-    warn(ctx, "table has no row_heights; rows share the bbox height evenly");
   const tableRows = findAll(table, "a:tr");
-  sizes2(block, "row_heights", rowCount, height, ctx).forEach((size, index) => {
+  heights.forEach((size, index) => {
     tableRows[index].setAttribute("h", inRange(BigInt(emu(size)), COORDINATE));
     extent.setAttribute("cy", inRange(total(tableRows, "h"), POSITIVE_COORDINATE));
   });
-  checkStyle(block, ctx);
-  const grid = tableRows.map((row) => findAll(row, "a:tc"));
-  const cells = new Map;
-  rows.forEach(([values, rowNode], rowIndex) => {
-    for (let columnIndex = 0;columnIndex < columnCount; columnIndex += 1) {
-      const value = columnIndex < len(values) ? item(values, columnIndex) : "";
-      const node = isObject(value) ? value : {};
-      if (truthy(node.merged))
-        continue;
-      const regions = regionsAt(block.table_style, rowCount, columnCount, rowIndex, columnIndex), own = [block, rowNode, node];
-      const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${columnIndex}`);
-      const tc = grid[rowIndex][columnIndex];
-      const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
-      const borders = bordersOf(cellCtx, regions, own, {
-        top: rowIndex,
-        bottom: rowIndex + rowSpan - 1,
-        left: columnIndex,
-        right: columnIndex + columnSpan - 1
-      });
-      cells.set(position(rowIndex, columnIndex), {
-        tc,
-        content: content(value),
-        ctx: cellCtx,
-        borders,
-        rowSpan,
-        columnSpan
-      });
-    }
-  });
-  const owners = new Map;
-  for (const [origin, cell] of cells) {
-    const [row, column] = coordinates(origin);
-    for (let rowOffset = 0;rowOffset < cell.rowSpan; rowOffset += 1) {
-      for (let columnOffset = 0;columnOffset < cell.columnSpan; columnOffset += 1)
-        owners.set(position(row + rowOffset, column + columnOffset), origin);
-    }
-  }
-  for (const [origin, cell] of cells)
-    writeCell(cell, sharedBorders(cells, owners, origin));
+  tableRows.forEach((tableRow, row) => findAll(tableRow, "a:tc").forEach((tc, column) => {
+    const cell = owners[row][column];
+    if (!cell)
+      return;
+    const [across, down] = [column - cell.column, row - cell.row];
+    if (!down && cell.rowSpan > 1)
+      tc.setAttribute("rowSpan", String(cell.rowSpan));
+    if (!across && cell.columnSpan > 1)
+      tc.setAttribute("gridSpan", String(cell.columnSpan));
+    if (across)
+      tc.setAttribute("hMerge", "1");
+    if (down)
+      tc.setAttribute("vMerge", "1");
+    if (!across && !down)
+      writeCell(tc, cell, sharedBorders(owners, cell));
+  }));
   finish(frame, block, "table", bbox, ctx, true);
-}
-function coordinates(origin) {
-  const [row, column] = origin.split(",").map(Number);
-  return [row, column];
 }
 function total(nodes, name) {
   return nodes.reduce((sum, node) => sum + BigInt(node.getAttribute(name)), 0n);
@@ -28847,66 +28893,34 @@ function content(value) {
   return Object.hasOwn(value, "text") ? value.text : "";
 }
 function span(node, name) {
-  return Number(Object.hasOwn(node, name) ? toInt(node[name]) : 1n);
+  return Math.max(1, Number(Object.hasOwn(node, name) ? toInt(node[name]) : 1n));
 }
-function isMerged(tc) {
-  return ["gridSpan", "rowSpan"].some((name) => Number(tc.getAttribute(name) || 1) > 1) || ["hMerge", "vMerge"].some((name) => tc.getAttribute(name) === "1");
-}
-function setSpan(tc, name, value) {
-  if (value === 1)
-    tc.removeAttribute(name);
-  else
-    tc.setAttribute(name, String(value));
-}
-function place(grid, tc) {
-  const row = grid.findIndex((cells) => cells.includes(tc));
-  return [row, grid[row].indexOf(tc)];
-}
-function merge(grid, node, row, column, rowCount, columnCount, ctx) {
-  const rowSpan = span(node, "rowspan");
-  const columnSpan = span(node, "colspan");
-  if (rowSpan <= 1 && columnSpan <= 1)
-    return [1, 1];
-  const lastRow = row + rowSpan - 1;
-  const lastColumn = column + columnSpan - 1;
-  if (lastRow >= rowCount || lastColumn >= columnCount) {
+function merge(owners, node, row, column, ctx) {
+  const [rowSpan, columnSpan] = [span(node, "rowspan"), span(node, "colspan")];
+  if (row + rowSpan > owners.length || column + columnSpan > owners[row].length) {
     warn(ctx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
     return [1, 1];
   }
-  const [originRow, originColumn] = place(grid, at(at(grid, row), column));
-  const [otherRow, otherColumn] = place(grid, at(at(grid, lastRow), lastColumn));
-  const [top, bottom] = [Math.min(originRow, otherRow), Math.max(originRow, otherRow) + 1];
-  const [first, after] = [
-    Math.min(originColumn, otherColumn),
-    Math.max(originColumn, otherColumn) + 1
-  ];
-  const range = grid.slice(top, bottom).map((cells) => cells.slice(first, after));
-  if (range.flat().some(isMerged)) {
-    warn(ctx, `cells could not be merged: ${MERGED}`);
+  const range = owners.slice(row, row + rowSpan).flatMap((cells) => cells.slice(column, column + columnSpan));
+  if (range.some(Boolean)) {
+    warn(ctx, "cells could not be merged: range contains one or more merged cells");
     return [1, 1];
   }
-  range[0].forEach((tc) => setSpan(tc, "rowSpan", bottom - top));
-  range.forEach((cells) => setSpan(cells[0], "gridSpan", after - first));
-  range.forEach((cells) => cells.slice(1).forEach((tc) => tc.setAttribute("hMerge", "1")));
-  range.slice(1).forEach((cells) => cells.forEach((tc) => tc.setAttribute("vMerge", "1")));
   return [rowSpan, columnSpan];
 }
-function sharedBorders(cells, owners, origin) {
-  const [row, column] = coordinates(origin);
-  const cell = cells.get(origin);
+function sharedBorders(owners, cell) {
   const borders = { ...cell.borders };
   for (const [side, rowStep, columnStep, opposite] of NEIGHBOURS) {
-    const reachRow = row + (rowStep > 0 ? cell.rowSpan : rowStep);
-    const reachColumn = column + (columnStep > 0 ? cell.columnSpan : columnStep);
-    const owner = owners.get(position(reachRow, reachColumn));
-    const neighbour = owner === undefined ? undefined : cells.get(owner);
+    const reachRow = cell.row + (rowStep > 0 ? cell.rowSpan : rowStep);
+    const reachColumn = cell.column + (columnStep > 0 ? cell.columnSpan : columnStep);
+    const neighbour = owners[reachRow]?.[reachColumn];
     if (neighbour && neighbour.borders[opposite][0] > borders[side][0])
       borders[side] = neighbour.borders[opposite];
   }
   return borders;
 }
-function writeCell(cell, borders) {
-  const { ctx, tc } = cell;
+function writeCell(tc, cell, borders) {
+  const { ctx } = cell;
   const margin2 = margin(ctx);
   const vAlignment = get2(ctx, "v_alignment");
   const txBody = find(tc, "a:txBody");

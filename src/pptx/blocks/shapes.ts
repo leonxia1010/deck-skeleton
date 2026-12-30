@@ -93,7 +93,9 @@ export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: 
     );
   } else {
     const [preset, adjustments] =
-      kind === "tbox" ? (["rect", []] as const) : geometry(kind, block, width, height, ctx);
+      kind === "tbox"
+        ? (["rect", []] as const)
+        : geometry(kind, block, width, height, message => warn(ctx, message));
     setPresetGeometry(spPr, preset, adjustments);
   }
   applyAppearance(spPr, block, ctx);
@@ -173,15 +175,20 @@ function lineElement(near: Element, block: Block, ctx: Context, opacity: number)
   return line;
 }
 
-export function applyTransform(properties: Element, block: Block): void {
-  const transform = find(properties, "a:xfrm");
-  if (!transform) return;
+export function applyRotation(properties: Element, block: Block): void {
   const rotation = block.rot;
   if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation)
-    transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+    find(properties, "a:xfrm")?.setAttribute(
+      "rot",
+      BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString(),
+    );
+}
+
+export function applyTransform(properties: Element, block: Block): void {
+  applyRotation(properties, block);
   const flip = block.flip;
-  if (flip === "h") transform.setAttribute("flipH", "1");
-  else if (flip === "v") transform.setAttribute("flipV", "1");
+  if (flip === "h") find(properties, "a:xfrm")?.setAttribute("flipH", "1");
+  else if (flip === "v") find(properties, "a:xfrm")?.setAttribute("flipV", "1");
 }
 
 export function applyText(txBody: Element, content: Json, block: Block, ctx: Context): void {
@@ -250,12 +257,12 @@ function number(block: Block, key: string): number | null {
   return typeof value === "number" ? value : null;
 }
 
-function geometry(
+export function geometry(
   kind: string,
   block: Block,
   width: number,
   height: number,
-  ctx: Context,
+  say: (message: string) => void = () => {},
 ): readonly [string, Adjustments] {
   const shorter = (height < width ? height : width) || 1;
   if (kind === "rect") {
@@ -282,7 +289,7 @@ function geometry(
     const direction = Object.hasOwn(block, "direction") ? block.direction! : "right";
     let preset = lookup(ARROWS, direction) ?? "";
     if (!preset) {
-      warn(ctx, `unknown arrow direction ${repr(direction)}; drawn pointing right`);
+      say(`unknown arrow direction ${repr(direction)}; drawn pointing right`);
       preset = "rightArrow";
     }
     const length = preset === "rightArrow" || preset === "leftArrow" ? width : height;
@@ -316,7 +323,7 @@ function geometry(
   const text = str(given);
   const name = text.startsWith("ppt.") ? text.slice(4) : text;
   if (!name || !PRESETS.has(name)) {
-    warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
+    say(`unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
     return ["rect", []];
   }
   return [name, []];

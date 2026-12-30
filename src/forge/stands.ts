@@ -17,11 +17,13 @@ import {
   DECK_FILE,
   isRaw,
   type Json,
+  layersOf,
   loadDeck,
   pageFiles,
   type Raw,
 } from "./deck.ts";
 import { type Cut, flatten, inVersion } from "./flatten.ts";
+import { NEVER_TURNED } from "./offpage.ts";
 import type { Files } from "./patch.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
@@ -151,6 +153,40 @@ export const chartProblems = (deck: Deck, langs: readonly string[] = deck.langs)
   chartBlocks(deck).flatMap(({ lang, where, block }) =>
     langs.includes(lang) ? whyUndrawn(chartIn(block)).map(why => `${where}：${why}`) : [],
   );
+
+const TURNLESS = { table: "表格", chart: "图表" } as const;
+
+const turnless = (blocks: readonly Raw[]): [id: string, kind: string][] =>
+  blocks.flatMap(block => {
+    const kind = NEVER_TURNED.find(name => block[name] !== undefined);
+    return [
+      ...(kind && block.rot ? [[String(block.id), TURNLESS[kind]] as [string, string]] : []),
+      ...(Array.isArray(block.group) ? turnless(block.group as Raw[]) : []),
+      ...(isRaw(block.block) ? turnless([{ ...block.block, id: block.id! }]) : []),
+    ];
+  });
+
+export const turnProblems = (deck: Deck, langs: readonly string[] = deck.langs): string[] => [
+  ...new Set(
+    [
+      ...layersOf(deck).map(([name, layer]) => [name, layer.blocks] as const),
+      ...deck.pages.map(
+        ({ file, sides }) =>
+          [
+            `pages/${file}`,
+            new Map([...sides].map(([lang, side]) => [lang, side.blocks])),
+          ] as const,
+      ),
+    ].flatMap(([file, blocks]) =>
+      langs.flatMap(lang =>
+        turnless(blocks.get(lang)!).map(
+          ([id, kind]) =>
+            `${file} 的块 ${id}：写了 rot，可是${kind}转不了，网页和 PPTX 里都正着放。删掉 rot`,
+        ),
+      ),
+    ),
+  ),
+];
 
 function chartsHeld(node: Json | undefined): string[] {
   if (Array.isArray(node)) return node.flatMap(chartsHeld);

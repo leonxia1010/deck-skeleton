@@ -15,6 +15,13 @@ export function turnedBox(
   return [left + (width - w) / 2, top + (height - h) / 2, w, h];
 }
 
+export const NEVER_TURNED = ["table", "chart"] as const;
+export const turnOf = (block: Readonly<Record<string, unknown>>): number =>
+  (typeof block.rot === "number" || typeof block.rot === "boolean") &&
+  !NEVER_TURNED.some(kind => Object.hasOwn(block, kind))
+    ? Number(block.rot)
+    : 0;
+
 const awayOn = (at: number, side: number, page: number) => Math.max(at - page, -at - side);
 const away = ([left, top, width, height]: Box, [w, h]: Size) =>
   [awayOn(left, width, w), awayOn(top, height, h)] as const;

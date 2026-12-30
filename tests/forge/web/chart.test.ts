@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { JsonObject } from "../../../src/pptx/schema.ts";
+import type { Json, JsonObject } from "../../../src/pptx/schema.ts";
 import { deck, select } from "./web.ts";
 
 describe("forge 画成网页：图表", () => {
@@ -508,6 +508,113 @@ describe("forge 画成网页：图表", () => {
       drawn({ type: "line", data: mixed, series: [{ value: "A", marker: { symbol: "heart" } }] })
         .warnings[0],
     ).toContain("marker symbol 'heart' is not one of circle, square");
+  });
+
+  const three = {
+    table: [
+      ["k", "A"],
+      ["x", 3],
+      ["y", 2],
+      ["z", 4],
+    ],
+  };
+  const plain = { legend: { show: false }, data: three };
+
+  test("柱子之间的空超出 0 到 500 就取最近的一头，和写那一头画得一样，说一次", () => {
+    const at = (bar_gap: number, type = "bar") => drawn({ ...plain, type, bar_gap });
+    for (const type of ["bar", "column"])
+      for (const [given, used] of [
+        [600, 500],
+        [-5, 0],
+      ] as const) {
+        const shown = at(given, type);
+        expect([given, shown.bars.length, shown.html]).toEqual([given, 3, at(used, type).html]);
+        expect(shown.warnings).toEqual([
+          `[slide 1] blocks/0: chart bar_gap must be 0 to 500, not ${given}; ${used} was used`,
+        ]);
+      }
+    expect(at(500).warnings).toEqual([]);
+    expect(at(0).warnings).toEqual([]);
+    expect(at(600, "line").warnings).toEqual([]);
+  });
+
+  test("折线走到单独上色的点的那一段换颜色，别的段不变；第一个点前面没有线，空点后面也没有", () => {
+    const strokes = (points: Json, table: Json = three.table) =>
+      select(
+        drawn({ ...plain, type: "line", series: [{ value: "A", points }], data: { table } }).html,
+        "path",
+      ).map(({ attrs }) => [attrs.stroke, attrs.d!.match(/[ML]/g)!.join("")]);
+    const own = "var(--accent1)";
+    expect(strokes([])).toEqual([[own, "MLL"]]);
+    expect(strokes([{ index: 1, fill: "#FF0000" }])).toEqual([
+      [own, "ML"],
+      ["#FF0000", "ML"],
+    ]);
+    expect(
+      strokes([
+        { index: 1, fill: "#FF0000" },
+        { index: 2, fill: "#00FF00" },
+      ]),
+    ).toEqual([
+      ["#FF0000", "ML"],
+      ["#00FF00", "ML"],
+    ]);
+    expect(strokes([{ index: 0, fill: "#FF0000" }])).toEqual([[own, "MLL"]]);
+    expect(
+      strokes(
+        [{ index: 2, fill: "#FF0000" }],
+        [
+          ["k", "A"],
+          ["x", 3],
+          ["y", null],
+          ["z", 4],
+          ["w", 5],
+        ],
+      ),
+    ).toEqual([[own, "MML"]]);
+  });
+
+  test("单独上色的点对不上类别的不管并说一声；同一个点写两遍，后一遍算数；没写颜色的跟着这组数", () => {
+    const fills = (points: Json) => {
+      const { bars, warnings } = drawn({
+        ...plain,
+        type: "bar",
+        series: [{ value: "A", points }],
+      });
+      return [bars.map(({ fill }) => fill), warnings];
+    };
+    const own = "var(--accent1)";
+    for (const index of [-1, 3, 1.5])
+      expect(fills([{ index, fill: "#FF0000" }])).toEqual([
+        [own, own, own],
+        [
+          `[slide 1] blocks/0: series points index must be a whole number from 0 to 2, not ${index}; ignored`,
+        ],
+      ]);
+    expect(
+      fills([
+        { index: 1, fill: "#FF0000" },
+        { index: 1, fill: "#00FF00" },
+      ]),
+    ).toEqual([[own, "#00FF00", own], []]);
+    expect(fills([{ index: 1 }])).toEqual([[own, own, own], []]);
+  });
+
+  test("饼图和环形图写了这组数的颜色，每一块和图例都是它；单独上色的点盖过它", () => {
+    for (const type of ["pie", "doughnut"]) {
+      const { html } = drawn({
+        type,
+        data: three,
+        series: [{ value: "A", fill: "#00FF00", points: [{ index: 1, fill: "#FF0000" }] }],
+      });
+      const fills = ["#00FF00", "#FF0000", "#00FF00"];
+      for (const tag of ["path", "rect"])
+        expect([type, tag, select(html, tag).map(({ attrs }) => attrs.fill)]).toEqual([
+          type,
+          tag,
+          fills,
+        ]);
+    }
   });
 
   test("画不了的图表引擎画成占位框并报出来", () => {

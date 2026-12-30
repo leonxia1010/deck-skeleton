@@ -438,4 +438,64 @@ describe.skipIf(!hasChrome())("保存还没完就在画布上动手（真浏览�
       await hands.settled();
       expect(await hands.run(`[window.early, window.stale()]`)).toEqual([false, false]);
     }));
+
+  test("选中写了 rot 的表格和图表：框是正的，正好围住它；拉右下角只改大小；页面上哪里都没有转它的手柄、按钮和说明", () =>
+    withDesk(
+      async desk => {
+        const frame = () =>
+          hands.run(
+            `(() => { const n = document.querySelector('#sh-box'), page = window.DECK.current().el, s = page.getBoundingClientRect(), r = n.getBoundingClientRect(), k = s.width / page.offsetWidth * 2; return { turn: getComputedStyle(n).transform, box: [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k].map(Math.round) }; })()`,
+          );
+        for (const [id, bbox] of [
+          ["grid", [60, 350, 200, 60]],
+          ["bars", [320, 330, 200, 140]],
+        ] as const) {
+          await hands.pick(id);
+          expect(await hands.ui.picked()).toBe(id);
+          expect(await frame()).toEqual({ turn: "none", box: [...bbox] });
+          expect(
+            await hands.run(
+              `[...document.querySelectorAll('#fe *, #rv *, #sh-box *')].filter(n => n.checkVisibility() && /旋转|角度|转角|rotate/i.test([n.title, n.dataset.cmd, n.getAttribute('aria-label'), n.children.length ? '' : n.textContent].join(' '))).length`,
+            ),
+          ).toBe(0);
+        }
+        await pull(await hands.on("#sh-box .sh-h-se"), [40, 30]);
+        await hands.settled();
+        const { box: now } = await frame();
+        expect([now[0], now[1], now[2] > 230, now[3] > 160]).toEqual([320, 330, true, true]);
+        await saveAgain();
+        expect(stored(desk, "bars").bbox.map(Math.round)).toEqual(now);
+      },
+      dir =>
+        rewrite(dir, NEXT, raw =>
+          ["zh", "en"].forEach(lang =>
+            raw[lang].blocks.push(
+              {
+                id: "grid",
+                table: [
+                  ["甲", "乙"],
+                  ["1", "2"],
+                ],
+                row_heights: [30, 30],
+                bbox: [60, 350, 200, 60],
+                rot: 20,
+              },
+              {
+                id: "bars",
+                chart: {
+                  type: "bar",
+                  data: {
+                    table: [
+                      ["", "一"],
+                      ["甲", 1],
+                    ],
+                  },
+                },
+                bbox: [320, 330, 200, 140],
+                rot: 200,
+              },
+            ),
+          ),
+        ),
+    ));
 });

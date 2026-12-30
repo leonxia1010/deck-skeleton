@@ -54,6 +54,7 @@ export type Context = Readonly<{
   path: string;
   link: ((url: string) => string) | null;
   parked: boolean;
+  grouped: boolean;
 }>;
 
 export function rootContext(env: RenderEnv): Context {
@@ -67,6 +68,7 @@ export function rootContext(env: RenderEnv): Context {
     path: "blocks",
     link: null,
     parked: false,
+    grouped: false,
   };
 }
 

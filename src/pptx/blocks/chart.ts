@@ -30,7 +30,6 @@ import {
   type Tag,
   xmlValue,
 } from "../oxml.ts";
-import { inRange } from "../presentation.ts";
 import { floatStr, lookup, repr, str, toInt, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
 import { parseSt, type Style } from "../style.ts";
@@ -81,10 +80,9 @@ const GROUPINGS: Readonly<Record<Bars["stacked"], string>> = {
   percent: "percentStacked",
 };
 const LEGEND_RIGHT = "r";
-const DEFAULT_GAP = 150n;
-const GAP_RANGE = [0n, 500n] as const;
-const FONT_SIZE_RANGE = [100n, 400000n] as const;
-const POINT_INDEX_RANGE = [0n, 4294967295n] as const;
+const DEFAULT_GAP = 150;
+const GAP_RANGE = [0, 500] as const;
+const FONT_SIZE_RANGE = [1, 4000] as const;
 const EMU_PER_POINT = 12700;
 const EMU_PER_CENTIPOINT = 127n;
 const LINE_WIDTH = 2.25;
@@ -334,7 +332,7 @@ export function renderChart(shapes: ShapeTree, block: Block, ctx: Context): void
   renumberAxes(chartSpace);
   removeChildren(chart, ["c:title"]);
   getOrAddIn(chart, "c:autoTitleDeleted", CHART_SEQUENCE).setAttribute("val", "1");
-  applyFont(defaultRunProperties(find(chartSpace, "c:txPr")!), ctx.style);
+  applyFont(defaultRunProperties(find(chartSpace, "c:txPr")!), sizedStyle(ctx.style, ctx));
   const plot = elements(find(chart, "c:plotArea")!).find(isPlot)!;
   const bars = barsOf(kind, spec, ctx);
   if (bars && (bars.horizontal || bars.stacked !== "no")) arrange(plot, bars);
@@ -347,18 +345,40 @@ export function renderChart(shapes: ShapeTree, block: Block, ctx: Context): void
         kind,
         bars,
         markerOf(seriesSpecs[index]!.spec, index, kind, ctx),
+        pointPaints(seriesSpecs[index]!.spec, rows.length, kind, ctx),
         kind === "area" ? blanksIn(columns[index]!) : [],
+        ctx,
       ),
     );
-  const gap = spec.bar_gap;
-  if (
-    (kind === "bar" || kind === "column") &&
-    (typeof gap === "number" || typeof gap === "boolean")
-  )
-    setGapWidth(plot, toInt(gap));
-  if (!ROUND.has(kind)) styleAxes(chart, spec.axes, bars);
-  styleLegend(chart, spec.legend, ROUND.has(kind) || seriesSpecs.length > 1);
+  const gap = bars && gapOf(spec, ctx);
+  if (gap !== null) setGapWidth(plot, gap);
+  if (!ROUND.has(kind)) styleAxes(chart, spec.axes, bars, ctx);
+  styleLegend(chart, spec.legend, ROUND.has(kind) || seriesSpecs.length > 1, ctx);
   finish(frame, block, "chart", bbox, ctx);
+}
+
+function broughtInto(
+  [least, most]: readonly [number, number],
+  given: number,
+  what: string,
+  ctx: Context,
+): number {
+  const used = Math.min(most, Math.max(least, given));
+  if (used !== given)
+    warn(ctx, `${what} must be ${least} to ${most}, not ${repr(given)}; ${used} was used`);
+  return used;
+}
+
+export function gapOf({ bar_gap: gap }: JsonObject, ctx: Context): number | null {
+  return typeof gap === "number" || typeof gap === "boolean"
+    ? Math.trunc(broughtInto(GAP_RANGE, Number(gap), "chart bar_gap", ctx))
+    : null;
+}
+
+export function sizedStyle(style: Style, ctx: Context): Style {
+  return style.sizePt
+    ? { ...style, sizePt: broughtInto(FONT_SIZE_RANGE, style.sizePt, "chart font size", ctx) }
+    : style;
 }
 
 export function barsOf(kind: string, spec: JsonObject, ctx: Context): Bars | null {
@@ -397,15 +417,44 @@ export function markerOf(
       `marker symbol ${repr(symbol)} is not one of ${SYMBOLS.join(", ")}; a circle was drawn`,
     );
   const own = paintOf(spec.fill) ?? parsePaint(`#accent${(index % ACCENTS) + 1}`)!;
-  const [least, most] = MARKER_RANGE,
-    points =
-      typeof size === "number" ? Math.min(most, Math.max(least, Math.round(size))) : MARKER_SIZE;
+  const points =
+    typeof size === "number"
+      ? Math.round(broughtInto(MARKER_RANGE, size, "marker size", ctx))
+      : MARKER_SIZE;
   return {
     symbol: known ?? "circle",
     size: points,
     fill: look.fill === "none" ? null : (paintOf(look.fill) ?? own),
     stroke: look.stroke === "none" ? null : (paintOf(look.stroke) ?? own),
   };
+}
+
+export function pointPaints(
+  spec: JsonObject,
+  count: number,
+  kind: string,
+  ctx: Context,
+): ReadonlyMap<number, Paint> {
+  const points = Array.isArray(spec.points) ? (spec.points as readonly Json[]) : [];
+  const painted = points.flatMap(point => {
+    const paint = isObject(point) ? paintOf(point.fill) : null;
+    return paint ? [[(point as JsonObject).index ?? null, paint] as const] : [];
+  });
+  if (kind === "area") {
+    if (painted.length) warn(ctx, "series points do not work on area; ignored");
+    return new Map();
+  }
+  return new Map(
+    painted.flatMap(([index, paint]) => {
+      if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count)
+        return [[index, paint] as const];
+      warn(
+        ctx,
+        `series points index must be a whole number from 0 to ${count - 1}, not ${repr(index)}; ignored`,
+      );
+      return [];
+    }),
+  );
 }
 
 export function gridOf(axes: Json | undefined): Paint | null {
@@ -464,20 +513,13 @@ function setFill(holder: Element, sequence: readonly Tag[], paint: Paint, asLine
   }
 }
 
-function pointFor(series: Element, index: number | boolean): Element {
-  const wanted = toInt(index).toString();
-  const existing = findAll(series, "c:dPt").find(
-    point => find(point, "c:idx")?.getAttribute("val") === wanted,
-  );
-  if (existing) return existing;
+function pointFor(series: Element, index: number): Element {
   const point = insertBefore(
     series,
     make(series.ownerDocument!, "c:dPt"),
     after(SERIES_SEQUENCE, "c:dPt"),
   );
-  const idx = sub(point, "c:idx");
-  const value = inRange(toInt(index), POINT_INDEX_RANGE);
-  idx.setAttribute("val", typeof index === "boolean" ? (index ? "True" : "False") : value);
+  sub(point, "c:idx", { val: String(index) });
   return point;
 }
 
@@ -528,23 +570,16 @@ function styleSeries(
   kind: string,
   bars: Bars | null,
   marker: Marker | null,
+  points: ReadonlyMap<number, Paint>,
   unlabelled: readonly number[],
+  ctx: Context,
 ): void {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null) setFill(series, SERIES_SEQUENCE, fill, asLine);
   if (marker) drawMarker(series, marker);
-  const points = spec.points;
-  for (const point of Array.isArray(points) ? (points as readonly Json[]) : []) {
-    const pointFill = isObject(point) ? paintOf(point.fill) : null;
-    const index = isObject(point) ? point.index : undefined;
-    if (
-      pointFill !== null &&
-      ((typeof index === "number" && Number.isInteger(index)) || typeof index === "boolean")
-    ) {
-      setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
-    }
-  }
+  for (const [index, paint] of points)
+    setFill(pointFor(series, index), POINT_SEQUENCE, paint, asLine);
   const labels = labelsOf(spec);
   if (!labels) return;
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
@@ -571,13 +606,13 @@ function styleSeries(
   if (position !== undefined && POSITIONED_LABELS.has(kind) && !outside)
     getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
   const font = defaultRunProperties(textProperties(dataLabels, after(LABELS_SEQUENCE, "c:txPr")));
-  applyFont(font, parseSt(labels.st));
+  applyFont(font, sizedStyle(parseSt(labels.st), ctx));
 }
 
-function setGapWidth(plot: Element, gap: bigint): void {
+function setGapWidth(plot: Element, gap: number): void {
   const gapWidth = getOrAddIn(plot, "c:gapWidth", BAR_SEQUENCE);
   if (gap === DEFAULT_GAP) gapWidth.removeAttribute("val");
-  else gapWidth.setAttribute("val", inRange(gap, GAP_RANGE));
+  else gapWidth.setAttribute("val", String(gap));
 }
 
 function axisSequence(axis: Element): readonly Tag[] {
@@ -612,7 +647,7 @@ function setSolidColor(
   else changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", color.rgb);
 }
 
-function styleAxes(chart: Element, axes: Json | undefined, bars: Bars | null): void {
+function styleAxes(chart: Element, axes: Json | undefined, bars: Bars | null, ctx: Context): void {
   const given = isObject(axes) ? axes : {};
   const plotArea = find(chart, "c:plotArea")!;
   const valueAxis = find(plotArea, "c:valAx")!;
@@ -656,7 +691,7 @@ function styleAxes(chart: Element, axes: Json | undefined, bars: Bars | null): v
     const labels = spec.labels;
     if (isObject(labels) && truthy(labels.st)) {
       const font = defaultRunProperties(textProperties(axis, after(axisSequence(axis), "c:txPr")));
-      applyFont(font, parseSt(labels.st));
+      applyFont(font, sizedStyle(parseSt(labels.st), ctx));
     }
     if (key === "y") {
       const scaling = find(axis, "c:scaling")!;
@@ -677,7 +712,12 @@ function styleAxes(chart: Element, axes: Json | undefined, bars: Bars | null): v
   }
 }
 
-function styleLegend(chart: Element, legend: Json | undefined, shownByDefault: boolean): void {
+function styleLegend(
+  chart: Element,
+  legend: Json | undefined,
+  shownByDefault: boolean,
+  ctx: Context,
+): void {
   const given = isObject(legend) ? legend : {};
   if (!truthy(Object.hasOwn(given, "show") ? given.show! : shownByDefault)) {
     removeChildren(chart, ["c:legend"]);
@@ -697,13 +737,13 @@ function styleLegend(chart: Element, legend: Json | undefined, shownByDefault: b
     else legendPosition.setAttribute("val", position);
   }
   const font = defaultRunProperties(textProperties(element, after(LEGEND_SEQUENCE, "c:txPr")));
-  applyFont(font, parseSt(given.st));
+  applyFont(font, sizedStyle(parseSt(given.st), ctx));
 }
 
 function applyFont(properties: Element, style: Style): void {
   if (style.sizePt) {
     const centipoints = toInt(style.sizePt * EMU_PER_POINT) / EMU_PER_CENTIPOINT;
-    properties.setAttribute("sz", inRange(centipoints, FONT_SIZE_RANGE));
+    properties.setAttribute("sz", centipoints.toString());
   }
   if (style.bold !== undefined) properties.setAttribute("b", style.bold ? "1" : "0");
   if (style.italic !== undefined) properties.setAttribute("i", style.italic ? "1" : "0");

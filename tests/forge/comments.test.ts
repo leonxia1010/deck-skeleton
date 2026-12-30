@@ -216,33 +216,58 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
       ]);
     }));
 
+  const does = (at: string, ...args: string[]) => {
+    const { code, err } = run(at, args);
+    expect({ code, err }, args.join(" ")).toEqual({ code: 0, err: "" });
+  };
+  function bothVaried(dir: string): string {
+    const up = tempDir("forge-comments-wang-"),
+      wang = join(up, "拷贝"),
+      [given, back] = ["给同事.deck", "发回.deck"].map(name => join(up, name)) as [string, string];
+    does(dir, "pack", "--by", "小李", "-o", given);
+    does(up, "new", wang, "--from", given);
+    for (const [at, words] of [
+      [dir, "小李的方案"],
+      [wang, "小王的方案"],
+    ] as const) {
+      does(at, "variant", "add", "summary");
+      rewrite(at, "pages/summary~2.forge", raw => {
+        named(raw.zh.blocks, "title").tbox = words;
+      });
+    }
+    does(wang, "pack", "--back", "--by", "小王", "-o", back);
+    return back;
+  }
+
+  test("服务停着的时候我在方案 2 上新写了一条，这时用命令收稿，那个方案变成 3：服务再开，那一条在方案 3 上", () =>
+    withTabs(1, async ({ dir, tabs: [tab], state, stop, again }) => {
+      const back = bothVaried(dir);
+      does(dir, "variant", "use", "summary", "2");
+      await until("网页上是方案 2", () =>
+        tab!.run(
+          `[...document.querySelectorAll('[data-page="summary"]')].some(s => s.textContent.includes("小李的方案"))`,
+        ),
+      );
+      await tab!.comment("title", "先说一句");
+      await until("先说的存进文件", async () => marks(state()).length > 0);
+      stop();
+      await tab!.comment("title", "这个标题再短一点");
+      await until("说没存上", async () => (await tab!.toast()).includes("本地服务停了"));
+      does(dir, "take", back, "summary", "--theirs", "--by", "小李");
+      await again();
+      await until("新写的存进文件", async () => marks(state()).length > 1);
+      expect(marks(state()).map(one => [said(one), one.variant])).toEqual([
+        [["先说一句"], 3],
+        [["这个标题再短一点"], 3],
+      ]);
+    }));
+
   test("服务停着的时候我回了一句，这时用命令收稿，我的方案从 2 变成 3：服务再开，那一串在方案 3 上，回复也在", () =>
     withTabs(
       1,
       async ({ dir, tabs: [tab], state, stop, again }) => {
-        const up = tempDir("forge-comments-wang-"),
-          wang = join(up, "拷贝"),
-          [given, back] = ["给同事.deck", "发回.deck"].map(name => join(up, name)) as [
-            string,
-            string,
-          ];
-        const does = (at: string, ...args: string[]) => {
-          const { code, err } = run(at, args);
-          expect({ code, err }, args.join(" ")).toEqual({ code: 0, err: "" });
-        };
-        const seat = () => marks(state()).map(({ variant }) => variant);
-        does(dir, "pack", "--by", "小李", "-o", given);
-        does(up, "new", wang, "--from", given);
-        for (const [at, words] of [
-          [dir, "小李的方案"],
-          [wang, "小王的方案"],
-        ] as const) {
-          does(at, "variant", "add", "summary");
-          rewrite(at, "pages/summary~2.forge", raw => {
-            named(raw.zh.blocks, "title").tbox = words;
-          });
-        }
-        does(wang, "pack", "--back", "--by", "小王", "-o", back);
+        const seat = () => marks(state()).map(({ variant }) => variant),
+          back = bothVaried(dir);
         stop();
         await tab!.reply("我这个方案再短一点", "也换张图");
         await until("说没存上", async () => (await tab!.toast()).includes("本地服务停了"));

@@ -6,7 +6,14 @@ import type { Block, Json } from "../schema.ts";
 import { plainText } from "../text.ts";
 import { customGeometry, parseSvgPath, type Point, type Segment } from "./geometry.ts";
 import type { ShapeTree } from "./index.ts";
-import { applyAppearance, applyText, applyTransform, finish, stripThemeStyle } from "./shapes.ts";
+import {
+  applyAppearance,
+  applyRotation,
+  applyText,
+  applyTransform,
+  finish,
+  stripThemeStyle,
+} from "./shapes.ts";
 
 const DEFAULT_STROKE = "#000000";
 
@@ -22,7 +29,9 @@ export function renderLine(shapes: ShapeTree, block: Block, ctx: Context): void 
   const [endX, endY] = [originX + end[0], originY + end[1]];
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
   stripThemeStyle(connector);
-  applyAppearance(find(connector, "p:spPr")!, block, stroked(ctx), false);
+  const spPr = find(connector, "p:spPr")!;
+  applyAppearance(spPr, block, stroked(ctx), false);
+  applyRotation(spPr, block);
   const drawn: BBox = [
     least(beginX, endX),
     least(beginY, endY),

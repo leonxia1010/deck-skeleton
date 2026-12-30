@@ -6,12 +6,11 @@ import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { carriesNotes, everyLayer, oursInside } from "./audience.ts";
-import { applyBaselines, markBaselines } from "./baseline.ts";
 import type { Deck, Raw } from "./deck.ts";
 import { type Cut, flatten } from "./flatten.ts";
 import { templateOf, untouched } from "./import.ts";
 import type { Made } from "./order.ts";
-import { sectionProblems } from "./stands.ts";
+import { sectionProblems, turnProblems } from "./stands.ts";
 import { readyWeb } from "./webblock.ts";
 
 export async function pptx(
@@ -30,7 +29,11 @@ export async function pptx(
       return outputOf(output, join(home, own));
     });
   outs.forEach(checkOutput);
-  const ahead = [...(await readyWeb(deck)), ...sectionProblems(deck, view)],
+  const ahead = [
+      ...(await readyWeb(deck)),
+      ...sectionProblems(deck, view),
+      ...turnProblems(deck, langs),
+    ],
     template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   for (const m of ahead) say("转 PPTX 时注意，" + m);
   const asIs = template ? untouched(deck, template) : [];
@@ -43,12 +46,12 @@ export async function pptx(
     }
     const file = outs[k]!.path,
       { bytes, warnings } = renderDocument(
-        validateDocument(markBaselines(doc) as JsonObject),
+        validateDocument(doc as JsonObject),
         root,
         assetDirs,
         root,
       );
-    writeOutput(outs[k]!, applyBaselines(bytes));
+    writeOutput(outs[k]!, bytes);
     const panels = doc.panels as JsonObject[],
       memos = panels.filter(p => p.memo).length,
       ours = memos

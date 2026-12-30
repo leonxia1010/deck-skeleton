@@ -27,7 +27,11 @@ export function renderGroup(shapes: ShapeTree, block: Block, ctx: Context): void
   }
   const group = addGroupShape(shapes.tree);
   const origin = [ctx.offset[0] + bbox[0], ctx.offset[1] + bbox[1]] as const;
-  renderBlocks({ ...shapes, tree: group }, children(members), { ...childCtx, offset: origin });
+  renderBlocks({ ...shapes, tree: group }, children(members), {
+    ...childCtx,
+    offset: origin,
+    grouped: true,
+  });
   setGroupFrame(group, [emu(bbox[0]), emu(bbox[1]), emu(bbox[2]), emu(bbox[3])]);
   applyTransform(find(group, "p:grpSpPr")!, block);
   const id = block.id;

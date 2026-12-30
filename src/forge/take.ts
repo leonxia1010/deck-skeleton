@@ -6,7 +6,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { follow, type OriginOf, originsIn, REVIEWED } from "./follow.ts";
+import { follow, type Origins, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {
   allHeld,
   drop,
@@ -191,9 +191,6 @@ const voiceFor = (voice: Voice, { start }: Pick<Case, "start">): Voice =>
 
 const chainOf = (held: Held, start: Held | null, all: readonly Held[]) =>
   start ? [...earlierOf(held, all), held.id] : [held.id];
-
-const startOf = (root: string, { header: { base } }: Held): Held | null =>
-  base === null ? null : heldAny(root, base);
 
 function asOther(rows: readonly Row[], theirs: Src): Row[] {
   const his = seatsOf(theirs);
@@ -388,9 +385,9 @@ function chainIn({ held }: Case, all: readonly Held[]): Held[] {
 const talkOf = (
   { held, start, chain }: Case,
   told: readonly Json[],
-  originOf: OriginOf = chain.originOf,
+  spokenOf: Origins["spokenOf"] = chain.spokenOf,
 ) => ({
-  theirs: awaiting(held.comments, originOf),
+  theirs: awaiting(held.comments, spokenOf),
   by: signed(held.header.by),
   known: [start?.comments ?? null, ...told],
 });
@@ -422,11 +419,11 @@ function heard(root: string, now: Case, all: readonly Held[], fresh: boolean): G
     );
   if (!fresh && !due.length) return NOTHING;
   const gathered = gather(root, {
-    ...talkOf(now, toldBefore(root, now, all, names), (page, n) => {
+    ...talkOf(now, toldBefore(root, now, all, names), (page, spot) => {
       const twin = names.twins.get(page);
-      return twin === undefined
-        ? now.chain.originOf(page, n)
-        : originAt(now.chain.numbers, twin, n);
+      return twin === undefined || "waits" in spot
+        ? now.chain.spokenOf(page, spot)
+        : originAt(now.chain.numbers, twin, spot.variant);
     }),
     nameOf: names.nameOf,
     ...(fresh ? {} : { only: due }),
@@ -490,7 +487,8 @@ function listened(root: string, parcel: Parcel): ReturnType<typeof arrive> {
         ? gather(root, {
             theirs: awaiting(
               onPages(theirs, page => given.has(page)),
-              (page, n) => originAt(start.numbers ?? [], page, n),
+              (page, spot) =>
+                "variant" in spot ? originAt(start.numbers ?? [], page, spot.variant) : null,
             ),
             known: [start.comments, ...earlier],
             by,
@@ -836,7 +834,10 @@ export async function take(
         },
         moves,
       );
-      if (plan.more.numbers) follow(root, now.chain.numbers);
+      if (plan.more.numbers)
+        follow(root, now.chain.numbers, (page, origin) =>
+          page === pageName(plan.file) ? now.chain.knownAs(nameIn(row.item), origin) : origin,
+        );
       if (waits) {
         const told = chainIn(now, worksReceived(root)).map(({ comments: his, heard: also = [] }) =>
             onPages(his, page => also.includes(page)),
