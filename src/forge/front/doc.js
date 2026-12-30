@@ -1553,6 +1553,7 @@ function paintPage(page, at) {
     });
     return;
   }
+  if (page.effects) host.lendEffects(page.effects);
   var fresh = page.secs.map(sectionOf);
   if (page.notes && pageFile(page.file) === page.file)
     host.putNotes(
