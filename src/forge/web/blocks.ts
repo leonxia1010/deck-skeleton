@@ -302,7 +302,9 @@ function svg(
 ): string {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
   const [w, h] = [Math.max(width, SEEN), Math.max(height, SEEN)];
-  return `<svg class="g" style="${extra}width:${px(w)};height:${px(h)}" viewBox="0 0 ${num(w)} ${num(h)}" preserveAspectRatio="none">${defsText}${body}</svg>`;
+  const centre =
+    w === width && h === height ? "" : `transform-origin:${px(width / 2)} ${px(height / 2)};`;
+  return `<svg class="g" style="${extra}${centre}width:${px(w)};height:${px(h)}" viewBox="0 0 ${num(w)} ${num(h)}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
 
 function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null {
