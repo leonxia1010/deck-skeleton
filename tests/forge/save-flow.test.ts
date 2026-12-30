@@ -192,6 +192,59 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       expect(await tab.frame("summary", "c1")).toEqual(now);
     }));
 
+  test.each([
+    ["中文", "zh", "没放弃：改动已经存好了，要撤就到改动历史里撤", "改动历史"],
+    [
+      "英文",
+      "en",
+      "Nothing discarded: the changes are already saved. Undo them in History",
+      "History",
+    ],
+  ])(
+    "保存还没完就点放弃（%s页）：存好以后说没放弃、已经存好了，点一下就到改动历史，里面有这一处",
+    (_, lang, said, history) =>
+      withDesk(async desk => {
+        await tab.run(`window.DECK.show(window.DECK.current().index, ${JSON.stringify(lang)})`);
+        await tab.nudge("summary", "c1");
+        const open = desk.shut("/api/edit");
+        await tab.save();
+        await tab.ui.command("save-discard");
+        await tab.ui.command("save-discard");
+        open();
+        await tab.saved();
+        const now = desk.blocks("summary").find(b => b.id === "c1")!.bbox;
+        const told = await until("说放弃的事", async () => {
+          const words = await tab.ui.toast();
+          return words && /放弃|discard/i.test(words) && words;
+        });
+        expect(told).toBe(said + history);
+        expect(await tab.frame("summary", "c1")).toEqual(now);
+        await tab.run(`document.querySelector('#toast .fe-way').click()`);
+        await until("改动历史里有这一处", () =>
+          tab.run(`document.querySelectorAll('#rv .fe-changes > .fe-change').length === 1`),
+        );
+      }),
+  );
+
+  test("保存还没完又改了一处，再点放弃：存进去的留着，后改的放弃掉，说放弃了 1 处", () =>
+    withDesk(async desk => {
+      const was = await tab.words("summary", "sub");
+      await tab.retype("summary", "title", MINE);
+      const open = desk.shut("/api/edit");
+      await tab.save();
+      await tab.retype("summary", "sub", "存到一半改的");
+      await tab.ui.command("save-discard");
+      await tab.ui.command("save-discard");
+      open();
+      await until("说放弃了 1 处", async () => (await tab.ui.toast()) === "放弃了 1 处改动");
+      expect([
+        desk.words("summary", "title"),
+        await tab.words("summary", "title"),
+        await tab.words("summary", "sub"),
+        await tab.unsaved(),
+      ]).toEqual([MINE, MINE, was, 0]);
+    }));
+
   test("保存还没完又改了一处再撤掉：撤的是新改的那处，不动正在存的；中间又按的保存也算数", () =>
     withDesk(async desk => {
       await tab.retype("summary", "title", MINE);
