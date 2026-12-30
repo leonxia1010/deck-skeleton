@@ -56,8 +56,15 @@ class Stills extends Deck {
     return deck;
   }
 
+  lightless = false;
+
   override get env(): Record<string, string | undefined> {
-    return { ...super.env, CHROME: BROWSER, BROWSERS: join(this.tmp, "browsers") };
+    return {
+      ...super.env,
+      CHROME: BROWSER,
+      BROWSERS: join(this.tmp, "browsers"),
+      ...(this.lightless ? { NO_LIGHT: "1" } : {}),
+    };
   }
 
   put(...blocks: Block[]): void {
@@ -120,8 +127,9 @@ const alive = (pid: number) => {
 };
 const allGone = (deck: Stills) =>
   until("浏览器和临时文件都没了", async () => !deck.browsers.some(alive) && !deck.temps.length);
-const stillOn = async (server: Server) =>
-  (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(SHOT);
+const shown = async (server: Server, picture: string) =>
+  (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(picture);
+const stillOn = (server: Server) => shown(server, SHOT);
 const change = async (server: Server, op: string, more: object) => {
   const { revs } = (await server.get("/api/edit")).body;
   expect(
@@ -180,6 +188,24 @@ describe("没配静止图的网页块，自动截一张", () => {
       1,
       true,
     ]);
+    await allGone(deck);
+  });
+
+  test("轻的那张截不成：PNG 照样在，网页和 PPTX 里都是图，不说没有静止图；以前只截过 PNG 的也一样；能截了就补上", async () => {
+    await using deck = Stills.with(demo());
+    deck.lightless = true;
+    expect(deck.runOk("build")).not.toContain("没有静止图");
+    expect([deck.cached.length, deck.light.length, deck.built.includes(HEAVY)]).toEqual([
+      1,
+      0,
+      true,
+    ]);
+    expect(deck.kinds()).toEqual({ demo: "pic" });
+    expect(deck.runOk("build")).not.toContain("没有静止图");
+    expect(deck.built.includes(HEAVY)).toBe(true);
+    deck.lightless = false;
+    deck.runOk("build");
+    expect([deck.light.length, deck.built.includes(SHOT)]).toEqual([1, true]);
     await allGone(deck);
   });
 
@@ -348,6 +374,14 @@ describe("开着本地服务", () => {
     deck.write(HTML, "<!doctype html><p>好了</p>");
     await server.get("/api/mtime");
     expect([await stillOn(server), deck.browsers.length]).toEqual([true, 2]);
+  });
+
+  test("轻的那张截不成，页面上是 PNG；只要没改就不再开浏览器去试", async () => {
+    await using deck = Stills.with(demo());
+    const server = await deck.serve({ env: { NO_LIGHT: "1" } });
+    expect([await shown(server, HEAVY), deck.browsers.length]).toEqual([true, 1]);
+    await change(server, "bbox", { value: [120, 120, 400, 200] });
+    expect([await shown(server, HEAVY), deck.browsers.length]).toEqual([true, 1]);
   });
 
   test("一次保存里网页块改了八回大小：只按最后的大小截一张，存完页面上就是它；不改大小的一次保存不开浏览器", async () => {

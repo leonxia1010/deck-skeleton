@@ -25,13 +25,16 @@ createReadStream("", { fd: 3, encoding: "utf8" }).on("data", chunk => {
   const calls = (rest + chunk).split("\0");
   rest = calls.pop()!;
   for (const { id, method, params, sessionId } of calls.map(call => JSON.parse(call))) {
-    say({
-      id,
-      result:
-        method === "Page.captureScreenshot"
-          ? { data: shots[params.format ?? "png"] }
-          : (answers[method] ?? {}),
-    });
+    if (method === "Page.captureScreenshot" && params.format === "webp" && process.env.NO_LIGHT)
+      say({ id, error: { message: "webp" } });
+    else
+      say({
+        id,
+        result:
+          method === "Page.captureScreenshot"
+            ? { data: shots[params.format ?? "png"] }
+            : (answers[method] ?? {}),
+      });
     if (method === "Browser.close") process.exit(0);
     if (
       method === "Page.navigate" &&
