@@ -60,7 +60,8 @@ const END = Buffer.from("PK\x05\x06"),
 
 const PICTURES = new Set(["image", "bg_image", "poster"]),
   OUTSIDE = /^([/~]|\.\.(\/|$))/,
-  UNSEEN = /[\\\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
+  UNSEEN = /[\\\p{Cc}\p{Bidi_Control}\u2028\u2029]/u,
+  NAMED = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
 
 const isId = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
 const like = (form: RegExp) =>
@@ -151,6 +152,40 @@ function twinIn(paths: readonly string[]): string | undefined {
     ({ key }, k) =>
       k > 0 && (key === keyed[k - 1]!.key || key.startsWith(`${keyed[k - 1]!.key}\0`)),
   )?.path;
+}
+
+type Misnamed = { files: string[]; what: string };
+
+function misnamed(paths: readonly string[]): Misnamed | null {
+  const pages = paths
+      .filter(path => isPage(path) && isPageFile(path) && !variantIn(path))
+      .sort(byCodePoint),
+    seats = new Map<string, number>();
+  for (const [k, file] of pages.entries()) {
+    const name = pageName(file),
+      twin = seats.get(folded(name));
+    if (!NAMED.test(name)) return { files: [file], what: `第 ${k + 1} 页没有名字` };
+    seats.set(folded(name), k);
+    if (twin === undefined) continue;
+    const other = pageName(pages[twin]!);
+    return {
+      files: [pages[twin]!, file],
+      what:
+        other === name
+          ? `第 ${twin + 1} 页和第 ${k + 1} 页都叫 ${pathShown(name)}`
+          : `第 ${twin + 1} 页 ${pathShown(other)} 和第 ${k + 1} 页 ${pathShown(name)} 的名字只差大小写`,
+    };
+  }
+  return null;
+}
+
+export function checkNames(paths: readonly string[]): void {
+  const odd = misnamed(paths);
+  if (!odd) return;
+  const [file, twin] = odd.files.map(pathShown);
+  throw new DeckError(
+    `${odd.what}，带不过去。${twin ? `把 ${file} 或 ${twin} 改个名字` : `给 ${file} 在数字后面写上名字`}再打包`,
+  );
 }
 
 function tooDeep(node: Json): boolean {
@@ -387,6 +422,11 @@ function checked(
   if (!zipped) return;
   const odd = files.find(path => !sourcePath(path)) ?? twinIn(files);
   if (odd !== undefined) throw strange(pathShown(odd));
+  const unclear = misnamed(files);
+  if (unclear)
+    throw new DeckError(
+      `这个文件里${unclear.what}，没打开。让对方${unclear.files.length > 1 ? "改掉一个名字" : "写上名字"}，再打包一次`,
+    );
   if (extra) throw strange(FILES + extra);
   if (
     ![DECK_FILE, CONFIG_FILE].every(file => Object.hasOwn(tree, file)) ||
@@ -437,6 +477,7 @@ export function writeParcel(
     );
   if (twin !== undefined)
     throw new DeckError(`${pathShown(twin)} 和另一个文件只差大小写，带不过去。改个名字再打包`);
+  checkNames(files);
   if (tooMuch(sizesIn(manifest.tree, bytes)))
     throw new DeckError(
       `这份稿子太大，没打包。最多 ${MOST_FILES} 个文件，加起来最多 1 GB。删掉 assets/ 里用不着的，再打包`,

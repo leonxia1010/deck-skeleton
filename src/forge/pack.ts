@@ -21,6 +21,7 @@ import { drop, hold, ownRepo } from "./held.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
   blobId,
+  checkNames,
   ID,
   isDotted,
   LISTED_FILES,
@@ -314,6 +315,7 @@ export function packOf(root: string): Parcel {
   if (!existsSync(join(root, DECK_FILE)))
     throw new DeckError(`${root} 里没有 ${DECK_FILE}，不是 forge 版的稿子，没有页可拿`);
   try {
+    checkNames(textsOnDisk(root));
     const { deck, texts } = readyTexts(root);
     refuse(unfit(texts).map(({ why }) => why));
     const used = filesTaken(deck, texts),
@@ -372,6 +374,7 @@ export async function pack(
   { by, output, back = false }: { by: string; output?: string | undefined; back?: boolean },
   say: (line: string) => void = () => {},
 ): Promise<Made> {
+  checkNames(textsOnDisk(root));
   const deck = await standing(() => {
     const loaded = loadDeck(root);
     requireImported(loaded);
