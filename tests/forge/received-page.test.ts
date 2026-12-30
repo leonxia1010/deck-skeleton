@@ -737,6 +737,40 @@ const tries = (what, job) => { try { job(); say("进来了 " + what); } catch { 
   );
 
   test(
+    "收了、整份退回、又收：历史里前一条撤不了，说现在算数的是哪一条；条上的撤掉照样撤，撤完还能收",
+    () =>
+      site(async ({ li, wang, url }) => {
+        li.does("build");
+        const mine = li.title(SUMMARY);
+        wang.writes(SUMMARY, "小王改的三件事");
+        const post = (path: string, body: object) =>
+          fetch(`${url}api/${path}`, { method: "POST", body: js(body) }).then(r => r.json());
+        await receives(li, wang, "1 项没定");
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        const { timeline } = (await (await fetch(`${url}api/archives`)).json()) as Block;
+        await post("archive/restore", { id: timeline.at(-1).id });
+        await shows("小王发回的", "1 项没定", "小王的 [我的]", "收", "不收");
+        expect(li.title(SUMMARY)).toBe(mine);
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        await history("整份退回");
+        await still(li, "撤不掉前一条", async () => {
+          await tab.ui.command("history-undo-one", 2);
+          await says("这一条不算数了", "现在算数的是后面那一条：小王的第 2 页（", "就撤那一条");
+        });
+        expect(li.title(SUMMARY)).toBe("小王改的三件事");
+        await presses("撤掉");
+        await shows("小王发回的", "1 项没定", "[小王的] 我的", "收", "不收");
+        expect(li.title(SUMMARY)).toBe(mine);
+        await presses("收");
+        await shows("小王发回的", "都定了", "小王的 [我的]", "收了", "撤掉");
+        expect(li.title(SUMMARY)).toBe("小王改的三件事");
+      }),
+    90_000,
+  );
+
+  test(
     "打包给同事：说清带了什么，有没保存的先存，包好了说怎么打开",
     () =>
       site(async ({ li }) => {
