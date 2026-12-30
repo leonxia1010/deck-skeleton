@@ -32,7 +32,7 @@ export type Doing = "打包" | "收稿" | "导出能写批注的网页";
 type Ref = { id: string; commit: string };
 type Pileful = { held: Held[]; unread: { id: string; error: unknown }[] };
 
-const REFS: Record<Pile, string> = {
+export const REFS: Record<Pile, string> = {
   given: "refs/deck-given/",
   received: "refs/deck-received/",
 };

@@ -2,6 +2,7 @@ import { get, t } from "./dom.js";
 import { mountCanvas, one, select } from "./canvas.js";
 import { mountChrome } from "./chrome.ts";
 import { mountComeback } from "./comeback.ts";
+import { redrawSide } from "./comments.ts";
 import { mountCompare } from "./compare.ts";
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from "./doc.js";
 import { mountFloat } from "./float.ts";
@@ -19,6 +20,7 @@ import { mountPrint } from "./print.ts";
 import { mountProps } from "./props.ts";
 import { mountReturn } from "./return.ts";
 import { drawBar, mountShow } from "./show.ts";
+import { refuse, whyShut } from "./shut.ts";
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from "./text.js";
 import { mountTakes } from "./variants.ts";
 import { editing, go, mountUi, query, rememberedLayer, reopenSide } from "./ui.ts";
@@ -27,7 +29,10 @@ import * as host from "./host.ts";
 var startAt = location.hash;
 
 function bar(why) {
-  if (!query.has("show")) explain(why);
+  if (!query.has("show"))
+    explain(function () {
+      return why;
+    });
 }
 
 export function mount() {
@@ -90,7 +95,9 @@ export function mount() {
     function (res) {
       if (res.code !== 200) {
         watching();
-        explain(t("改稿打不开，", "Editing is off. ") + res.body.error);
+        refuse(res.body);
+        explain(whyShut);
+        redrawSide();
         return;
       }
       open(res.body);

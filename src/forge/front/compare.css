@@ -12,6 +12,7 @@
 #rv .fe-called input{box-sizing:border-box;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--fe-blue);font:inherit;font-weight:400}
 #rv .fe-kept>.fe-older{padding:6px 0 0}
 #rv .fe-kids .fe-kept{background:none}
+#rv .fe-kids .fe-kept .fe-back{padding:0 4px}
 
 #fe-banner.fe-comparing{gap:4px;width:max-content}
 #fe-banner .fe-sides{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--fe-ctl)}
