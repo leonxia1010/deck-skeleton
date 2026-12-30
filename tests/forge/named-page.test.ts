@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
@@ -616,6 +616,29 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
       await leaves();
       await until("名字在列表里", async () => (await names())[0] === FIRST, 5);
       expect([await fields(), (await named(desk)).filter(Boolean)]).toEqual([0, [FIRST]]);
+    }, older));
+
+  test("开着改动历史什么都不动：页面每秒只问一句有没有变；存档读不了时也一样，不一遍遍重取", () =>
+    withDeck(async desk => {
+      const asked = async () => {
+        await tab.run(`performance.clearResourceTimings()`);
+        await Bun.sleep(3200);
+        return tab.run(
+          `[...new Set(performance.getEntriesByType('resource').map(e => new URL(e.name).pathname))]`,
+        );
+      };
+      expect(await asked()).toEqual(["/api/mtime"]);
+      const ref = join(desk.dir, ".git", LINE),
+        whole = readFileSync(ref);
+      writeFileSync(ref, `${"1".repeat(40)}\n`);
+      try {
+        await tab.ui.openPanel("format");
+        await tab.ui.openPanel("history");
+        await until("说了存档读不了", async () => (await lines("#rv .rv-hint")).length > 0, 5);
+        expect(await asked()).toEqual(["/api/mtime"]);
+      } finally {
+        writeFileSync(ref, whole);
+      }
     }, older));
 
   test("只看起了名的：别的都不在，也不写改了什么；最后一个名字拿掉，自己关上", () =>

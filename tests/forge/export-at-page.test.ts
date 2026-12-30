@@ -477,6 +477,50 @@ describe.skipIf(!hasChrome())("在改动历史里导出一份存档（真浏览�
           await until("名字在列表里", async () => (await names()).includes("终稿"));
           expect(await focused()).toEqual(["终稿", "改名"]);
         }, threeAndOne));
+
+      test("给最后一行起名，字还没写完别处给上面折着的一份起了名：按回车，起了名的那一行还在列表里，焦点在它的「改名」上", () =>
+        withDeck(async desk => {
+          const [, middle, , oldest] = (await kept(desk)).slice(-4).map(k => k.id) as [
+            string,
+            string,
+            string,
+            string,
+          ];
+          await changes(desk, 197, "");
+          await writes(oldest, "终稿");
+          expect((await desk.post("archive/name", { id: middle, name: "别处起的" })).status).toBe(
+            200,
+          );
+          await tab.press("Enter");
+          await until("记下了", async () => (await kept(desk)).some(k => k.name === "终稿"));
+          await until("名字在列表里", async () => (await names()).includes("终稿"));
+          expect(await focused()).toEqual(["终稿", "改名"]);
+        }, threeAndOne));
+
+      test("起完名往上翻着看，别处又起了一个名：列表停在翻到的地方，不跳回刚才那一行", () =>
+        withDeck(async desk => {
+          const [newest, middle, , oldest] = (await kept(desk)).slice(-4).map(k => k.id) as [
+            string,
+            string,
+            string,
+            string,
+          ];
+          const scroller = `(n => { while (n && !(n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement; return n; })(document.querySelector('#rv .fe-changes'))`,
+            scrolled = () => tab.run(`${scroller}.scrollTop`);
+          await changes(desk, 198, "更早的 1 条");
+          await mouse(`${row(newest)}.querySelector('.fe-older')`);
+          await writes(middle, "终稿");
+          await tab.press("Enter");
+          await until("名字在列表里", async () => (await names()).includes("终稿"));
+          expect(await focused()).toEqual(["终稿", "改名"]);
+          await tab.run(`void (${scroller}.scrollTop = 600)`);
+          expect(await scrolled()).toBe(600);
+          expect((await desk.post("archive/name", { id: oldest, name: "别处起的" })).status).toBe(
+            200,
+          );
+          await until("别处起的名字在列表里", async () => (await names()).includes("别处起的"), 5);
+          expect([await scrolled(), await focused()]).toEqual([600, ["终稿", "改名"]]);
+        }, threeAndOne));
     });
     test("清空了再点「导出」：名字不变，菜单照开", () =>
       withDeck(async () => {
