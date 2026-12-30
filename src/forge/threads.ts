@@ -142,6 +142,16 @@ function through(
 export const carried = (state: ReviewState, replies: Replies): ReviewState =>
   through(state, thread => withReplies(unwaited(thread), replies));
 
+export const seatedWhere = (
+  state: ReviewState,
+  reads: (page: string, n: number) => boolean,
+): ReviewState =>
+  through(state, (thread, page) => {
+    if (page === null || !raw.fits(thread) || typeof thread.variant !== "number") return thread;
+    const { variant, ...rest } = thread;
+    return reads(page, variant) ? thread : rest;
+  });
+
 export function arrived(state: ReviewState): { state: ReviewState; torn: boolean } {
   const noted = (threads: Json[]) =>
     threads

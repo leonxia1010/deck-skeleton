@@ -915,7 +915,7 @@ test("比这里新的格式：说清要更新技能，不说文件坏了", () =>
   expect(
     refused(
       forged(
-        { ...manifestOf(files), header: { ...HEADER, v: 2, skeleton: "v1.4.0" } },
+        { ...manifestOf(files), header: { ...HEADER, v: 3, skeleton: "v1.4.0" } },
         contents(files),
       ),
     ),

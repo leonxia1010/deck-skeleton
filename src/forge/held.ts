@@ -8,10 +8,12 @@ import { Recent } from "./recent.ts";
 import { mustFit, mustRead } from "./limits.ts";
 import type { Numbers } from "./numbers.ts";
 import {
+  besidesIn,
   described,
   type Header,
   type Kept,
   keptOf,
+  mustSeat,
   type Parcel,
   shown,
   type Sizes,
@@ -25,8 +27,10 @@ export type Held = {
   header: Header;
   tree: string;
   comments: Json | null;
+  origins?: Numbers;
   heard?: string[];
   numbers?: Numbers;
+  late?: true;
 };
 export type Doing = "打包" | "收稿" | "导出能写批注的网页";
 type Ref = { id: string; commit: string };
@@ -123,16 +127,9 @@ function read(root: string, refs: readonly Ref[]): Held[] {
       deck = found[2 * k + 1]!;
     if (!listing || (deck.type !== "tree" && Object.keys(listing.tree).length))
       throw new ArchiveError(GONE);
-    const { header, comments, heard, numbers } = listing,
+    const { tree: _, ...said } = listing,
       tree = deck.type === "tree" ? deck.id : treeFrom(root, []);
-    had.set(
-      commit,
-      known.set(
-        commit,
-        { header, tree, comments, ...(heard && { heard }), ...(numbers && { numbers }) },
-        bytes.length,
-      ),
-    );
+    had.set(commit, known.set(commit, { ...said, tree }, bytes.length));
   }
   return refs.map(({ id, commit }) => ({ id, ...had.get(commit)! }));
 }
@@ -196,6 +193,7 @@ function deckTree(root: string, { manifest, bytes }: Parcel): string {
   if (dropped) throw strange(shown(dropped[0]));
   const texts = textsIn(root, tree);
   mustRead(texts, "打开");
+  mustSeat(manifest, texts);
   const [fault] = unfit(texts);
   if (fault) throw strange(fault.where);
   return tree;
@@ -205,16 +203,17 @@ export function hold(root: string, pile: Pile, parcel: Parcel, numbers?: Numbers
   const { id, manifest } = parcel,
     known = heldIn(root, pile, id);
   if (known) return known;
-  const tree = deckTree(root, parcel);
-  point(root, pile, id, { ...manifest, ...(numbers?.length && { numbers }) });
-  return { id, header: manifest.header, tree, comments: manifest.comments };
+  const tree = deckTree(root, parcel),
+    late = pile === "received" && allHeld(root, pile).some(one => one.header.after.includes(id)),
+    more = besidesIn({ numbers, ...(late && { late }) });
+  point(root, pile, id, { ...manifest, ...more });
+  return { id, ...manifest, ...more, tree };
 }
 
-export const noteHeard = (root: string, { id, header, tree, comments }: Held, heard: string[]) =>
+export const noteHeard = (root: string, { id, tree, ...said }: Held, heard: string[]) =>
   point(root, "received", id, {
-    header,
+    ...said,
     tree: Object.fromEntries(filesIn(root, tree)),
-    comments,
     heard,
   });
 

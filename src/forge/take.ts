@@ -6,7 +6,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { follow, type OriginOf, originsIn, REVIEWED } from "./follow.ts";
+import { follow, type OriginOf, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {
   allHeld,
   drop,
@@ -191,9 +191,6 @@ const voiceFor = (voice: Voice, { start }: Pick<Case, "start">): Voice =>
 
 const chainOf = (held: Held, start: Held | null, all: readonly Held[]) =>
   start ? [...earlierOf(held, all), held.id] : [held.id];
-
-const startOf = (root: string, { header: { base } }: Held): Held | null =>
-  base === null ? null : heldAny(root, base);
 
 function asOther(rows: readonly Row[], theirs: Src): Row[] {
   const his = seatsOf(theirs);

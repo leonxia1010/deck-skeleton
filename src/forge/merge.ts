@@ -18,7 +18,7 @@ import {
   unseenHere,
   within,
 } from "./fitted.ts";
-import type { OriginOf } from "./follow.ts";
+import type { Origins } from "./follow.ts";
 import { patchForge } from "./format.ts";
 import { idsWithin } from "./newblock.ts";
 import { bringerIn, type Numbers, originAt, seatsAt } from "./numbers.ts";
@@ -53,12 +53,10 @@ import { folded, onDisk, type Shelf, walked } from "./webfile.ts";
 export type Load = { entry: string; files: readonly (readonly [path: string, id: string])[] };
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;
 type Brought = NonNullable<Decision["files"]>;
-export type Chain = {
+export type Chain = Origins & {
   ids: readonly string[];
   told: readonly Change[];
   numbers: Numbers;
-  originOf: OriginOf;
-  isHis: (origin: string) => boolean;
 };
 export type Spot = { after?: string | undefined };
 export type Planned = {
@@ -565,7 +563,7 @@ export function planned(
     sits = (n: number) => originAt(chain.numbers, landing, n),
     were = new Set(
       last?.variants?.map(n => originAt(last.numbers ?? [], landing, n)) ??
-        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.originOf(old.name, n)) : []),
+        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.startedAs(old.name, n)) : []),
     ),
     use = there.use ?? 1,
     next = mixed(
@@ -630,11 +628,16 @@ export function planned(
   const { tree, list } = settled(root, mine, draft),
     sat = new Map([...had.bodies].map(([n, body]) => [body, n])),
     known = seatsAt(chain.numbers, landing),
+    kept = new Set(stays.map(body => sits(sat.get(body)!))),
+    cameAs = (n: number) => {
+      const of = chain.originOf(there.name, n);
+      return kept.has(of) ? chain.broughtAs(there.name, n) : of;
+    },
     now = [
       ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
       ...[...next].map(([n, body]) => ({
         n,
-        of: body.own ? sits(sat.get(body)!) : chain.originOf(there.name, n),
+        of: body.own ? sits(sat.get(body)!) : cameAs(n),
       })),
     ].sort((a, b) => a.n - b.n),
     renumbered = [...next].flatMap(([to, body]) => {
