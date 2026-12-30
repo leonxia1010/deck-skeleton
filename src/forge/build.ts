@@ -42,7 +42,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
-import { chartProblems, variantProblems } from "./stands.ts";
+import { chartProblems, sectionProblems, variantProblems } from "./stands.ts";
 import { align, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
@@ -669,6 +669,7 @@ async function put(
   const file = outputOf(undefined, join(deck.home, name));
   checkOutput(file);
   const [out, info] = await assemble(deck, view, undefined, ready);
+  if (view) info.warnings.push(...sectionProblems(deck, view));
   writeOutput(file, out);
   report(deck, name, out, info, say);
   return info;

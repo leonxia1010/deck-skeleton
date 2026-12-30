@@ -9,6 +9,7 @@ import { numbersRead } from "./kept.ts";
 import type { Made } from "./order.ts";
 import { senderIn, titleOf } from "./pack.ts";
 import { type Header, sha1 } from "./parcel.ts";
+import { sectionProblems } from "./stands.ts";
 
 const DOING = "导出能写批注的网页";
 const stemOf = ({ home, config }: Deck, cut: string) =>
@@ -46,6 +47,7 @@ export async function reviewPage(
     skeleton: header.skeleton,
     file: stemOf(deck, "external"),
   });
+  info.warnings.push(...sectionProblems(deck, cut));
   ownRepo(root, DOING);
   stampIds(deck, say);
   giveNow(root, id, {

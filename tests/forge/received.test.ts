@@ -1129,6 +1129,20 @@ describe("在网页上打包", () => {
     ]);
   });
 
+  test("发回改动：放了一张没用上的图，发之前和发完都说它没发", async () => {
+    const wang = await new Person(copied(plain.copy), "小王").serves(),
+      left = "assets/新图.svg 没有哪一页在用，不会发回去；要发就先把它用到页里";
+    put(wang.dir, "assets/新图.svg", pic("new"));
+    expect(await wang.gets("/api/export/changes")).toEqual({ told: "", left });
+    wang.writes(SUMMARY, "小王的三件事");
+    expect(await wang.gets("/api/export/changes")).toEqual({ told: "改了第 2 页", left });
+    const { state, warnings, file } = await wang.exports("changes");
+    expect([state, warnings]).toEqual(["done", [`注意，${left}`]]);
+    expect(Object.keys(readParcel(readFileSync(file)).manifest.tree)).not.toContain(
+      "assets/新图.svg",
+    );
+  });
+
   test("不是拷贝：没有改动可发；拷贝的来历写坏了，照样能改能看", async () => {
     const { li } = await team();
     expect((await li.gets("/api/edit")).copy).toBeNull();

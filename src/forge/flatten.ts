@@ -25,6 +25,8 @@ export type Cut = Version & { id: string; file: string; parked: boolean };
 type Seen = View & { readonly parked?: boolean };
 
 export const shown = (f: Audience, audience: string) => !f?.length || f.includes(audience);
+export const inVersion = ({ audience }: View, page: Page): boolean =>
+  !page.hidden && shown(page.for, audience);
 
 function seenBy(blocks: readonly Raw[], audience: string): Raw[] {
   return blocks
@@ -121,7 +123,7 @@ export function flatten(deck: Deck, lang: string, view: Seen | null, editing = f
         layer(l, `${DECK_FILE} 的 layouts.${name}`, name),
       ]),
     );
-  const seen = (p: Page) => !view || (!p.hidden && shown(p.for, view.audience)),
+  const seen = (p: Page) => !view || inVersion(view, p),
     pages = deck.pages.filter(seen),
     sections = view ? sectionsFor(deck.pages, seen, lang) : [];
   if (sections.length) doc.sections = sections;

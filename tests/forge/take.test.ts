@@ -494,6 +494,29 @@ describe("页里用的文件", () => {
     expect(li.sources()).toEqual(mine);
   });
 
+  test("他放了一张没用上的图，又换了一张没用上的：我全收了，新的没有来，换了的还是我原来的", () => {
+    const OLD = "assets/旧图.svg",
+      NEW = "assets/新图.svg",
+      { li, wang } = handedOut(dir => put(dir, OLD, pic("mine")));
+    put(wang.dir, OLD, pic("his"));
+    put(wang.dir, NEW, pic("his-new"));
+    wang.writes(SUMMARY, "小王的三件事");
+    const parcel = wang.back(li),
+      inside = readParcel(readFileSync(join(li.dir, parcel)));
+    expect([...inside.bytes.values()].map(body => Buffer.from(body).toString())).toEqual([
+      wang.text(SUMMARY),
+    ]);
+    li.takes(parcel, "all");
+    expect([li.title(SUMMARY), li.text(OLD), existsSync(join(li.dir, NEW))]).toEqual([
+      "小王的三件事",
+      pic("mine"),
+      false,
+    ]);
+    picture(wang.dir, SUMMARY, NEW);
+    li.takes(wang.back(li), "all");
+    expect([li.text(OLD), li.text(NEW)]).toEqual([pic("mine"), pic("his-new")]);
+  });
+
   test("只差大小写的两张图：我的不被盖掉", async () => {
     const { li, wang } = team();
     put(wang.dir, "assets/Photo.svg", pic("his"));

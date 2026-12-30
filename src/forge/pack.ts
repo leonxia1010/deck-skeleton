@@ -21,6 +21,7 @@ import { drop, hold, ownRepo, sizesIn } from "./held.ts";
 import { numbersRead } from "./kept.ts";
 import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
+import type { Sending } from "./order.ts";
 import {
   blobId,
   checkNames,
@@ -234,8 +235,11 @@ function byName({ pages, added, dropped, whole, written }: News): string {
   );
 }
 
-export function changedSince(root: string, origin: Origin): string {
-  const { pages, added, dropped, whole, written } = newsSince(
+const unsent = (idle: readonly string[]): string =>
+  `${idle.map(pathShown).join("、")} 没有哪一页在用，不会发回去；要发就先把它用到页里`;
+
+export function changedSince(root: string, origin: Origin): Sending {
+  const { pages, added, dropped, whole, idle, written } = newsSince(
       root,
       origin,
       listing(root, treeNow(root)),
@@ -243,30 +247,39 @@ export function changedSince(root: string, origin: Origin): string {
     ),
     numbers = pages.length ? `第 ${pages.map(({ number }) => number).join("、")} 页` : "",
     count = (names: string[]) => (names.length ? `${names.length} 页` : "");
-  return newsLine(
-    [numbers, whole.join("、")].filter(Boolean).join("和"),
-    count(added),
-    count(dropped),
-    written,
-  );
+  return {
+    told: newsLine(
+      [numbers, whole.join("、")].filter(Boolean).join("和"),
+      count(added),
+      count(dropped),
+      written,
+    ),
+    ...(idle.length && { left: unsent(idle) }),
+  };
 }
 
 const notCopy = () =>
   new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
 
-export function changedHere(root: string): string {
+export function changedHere(root: string): Sending {
   const origin = originOf(root);
   if (!origin) throw notCopy();
   return changedSince(root, origin);
 }
 
-function toSendBack(root: string, origin: Origin, files: Map<string, string>, comments: Json) {
+function toSendBack(
+  root: string,
+  origin: Origin,
+  files: ReadonlyMap<string, string>,
+  comments: Json,
+): { told: string; idle: string[] } {
   const news = newsSince(root, origin, files, comments),
-    told = byName(news);
-  if (told) return told;
+    told = byName(news),
+    { idle } = news;
+  if (told) return { told, idle };
   throw new DeckError(
-    news.idle.length
-      ? `页面和设置都和拿到的时候一样，没有要发回的。${news.idle.join("、")} 没有哪一页在用，不会发回去；要发就先把它用到页里`
+    idle.length
+      ? `页面和设置都和拿到的时候一样，没有要发回的。${unsent(idle)}`
       : "和拿到的时候一样，没有要发回的",
   );
 }
@@ -393,6 +406,8 @@ export async function pack(
   for (const warning of warnings) say(`注意，${warning}`);
   const news = back ? toSendBack(root, origin!, files, comments) : null,
     held = new Set(back ? Object.values(origin!.tree) : []);
+  if (news?.idle.length) say(`注意，${unsent(news.idle)}`);
+  for (const path of news?.idle ?? []) files.delete(path);
   const manifest: Manifest = {
     header: {
       v: 1,
@@ -438,6 +453,6 @@ export async function pack(
     told:
       news === null
         ? `${done}${pages} 页，${size}。里面有讲稿、对内的页和批注，只给自己人`
-        : `${done}${size}。${news}。发回给${signed(origin!.by)}`,
+        : `${done}${size}。${news.told}。发回给${signed(origin!.by)}`,
   };
 }
