@@ -17,6 +17,7 @@ import { changedSince, originOf } from "../../src/forge/pack.ts";
 import { type Manifest, type Parcel, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import {
+  altered,
   bulky,
   CLI,
   cramped,
@@ -130,7 +131,6 @@ describe("打开同事打包的稿子", () => {
         put(at, "assets/图 1.bin", new Uint8Array([0, 255, 13, 10, 0]));
         put(at, "assets/空的", "");
         put(at, SALES, readFileSync(join(at, SALES), "utf8").replaceAll("\n", "\r\n"));
-        put(at, "assets/.gitignore", "*.log\n");
         put(at, "review/changes.json", "[]\n");
       }),
       giver = dirname(parcel),
@@ -437,6 +437,22 @@ describe("打不开时说清楚为什么、怎么办，什么都不留下", () =
       new RegExp(`^这个文件里有不该有的东西（\\.\\./\\.\\./[0-9a-f]{40}），没打开。${AGAIN}\n$`),
     );
     expect(existsSync(dirname(dir))).toBe(false);
+  });
+
+  test("包里两页的名字只差大小写，或者有让 git 不收图的文件", () => {
+    const odd = (change: Parameters<typeof altered>[1]) => {
+      const file = join(tempDir("forge-odd-"), "来的.deck");
+      writeFileSync(file, altered(readFileSync(plain), change));
+      return file;
+    };
+    refused(
+      odd(({ tree }) => void (tree["pages/09-Next.forge"] = tree[NEXT]!)),
+      "这个文件里第 5 页 next 和第 9 页 Next 的名字只差大小写，没打开。让对方改掉一个名字，再打包一次\n",
+    );
+    refused(
+      odd((_, add) => add("assets/.gitignore", "*\n")),
+      ALIEN("assets/.gitignore"),
+    );
   });
 
   test.each([

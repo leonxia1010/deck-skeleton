@@ -5,7 +5,7 @@ import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { CONFIG_FILE, type Json } from "./deck.ts";
 import { parseRaw, readHistory, sourceTexts } from "./edit.ts";
-import { folded, onDisk, pack } from "./webfile.ts";
+import { caseless, folded, onDisk, pack } from "./webfile.ts";
 
 type File = { path: string; pages: number; stamp: string };
 
@@ -55,8 +55,8 @@ export class Lent {
     if (!this.files.size) return true;
     const texts = this.texts();
     if (!texts) return false;
-    const said = JSON.stringify(texts).normalize().toLowerCase(),
-      named = (path: string) => said.includes(JSON.stringify(folded(path)).slice(1, -1));
+    const said = caseless(JSON.stringify(texts)),
+      named = (path: string) => said.includes(folded(JSON.stringify(path).slice(1, -1)));
     const kept = this.reached(named);
     for (const [key, { path }] of this.files)
       if (named(path) || kept.has(key)) this.files.delete(key);

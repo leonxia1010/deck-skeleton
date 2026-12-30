@@ -21,6 +21,7 @@ import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
+import { everyLine } from "./shown.ts";
 import { folderOf } from "./stills.ts";
 import { filesUsed, named as keyed } from "./uses.ts";
 import { checkWeb, webSources } from "./webblock.ts";
@@ -50,7 +51,7 @@ export async function drawable<T>(what: string, job: () => T | Promise<T>): Prom
     return await job();
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
-    throw new ArchiveError(`${what}：${e.message}`);
+    throw new ArchiveError(`${what}：${everyLine(e.message)}`);
   }
 }
 

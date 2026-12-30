@@ -58,6 +58,18 @@ const built = (li: Desk): string => {
 };
 
 describe("别的稿子的页，照这一份的样子进来", () => {
+  test("直接读一个稿子目录，里面两页的名字只差大小写：不拿，说是哪两页，两边都没动", () => {
+    const { li, zhang } = pair();
+    zhang.adds("pages/07-Pricing.forge", "另一页");
+    const before = zhang.kept();
+    li.refused(
+      zhang.dir,
+      [],
+      `${zhang.dir} 现在读不了，没拿：第 6 页 pricing 和第 7 页 Pricing 的名字只差大小写，带不过去。把 ${PRICING} 或 pages/07-Pricing.forge 改个名字再拿一次`,
+    );
+    expect(zhang.kept()).toEqual(before);
+  });
+
   test("版式的名字我有：画我的，他那个版式才用的样式也不来，我的 deck.forge 一个字节都不动", () => {
     const { li, zhang } = pair({ layout: "内页" }, dir =>
       rewrite(dir, "deck.forge", raw => {

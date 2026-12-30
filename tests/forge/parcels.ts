@@ -1,5 +1,16 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { unzipSync, zipSync } from "fflate";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
+import { type Manifest, type Parcel, readParcel } from "../../src/forge/parcel.ts";
 import { copyDemo, type Done, REPO, spawn, tempDir } from "../harness.ts";
 import { rewrite } from "./service.ts";
 
@@ -67,4 +78,45 @@ export function globally(settings: string): Env {
   const file = join(tempDir("forge-git-"), "gitconfig");
   writeFileSync(file, settings);
   return { GIT_CONFIG_GLOBAL: file };
+}
+
+type Add = (path: string, text: string) => void;
+export function altered(
+  parcel: Uint8Array,
+  change: (manifest: Manifest, add: Add) => void,
+): Uint8Array {
+  const { manifest, bytes } = readParcel(parcel),
+    all = new Map(bytes);
+  change(manifest, (path, text) => {
+    const body = new Uint8Array(Buffer.from(text)),
+      id = createHash("sha1").update(`blob ${body.length}\0`).update(body).digest("hex");
+    manifest.tree[path] = id;
+    all.set(id, body);
+  });
+  const used = new Set(Object.values(manifest.tree));
+  return zipSync({
+    "parcel.json": new Uint8Array(Buffer.from(JSON.stringify(manifest))),
+    ...Object.fromEntries(
+      [...all].flatMap(([id, body]) => (used.has(id) ? [[`files/${id}`, body]] : [])),
+    ),
+  });
+}
+
+export function unchecked(file: Uint8Array): Parcel {
+  const { "parcel.json": listing, ...contents } = unzipSync(file);
+  return {
+    id: createHash("sha1").update(listing!).digest("hex"),
+    manifest: JSON.parse(Buffer.from(listing!).toString()),
+    bytes: new Map(
+      Object.entries(contents).map(([name, body]) => [name.slice("files/".length), body]),
+    ),
+  };
+}
+
+export function damage(dir: string, object: string, garbage: string | null): void {
+  const id = spawn(["git", "rev-parse", object], dir).out.trim(),
+    at = join(dir, ".git", "objects", id.slice(0, 2), id.slice(2));
+  chmodSync(at, 0o644);
+  if (garbage === null) rmSync(at);
+  else writeFileSync(at, garbage);
 }

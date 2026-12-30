@@ -39,7 +39,8 @@ const HREF = /^(xlink:)?href$/;
 const CANDIDATE = /[\s,]*(\S*[^\s,])(?:,+|((?:\([^)]*\)|[^,(])*))/g;
 const STRAYS = "是个链接，指到稿子目录外面。把文件本身放进 assets/，存档和拷贝稿子才带得上它";
 
-export const folded = (path: string) => posix.normalize(path).normalize().toLowerCase();
+export const caseless = (said: string) => said.normalize().toLowerCase().toUpperCase().normalize();
+export const folded = (path: string) => caseless(posix.normalize(path));
 export const isPicture = (path: string) =>
   (MIME[extname(path).toLowerCase()] ?? "").startsWith("image/");
 export const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

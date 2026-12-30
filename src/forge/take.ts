@@ -1,21 +1,29 @@
 import { KEPT_BEFORE_TAKE } from "../deck/archive.ts";
-import { BadRequest, DeckError, plainMessage } from "../deck/error.ts";
+import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { allHeld, drop, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
+import { allHeld, drop, eachHeld, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
 import { signed } from "./pack.ts";
-import { newerThan, type Parcel, readParcel, shown as plain, sourcePath } from "./parcel.ts";
+import {
+  type Header,
+  newerThan,
+  type Parcel,
+  readParcel,
+  shown as plain,
+  sourcePath,
+} from "./parcel.ts";
 import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
+import { everyLine } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
 import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
@@ -56,6 +64,7 @@ export type Standing = {
   newer: string | null;
   rows: Row[];
 };
+export type Waiting = Standing & { stuck: string | null };
 export type Received = Standing & { fresh: boolean; comments: Came; told?: string[] };
 export type Stopped = { item: Item; why: string; untouched: Item[] };
 export type Took = {
@@ -107,19 +116,21 @@ const SEATED = (by: string) => `${by}发回的页照他那边的位置放，不�
 
 export const EVERY = "all";
 const AS_PAGE = "页/",
+  AS_OPTION = "-",
   BARE: ReadonlySet<string> = new Set([
     EVERY,
     ...(["order", "theme", "master", "guides", "settings"] as const).map(wordOf),
     ...[PARTS.order, PARTS.sections, PARTS.orderAndSections].map(words => recorded(words)),
   ]);
-export const typedOf = (row: Pick<Row, "item" | "title">): string =>
-  isPageItem(row.item) && BARE.has(nameIn(row.item))
-    ? `${AS_PAGE}${nameIn(row.item)}`
-    : nameOf(row);
-export const typedAs = (row: Pick<Row, "item" | "title">): string[] =>
-  isPageItem(row.item)
-    ? [typedOf(row), `${AS_PAGE}${nameIn(row.item)}`]
-    : [wordOf(row.item), nameOf(row)];
+export const quoted = (word: string): string =>
+  /^(?!~)[\p{L}\p{N}_./~-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+const inShort = (name: string) => !BARE.has(name) && !name.startsWith(AS_OPTION);
+export const typedAs = (row: Pick<Row, "item" | "title">): string[] => {
+  if (!isPageItem(row.item)) return [nameOf(row), wordOf(row.item)];
+  const name = nameIn(row.item);
+  return [...(inShort(name) ? [name] : []), `${AS_PAGE}${name}`];
+};
+export const typedOf = (row: Pick<Row, "item" | "title">): string => quoted(typedAs(row)[0]!);
 
 export const placeOf = ({ item, page, number, title }: Row): string =>
   !isPageItem(item)
@@ -211,8 +222,22 @@ function caseOf(
 const isWork = ({ header }: Held): boolean => header.kind !== "comments";
 const worksReceived = (root: string): Held[] => allHeld(root, "received").filter(isWork);
 
+const UNREAD = "这一份现在读不出来，看不到改了什么";
+function whyStuck(error: unknown): string {
+  if (error instanceof BrokenFile) throw error;
+  const said = plainMessage(error);
+  return said === null || said.startsWith("git ") ? UNREAD : everyLine(said);
+}
+function legible<T>(job: () => T): T {
+  try {
+    return job();
+  } catch (e) {
+    throw new Conflict(whyStuck(e));
+  }
+}
+
 function received(root: string, id: string): Held {
-  const held = heldIn(root, "received", id);
+  const held = legible(() => heldIn(root, "received", id));
   if (!held || !isWork(held))
     throw new Conflict("收到的这一份已经不在这份稿子里了。把文件再收一次");
   return held;
@@ -243,17 +268,39 @@ function standing(
 
 export function standingOf(root: string, id: string): Standing {
   ownRepo(root, "收稿", false);
-  return standing(root, received(root, id), worksReceived(root));
+  return legible(() => standing(root, received(root, id), worksReceived(root)));
 }
 
-export function waiting(root: string): Standing[] {
+export function waiting(root: string): Waiting[] {
   ownRepo(root, "收稿", false);
-  const all = worksReceived(root);
-  return all
-    .filter(({ id, header }) => header.base !== null && !replacedBy(id, all))
-    .map(held => standing(root, held, all))
-    .filter(({ whole, rows }) => !whole && rows.some(isOpen))
-    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const { held, unread } = eachHeld(root, "received"),
+    all = held.filter(isWork),
+    tree = treeNow(root);
+  const stuck = (id: string, error: unknown, header?: Header): Waiting => ({
+    id,
+    by: header ? signed(header.by) : "",
+    ts: header?.ts ?? "",
+    title: header ? plain(header.title) : "",
+    whole: false,
+    newer: null,
+    rows: [],
+    stuck: whyStuck(error),
+  });
+  const rowFor = (one: Held): Waiting => {
+    try {
+      return { ...standing(root, one, all, caseOf(root, one, tree)), stuck: null };
+    } catch (e) {
+      return stuck(one.id, e, one.header);
+    }
+  };
+  return [
+    ...all
+      .filter(({ id, header }) => header.base !== null && !replacedBy(id, all))
+      .map(rowFor)
+      .filter(({ stuck, whole, rows }) => stuck !== null || (!whole && rows.some(isOpen)))
+      .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)),
+    ...unread.map(({ id, error }) => stuck(id, error)),
+  ];
 }
 
 export const laterSaid = (
@@ -464,7 +511,7 @@ export async function preview(
   ownRepo(root, "收稿", false);
   if (!isPageItem(item)) throw new Conflict(`${wordOf(item)}不是一页，没有可看的`);
   const held = currentOf(root, id),
-    now = caseOf(root, held, treeNow(root)),
+    now = legible(() => caseOf(root, held, treeNow(root))),
     { rows, base, theirs, mine, counting, chain } = now,
     row = rows.find(one => one.item === item);
   if (!row) throw new Conflict(SAME);
@@ -608,7 +655,7 @@ export async function take(
   ownRepo(root, "收稿", false);
   const { id, side, by = "" } = asked,
     held = currentOf(root, id);
-  let now = caseOf(root, held, treeNow(root)),
+  let now = legible(() => caseOf(root, held, treeNow(root))),
     { after } = asked;
   const giver = signed(held.header.by),
     said = voiceFor(voice, now);
@@ -726,11 +773,17 @@ export async function take(
       break;
     }
   }
-  const left = standingOf(root, id).rows;
+  let left: Row[] = [];
+  try {
+    left = standingOf(root, id).rows;
+    told.push(...besides(now, changes, left));
+  } catch (e) {
+    told.push(`剩下的几样列不出来：${whyStuck(e)}`);
+  }
   return {
     changes,
     rows: left,
-    told: [...told, ...besides(now, changes, left)],
+    told,
     comments,
     stopped,
   };

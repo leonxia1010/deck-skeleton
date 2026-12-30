@@ -194,7 +194,7 @@ export function fitTo(
 
 export function sizesApart(from: Raw, to: Raw): string | null {
   const [there, here] = [from, to].map(({ width, height }) => `${width}×${height}`);
-  return there === here ? null : recorded(TOLD.sizes, { from: there!, to: here! });
+  return there === here ? null : recorded(TOLD.sizes, { from: shown(there!), to: here! });
 }
 
 const marksWithin = (node: Json | undefined): (readonly string[])[] =>

@@ -12,3 +12,5 @@ export const manyLines = (said: string): string => escaped(said, /[^\P{Cc}\n\t]/
 export const inName = (said: string): string => said.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-");
 export const shown = (said: string): string =>
   oneLine(said.slice(0, MOST_SHOWN)) + (said.length > MOST_SHOWN ? "…" : "");
+export const everyLine = (said: string): string => said.split("\n").map(oneLine).join("\n");
+export const pathShown = (path: string): string => escaped(shown(path), /\p{Bidi_Control}/gu);

@@ -38,6 +38,7 @@ type Got = {
   readonly ts: string;
   readonly by: string;
   readonly open: number;
+  readonly stuck?: string;
   readonly started?: readonly string[];
 };
 export type Archives = {
@@ -314,7 +315,7 @@ async function removeGot(id: string): Promise<void> {
   if (comparing()?.id === id) endCompare();
   await refetch();
 }
-function gotRow({ id, ts, by, open, started = [] }: Got): HTMLElement {
+function gotRow({ id, ts, by, open, stuck, started = [] }: Got): HTMLElement {
   const node = el("div", "fe-kept fe-got"),
     top = el("div", "fe-by"),
     acts = el("div", "fe-kept-acts"),
@@ -325,7 +326,9 @@ function gotRow({ id, ts, by, open, started = [] }: Got): HTMLElement {
             `The changes from ${started.join(", ")} started from this one and will no longer match. `,
           )
         : "") +
-      t(`还有 ${open} 项没定，再点一次就拿掉`, `${open} still open. Click again to remove it`),
+      (stuck === undefined
+        ? t(`还有 ${open} 项没定，再点一次就拿掉`, `${open} still open. Click again to remove it`)
+        : t("再点一次就拿掉", "Click again to remove it")),
     remove = act("", t("拿掉这一份", "Remove this one"), () => {
       if (remove.textContent) return void removeGot(id);
       remove.replaceChildren(asked);
@@ -334,21 +337,28 @@ function gotRow({ id, ts, by, open, started = [] }: Got): HTMLElement {
   remove.append(icon("close"));
   node.dataset.kept = id;
   frame(node);
-  acts.append(
-    act(
-      t("看", "View"),
-      t(`看${by}的整份稿子，开在新标签页里`, `See the whole deck from ${by}, in a new tab`),
-      () => lookReceived(id),
-    ),
-    act(
-      t("对比", "Compare"),
-      t("和现在换着看，一样一样收", "Flip between the two and take in what you want"),
-      () => void compareReceived(id),
-    ),
-    remove,
+  if (stuck === undefined)
+    acts.append(
+      act(
+        t("看", "View"),
+        t(`看${by}的整份稿子，开在新标签页里`, `See the whole deck from ${by}, in a new tab`),
+        () => lookReceived(id),
+      ),
+      act(
+        t("对比", "Compare"),
+        t("和现在换着看，一样一样收", "Flip between the two and take in what you want"),
+        () => void compareReceived(id),
+      ),
+    );
+  acts.append(remove);
+  top.append(
+    el("b", "", by ? t(`${by}发回的`, `From ${by}`) : t("收到的一份", "A file you received")),
+    el("span", "", ts && when(ts)),
+    acts,
   );
-  top.append(el("b", "", t(`${by}发回的`, `From ${by}`)), el("span", "", when(ts)), acts);
   node.append(top);
+  if (stuck !== undefined)
+    node.append(el("div", "fe-words", t(stuck, "This one cannot be read right now")));
   return node;
 }
 export const gotRows = ({ received = [] }: Archives): HTMLElement[] => received.map(gotRow);
