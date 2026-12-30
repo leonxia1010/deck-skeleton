@@ -2,6 +2,7 @@ import { textsIn } from "./archive.ts";
 import { allOrNothing, type Change, patchIn, readHistory, type Shown } from "./edit.ts";
 import type { Held } from "./held.ts";
 import { type Numbers, numbersIn } from "./numbers.ts";
+import { signed } from "./pack.ts";
 import { reseat, REVIEW_FILES } from "./review.ts";
 import { earlierOf, type Seat, seatOf, seatsOf } from "./standing.ts";
 import { seated } from "./threads.ts";
@@ -31,6 +32,15 @@ export function originsIn(
       return !one || has(seats(one), page, n);
     });
     return `${first ?? held.id}/${n}`;
+  };
+}
+
+export function whoseIn(all: readonly Held[]): (origin: string) => string {
+  return origin => {
+    const from = origin.slice(0, origin.lastIndexOf("/")),
+      one =
+        all.find(({ id }) => id === from) ?? all.find(({ header }) => header.after.includes(from));
+    return from && one ? signed(one.header.by) : "你";
   };
 }
 

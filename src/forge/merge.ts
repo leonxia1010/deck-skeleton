@@ -58,6 +58,7 @@ export type Chain = {
   told: readonly Change[];
   numbers: Numbers;
   originOf: OriginOf;
+  whose: (origin: string) => string;
 };
 export type Spot = { after?: string | undefined };
 export type Planned = {
@@ -560,9 +561,17 @@ export function planned(
       bodiesOf(theirs, there.name, there, false),
       bodiesOf(mine, landing, here, true),
     ],
-    were = last?.variants ?? (old ? [old.use ?? 1, ...old.asides.keys()] : []),
+    sits = (n: number) => originAt(chain.numbers, landing, n),
+    were = new Set(
+      last?.variants?.map(n => originAt(last.numbers ?? [], landing, n)) ??
+        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.originOf(old.name, n)) : []),
+    ),
     use = there.use ?? 1,
-    next = mixed(came.bodies, had.bodies, new Set(were)),
+    next = mixed(
+      came.bodies,
+      had.bodies,
+      new Set([...had.bodies.keys()].filter(n => were.has(sits(n)))),
+    ),
     stays = [...next.values()].filter(body => body.own);
   const deck = deckOf(mine),
     bodies = [...came.bodies.values()],
@@ -624,9 +633,7 @@ export function planned(
       ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
       ...[...next].map(([n, body]) => ({
         n,
-        of: body.own
-          ? originAt(chain.numbers, landing, sat.get(body)!)
-          : chain.originOf(there.name, n),
+        of: body.own ? sits(sat.get(body)!) : chain.originOf(there.name, n),
       })),
     ].sort((a, b) => a.n - b.n),
     renumbered = [...next].flatMap(([to, body]) => {
@@ -636,7 +643,9 @@ export function planned(
   return {
     tree,
     file: list.find(path => pageName(path) === landing)!,
-    told: renumbered.map(({ from, to }) => `${landing} 里你加的方案 ${from} 改成了方案 ${to}`),
+    told: renumbered.map(
+      ({ from, to }) => `${landing} 里${chain.whose(sits(from))}加的方案 ${from} 改成了方案 ${to}`,
+    ),
     fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
     came: fit.came,
     more: {

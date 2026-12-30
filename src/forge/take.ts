@@ -6,7 +6,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { follow, type OriginOf, originsIn, REVIEWED } from "./follow.ts";
+import { follow, type OriginOf, originsIn, REVIEWED, whoseIn } from "./follow.ts";
 import {
   allHeld,
   drop,
@@ -238,6 +238,7 @@ function caseOf(
         ids,
         told: [...applied, ...undone],
         originOf: originsIn(root, held, start, works),
+        whose: whoseIn(works),
       }),
       numbers: numbersIn(applied),
     },
