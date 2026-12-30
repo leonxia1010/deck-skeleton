@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanUp, tempDir, until } from "../harness.ts";
+import { cleanUp, spawn, tempDir, until } from "../harness.ts";
 import {
   answered,
   type Ask,
@@ -568,6 +568,100 @@ describe("收一页，我的方案换了编号", () => {
     put(li.dir, COMMENTS, talk);
     li.takes(parcel, "summary", "--theirs");
     expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+  });
+
+  const bodies = (desk: Desk): Record<string, string> =>
+    Object.fromEntries(
+      desk.pages().flatMap(file => {
+        const n = /^summary~(\d+)\.forge$/.exec(file)?.[1];
+        return n ? [[n, desk.title(`pages/${file}`)]] : [];
+      }),
+    );
+  const newest = (desk: Desk) =>
+    spawn(["git", "rev-parse", "refs/deck-archive/main"], desk.dir).out.trim();
+  const backTo = (desk: Desk, id: string, more: Block = {}) =>
+    asks(desk, "/api/archive/restore", { id, by: "小李", ...more });
+  const three = (mine = true) => {
+    const { li, wang, chen } = team();
+    varied(...(mine ? [li] : []), wang, chen);
+    if (mine) adds(li, "summary", mineAt(2, { to: "ai" }));
+    adds(wang, "summary", his("w", "小王"));
+    adds(chen, "summary", his("c", "小陈"));
+    const parcels = { wang: wang.back(li), chen: chen.back(li) };
+    li.does("take", parcels.wang);
+    li.does("take", parcels.chen);
+    return { li, wang, chen, parcels };
+  };
+
+  test.each([
+    ["我自己也加了一个", true],
+    ["我自己没有加", false],
+  ])(
+    "两位同事的都收了，整份退回到收之前，再收小王的、小陈的：每一串都在它说的那个方案上（%s）",
+    async (_, mine) => {
+      const { li, parcels } = three(mine),
+        own = (n: number): Record<string, number> => (mine ? { mv: n } : {}),
+        ours = (n: number): Record<string, string> => (mine ? { [n]: "小李的方案 2" } : {});
+      li.takes(parcels.wang, "summary", "--theirs");
+      li.takes(parcels.chen, "summary", "--theirs");
+      expect(numbers(li)).toEqual({ ...own(4), w: 3, c: 2 });
+      await backTo(li, beforeTake(li));
+      expect(bodies(li)).toEqual(ours(2));
+      expect(numbers(li)).toEqual({ ...own(2), w: 2, c: 2 });
+      await li.undoes();
+      expect(numbers(li)).toEqual({ ...own(4), w: 3, c: 2 });
+      await asks(li, "/api/redo");
+      expect(numbers(li)).toEqual({ ...own(2), w: 2, c: 2 });
+      li.takes(parcels.wang, "summary", "--theirs");
+      expect(bodies(li)).toEqual({ 2: "小王的方案 2", ...ours(3) });
+      expect(numbers(li)).toEqual({ ...own(3), w: 2, c: 2 });
+      li.takes(parcels.chen, "summary", "--theirs");
+      expect(bodies(li)).toEqual({ 2: "小陈的方案 2", 3: "小王的方案 2", ...ours(4) });
+      expect(numbers(li)).toEqual({ ...own(4), w: 3, c: 2 });
+    },
+  );
+
+  test.each([
+    ["撤掉以后没动过", false],
+    ["撤掉以后又改了别的页", true],
+  ])("收了又撤掉，再整份退到收完时的那一份：我的批注跟到方案 3（%s）", async (_, since) => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    const after = newest(li);
+    await li.undoes();
+    if (since) li.does("variant", "add", "sales");
+    expect(numbers(li)).toEqual({ mv: 2, w: 2 });
+    await backTo(li, after);
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+    await li.undoes();
+    expect(numbers(li)).toEqual({ mv: 2, w: 2 });
+  });
+
+  test("我写在小王那个方案上的一串：撤掉再重做、退回去再收，都回到他的方案上", async () => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    adds(li, "summary", { ...mineAt(2), id: "on-his" });
+    await li.undoes();
+    await asks(li, "/api/redo");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, "on-his": 2 });
+    await backTo(li, beforeTake(li));
+    expect(numbers(li)).toEqual({ mv: 2, w: 2, "on-his": 2 });
+    li.takes(parcel, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, "on-his": 2 });
+  });
+
+  test("只退那一页：我后来的那一个留在方案 3，批注也在；再收小王的，两串各跟各的", async () => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    li.writes("pages/summary~3.forge", "小李又改的方案");
+    await backTo(li, beforeTake(li), { page: "summary" });
+    expect(bodies(li)).toEqual({ 2: "小李的方案 2", 3: "小李又改的方案" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+    li.takes(parcel, "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王的方案 2", 3: "小李的方案 2", 4: "小李又改的方案" });
+    expect(numbers(li)).toEqual({ mv: 4, w: 2 });
   });
 });
 
