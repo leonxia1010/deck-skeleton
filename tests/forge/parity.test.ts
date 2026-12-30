@@ -270,6 +270,41 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     expect(web).toEqual({ across: [true, [140, 60]], down: [true, [200, 160]] });
   }, 60_000);
 
+  test("横平竖直的线和不到 1pt 厚的形状写了 flip：网页上还在原地，和 PPTX 占的是同一块", async () => {
+    const S = { stroke: "#FF0000", line_width: 2 };
+    const blocks = [
+      { id: "across", lines: "0,0 100,0", bbox: [40, 200, 100, 0], flip: "v", ...S },
+      { id: "down", path: "M0,0 L0,100", bbox: [300, 60, 0, 100], flip: "h", ...S },
+      { id: "sliver", rect: "", bbox: [40, 300, 100, 0.4], flip: "v", fill: "#FF0000" },
+    ];
+    const dir = deckOf(blocks);
+    const web = await inBrowser<Record<string, number[]>>(
+      blocks,
+      page(`return Object.fromEntries(mine().map(b => {
+        const drawn = b.querySelector('svg.g > path'), box = drawn.getBBox();
+        const [a, z] = [onSlide(drawn, box.x, box.y), onSlide(drawn, box.x + box.width, box.y + box.height)];
+        return [b.dataset.id, [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])].map(v => Math.round(v * 10) / 10)];
+      }));`),
+      dir,
+    );
+    const shapes = inPptx(dir);
+    const placed = Object.fromEntries(
+      blocks.map(({ id }) => {
+        const [x, y, w, h] = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/
+          .exec(shapes[id]!)!
+          .slice(1)
+          .map(v => Number(v) / EMU) as [number, number, number, number];
+        return [id, [x, y, x + w, y + h].map(v => Math.round(v * 10) / 10)];
+      }),
+    );
+    expect(placed).toEqual({
+      across: [40, 200, 140, 200],
+      down: [300, 60, 300, 160],
+      sliver: [40, 300, 140, 300.4],
+    });
+    expect(web).toEqual(placed);
+  }, 60_000);
+
   test("带 rot 的线：PPTX 和网页两个端点落在同一处，差不到 1pt；写不写 flip、从右往左画都一样", async () => {
     const S = { stroke: "#FF0000", line_width: 2 };
     const blocks = [0, 30, 90, 200].flatMap((rot, k) =>
