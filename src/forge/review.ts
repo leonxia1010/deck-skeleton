@@ -29,6 +29,7 @@ export type Coming = {
   by: string;
   nameOf: (page: string) => string | null;
   only?: readonly string[];
+  here?: readonly string[];
 };
 export type Came = { added: number; pages: string[]; dropped: number };
 export type Gathered = { came: Came; back: () => boolean };
@@ -107,17 +108,33 @@ export function unheardIn(root: string, { theirs, known, by, nameOf, only }: Com
   return joined(mineIn(root), his, known.map(stateIn), by, nameOf, only).added;
 }
 
+function textsOf(root: string, state: ReviewState, replies = plain(repliesNow(root)) as Raw) {
+  const { deck, ...facts } = factsOf(root),
+    done = reviewFile(root, "done.json") as Json[];
+  return [
+    `${JSON.stringify(state, null, 2)}\n`,
+    reviewMd(state, { ...facts, compare: null, done, replies, lost: lostIn(deck, state) }),
+  ];
+}
+
+export function reseat(root: string, seated: (state: ReviewState) => ReviewState | null): void {
+  const state = seated(mineIn(root));
+  if (!state) return;
+  keepIn(root, REVIEW_FILES);
+  for (const [k, text] of textsOf(root, state).entries())
+    write(inside(root, REVIEW_FILES[k]!), text);
+}
+
 export function gather(root: string, coming: Coming): Gathered {
-  const { theirs, known, by, nameOf, only } = coming,
+  const { theirs, known, by, nameOf, only, here } = coming,
     his = stateIn(theirs),
     before = known.map(stateIn),
-    join = (mine: ReviewState, from: ReviewState) => joined(mine, from, before, by, nameOf, only),
-    { state: _, ...brings } = join({}, his);
+    join = (mine: ReviewState, from: ReviewState) =>
+      joined(mine, from, before, by, nameOf, only, here),
+    { state: _, moved: _m, ...brings } = join({}, his);
   if (!brings.added) return { came: brings, back: () => true };
   keepIn(root, REVIEW_FILES);
-  const { deck, ...facts } = factsOf(root),
-    replies = plain(repliesNow(root)) as Raw,
-    done = reviewFile(root, "done.json") as Json[],
+  const replies = plain(repliesNow(root)) as Raw,
     folder = inside(root, "review"),
     made = existsSync(folder) ? null : folder,
     files = REVIEW_FILES.map((path): File => {
@@ -125,17 +142,13 @@ export function gather(root: string, coming: Coming): Gathered {
       return { at, was: bytesAt(at) };
     });
   const mine = mineIn(root),
-    { state, ...came } = join(mine, shed(his, replies));
-  if (!came.added) return { came, back: () => true };
+    { state, moved, ...came } = join(mine, shed(his, replies));
+  if (!came.added && !moved) return { came, back: () => true };
   if (isOld(mine))
     throw new DeckError(
       `这份稿子的批注还是旧格式，${by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,
     );
-  const lost = lostIn(deck, state),
-    texts = [
-      `${JSON.stringify(state, null, 2)}\n`,
-      reviewMd(state, { ...facts, compare: null, done, replies, lost }),
-    ];
+  const texts = textsOf(root, state, replies);
   if (!isStill(files[0]!)) return gather(root, coming);
   try {
     mkdirSync(folder, { recursive: true });

@@ -372,6 +372,285 @@ describe("他加的页上的批注", () => {
   });
 });
 
+const asks = async (desk: Desk, path: string, body: unknown = {}) => {
+  const { status, body: reply } = await served(desk.dir, ask => ask("POST", path, body));
+  expect([path, status, reply.error]).toEqual([path, 200, undefined]);
+};
+const beforeTake = (desk: Desk): string =>
+  desk.history().find(({ op }) => op === "take")!.take.kept;
+
+describe("他的一页和我的一页一模一样，没有要收的", () => {
+  const EXTRA = "pages/06-extra.forge";
+  const same = (mine = EXTRA) => {
+    const talk = talking();
+    talk.li.adds(mine, "一样的页");
+    talk.wang.adds(EXTRA, "一样的页");
+    adds(talk.wang, "extra", thread("m9", said("小王", 6, "这页的数要核一下")));
+    return talk;
+  };
+
+  test("他写在那一页上的当场进到我那一页，条数和他那边说的一样；我删掉的不回来，他新写的照样来", () => {
+    const { li, wang } = same();
+    adds(wang, "next", thread("m8", said("小王", 5, "这里加一页？")));
+    const packed = wang.does("pack", "--back", "--by", "小王").out;
+    expect(packed).toContain("新写了 2 条批注");
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(with2("带来 2 条批注，在第 5、6 页"));
+    expect(li.list(parcel)).toEqual([]);
+    expect(threads(li)["extra/m9"]).toEqual(["这页的数要核一下"]);
+    expect(first(li, parcel)).toMatch(bare);
+    removes(li, "extra", "m9");
+    adds(wang, "extra", thread("m10", said("小王", 7, "标题也换一个")));
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在第 6 页"));
+    expect(marksOf(li, "extra").map(({ id }) => id)).toEqual(["m10"]);
+  });
+
+  test("那一页在我这里叫别的名字：批注记在我的名字下面", () => {
+    const { li, wang } = same("pages/06-more.forge");
+    expect(first(li, wang.back(li))).toMatch(with2("带来 1 条批注，在第 6 页"));
+    expect(threads(li)["more/m9"]).toEqual(["这页的数要核一下"]);
+    expect(marksOf(li, "extra")).toEqual([]);
+  });
+
+  test("先收到、后来我自己加了一样的一页：再收一次批注才进来，只进来一次；被拦下的那一次不算", () => {
+    const { li, wang } = talking();
+    for (const desk of [li, wang]) desk.writes(SALES, `${desk.name}的`);
+    wang.adds(EXTRA, "一样的页");
+    adds(wang, "extra", thread("m9", said("小王", 6, "这页的数要核一下")));
+    const parcel = wang.back(li);
+    expect(first(li, parcel)).toMatch(bare);
+    li.adds(EXTRA, "一样的页");
+    const talk = threads(li);
+    expect(li.take(parcel, "sales").code).toBe(1);
+    expect(threads(li)).toEqual(talk);
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 6 页"));
+    expect(threads(li)["extra/m9"]).toEqual(["这页的数要核一下"]);
+    removes(li, "extra", "m9");
+    expect(first(li, parcel)).toMatch(bare);
+    expect(marksOf(li, "extra")).toEqual([]);
+  });
+
+  test("他后来又改了那一页，我收下：收过的批注不来第二遍，新写的跟着那一页来", () => {
+    const { li, wang } = same();
+    adds(wang, "extra", thread("m10", said("小王", 7, "标题也换一个")));
+    li.does("take", wang.back(li));
+    removes(li, "extra", "m9");
+    wang.writes(EXTRA, "他又改了");
+    adds(wang, "extra", thread("m11", said("小王", 8, "改好了，再看看")));
+    const second = wang.back(li);
+    expect(first(li, second)).toMatch(bare);
+    expect(li.takes(second, "extra")).toBe(
+      "收了 extra（第 6 页，在这里叫 extra-2），带着 1 条批注",
+    );
+    expect(marksOf(li, "extra").map(({ id }) => id)).toEqual(["m10"]);
+    expect(marksOf(li, "extra-2").map(({ id }) => id)).toEqual(["m11"]);
+  });
+});
+
+describe("收一页，我的方案换了编号", () => {
+  const ASIDE = "pages/summary~2.forge",
+    mineAt = (n: number, more: Block = {}) => ({
+      ...thread("mv", said("小李", 1, "我这个方案再短一点")),
+      variant: n,
+      ...more,
+    }),
+    his = (id: string, by: string) => ({ ...thread(id, said(by, 2, `${by}说方案 2`)), variant: 2 });
+  const numbers = (desk: Desk): Record<string, number> =>
+    Object.fromEntries(marksOf(desk, "summary").map(({ id, variant }) => [id, variant]));
+  const varied = (...desks: Desk[]) => {
+    for (const desk of desks) {
+      desk.does("variant", "add", "summary");
+      desk.writes(ASIDE, `${desk.name}的方案 2`);
+    }
+  };
+  const both = () => {
+    const { li, wang, chen } = team();
+    varied(li, wang);
+    adds(li, "summary", mineAt(2, { to: "ai" }));
+    adds(wang, "summary", his("w", "小王"));
+    return { li, wang, chen, parcel: wang.back(li) };
+  };
+
+  test("我写在自己方案上的批注跟着走，他的留在他的方案 2 上；撤销、重做都跟着", async () => {
+    const { li, parcel } = both();
+    expect(first(li, parcel)).toMatch(with2("带来 1 条批注，在第 2 页"));
+    expect(numbers(li)).toEqual({ mv: 2, w: 2 });
+    const before = li.json(COMMENTS);
+    expect(li.takes(parcel, "summary", "--theirs")).toContain(
+      "summary 里你加的方案 2 改成了方案 3",
+    );
+    expect(li.title("pages/summary~3.forge")).toBe("小李的方案 2");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+    expect(li.text(REVIEW)).toContain("- 编号 mv｜zh，位置：方案 3，");
+    await li.undoes();
+    expect(li.title(ASIDE)).toBe("小李的方案 2");
+    expect(li.json(COMMENTS)).toEqual(before);
+    expect(li.text(REVIEW)).toContain("- 编号 mv｜zh，位置：方案 2，");
+    await asks(li, "/api/redo");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+  });
+
+  test("收了以后我在方案 3 上又写了一串，再撤掉那一条：两串都回到方案 2", async () => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    adds(li, "summary", { ...mineAt(3), id: "later" });
+    await li.undoes(li.history().at(-1)!.id);
+    expect(numbers(li)).toEqual({ mv: 2, w: 2, later: 2 });
+  });
+
+  test("整份退回到收之前，批注回到方案 2；撤掉这次退回、或者再退到退回之前，又是方案 3", async () => {
+    const { li, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    const back = { id: beforeTake(li), by: "小李" };
+    await asks(li, "/api/archive/restore", back);
+    expect(li.title(ASIDE)).toBe("小李的方案 2");
+    expect(numbers(li)).toEqual({ mv: 2, w: 2 });
+    await li.undoes();
+    expect(li.title("pages/summary~3.forge")).toBe("小李的方案 2");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+    await asks(li, "/api/archive/restore", back);
+    expect(numbers(li)).toEqual({ mv: 2, w: 2 });
+    const { kept } = li.history().at(-1)!.restore;
+    await asks(li, "/api/archive/restore", { id: kept, by: "小李" });
+    expect(li.title("pages/summary~3.forge")).toBe("小李的方案 2");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+  });
+
+  test("两位同事都加了方案 2，先后收下：每一串都跟着它说的那个方案", () => {
+    const { li, wang, chen } = both();
+    varied(chen);
+    adds(chen, "summary", his("c", "小陈"));
+    const [one, two] = [wang.back(li), chen.back(li)];
+    li.does("take", one);
+    li.does("take", two);
+    li.takes(one, "summary", "--theirs");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2, c: 2 });
+    li.takes(two, "summary", "--theirs");
+    expect([2, 3, 4].map(n => li.title(`pages/summary~${n}.forge`))).toEqual([
+      "小陈的方案 2",
+      "小王的方案 2",
+      "小李的方案 2",
+    ]);
+    expect(numbers(li)).toEqual({ mv: 4, w: 3, c: 2 });
+  });
+
+  test("交给了 AI、还没人接的那一句：收完再接，说的是我那个方案现在的编号", async () => {
+    const { li, parcel } = both();
+    await served(li.dir, async ask => {
+      const { msgs } = marksOf(li, "summary")[0]!;
+      expect((await ask("POST", "/api/ask", { id: "mv", msgs })).status).toBe(200);
+      li.takes(parcel, "summary", "--theirs");
+      const waiting = Bun.spawn([process.execPath, CLI, "wait", "--by", "Codex", li.dir], {
+        cwd: li.dir,
+        stdout: "pipe",
+      });
+      try {
+        await waiting.exited;
+        expect(await new Response(waiting.stdout).text()).toContain(
+          "在哪：第 2 页 summary 的方案 3（pages/summary~3.forge）",
+        );
+      } finally {
+        waiting.kill();
+      }
+    });
+  }, 60_000);
+
+  test("我的批注文件写坏了：那一页不收，稿子和历史都没动；改好再收，批注跟着走", () => {
+    const { li, parcel } = both();
+    li.does("take", parcel);
+    const talk = li.text(COMMENTS);
+    put(li.dir, COMMENTS, "{");
+    const before = [li.sources(), li.history(), li.text(REVIEW)],
+      done = li.take(parcel, "summary", "--theirs");
+    expect([done.code, done.out]).toEqual([1, ""]);
+    expect(done.err).toContain("review/comments.json 写坏了");
+    expect([li.sources(), li.history(), li.text(REVIEW)]).toEqual(before);
+    put(li.dir, COMMENTS, talk);
+    li.takes(parcel, "summary", "--theirs");
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+  });
+});
+
+describe("收了一页，退回去，再收", () => {
+  const added = () => {
+    const { li, wang } = talking();
+    wang.writes(SALES, "小王的");
+    wang.adds(APPENDIX, "附录");
+    adds(
+      wang,
+      "appendix",
+      thread("m9", said("小王", 6, "这页要不要")),
+      thread("m10", said("小王", 7, "标题再短点")),
+    );
+    return { li, parcel: wang.back(li) };
+  };
+
+  test("整份退回到收之前再收：那一页上的两串各只有一次，历史里三条都在", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    await asks(li, "/api/archive/restore", { id: beforeTake(li), by: "小李" });
+    expect(li.pages()).not.toContain("06-appendix.forge");
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页）");
+    expect(threads(li)).toMatchObject({
+      "appendix/m9": ["这页要不要"],
+      "appendix/m10": ["标题再短点"],
+    });
+    expect(Object.keys(threads(li))).toHaveLength(5);
+    expect(li.history().map(({ op }) => op)).toEqual(["take", "restore", "take"]);
+  });
+
+  test("撤掉、改了别处、再收，那一页换了名字：上面的批注，他写的和我写的，都跟到新名字下面", async () => {
+    const { li, parcel } = added();
+    li.takes(parcel, "appendix");
+    adds(li, "appendix", thread("mine", said("小李", 8, "我来改")));
+    await li.undoes();
+    li.takes(parcel, "sales");
+    expect(li.takes(parcel, "appendix")).toBe("收了 appendix（第 6 页，在这里叫 appendix-2）");
+    expect(marksOf(li, "appendix-2").map(({ id }) => id)).toEqual(["m9", "m10", "mine"]);
+    expect(marksOf(li, "appendix")).toEqual([]);
+  });
+});
+
+describe("两次发回之间，两边都动过的那一串", () => {
+  test("他写的一串，我答了他也答了：三句按时间排，都只有一次", () => {
+    const { li, wang } = talking();
+    adds(wang, "next", thread("m9", said("小王", 5, "这里加一页？")));
+    li.does("take", wang.back(li));
+    replies(li, "next", "m9", said("小李", 7, "加"));
+    replies(wang, "next", "m9", said("小王", 6, "我先画一版"));
+    const second = wang.back(li);
+    expect(first(li, second)).toMatch(with2("带来 1 条批注，在第 5 页"));
+    expect(threads(li)["next/m9"]).toEqual(["这里加一页？", "我先画一版", "加"]);
+    expect(first(li, second)).toMatch(bare);
+  });
+
+  test("我解决了，他第二次发回时补了一句：重新打开，前面的话都在", () => {
+    const { li, wang } = talking();
+    adds(wang, "next", thread("m9", said("小王", 5, "这里加一页？")));
+    li.does("take", wang.back(li));
+    writes(li, state => void (state.pages.next.marks[0].resolved = true));
+    replies(wang, "next", "m9", said("小王", 6, "还是要加"));
+    li.does("take", wang.back(li));
+    expect(marksOf(li, "next")).toEqual([
+      {
+        ...thread("m9", said("小王", 5, "这里加一页？"), said("小王", 6, "还是要加")),
+        resolved: false,
+      },
+    ]);
+  });
+
+  test("我答过的一串，他那边删掉了：我这里两句都还在", () => {
+    const { li, wang } = talking();
+    adds(wang, "next", thread("m9", said("小王", 5, "这里加一页？")));
+    li.does("take", wang.back(li));
+    replies(li, "next", "m9", said("小李", 7, "加"));
+    removes(wang, "next", "m9");
+    wang.writes(SUMMARY, "小王的");
+    expect(first(li, wang.back(li))).toMatch(bare);
+    expect(threads(li)["next/m9"]).toEqual(["这里加一页？", "加"]);
+  });
+});
+
 describe("收进来的批注不会自己交给 AI", () => {
   const waits = (dir: string, by = "Codex") =>
     Bun.spawn([process.execPath, CLI, "wait", "--by", by, dir], { cwd: dir, stdout: "pipe" });

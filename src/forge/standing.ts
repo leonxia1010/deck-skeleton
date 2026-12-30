@@ -241,6 +241,11 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
   return src.tree === undefined ? marks : marked.set(src.tree, marks, marks.size);
 }
 
+export function isBefore(line: ReadonlyMap<string, number>, id: string, kept: string): boolean {
+  const [to, from] = [line.get(id), line.get(kept)];
+  return to === undefined || from === undefined || to <= from;
+}
+
 export function countedIn(
   applied: readonly Change[],
   line: ReadonlyMap<string, number>,
@@ -254,8 +259,7 @@ export function countedIn(
       covered =
         page === undefined ||
         (isPageItem(item) && file !== DECK_FILE && alike(pageName(file), page));
-    const [to, from] = [line.get(id), line.get(kept)];
-    return covered && (to === undefined || from === undefined || to <= from);
+    return covered && isBefore(line, id, kept);
   };
   return applied.flatMap(({ take, file }, k) => {
     if (!take) return [];
@@ -429,6 +433,42 @@ function standingNow(
 
 const faces = new Recent<string>(MOST_MARKED);
 
+function twinsFrom(
+  was: readonly Seat[],
+  his: readonly Seat[],
+  own: readonly Seat[],
+  t: Marks,
+  m: Marks,
+  counting: readonly Decision[],
+): ReadonlyMap<string, string> {
+  const same = Map.groupBy(own, seat => m.get(pageItem(seat.name))!);
+  return new Map(
+    his.flatMap(({ name }) => {
+      if (seatOf(was, name) || lastTaken(pageItem(name), counting)) return [];
+      const twins = same.get(t.get(pageItem(name))!) ?? [],
+        twin = seatOf(twins, name) ?? twins[0];
+      return twin ? [[name, twin.name] as const] : [];
+    }),
+  );
+}
+
+export function twinsOf(
+  base: Src | null,
+  theirs: Src,
+  mine: Src,
+  counting: readonly Decision[],
+): ReadonlyMap<string, string> {
+  const [his, own] = [seatsOf(theirs), seatsOf(mine)];
+  return twinsFrom(
+    base ? seatsOf(base) : [],
+    his,
+    own,
+    marksIn(theirs, his),
+    marksIn(mine, own),
+    counting,
+  );
+}
+
 function faceOf(src: Src | null): Face {
   if (!src) return () => null;
   const mark = markOf(src);
@@ -500,7 +540,7 @@ export function rowsOf(
     ];
   const at = mapped(was, own, counting),
     [faceThen, faceNow, faceHere] = [base, theirs, mine].map(faceOf) as [Face, Face, Face],
-    ownPages = new Set(own.map(seat => m.get(pageItem(seat.name))));
+    twins = twinsFrom(was, his, own, t, m, counting);
   const [ids, ownIds] = [theirs, mine].map(idsIn) as [Ids, Ids],
     runs = new Set(own.flatMap(scriptsOf).map(ownIds));
   const firsts = new Set<string>();
@@ -518,7 +558,7 @@ export function rowsOf(
     const [now, seen] = [markIn(t, there), markIn(m, here)],
       read = readingOf(markIn(b, old), about(pageItem(name), counting)),
       isNew = !old && read.at === null;
-    const told = standingNow(now, seen, read, isNew && now !== null && ownPages.has(now));
+    const told = standingNow(now, seen, read, there !== undefined && twins.has(there.name));
     if (!told) return [];
     const seat = here ?? there ?? old,
       fresh = isNew || (told.state === "open" && told.how === "added");

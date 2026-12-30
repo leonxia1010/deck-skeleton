@@ -11,6 +11,7 @@ import {
   isPage,
   isText,
   keptOn,
+  newest,
   noLinks,
   snapshot,
   swapFiles,
@@ -21,6 +22,7 @@ import {
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordTurn, allOrNothing, type Shown } from "./edit.ts";
+import { follow, numbersBack, REVIEWED } from "./follow.ts";
 import { keepMoment, moment } from "./kept.ts";
 import {
   leftOver,
@@ -316,10 +318,11 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
     ? landTree(root, past, was, tree, "退")
     : pageBack(root, past, tree, was, page));
   still(treeNow(root) === was, "退");
-  keepMoment(root, seen, KEPT_BEFORE_RESTORE);
-  return allOrNothing(root, shown, files, () => {
+  const kept = keepMoment(root, seen, KEPT_BEFORE_RESTORE) ?? newest(root),
+    renumbered = page === undefined ? numbersBack(root, id) : [];
+  return allOrNothing(root, shown, [...files, ...(renumbered.length ? REVIEWED : [])], () => {
     const { file, moves, patch, left } = land();
-    return recordTurn(
+    const done = recordTurn(
       root,
       shown,
       by,
@@ -331,11 +334,15 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
           id,
           ts: keptOn(root, id),
           ...(page === undefined ? {} : { page }),
+          kept,
+          ...(renumbered.length ? { renumbered } : {}),
           ...(left ? { left } : {}),
           patch,
         },
       },
       moves,
     );
+    follow(root, done.change!);
+    return done;
   });
 }

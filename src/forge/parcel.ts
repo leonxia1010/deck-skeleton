@@ -19,7 +19,7 @@ import {
   type Sized,
   tooDeep,
 } from "./limits.ts";
-import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
+import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
 import { isRecord, pageOf, variantIn } from "./variants.ts";
@@ -41,6 +41,7 @@ export type Header = {
   after: string[];
 };
 export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
+export type Kept = Manifest & { heard?: string[] };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
 export type Sizes = ReadonlyMap<string, number>;
 type Part = { place: string; node: Json; lists: Json[] };
@@ -88,11 +89,9 @@ const HEADER = object({
   ts: rule(like(STAMP), ts => (Number.isNaN(Date.parse(ts)) ? { at: "", says: "不对" } : null)),
   base: leaf("编号或 null", (v): v is string | null => v === null || isId(v)),
 });
-const MANIFEST = object({
-  header: HEADER,
-  tree: LISTED_FILES,
-  comments: json,
-});
+const LISTING_FIELDS = { header: HEADER, tree: LISTED_FILES, comments: json },
+  MANIFEST = object(LISTING_FIELDS),
+  KEPT = object({ ...LISTING_FIELDS, heard: maybe(list(text)) });
 
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
 export const strange = (what: string) =>
@@ -380,9 +379,11 @@ function unpacked(zip: Buffer, { method, sum, packed, size, at }: Entry): Uint8A
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
 }
 
-export function manifestOf(words: string): Manifest | null {
+export function keptOf(words: string): Kept | null {
   const data = parsed(words);
-  return MANIFEST.fits(data) ? data : null;
+  if (!KEPT.fits(data)) return null;
+  const { header, tree, comments, heard } = data;
+  return { header, tree, comments, ...(heard && { heard }) };
 }
 
 function manifestIn(listing: Uint8Array): Manifest {

@@ -9,8 +9,9 @@ import { mustFit, mustRead } from "./limits.ts";
 import {
   described,
   type Header,
+  type Kept,
+  keptOf,
   type Manifest,
-  manifestOf,
   type Parcel,
   shown,
   type Sizes,
@@ -19,7 +20,13 @@ import {
 } from "./parcel.ts";
 
 export type Pile = "given" | "received";
-export type Held = { id: string; header: Header; tree: string; comments: Json | null };
+export type Held = {
+  id: string;
+  header: Header;
+  tree: string;
+  comments: Json | null;
+  heard?: string[];
+};
 export type Doing = "打包" | "收稿" | "导出能写批注的网页";
 type Ref = { id: string; commit: string };
 type Pileful = { held: Held[]; unread: { id: string; error: unknown }[] };
@@ -111,13 +118,16 @@ function read(root: string, refs: readonly Ref[]): Held[] {
     );
   for (const [k, { commit }] of fresh.entries()) {
     const bytes = listings.get(found[2 * k]!.id)!,
-      listing = manifestOf(bytes.toString()),
+      listing = keptOf(bytes.toString()),
       deck = found[2 * k + 1]!;
     if (!listing || (deck.type !== "tree" && Object.keys(listing.tree).length))
       throw new ArchiveError(GONE);
-    const { header, comments } = listing,
+    const { header, comments, heard } = listing,
       tree = deck.type === "tree" ? deck.id : treeFrom(root, []);
-    had.set(commit, known.set(commit, { header, tree, comments }, bytes.length));
+    had.set(
+      commit,
+      known.set(commit, { header, tree, comments, ...(heard && { heard }) }, bytes.length),
+    );
   }
   return refs.map(({ id, commit }) => ({ id, ...had.get(commit)! }));
 }
@@ -195,7 +205,15 @@ export function hold(root: string, pile: Pile, parcel: Parcel): Held {
   return { id, header: manifest.header, tree, comments: manifest.comments };
 }
 
-function point(root: string, pile: Pile, id: string, manifest: Manifest): void {
+export const noteHeard = (root: string, { id, header, tree, comments }: Held, heard: string[]) =>
+  point(root, "received", id, {
+    header,
+    tree: Object.fromEntries(filesIn(root, tree)),
+    comments,
+    heard,
+  });
+
+function point(root: string, pile: Pile, id: string, manifest: Kept): void {
   const [listing] = putBlobs(root, [Buffer.from(JSON.stringify(manifest))]) as [string],
     whole = treeFrom(root, [
       [LISTING, listing],

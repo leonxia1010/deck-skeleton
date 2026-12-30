@@ -6,7 +6,18 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { allHeld, drop, eachHeld, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
+import { follow, REVIEWED } from "./follow.ts";
+import {
+  allHeld,
+  drop,
+  eachHeld,
+  type Held,
+  heldAny,
+  heldIn,
+  hold,
+  noteHeard,
+  ownRepo,
+} from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { sizesApart } from "./fitted.ts";
@@ -25,7 +36,7 @@ import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { everyLine } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
-import { type Came, gather, type Gathered, NOTHING, REVIEW_FILES, unheardIn } from "./review.ts";
+import { type Came, gather, type Gathered, NOTHING, unheardIn } from "./review.ts";
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
   alike,
@@ -52,6 +63,7 @@ import {
   seatsOf,
   type Src,
   type Taken,
+  twinsOf,
   wordOf,
 } from "./standing.ts";
 import { onPages } from "./threads.ts";
@@ -332,18 +344,21 @@ export const laterSaid = (
 
 function namesHere({ base, theirs, mine, counting }: Case): {
   seated: (page: string) => string | undefined;
+  twins: ReadonlyMap<string, string>;
   nameOf: (page: string) => string | null;
 } {
   const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
     at = mapped(was, own, counting),
+    twins = twinsOf(base, theirs, mine, counting),
     seated = (page: string) => {
       const landed = lastTaken(pageItem(page), counting);
       return at(page)?.name ?? (landed ? pageName(landed.file) : among(was, page)?.name);
     };
   return {
     seated,
+    twins,
     nameOf: page => {
-      const name = seated(page);
+      const name = seated(page) ?? twins.get(page);
       if (name !== undefined) return name;
       if (among(his, page) || !sourcePath(`pages/${page}.forge`)) return null;
       return landingName({
@@ -357,40 +372,63 @@ function namesHere({ base, theirs, mine, counting }: Case): {
   };
 }
 
-const talkOf = ({ held, start }: Case) => ({
+function chainIn({ held }: Case, all: readonly Held[]): Held[] {
+  const earlier = earlierOf(held, all);
+  return all.filter(({ id }) => id === held.id || earlier.includes(id));
+}
+const talkOf = ({ held, start }: Case, told: readonly Json[]) => ({
   theirs: held.comments,
   by: signed(held.header.by),
-  known: [start?.comments ?? null],
+  known: [start?.comments ?? null, ...told],
 });
 
-function toldBefore(root: string, now: Case, all: readonly Held[]): Json[] {
-  const { seated } = namesHere(now),
-    earlier = earlierOf(now.held, all);
-  return all
-    .filter(({ id }) => earlier.includes(id))
-    .map(({ tree, comments }) => {
-      const had = seatsOf({ texts: textsIn(root, tree) });
-      return onPages(comments, page => seated(page) !== undefined || !among(had, page));
+function toldBefore(
+  root: string,
+  now: Case,
+  all: readonly Held[],
+  { seated } = namesHere(now),
+): Json[] {
+  return chainIn(now, all)
+    .filter(({ id }) => id !== now.held.id)
+    .map(({ tree, comments, heard: also = [] }) => {
+      const his = seatsOf({ texts: textsIn(root, tree) });
+      return onPages(
+        comments,
+        page => seated(page) !== undefined || !among(his, page) || also.includes(page),
+      );
     });
 }
 
-function heard(root: string, now: Case, all: readonly Held[]): Gathered {
+function heard(root: string, now: Case, all: readonly Held[], fresh: boolean): Gathered {
   if (!now.start) return NOTHING;
-  const { known, ...talk } = talkOf(now),
-    { nameOf } = namesHere(now);
-  return gather(root, { ...talk, known: [...known, ...toldBefore(root, now, all)], nameOf });
+  const { held } = now,
+    { heard: had = [] } = held,
+    names = namesHere(now),
+    due = Object.keys(pagesIn(held.comments)).filter(
+      page => names.twins.has(page) && !had.includes(page),
+    );
+  if (!fresh && !due.length) return NOTHING;
+  const gathered = gather(root, {
+    ...talkOf(now, toldBefore(root, now, all, names)),
+    nameOf: names.nameOf,
+    ...(fresh ? {} : { only: due }),
+  });
+  if (due.length) noteHeard(root, held, [...had, ...due]);
+  return {
+    came: gathered.came,
+    back: () => {
+      if (!gathered.back()) return false;
+      if (due.length && !fresh) noteHeard(root, held, had);
+      return true;
+    },
+  };
 }
 
 export function newWords(root: string, id: string, theirs: Json): number {
   if (theirs === null) return 0;
   const now = caseOf(root, received(root, id), treeNow(root)),
-    { known, by } = talkOf(now);
-  return unheardIn(root, {
-    theirs,
-    by,
-    known: [...known, ...toldBefore(root, now, worksReceived(root))],
-    nameOf: page => page,
-  });
+    { known, by } = talkOf(now, toldBefore(root, now, worksReceived(root)));
+  return unheardIn(root, { theirs, by, known, nameOf: page => page });
 }
 
 export function placesOf(root: string, pages: readonly string[]): string {
@@ -503,11 +541,11 @@ export function arrive(
       now = replacedBy(id, all)
         ? null
         : caseOf(root, held, treeNow(root), undefined, undefined, all),
-      { came, back } = fresh && now ? heard(root, now, all) : NOTHING;
+      { came, back } = now ? heard(root, now, all, fresh) : NOTHING;
     return {
       received: { ...standing(root, held, all, now), fresh, comments: came },
       back: () => {
-        if (fresh && back()) drop(root, id);
+        if (back() && fresh) drop(root, id);
       },
     };
   } catch (e) {
@@ -745,7 +783,7 @@ export async function take(
         now.start !== null &&
         isPageItem(row.item) &&
         namesHere(now).nameOf(nameIn(row.item)) === null,
-      files = [...ready.files, ...(waits ? REVIEW_FILES.map(path => ({ path })) : [])];
+      files = [...ready.files, ...(waits || plan.more.renumbered ? REVIEWED : [])];
     const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
         [there, here] = [now.theirs, landing].map(src => marksIn(src)) as [Marks, Marks];
@@ -777,12 +815,17 @@ export async function take(
         },
         moves,
       );
+      follow(root, made!);
       if (waits) {
-        const { added } = gather(root, {
-          ...talkOf(now),
-          nameOf: () => pageName(plan.file),
-          only: [nameIn(row.item)],
-        }).came;
+        const told = chainIn(now, worksReceived(root)).map(({ comments: his, heard: also = [] }) =>
+            onPages(his, page => also.includes(page)),
+          ),
+          { added } = gather(root, {
+            ...talkOf(now, told),
+            nameOf: () => pageName(plan.file),
+            only: [nameIn(row.item)],
+            here: pagesNow(root).map(pageName),
+          }).came;
         if (added) comments[row.item] = added;
       }
       return made!;
