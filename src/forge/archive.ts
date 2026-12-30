@@ -28,7 +28,8 @@ import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
-const LINE = "refs/deck-archive/main";
+const LINE = "refs/deck-archive/main",
+  TRIES = 8;
 const SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
 const PART: Record<string, string> = {
   master: "母版",
@@ -175,12 +176,22 @@ export function keep(
   keptAt: string,
   first: (id: string) => void,
 ): string | null {
-  const parent = newest(root);
-  if (parent && treeOf(root, parent) === tree) return null;
-  const commit = git(root, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", keptAt])!;
-  first(commit);
-  git(root, ["update-ref", LINE, commit, ...(parent ? [parent] : [])]);
-  return commit;
+  for (let tries = 0; tries < TRIES; tries++) {
+    Bun.sleepSync(Math.random() * 20 * tries);
+    const parent = newest(root);
+    if (parent && treeOf(root, parent) === tree) return null;
+    const commit = git(root, [
+      "commit-tree",
+      tree,
+      ...(parent ? ["-p", parent] : []),
+      "-m",
+      keptAt,
+    ])!;
+    first(commit);
+    if (git(root, ["update-ref", LINE, commit, parent ?? ""], { tolerate: [1, 128] }) !== null)
+      return commit;
+  }
+  throw new ArchiveError("这会儿往稿子的 git 里留不了存档，再试一次");
 }
 
 function movesIn(raw: string): Move[] {
