@@ -173,15 +173,20 @@ function lineElement(near: Element, block: Block, ctx: Context, opacity: number)
   return line;
 }
 
-export function applyTransform(properties: Element, block: Block): void {
-  const transform = find(properties, "a:xfrm");
-  if (!transform) return;
+export function applyRotation(properties: Element, block: Block): void {
   const rotation = block.rot;
   if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation)
-    transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+    find(properties, "a:xfrm")?.setAttribute(
+      "rot",
+      BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString(),
+    );
+}
+
+export function applyTransform(properties: Element, block: Block): void {
+  applyRotation(properties, block);
   const flip = block.flip;
-  if (flip === "h") transform.setAttribute("flipH", "1");
-  else if (flip === "v") transform.setAttribute("flipV", "1");
+  if (flip === "h") find(properties, "a:xfrm")?.setAttribute("flipH", "1");
+  else if (flip === "v") find(properties, "a:xfrm")?.setAttribute("flipV", "1");
 }
 
 export function applyText(txBody: Element, content: Json, block: Block, ctx: Context): void {

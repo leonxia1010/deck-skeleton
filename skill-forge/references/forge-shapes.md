@@ -93,6 +93,7 @@
 | `bbox` | `[左, 上, 宽, 高]` | 写了 `bbox`，点的坐标从 `bbox` 的左上角算。不写，从页面左上角算 |
 
 - 线的颜色、粗细、虚线用 `stroke`、`line_width`、`dash`、`opacity`，写法和形状一样。
+- 三种线都能用 `rot` 转，绕着自己的中心转，写法和形状一样。`flip` 只管 `lines` 和 `path`；`line` 要反过来，对调两个点。
 - `line` 和 `lines` 不写 `stroke` 时画黑线。`path` 不写 `stroke` 时不画边线。
 - `lines` 写了 `fill`，把这些点首尾连起来围成的形状填色。`path` 写了 `fill`，填路径围出来的地方。
 - `lines` 和 `path` 能用 `text` 放字。`line` 不能放字。
