@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, spawn, tempDir } from "../harness.ts";
 import {
+  type Ask,
   answered,
   copied,
   COVER,
@@ -668,6 +669,207 @@ describe("收几页，撤几页", () => {
       expect(li.kept()).toEqual(before);
     }
   });
+});
+
+describe("收、撤、退回，先后怎么排，清单说的都和稿子一样", () => {
+  const AT = "（\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d）",
+    HIS = "小王的封面",
+    OPEN = "cover 第 1 页，小王改了",
+    TAKEN = "cover ✓ 第 1 页，收了";
+
+  function deciding(li: Desk, ask: Ask, given: string) {
+    let parcel = given;
+    const ok = async (path: string, body?: unknown): Promise<Block> => {
+        const reply = await ask(body === undefined ? "GET" : "POST", path, body);
+        expect([reply.status, reply.body.error], path).toEqual([200, undefined]);
+        return reply.body;
+      },
+      received = () => ok("/api/receive", readFileSync(join(li.dir, parcel)));
+    const takes = async (items: string[], side = "theirs") => {
+        const { id } = await received();
+        await ok("/api/take", { id, items: items.map(item => ({ item })), side });
+      },
+      snapshots = async (): Promise<string[]> =>
+        (await ok("/api/archives")).timeline.map((one: Block) => one.id).reverse();
+    return {
+      takes,
+      mine: (...items: string[]) => takes(items, "mine"),
+      goesOn: (next: string) => void (parcel = next),
+      restores: async (nth: number, page?: string) =>
+        void (await ok("/api/archive/restore", { id: (await snapshots()).at(nth)!, page })),
+      undoes: (nth: number) => ok("/api/undo", { id: li.history().at(nth)!.id }),
+      redoes: () => ok("/api/redo", {}),
+      cannotUndo: async (nth: number, why: string) => {
+        const before = li.kept(),
+          { status, body } = await ask("POST", "/api/undo", { id: li.history().at(nth)!.id });
+        expect([status, body.error]).toEqual([409, expect.stringMatching(new RegExp(`^${why}$`))]);
+        expect(li.kept()).toEqual(before);
+      },
+      takesBack: async (item: string) => {
+        const { id } = await received(),
+          found = await ok(`/api/received/decision?id=${id}&item=${encodeURIComponent(item)}`);
+        await ok("/api/undo", { id: found.id });
+      },
+      row: () => li.list(parcel)[0],
+    };
+  }
+  const passed = (label: string) =>
+    `这一条不算数了，后来退回存档的时候已经退掉了。现在算数的是后面那一条：${label}${AT}，要改主意就撤那一条`;
+
+  type Look = (li: Desk) => unknown;
+  const pages: Look = li => li.pages().map(name => name.slice(3, -".forge".length)),
+    colour: Look = li => li.json("deck.forge").theme.colors.accent1,
+    cover: Look = li => li.title(COVER);
+  test.each([
+    ["改的一页", "page/cover", "theirs", cover, OPEN, TAKEN, "小王的第 1 页"],
+    ["留我的", "page/cover", "mine", cover, OPEN, "cover ✓ 第 1 页，没收", "第 1 页留了我的"],
+    [
+      "加的一页",
+      "page/appendix",
+      "theirs",
+      pages,
+      "appendix 小王加的「附录」",
+      "appendix ✓ 第 6 页，收了",
+      "小王加的「附录」",
+    ],
+    [
+      "删的一页",
+      "page/next",
+      "theirs",
+      pages,
+      "next 第 5 页，小王删了",
+      "next ✓ 第 5 页，收了",
+      "小王删的第 5 页",
+    ],
+    ["主题", "theme", "theirs", colour, "主题 小王改了", "主题 ✓ 收了", "小王的主题"],
+  ] as [string, string, string, Look, string, string, string][])(
+    "%s：定了，整份退回，再定一次。前一条撤不了，说现在算数的是哪一条；清单上的撤掉照样能撤",
+    async (_, item, side, look, open, settled, label) => {
+      const { li, wang } = team();
+      li.does("build");
+      if (item === "page/cover") wang.writes(COVER, HIS);
+      if (item === "page/appendix") wang.adds("pages/06-appendix.forge", "附录");
+      if (item === "page/next") wang.drops(NEXT);
+      if (item === "theme") wang.deck(raw => void (raw.theme.colors.accent1 = "#112233"));
+      const parcel = wang.back(li),
+        mine = look(li);
+      await served(li.dir, async ask => {
+        const { takes, restores, cannotUndo, takesBack, row } = deciding(li, ask, parcel);
+        await takes([item], side);
+        const his = look(li);
+        expect(row()).toBe(settled);
+        li.writes(SALES, "我后来改的");
+        await restores(0);
+        expect([look(li), row()]).toEqual([mine, open]);
+        await takes([item], side);
+        await cannotUndo(0, passed(label));
+        expect([look(li), row()]).toEqual([his, settled]);
+        await takesBack(item);
+        expect([look(li), row()]).toEqual([mine, open]);
+        await takes([item], side);
+        expect([look(li), row()]).toEqual([his, settled]);
+      });
+    },
+    60_000,
+  );
+
+  test("一次收了几样，其中一页单独退回：那一页的一条撤不了，别的照样能撤；没有再收过的，说去撤那次退回", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    const mine = li.title(COVER);
+    wang.writes(COVER, HIS);
+    wang.writes(SUMMARY, "小王的概要");
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, restores, undoes, cannotUndo, row } = deciding(li, ask, parcel);
+      await takes(["page/cover", "page/summary"]);
+      await restores(0, "cover");
+      expect(li.list(parcel)).toEqual([OPEN, "summary ✓ 第 2 页，收了"]);
+      await cannotUndo(
+        0,
+        "这一条不算数了，稿子现在的样子是后来退回存档定的。要改主意，就撤掉那次退回",
+      );
+      await undoes(1);
+      expect(li.list(parcel)).toEqual([OPEN, "summary 第 2 页，小王改了"]);
+      expect(li.title(COVER)).toBe(mine);
+      await undoes(1);
+      expect([li.title(COVER), li.list(parcel)[1]]).toEqual([HIS, TAKEN]);
+      await undoes(0);
+      expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+    });
+  }, 60_000);
+
+  test("退回以后又留了我的：那次退回先不能撤，撤掉留我的再撤", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    wang.writes(COVER, HIS);
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, mine, restores, undoes, cannotUndo, takesBack, row } = deciding(
+        li,
+        ask,
+        parcel,
+      );
+      await takes(["page/cover"]);
+      await restores(0);
+      await mine("page/cover");
+      await cannotUndo(1, `退回以后又定过：第 1 页留了我的${AT}。先撤掉那一条，再撤这次退回`);
+      await takesBack("page/cover");
+      await undoes(1);
+      expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
+    });
+  }, 60_000);
+
+  test("他发来第二份，两份里的同一页都收了：先收的那一条先不能撤", async () => {
+    const { li, wang } = team();
+    li.does("build");
+    const mine = li.title(COVER);
+    wang.writes(COVER, HIS);
+    const first = wang.back(li);
+    rewrite(wang.dir, COVER, raw => void (raw.zh.blocks[1].tbox = "小王加的第二行"));
+    const second = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, goesOn, undoes, cannotUndo, takesBack, row } = deciding(li, ask, first);
+      await takes(["page/cover"]);
+      goesOn(second);
+      await takes(["page/cover"]);
+      await cannotUndo(0, `后面又收过：小王的第 1 页${AT}。先撤掉那一条，再撤这一条`);
+      expect(row()).toBe(TAKEN);
+      await takesBack("page/cover");
+      expect([li.title(COVER), row()]).toEqual([HIS, OPEN]);
+      await undoes(0);
+      expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+    });
+  }, 60_000);
+
+  test.each([
+    ["收了、整份退回、撤掉退回", "restores"],
+    ["收了、撤掉、重做", "undoes"],
+  ] as const)(
+    "%s以后，再退到页是我的那一刻：又列出来",
+    async (_, how) => {
+      const { li, wang } = team();
+      li.does("build");
+      const mine = li.title(COVER);
+      wang.writes(COVER, HIS);
+      const parcel = wang.back(li);
+      await served(li.dir, async ask => {
+        const { takes, restores, undoes, redoes, row } = deciding(li, ask, parcel);
+        await takes(["page/cover"]);
+        if (how === "restores") {
+          await restores(0);
+          await undoes(1);
+        } else {
+          await undoes(0);
+          await redoes();
+        }
+        expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
+        await restores(2);
+        expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+      });
+    },
+    60_000,
+  );
 });
 
 describe("清单和提示", () => {
