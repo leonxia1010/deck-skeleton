@@ -409,6 +409,8 @@ function faceOf(src: Src | null): Face {
 }
 
 const verdict = ({ side }: Told) => (side === "theirs" ? "收了" : "没收");
+export const isGone = ({ state, how, side }: Told): boolean =>
+  state === "settled" && how === "added" && side === "theirs";
 
 function pageLabel(
   told: Told,
@@ -501,7 +503,7 @@ export function rowsOf(
         title,
         seen,
         scripts:
-          there && told.state !== "settled"
+          there && (told.state !== "settled" || isGone(told))
             ? scriptsOf(there).filter(path => !runs.has(ids(path)))
             : [],
         wont: null,
