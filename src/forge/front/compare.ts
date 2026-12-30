@@ -313,10 +313,11 @@ export function mountCompare(): void {
   if (kept?.startsWith(HELD_RECEIVED)) void reopen(kept);
   else if (kept) void compareWith(kept);
   let waiting = 0;
-  document.addEventListener("deck:swap", () => {
-    clearTimeout(waiting);
-    waiting = window.setTimeout(lookAgain, 400);
-  });
+  for (const news of ["deck:swap", "deck:pages"])
+    document.addEventListener(news, () => {
+      clearTimeout(waiting);
+      waiting = window.setTimeout(lookAgain, 400);
+    });
   document.addEventListener("deck:dirty", e => {
     if (past && (e as CustomEvent<{ unsaved: number }>).detail.unsaved) flip();
   });

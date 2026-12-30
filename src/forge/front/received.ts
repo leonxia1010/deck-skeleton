@@ -43,6 +43,8 @@ const picker = el("input") as HTMLInputElement;
 
 const isPage = ({ item }: Row) => item.startsWith("page/");
 const isOpen = ({ state }: Row) => state !== "settled";
+const isGone = ({ state, how, side }: Row) =>
+  state === "settled" && how === "added" && side === "theirs";
 const openIn = (rows: readonly Row[]) => rows.filter(isOpen).length;
 const unsaid = (error: string) => (): Reply => ({ code: 0, body: { error } });
 const partOf = ({ item, title }: Row) =>
@@ -228,11 +230,16 @@ function theirs(now: Standing, place: Place): Compared {
       : isOpen(row)
         ? partOf(row)
         : `${partOf(row)}，${verdict(row)}`;
+    const sure = asks(row, by);
+    if (isGone(row))
+      return {
+        label: `✓ ${label}`,
+        sub: [{ label: "再收一次", ...(sure && { sure }), run: () => void decide(row, "theirs") }],
+      };
     if (!isOpen(row))
       return { label: `✓ ${label}`, sub: [{ label: "撤掉", run: () => void undo(row) }] };
     if (isPage(row))
       return { label, faint: grey(row, place), on: row === here(), run: () => pick(row) };
-    const sure = asks(row, by);
     return {
       label,
       sub: [
@@ -362,6 +369,14 @@ function another(now: Standing, place: Place): Compared {
   };
   const nameOf = (row: Row) =>
     t(row.label, `Slide ${row.number}: ${row.title ?? ""}${isOpen(row) ? "" : ", taken"}`);
+  const again = (row: Row): Choice => {
+    const sure = asks(row, by);
+    return {
+      label: t("再拿一次", "Take again"),
+      ...(sure && { sure }),
+      run: () => void takeIt(row),
+    };
+  };
   const menu = (): Item[] => [
     ...rows.map((row): Choice =>
       isOpen(row)
@@ -373,7 +388,9 @@ function another(now: Standing, place: Place): Compared {
           }
         : {
             label: `✓ ${nameOf(row)}`,
-            sub: [{ label: t("撤掉", "Undo"), run: () => void undo(row) }],
+            sub: [
+              isGone(row) ? again(row) : { label: t("撤掉", "Undo"), run: () => void undo(row) },
+            ],
           },
     ),
     "-",
