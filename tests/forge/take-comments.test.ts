@@ -692,6 +692,18 @@ describe("收一页，我的方案换了编号", () => {
     },
   );
 
+  test("收了又撤掉，再整份退到收完时的那一份，小王改过再发回：他的只有一个，是新的那个", async () => {
+    const { li, wang, parcel } = both();
+    li.takes(parcel, "summary", "--theirs");
+    const after = newest(li);
+    await li.undoes();
+    await backTo(li, after);
+    wang.writes(ASIDE, "小王又改的方案 2");
+    li.takes(wang.back(li), "summary", "--theirs");
+    expect(bodies(li)).toEqual({ 2: "小王又改的方案 2", 3: "小李的方案 2" });
+    expect(numbers(li)).toEqual({ mv: 3, w: 2 });
+  });
+
   test("收小陈的时候，小王的和我的都让开：说清楚各是谁的", () => {
     const { li, parcels } = three();
     li.takes(parcels.wang, "summary", "--theirs");
