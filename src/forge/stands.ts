@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
-import type { Config } from "../deck/config.ts";
+import { type Config, versionName } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, Conflict } from "../deck/pages.ts";
@@ -21,8 +21,9 @@ import {
   pageFiles,
   type Raw,
 } from "./deck.ts";
-import { flatten } from "./flatten.ts";
+import { type Cut, flatten, inVersion } from "./flatten.ts";
 import type { Files } from "./patch.ts";
+import { sectionsOf } from "./sections.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { pageless, unclearUse, variantFiles, variantIn } from "./variants.ts";
 import { renderDeckHtml } from "./web/render.ts";
@@ -132,6 +133,16 @@ export const variantProblems = (deck: Deck): string[] => [
   ...unclearUse(deck),
   ...unreadVariants(deck),
 ];
+
+export const sectionProblems = ({ pages }: Pick<Deck, "pages">, cut: Cut): string[] =>
+  sectionsOf(pages).flatMap(({ name, first, pages }) => {
+    const left = pages.filter(page => inVersion(cut, page));
+    return name === null || inVersion(cut, first) || !left.length
+      ? []
+      : [
+          `「${name}」这一节的名字写在 ${first.name} 这一页上，这一页不在「${versionName(cut.id, cut.name)}」这个版本里，可是这个版本里还有 ${left.length} 页归在这个名字下面。不想让对方看到这个名字，就从 ${left[0]!.name} 起新开一节`,
+        ];
+  });
 
 const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] =>
   faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));

@@ -12,6 +12,7 @@ import { assemble } from "./build.ts";
 import { type Deck, DECK_FILE } from "./deck.ts";
 import type { Cut } from "./flatten.ts";
 import type { Made } from "./order.ts";
+import { sectionProblems } from "./stands.ts";
 import { SCALE } from "./web/paint.ts";
 
 const POINTS_PER_INCH = 72;
@@ -39,6 +40,7 @@ export async function pdf(
   try {
     const [html, info] = await assemble(deck, view, false);
     const [width, height] = info.size;
+    info.warnings.push(...sectionProblems(deck, view));
     for (const w of info.warnings) say("注意，" + w);
     const page = join(scratch.path, "print.html");
     writeFileSync(page, html);
