@@ -263,7 +263,7 @@ export function countedIn(
   };
   return applied.flatMap(({ take, file }, k) => {
     if (!take) return [];
-    const { variants: _, placed: _p, order: _o, with: came = [], ...rest } = take,
+    const { variants: _, numbers: _n, placed: _p, order: _o, with: came = [], ...rest } = take,
       all: Decision[] = [
         { ...take, file, alone: true },
         ...came.map(one => ({ ...rest, ...one, file, alone: false })),

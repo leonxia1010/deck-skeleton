@@ -6,7 +6,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
-import { follow, REVIEWED } from "./follow.ts";
+import { follow, type OriginOf, originsIn, REVIEWED } from "./follow.ts";
 import {
   allHeld,
   drop,
@@ -22,6 +22,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
+import { numbersIn, originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
 import {
   type Header,
@@ -66,7 +67,7 @@ import {
   twinsOf,
   wordOf,
 } from "./standing.ts";
-import { onPages } from "./threads.ts";
+import { awaiting, onPages } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
 import { onDisk } from "./webfile.ts";
 
@@ -221,7 +222,8 @@ function caseOf(
       theirs: srcIn(root, held.tree, read),
     };
   const { applied, undone } = readHistory(root),
-    ids = known?.chain.ids ?? chainOf(held, start, all ?? worksReceived(root)),
+    works = known ? [] : (all ?? worksReceived(root)),
+    ids = known?.chain.ids ?? chainOf(held, start, works),
     counting = countingIn(applied, lineOf(root), ids),
     mine = srcNow(root, tree),
     rows = rowsOf(base, theirs, mine, counting, signed(held.header.by)),
@@ -231,7 +233,14 @@ function caseOf(
     start,
     base,
     theirs,
-    chain: known?.chain ?? { ids, told: [...applied, ...undone] },
+    chain: {
+      ...(known?.chain ?? {
+        ids,
+        told: [...applied, ...undone],
+        originOf: originsIn(root, held, start, works),
+      }),
+      numbers: numbersIn(applied),
+    },
     counting,
     mine,
     rows: (start ? rows : asOther(rows, theirs)).map(row =>
@@ -376,8 +385,12 @@ function chainIn({ held }: Case, all: readonly Held[]): Held[] {
   const earlier = earlierOf(held, all);
   return all.filter(({ id }) => id === held.id || earlier.includes(id));
 }
-const talkOf = ({ held, start }: Case, told: readonly Json[]) => ({
-  theirs: held.comments,
+const talkOf = (
+  { held, start, chain }: Case,
+  told: readonly Json[],
+  originOf: OriginOf = chain.originOf,
+) => ({
+  theirs: awaiting(held.comments, originOf),
   by: signed(held.header.by),
   known: [start?.comments ?? null, ...told],
 });
@@ -409,7 +422,12 @@ function heard(root: string, now: Case, all: readonly Held[], fresh: boolean): G
     );
   if (!fresh && !due.length) return NOTHING;
   const gathered = gather(root, {
-    ...talkOf(now, toldBefore(root, now, all, names)),
+    ...talkOf(now, toldBefore(root, now, all, names), (page, n) => {
+      const twin = names.twins.get(page);
+      return twin === undefined
+        ? now.chain.originOf(page, n)
+        : originAt(now.chain.numbers, twin, n);
+    }),
     nameOf: names.nameOf,
     ...(fresh ? {} : { only: due }),
   });
@@ -783,7 +801,7 @@ export async function take(
         now.start !== null &&
         isPageItem(row.item) &&
         namesHere(now).nameOf(nameIn(row.item)) === null,
-      files = [...ready.files, ...(waits || plan.more.renumbered ? REVIEWED : [])];
+      files = [...ready.files, ...(waits || plan.more.numbers ? REVIEWED : [])];
     const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
         [there, here] = [now.theirs, landing].map(src => marksIn(src)) as [Marks, Marks];
@@ -815,7 +833,7 @@ export async function take(
         },
         moves,
       );
-      follow(root, made!);
+      if (plan.more.numbers) follow(root, now.chain.numbers);
       if (waits) {
         const told = chainIn(now, worksReceived(root)).map(({ comments: his, heard: also = [] }) =>
             onPages(his, page => also.includes(page)),

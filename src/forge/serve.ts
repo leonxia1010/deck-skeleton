@@ -193,7 +193,7 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
           : batch === undefined
             ? applied.at(-1)
             : undefined;
-    return followed(root, shown, change, false, () => undo(root, shown, body));
+    return followed(root, shown, change, () => undo(root, shown, body));
   }
   const { ask, by = "" } = body as Raw;
   if (typeof ask !== "string" || typeof by !== "string")
@@ -205,7 +205,7 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
 }
 
 const redone = (root: string, shown: Shown): Done =>
-  followed(root, shown, readHistory(root).undone.at(-1), true, () => redo(root, shown));
+  followed(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
 
 function foreign(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");

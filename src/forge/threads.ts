@@ -1,4 +1,5 @@
 import type { Json, Raw } from "./deck.ts";
+import { firstNumber, numberOf, type Numbers, originAt } from "./numbers.ts";
 import {
   leaf,
   list,
@@ -72,7 +73,6 @@ export type Joined = {
   dropped: number;
   moved: boolean;
 };
-export type OnVariant = { page: string; variant: number; names: string[] };
 type Seat = {
   page: string | null;
   threads: Json[];
@@ -107,8 +107,9 @@ const aiSaid = (replies: Replies, id: string): Json[] =>
 
 function withReplies(thread: Json, replies: Replies): Json {
   if (!raw.fits(thread) || typeof thread.id !== "string") return thread;
-  const said = aiSaid(replies, thread.id);
-  return said.length ? { ...thread, msgs: [...listIn(thread.msgs), ...said].sort(inTime) } : thread;
+  const { waits: _, ...sent } = thread,
+    said = aiSaid(replies, thread.id);
+  return said.length ? { ...sent, msgs: [...listIn(sent.msgs), ...said].sort(inTime) } : sent;
 }
 
 function through(state: ReviewState, each: (thread: Json) => Json): ReviewState {
@@ -213,43 +214,50 @@ function calledAs(
     openings: [said, wordsOf({ ...first!, by: first!.by || by })],
   };
 }
-const nameOf = (id: Json | undefined, first: string) => JSON.stringify([id, first]);
 
-export const onVariants = (state: Json, by: string): OnVariant[] =>
-  (raw.fits(state) ? pagesIn(state) : []).flatMap(([page, one]) =>
-    marksIn(one).flatMap(thread => {
-      const clean = cleaned(thread);
-      if (!OPEN.fits(clean) || clean.variant === undefined) return [];
-      const { ids, openings } = calledAs(clean, by);
-      return [
-        {
-          page,
-          variant: clean.variant,
-          names: ids.flatMap(id => openings.map(first => nameOf(id, first))),
-        },
-      ];
-    }),
-  );
+export const awaiting = (state: Json, originOf: (page: string, n: number) => string): Json =>
+  raw.fits(state) && raw.fits(state.pages)
+    ? {
+        ...state,
+        pages: Object.fromEntries(
+          pagesIn(state).map(([name, page]) => [
+            name,
+            raw.fits(page) && Array.isArray(page.marks)
+              ? {
+                  ...page,
+                  marks: page.marks.map(thread =>
+                    raw.fits(thread) && typeof thread.variant === "number"
+                      ? { ...thread, waits: originOf(name, thread.variant) }
+                      : thread,
+                  ),
+                }
+              : page,
+          ]),
+        ),
+      }
+    : state;
 
-export function renumbered(
-  state: ReviewState,
-  numbers: (page: string) => ReadonlyMap<number, number> | undefined,
-  stays: ReadonlySet<string>,
-): ReviewState | null {
+export function seated(state: ReviewState, was: Numbers, now: Numbers): ReviewState | null {
   let turned = false;
-  const pages = pagesIn(state).map(([name, page]): [string, Json] => {
-    const to = numbers(name);
-    if (!to || !raw.fits(page)) return [name, page];
-    const marks = marksIn(page).map(thread => {
-      const variant =
-        raw.fits(thread) && typeof thread.variant === "number" ? to.get(thread.variant) : undefined;
-      if (variant === undefined || stays.has(nameOf((thread as Raw).id, opening(thread as Raw))))
-        return thread;
-      turned = true;
-      return { ...(thread as Raw), variant };
-    });
-    return [name, { ...page, marks }];
-  });
+  const settled = (page: string, thread: Json): Json => {
+    if (!raw.fits(thread) || typeof thread.variant !== "number") return thread;
+    const { waits, ...rest } = thread,
+      waited = typeof waits === "string",
+      of = waited ? waits : originAt(was, page, thread.variant);
+    if (!waited && originAt(now, page, thread.variant) === of) return thread;
+    const to = numberOf(now, page, of);
+    if (waited && to === null) return thread;
+    turned = true;
+    return to === null
+      ? { ...rest, variant: firstNumber(of), waits: of }
+      : { ...rest, variant: to };
+  };
+  const pages = pagesIn(state).map(([name, page]): [string, Json] => [
+    name,
+    raw.fits(page) && Array.isArray(page.marks)
+      ? { ...page, marks: page.marks.map(thread => settled(name, thread)) }
+      : page,
+  ]);
   return turned ? { ...state, pages: Object.fromEntries(pages) } : null;
 }
 

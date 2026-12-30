@@ -15,9 +15,18 @@ import { dump, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { repliesNow } from "./asks.ts";
 import { type Deck, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
-import { walk } from "./edit.ts";
+import { readHistory, walk } from "./edit.ts";
+import { numbersIn } from "./numbers.ts";
 import { pagesNow } from "./pages.ts";
-import { isOld, joined, type ReviewGiven, reviewMd, type ReviewState, shed } from "./threads.ts";
+import {
+  isOld,
+  joined,
+  type ReviewGiven,
+  reviewMd,
+  type ReviewState,
+  seated,
+  shed,
+} from "./threads.ts";
 
 const COMMENTS = "review/comments.json",
   REVIEW = "review/review.md";
@@ -148,7 +157,8 @@ export function gather(root: string, coming: Coming): Gathered {
     throw new DeckError(
       `这份稿子的批注还是旧格式，${by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,
     );
-  const texts = textsOf(root, state, replies);
+  const now = numbersIn(readHistory(root).applied),
+    texts = textsOf(root, seated(state, now, now) ?? state, replies);
   if (!isStill(files[0]!)) return gather(root, coming);
   try {
     mkdirSync(folder, { recursive: true });

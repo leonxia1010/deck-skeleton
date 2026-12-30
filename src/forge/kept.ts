@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
-import { keep, treeNow } from "./archive.ts";
+import { besideOf, keep, treeNow } from "./archive.ts";
 import { noteKept } from "./asks.ts";
-import { HISTORY } from "./edit.ts";
+import { HISTORY, historyIn } from "./edit.ts";
+import { NUMBERS, type Numbers, numbersIn } from "./numbers.ts";
 
 export type Moment = { tree: string; history: string | undefined; ts: string };
 
@@ -21,5 +23,28 @@ export function moment(root: string): Moment {
 
 export function keepMoment(root: string, seen: Moment, keptAt: string): string | null {
   const now = historyText(root) === seen.history ? seen : moment(root);
-  return keep(root, now.tree, keptAt, id => noteKept(root, id, now.history, now.ts));
+  return keep(
+    root,
+    now.tree,
+    keptAt,
+    id => noteKept(root, id, now.history, now.ts),
+    () => numbered(now.history),
+  );
+}
+
+function numbered(history: string | undefined): string | null {
+  try {
+    const numbers = numbersIn(historyIn(history).applied);
+    return numbers.length ? JSON.stringify(numbers) : null;
+  } catch (e) {
+    if (!(e instanceof BrokenFile)) throw e;
+    return null;
+  }
+}
+
+export function numbersAt(root: string, id: string): Numbers {
+  const words = besideOf(root, id);
+  if (!words) return [];
+  const numbers: unknown = JSON.parse(words);
+  return NUMBERS.fits(numbers) ? numbers : [];
 }

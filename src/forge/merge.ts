@@ -18,8 +18,10 @@ import {
   unseenHere,
   within,
 } from "./fitted.ts";
+import type { OriginOf } from "./follow.ts";
 import { patchForge } from "./format.ts";
 import { idsWithin } from "./newblock.ts";
+import { type Numbers, originAt, seatsAt } from "./numbers.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
 import {
@@ -51,7 +53,12 @@ import { folded, onDisk, type Shelf } from "./webfile.ts";
 export type Load = { entry: string; files: readonly (readonly [path: string, id: string])[] };
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;
 type Brought = NonNullable<Decision["files"]>;
-export type Chain = { ids: readonly string[]; told: readonly Change[] };
+export type Chain = {
+  ids: readonly string[];
+  told: readonly Change[];
+  numbers: Numbers;
+  originOf: OriginOf;
+};
 export type Spot = { after?: string | undefined };
 export type Planned = {
   tree: string;
@@ -59,7 +66,7 @@ export type Planned = {
   told: string[];
   fitted: string[];
   came: Item[];
-  more: Pick<Decision, "files" | "variants" | "renumbered" | "placed" | "order">;
+  more: Pick<Decision, "files" | "variants" | "numbers" | "placed" | "order">;
 };
 type Draft = {
   list: string[];
@@ -611,9 +618,20 @@ export function planned(
   }
   stillStands(root, mine, draft);
   const { tree, list } = settled(root, mine, draft),
+    sat = new Map([...had.bodies].map(([n, body]) => [body, n])),
+    known = seatsAt(chain.numbers, landing),
+    now = [
+      ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
+      ...[...next].map(([n, body]) => ({
+        n,
+        of: body.own
+          ? originAt(chain.numbers, landing, sat.get(body)!)
+          : chain.originOf(there.name, n),
+      })),
+    ].sort((a, b) => a.n - b.n),
     renumbered = [...next].flatMap(([to, body]) => {
-      const [from] = [...had.bodies].find(([, one]) => one === body) ?? [to];
-      return from === to ? [] : [{ page: landing, from, to }];
+      const from = sat.get(body) ?? to;
+      return from === to ? [] : [{ from, to }];
     });
   return {
     tree,
@@ -624,7 +642,9 @@ export function planned(
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),
-      ...(renumbered.length ? { renumbered } : {}),
+      ...(known.length || now.some(({ n, of }) => of !== String(n))
+        ? { numbers: [{ page: landing, at: now }] }
+        : {}),
       ...(land ? { placed: { after: land.after, theirs: land.theirs, mine: land.mine } } : {}),
     },
   };

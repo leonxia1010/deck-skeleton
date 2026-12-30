@@ -22,8 +22,9 @@ import {
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordTurn, allOrNothing, type Shown } from "./edit.ts";
-import { follow, numbersBack, REVIEWED } from "./follow.ts";
-import { keepMoment, moment } from "./kept.ts";
+import { follow, numbersNow, REVIEWED } from "./follow.ts";
+import { keepMoment, moment, numbersAt } from "./kept.ts";
+import { type Numbers, originAt, turnedTo } from "./numbers.ts";
 import {
   leftOver,
   movedPages,
@@ -46,6 +47,7 @@ import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
 export type Ready = { files: Files; land: () => Landed };
+type PageReady = Ready & { back?: readonly number[]; stays?: readonly number[] };
 export type Landed = { file: string; moves: Record<string, string>; patch: Patch; left?: string[] };
 
 const ASKED = object({ id: text, page: maybe(text), by: maybe(text) });
@@ -193,7 +195,7 @@ async function pageBack(
   tree: string,
   was: string,
   page: string,
-): Promise<Ready> {
+): Promise<PageReady> {
   const deck = await past.deck(tree),
     then = deck.pages.map(p => `pages/${p.file}`),
     file = then.find(f => pageName(f) === page);
@@ -232,7 +234,11 @@ async function pageBack(
       ],
       [...(now ? [now] : []), ...has].filter(path => !later.some(l => l.from === path)),
     ),
-    told = left.length ? { left } : {};
+    told = left.length ? { left } : {},
+    sides = {
+      back: [...numbered],
+      stays: later.flatMap(({ path }) => variantIn(path)?.n ?? []),
+    };
   for (const path of new Set([...had, ...has, ...later.map(l => l.path)])) {
     const stays = later.find(l => l.path === path),
       prev = held.get(path) ?? null,
@@ -271,6 +277,7 @@ async function pageBack(
   if (now)
     return {
       files,
+      ...sides,
       land: () => ({
         ...putBack(
           root,
@@ -285,6 +292,7 @@ async function pageBack(
     };
   return {
     files,
+    ...sides,
     land: () => {
       still(isDeepStrictEqual(pagesNow(root), here), "退");
       const flaws = turned(root, before, { ...before, [file]: body }, files);
@@ -305,6 +313,25 @@ async function pageBack(
   };
 }
 
+function pageNumbers(
+  id: string,
+  page: string,
+  then: Numbers,
+  now: Numbers,
+  back: readonly number[],
+  stays: readonly number[],
+): Numbers {
+  const kept = stays.map(n => ({ n, of: originAt(now, page, n) })),
+    at = [
+      ...back.map(n => {
+        const of = originAt(then, page, n);
+        return { n, of: kept.some(one => one.of === of) ? `${id}/${n}` : of };
+      }),
+      ...kept,
+    ].sort((a, b) => a.n - b.n);
+  return at.every(({ n, of }) => originAt(now, page, n) === of) ? [] : [{ page, at }];
+}
+
 export async function restore(root: string, past: Past, asked: Json, shown: Shown): Promise<Done> {
   if (!ASKED.fits(asked))
     throw new BadRequest("要写 id：哪一份存档；只退一页再写 page：页的名字；by 写成文字");
@@ -314,13 +341,17 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
     tree = snapshot(root, id);
   readHistory(root);
   if (page === undefined && tree === was) throw new Conflict("现在的稿子和那一份一样，不用退");
-  const { files, land } = await (page === undefined
-    ? landTree(root, past, was, tree, "退")
-    : pageBack(root, past, tree, was, page));
+  const ready: PageReady = await (page === undefined
+      ? landTree(root, past, was, tree, "退")
+      : pageBack(root, past, tree, was, page)),
+    { files, land, back = [], stays = [] } = ready;
   still(treeNow(root) === was, "退");
   const kept = keepMoment(root, seen, KEPT_BEFORE_RESTORE) ?? newest(root),
-    renumbered = page === undefined ? numbersBack(root, id) : [];
-  return allOrNothing(root, shown, [...files, ...(renumbered.length ? REVIEWED : [])], () => {
+    now = numbersNow(root),
+    then = numbersAt(root, id),
+    numbers =
+      page === undefined ? turnedTo(then, now) : pageNumbers(id, page, then, now, back, stays);
+  return allOrNothing(root, shown, [...files, ...(numbers.length ? REVIEWED : [])], () => {
     const { file, moves, patch, left } = land();
     const done = recordTurn(
       root,
@@ -335,14 +366,14 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
           ts: keptOn(root, id),
           ...(page === undefined ? {} : { page }),
           kept,
-          ...(renumbered.length ? { renumbered } : {}),
+          ...(numbers.length ? { numbers } : {}),
           ...(left ? { left } : {}),
           patch,
         },
       },
       moves,
     );
-    follow(root, done.change!);
+    if (numbers.length) follow(root, now);
     return done;
   });
 }

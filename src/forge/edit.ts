@@ -45,6 +45,7 @@ import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
+import { NUMBERS } from "./numbers.ts";
 import { TOO_FAR, tooFar } from "./offpage.ts";
 import {
   idsFor,
@@ -344,14 +345,13 @@ const SHEET = object({
 const VARIANT = object({ n: number, from: maybe(number), body: maybe(source) });
 const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
-const RENUMBERED = list(object({ page: text, from: number, to: number }));
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
 const RESTORED = object({
   id: text,
   ts: text,
   page: maybe(text),
   kept: maybe(textOrNull),
-  renumbered: maybe(RENUMBERED),
+  numbers: maybe(NUMBERS),
   left: maybe(list(text)),
   patch: PATCH,
 });
@@ -377,7 +377,7 @@ const TAKEN = object({
   with: maybe(list(object({ item: text, theirs: text, mine: text }))),
   files: maybe(list(object({ theirs: text, mine: text, blob: text }))),
   variants: maybe(list(number)),
-  renumbered: maybe(RENUMBERED),
+  numbers: maybe(NUMBERS),
   placed: maybe(object({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
   order: maybe(object({ theirs: SEATS, mine: maybe(SEATS) })),
   left: maybe(list(text)),
