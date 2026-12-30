@@ -46,6 +46,7 @@ import {
   replacedBy,
   type Row,
   rowsOf,
+  seatOf,
   seatsOf,
   type Src,
   type Taken,
@@ -165,8 +166,7 @@ export const BY_COMMAND: Voice = {
 };
 
 export const isOpen = ({ state }: Row): boolean => state !== "settled";
-const among = (seats: ReturnType<typeof seatsOf>, name: string) =>
-  seats.find(seat => alike(seat.name, name));
+const among = seatOf;
 
 const voiceFor = (voice: Voice, { start }: Pick<Case, "start">): Voice =>
   start ? voice : { ...voice, settled: voice.settledOther, wont: (_, why) => why };
@@ -195,9 +195,9 @@ function caseOf(
   held: Held,
   tree: string,
   known?: Pick<Case, "start" | "base" | "theirs" | "chain">,
+  start = known ? known.start : startOf(root, held),
 ): Case {
-  const start = known ? known.start : startOf(root, held),
-    read = new Map<string, Uint8Array>(),
+  const read = new Map<string, Uint8Array>(),
     { base, theirs } = known ?? {
       base: start && srcIn(root, start.tree, read),
       theirs: srcIn(root, held.tree, read),
@@ -276,9 +276,14 @@ export function standingOf(root: string, id: string): Standing {
 
 export function waiting(root: string): Waiting[] {
   ownRepo(root, "收稿", false);
-  const { held, unread } = eachHeld(root, "received"),
-    all = held.filter(isWork),
-    tree = treeNow(root);
+  const { held: received, unread } = eachHeld(root, "received"),
+    all = received.filter(isWork);
+  if (!all.length && !unread.length) return [];
+  const starts = new Map(
+      [...received, ...allHeld(root, "given")].map((held): [string, Held] => [held.id, held]),
+    ),
+    tree = treeNow(root),
+    startIn = ({ header: { base } }: Held) => (base === null ? null : starts.get(base));
   const stuck = (id: string, error: unknown, header?: Header): Waiting => ({
     id,
     by: header ? signed(header.by) : "",
@@ -291,7 +296,8 @@ export function waiting(root: string): Waiting[] {
   });
   const rowFor = (one: Held): Waiting => {
     try {
-      return { ...standing(root, one, all, caseOf(root, one, tree)), stuck: null };
+      const now = caseOf(root, one, tree, undefined, startIn(one));
+      return { ...standing(root, one, all, now), stuck: null };
     } catch (e) {
       return stuck(one.id, e, one.header);
     }

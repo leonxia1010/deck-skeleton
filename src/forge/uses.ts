@@ -3,7 +3,16 @@ import { blockWhere, type Deck, isRaw, type Json, layersOf, type Raw } from "./d
 import { effectFaults } from "./effects.ts";
 import { frameOf } from "./frame.ts";
 import { SCALE } from "./web/paint.ts";
-import { folded, HTML, pack, type Shelf, wrongFile } from "./webfile.ts";
+import {
+  filesFrom,
+  folded,
+  HTML,
+  MOST_PACKED,
+  pack,
+  type Packed,
+  type Shelf,
+  wrongFile,
+} from "./webfile.ts";
 
 export type Fault = { page: string; where: string; why: string };
 type Placed = { page: string; lang: string; where: string; block: Raw };
@@ -28,7 +37,7 @@ export function filesUsed(shelf: Shelf, node: Json | undefined): string[] {
   const all = named(node).flatMap(([key, path]) =>
     key === ORIGINAL && !(inAssets(path) && shelf.has(path))
       ? []
-      : [path, ...(HOLDS.has(key) && inAssets(path) ? pack(shelf, path).files : [])],
+      : [path, ...(HOLDS.has(key) && inAssets(path) ? filesFrom(shelf, path) : [])],
   );
   return [...new Map(all.map(path => [folded(path), path] as const).reverse()).values()].reverse();
 }
@@ -81,24 +90,43 @@ export function posterFault(shelf: Shelf, poster: Json | undefined): string | nu
       );
 }
 
-export function blockFaults(shelf: Shelf, block: Raw): string[] {
+function webFaults({ text, wrong }: Packed, page: string): string[] {
+  return /<[a-z!]/i.test(text) ? wrong : [`html 写的 ${page} 不是 HTML 文件`];
+}
+
+export function blockFaults(
+  shelf: Shelf,
+  block: Raw,
+  within = (page: string) => webFaults(pack(shelf, page), page),
+): string[] {
   const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML 文件");
-  const said = [
+  return [
     html,
     posterFault(shelf, block.poster),
     sizeOf(block) ? null : "要写 bbox，宽和高都大于 0",
-  ];
-  if (!html) {
-    const { text, wrong } = pack(shelf, block.html as string);
-    said.push(...(/<[a-z!]/i.test(text) ? wrong : [`html 写的 ${block.html} 不是 HTML 文件`]));
-  }
-  return said.filter(why => why !== null);
+    ...(html ? [] : within(block.html as string)),
+  ].filter(why => why !== null);
 }
 
+const HEAVY = `稿子里的网页加起来超过 ${MOST_PACKED / 2 ** 20} MB，浏览器放不出来。把大的图或视频压小，或者少放几个网页`;
+
 export function faultsIn(shelf: Shelf, deck: Deck): Fault[] {
+  const seen = new Map<string, string[]>();
+  let room = MOST_PACKED;
+  const within = (page: string): string[] => {
+    if (room < 0) return [];
+    let faults = seen.get(page);
+    if (!faults) {
+      const packed = pack(shelf, page);
+      room -= packed.text.length;
+      faults = [...webFaults(packed, page), ...(room < 0 ? [HEAVY] : [])];
+      seen.set(page, faults);
+    }
+    return faults;
+  };
   return [
     ...webBlocks(deck).flatMap(({ page, where, block }) =>
-      blockFaults(shelf, block).map(why => ({ page, where, why })),
+      blockFaults(shelf, block, within).map(why => ({ page, where, why })),
     ),
     ...deck.pages.flatMap(page =>
       effectFaults(shelf, page).map(why => ({

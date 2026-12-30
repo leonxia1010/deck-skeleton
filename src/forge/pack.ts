@@ -17,7 +17,8 @@ import { assemble, skeletonVersion, stampIds } from "./build.ts";
 import { type Changed, changedBetween } from "./changed.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
-import { drop, hold, ownRepo } from "./held.ts";
+import { drop, hold, ownRepo, sizesIn } from "./held.ts";
+import { mustRead } from "./limits.ts";
 import { requireImported, sizeText } from "./import.ts";
 import {
   blobId,
@@ -182,6 +183,7 @@ function travelling(deck: Deck): Map<string, string> {
       paths.filter(path => !listed.has(folded(path))).map(path => whyLeft(root, path));
   refuse(left(textsOnDisk(root)));
   const texts = textsIn(root, tree);
+  mustRead(texts, "打包");
   refuse(unfit(texts).map(({ why }) => why));
   refuse(left(filesTaken(deck, texts)));
   return files;
@@ -417,6 +419,7 @@ export async function pack(
         root,
         [...files.values()].filter(id => !held.has(id)),
       ),
+      sizesIn(root, [...files.values()]),
     ),
     read = readParcel(parcel);
   hold(root, "given", read);

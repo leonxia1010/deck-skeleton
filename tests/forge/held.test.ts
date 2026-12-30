@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DeckError } from "../../src/deck/error.ts";
-import { layOut, treeFrom } from "../../src/forge/archive.ts";
+import { filesIn, layOut, treeFrom } from "../../src/forge/archive.ts";
 import { allHeld, drop, heldAny, heldIn, hold, ownRepo } from "../../src/forge/held.ts";
 import { type Header, type Parcel, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
@@ -25,6 +25,8 @@ const HEADER: Header = {
 };
 const STRANGE = (what: string) =>
   `这个文件里有不该有的东西（${what}），没打开。让对方用「打包给同事」重新打一份`;
+const HUGE =
+  "这个文件里的东西太多，没打开。最多 20000 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次";
 const LACKING =
   "这个文件里只有改动，这份稿子里找不到它开始时的样子，收不了。让对方用「打包给同事」发整份";
 
@@ -164,6 +166,28 @@ describe("打包和收到的文件留在稿子自己的 git 里", () => {
     );
     expect(refusal(() => hold(dir, "received", parcel))).toBe(STRANGE(`${COVER} 里没有 id 的块`));
     expect(allHeld(dir, "received")).toEqual([]);
+  });
+
+  test("只发改动，列的文件这里都有，可摊开超过 1 GB：不收，什么都不留", () => {
+    const dir = repo(),
+      big = new Uint8Array(3_000_000),
+      whole = demo().set("assets/big.bin", big);
+    hold(dir, "given", parcelOf(whole));
+    const had = readdirSync(dir, { recursive: true }),
+      { id, manifest, bytes } = parcelOf(retitled(whole), { kind: "changes" }, p => p === COVER),
+      copies = (count: number) =>
+        Object.fromEntries(
+          Array.from({ length: count }, (_, k) => [`assets/c${k}.bin`, blobId(big)]),
+        ),
+      listing = (count: number): Parcel => ({
+        id,
+        manifest: { ...manifest, tree: { ...manifest.tree, ...copies(count) } },
+        bytes,
+      });
+    expect(refusal(() => hold(dir, "received", listing(358)))).toBe(HUGE);
+    expect(readdirSync(dir, { recursive: true })).toEqual(had);
+    expect(allHeld(dir, "received")).toEqual([]);
+    expect(filesIn(dir, hold(dir, "received", listing(300)).tree).size).toBe(whole.size + 300);
   });
 
   test("只有批注的那一份也留得住", () => {

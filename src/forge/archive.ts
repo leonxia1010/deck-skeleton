@@ -24,12 +24,15 @@ import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import { shown, staysInside } from "./parcel.ts";
 import type { Files } from "./patch.ts";
+import { Recent } from "./recent.ts";
 import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
 const LINE = "refs/deck-archive/main";
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
+const MOST_LISTED = 2 ** 25,
+  MOST_TOLD = 2 ** 26;
 const SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
 const PART: Record<string, string> = {
   master: "母版",
@@ -163,14 +166,25 @@ export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${i
 export const newest = (root: string) =>
   git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
 export const snapshot = (root: string, id: string): string => treeOf(root, onTheLine(root, id));
-export const lineOf = (root: string): ReadonlyMap<string, number> =>
-  new Map(
-    newest(root) === null
-      ? []
-      : git(root, ["rev-list", "--reverse", LINE])!
-          .split("\n")
-          .map((id, place) => [id, place]),
-  );
+let lined: { last: string | null; line: ReadonlyMap<string, number> } = {
+  last: null,
+  line: new Map(),
+};
+export function lineOf(root: string): ReadonlyMap<string, number> {
+  const last = newest(root);
+  if (last !== lined.last)
+    lined = {
+      last,
+      line: new Map(
+        last === null
+          ? []
+          : git(root, ["rev-list", "--reverse", last])!
+              .split("\n")
+              .map((id, place) => [id, place]),
+      ),
+    };
+  return lined.line;
+}
 
 export function keep(
   root: string,
@@ -416,21 +430,33 @@ export function namesEver(root: string): string[] {
   ];
 }
 
-export const filesIn = (root: string, tree: string): Map<string, string> =>
-  new Map(
-    parts(gitBytes(root, ["ls-tree", "-r", "-z", tree])!.toString()).map(line => [
-      line.slice(line.indexOf("\t") + 1),
-      line.split(/[ \t]/)[2]!,
-    ]),
-  );
+const listings = new Recent<ReadonlyMap<string, string>>(MOST_LISTED),
+  told = new Recent<Readonly<Record<string, string>>>(MOST_TOLD);
 
-export function textsIn(root: string, tree: string): Record<string, string> {
+export function filesIn(root: string, tree: string): ReadonlyMap<string, string> {
+  const known = listings.get(tree);
+  if (known) return known;
+  const list = gitBytes(root, ["ls-tree", "-r", "-z", tree])!.toString();
+  return listings.set(
+    tree,
+    new Map(parts(list).map(line => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]!])),
+    list.length,
+  );
+}
+
+export function textsIn(root: string, tree: string): Readonly<Record<string, string>> {
+  const known = told.get(tree);
+  if (known) return known;
   const files = [...filesIn(root, tree)].filter(([path]) => isText(path)),
     bytes = blobs(
       root,
       files.map(([, id]) => id),
     );
-  return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
+  return told.set(
+    tree,
+    Object.freeze(Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]))),
+    files.reduce((sum, [, id]) => sum + bytes.get(id)!.length, 0),
+  );
 }
 
 export function layOut(root: string, tree: string, into: string): void {

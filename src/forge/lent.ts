@@ -5,7 +5,7 @@ import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { CONFIG_FILE, type Json } from "./deck.ts";
 import { parseRaw, readHistory, sourceTexts } from "./edit.ts";
-import { caseless, folded, onDisk, pack } from "./webfile.ts";
+import { caseless, filesFrom, folded, onDisk } from "./webfile.ts";
 
 type File = { path: string; pages: number; stamp: string };
 
@@ -82,7 +82,7 @@ export class Lent {
     return new Set(
       assetsIn(this.root)
         .files.filter(path => REFERS.test(path) && from(path))
-        .flatMap(path => pack(shelf, path).files.map(folded)),
+        .flatMap(path => filesFrom(shelf, path).map(folded)),
     );
   }
 

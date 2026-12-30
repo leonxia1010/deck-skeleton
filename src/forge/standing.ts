@@ -8,6 +8,7 @@ import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
 import { needsOf } from "./fitted.ts";
 import { shown } from "./parcel.ts";
+import { Recent } from "./recent.ts";
 import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
 import { filesUsed } from "./uses.ts";
@@ -15,7 +16,12 @@ import { inUse, variantIn } from "./variants.ts";
 import { folded, type Shelf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
 
-export type Src = { texts: Texts; files: ReadonlyMap<string, string>; shelf: Shelf };
+export type Src = {
+  texts: Texts;
+  files: ReadonlyMap<string, string>;
+  shelf: Shelf;
+  tree?: string;
+};
 export type Item =
   | `page/${string}`
   | "order"
@@ -69,6 +75,7 @@ type Ids = (path: string) => string | null;
 type Face = (seat: Seat | undefined) => string | null;
 type Told = Pick<Row, "state" | "how" | "side">;
 
+const MOST_MARKED = 1_000_000;
 const PAGE = "page/";
 const PARTS: Readonly<Record<string, string>> = {
   order: "顺序",
@@ -130,10 +137,13 @@ function titleOf(raw: Raw | null, langs: readonly string[], name: string): strin
 export function seatsOf({ texts }: Pick<Src, "texts">): Seat[] {
   const { langs } = rawIn(texts[DECK_FILE]) ?? {},
     said = Array.isArray(langs) ? langs.filter(lang => typeof lang === "string") : [];
-  const asides = Object.keys(texts).flatMap(file => {
-    const at = variantIn(file);
-    return at ? [{ ...at, file, raw: rawIn(texts[file]) }] : [];
-  });
+  const asides = Map.groupBy(
+    Object.keys(texts).flatMap(file => {
+      const at = variantIn(file);
+      return at ? [{ ...at, file, raw: rawIn(texts[file]) }] : [];
+    }),
+    ({ page }) => page,
+  );
   return Object.keys(texts)
     .filter(isPage)
     .sort(byCodePoint)
@@ -147,9 +157,7 @@ export function seatsOf({ texts }: Pick<Src, "texts">): Seat[] {
         title: titleOf(raw, said, name),
         raw,
         use: inUse(texts, name)[0] ?? null,
-        asides: new Map(
-          asides.filter(a => a.page === name).map(a => [a.n, { file: a.file, raw: a.raw }]),
-        ),
+        asides: new Map((asides.get(name) ?? []).map(a => [a.n, { file: a.file, raw: a.raw }])),
       };
     });
 }
@@ -218,13 +226,18 @@ function partsIn(texts: Texts): [Item, Json, string[]?][] {
   ];
 }
 
+const marked = new Recent<Marks>(MOST_MARKED);
+
 export function marksIn(src: Src, seats = seatsOf(src)): Marks {
-  const mark = markOf(src);
-  return new Map<Item, string>([
-    ...seats.map((seat): [Item, string] => [pageItem(seat.name), mark(bodiesIn(seat))]),
-    ["order", digest(placesOf(seats))],
-    ...partsIn(src.texts).map(([item, node, more]): [Item, string] => [item, mark(node, more)]),
-  ]);
+  const known = src.tree === undefined ? undefined : marked.get(src.tree);
+  if (known) return known;
+  const mark = markOf(src),
+    marks = new Map<Item, string>([
+      ...seats.map((seat): [Item, string] => [pageItem(seat.name), mark(bodiesIn(seat))]),
+      ["order", digest(placesOf(seats))],
+      ...partsIn(src.texts).map(([item, node, more]): [Item, string] => [item, mark(node, more)]),
+    ]);
+  return src.tree === undefined ? marks : marked.set(src.tree, marks, marks.size);
 }
 
 export function countingIn(
@@ -289,8 +302,15 @@ function readingOf(base: string | null, own: readonly Decision[]): Read {
 
 const about = (item: string, counting: readonly Decision[]) =>
   counting.filter(one => (isPageItem(item) ? alike(one.item, item) : one.item === item));
-const seatOf = (seats: readonly Seat[], name: string | null) =>
-  name === null ? undefined : seats.find(seat => alike(seat.name, name));
+const byName = new WeakMap<readonly Seat[], ReadonlyMap<string, Seat>>();
+export function seatOf(seats: readonly Seat[], name: string | null): Seat | undefined {
+  let named = byName.get(seats);
+  if (!named) {
+    named = new Map(seats.toReversed().map(seat => [folded(seat.name), seat]));
+    byName.set(seats, named);
+  }
+  return name === null ? undefined : named.get(folded(name));
+}
 
 export const lastTaken = (item: Item, counting: readonly Decision[]): Decision | undefined =>
   about(item, counting).findLast(one => one.side === "theirs");
@@ -390,10 +410,17 @@ function standingNow(
   return { state: m === mine ? "open" : "both", how };
 }
 
+const faces = new Recent<string>(MOST_MARKED);
+
 function faceOf(src: Src | null): Face {
   if (!src) return () => null;
   const mark = markOf(src);
-  return seat => (seat ? mark(unplaced(seat.raw)) : null);
+  return seat => {
+    if (!seat) return null;
+    const key = `${src.tree} ${seat.file}`,
+      face = (src.tree && faces.get(key)) || mark(unplaced(seat.raw));
+    return src.tree ? faces.set(key, face, 1) : face;
+  };
 }
 
 const verdict = ({ side }: Told) => (side === "theirs" ? "收了" : "没收");
@@ -457,13 +484,14 @@ export function rowsOf(
     ownPages = new Set(own.map(seat => m.get(pageItem(seat.name))));
   const [ids, ownIds] = [theirs, mine].map(idsIn) as [Ids, Ids],
     runs = new Set(own.flatMap(scriptsOf).map(ownIds));
+  const firsts = new Set<string>();
   const names = [
     ...his.map(seat => seat.name),
     ...[
       ...was.map(seat => seat.name),
       ...counting.filter(one => isPageItem(one.item)).map(one => nameIn(one.item)),
     ].filter(name => !seatOf(his, name)),
-  ].filter((name, k, all) => all.findIndex(other => alike(other, name)) === k);
+  ].filter(name => !firsts.has(folded(name)) && firsts.add(folded(name)));
   const rowOf = (name: string): Row[] => {
     const [old, there, here] = [seatOf(was, name), seatOf(his, name), at(name)],
       markIn = (marks: Marks, seat: Seat | undefined) =>
@@ -500,9 +528,9 @@ export function rowsOf(
   };
   const pages = names.flatMap(rowOf),
     gone = (row: Row) => !seatOf(his, nameIn(row.item));
-  const parts = [...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)].filter(
-    (item, k, all) => base && !isPageItem(item) && item !== "order" && all.indexOf(item) === k,
-  );
+  const parts = [
+    ...new Set([...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)]),
+  ].filter(item => base && !isPageItem(item) && item !== "order");
   const deck = rawIn(theirs.texts[DECK_FILE]) ?? {},
     needed = new Set(
       needsOf(

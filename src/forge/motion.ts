@@ -41,15 +41,16 @@ export function still(block: Raw): Raw {
   return Array.isArray(rest.group) ? { ...rest, group: (rest.group as Raw[]).map(still) } : rest;
 }
 
-function twin(page: Page, lang: string, id: Json | undefined): Raw | undefined {
-  return page.sides.get(lang)?.blocks.find(b => b.id === id);
-}
-
 export function moving(deck: Deck, page: Page, lang: string, blocks: readonly Raw[]): Raw[] {
-  const order = [lang, ...deck.langs.filter(l => l !== lang)];
+  const sides = [lang, ...deck.langs.filter(l => l !== lang)].map(
+    l =>
+      new Map<Json | undefined, Raw>(
+        (page.sides.get(l)?.blocks ?? []).toReversed().map(b => [b.id, b]),
+      ),
+  );
   return blocks.map(block => {
     const shared = MOTION.flatMap(key => {
-      const value = order.map(l => twin(page, l, block.id)?.[key]).find(v => v !== undefined);
+      const value = sides.map(side => side.get(block.id)?.[key]).find(v => v !== undefined);
       return value === undefined ? [] : [[key, value] as const];
     });
     return shared.length ? { ...still(block), ...Object.fromEntries(shared) } : still(block);

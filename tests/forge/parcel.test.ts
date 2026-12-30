@@ -20,6 +20,8 @@ const STRANGE = (what: string) =>
   `这个文件里有不该有的东西（${what}），没打开。让对方用「打包给同事」重新打一份`;
 const HUGE =
   "这个文件里的东西太多，没打开。最多 20000 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次";
+const LONG_LISTING =
+  "这个文件的清单太大，没打开。清单里是文件名和批注，最多 92 MB、800 万项。让对方删掉用不着的文件和批注，再打包一次";
 const HEADER: Header = {
   v: 1,
   kind: "deck",
@@ -558,6 +560,94 @@ describe("太大的文件", () => {
     expect(refused(forged(saying(2 ** 25 + 1), contents(files)))).toBe(
       "这个文件带的批注太多，没打开。批注最多 32 MB，让对方删掉用不着的，再发一次",
     );
+  });
+
+  test("清单写着 97 MB：拆之前就拦，说的是清单", () => {
+    expect(refused(sizedAs(parcelOf(demo()), "parcel.json", 97_000_000))).toBe(LONG_LISTING);
+  });
+
+  test("清单拆开十几 MB，里面塞了八百多万个空数组：不打开", () => {
+    const { header, tree } = manifestOf(demo()),
+      padded = `{"header":${JSON.stringify(header)},"tree":${JSON.stringify(tree)},"comments":null,"pad":[${"[],".repeat(4_100_000)}0]}`;
+    expect(refused(forged(null, contents(demo()), { "parcel.json": strToU8(padded) }))).toBe(
+      LONG_LISTING,
+    );
+  });
+
+  const words = (bytes: number) => {
+    const page = JSON.parse(strFromU8(demo().get(STORES)!)),
+      bare = strToU8(JSON.stringify({ ...page, note: "" })).length;
+    return JSON.stringify({ ...page, note: "a".repeat(bytes - bare) });
+  };
+  test("一页正好 8 MB：打得进去，也读得出来；多一个字节，不打包也不打开，说是哪一页", () => {
+    const with8 = (bytes: number) => demo().set(STORES, strToU8(words(bytes)));
+    expect(readParcel(parcelOf(with8(2 ** 23))).manifest.tree[STORES]).toBeDefined();
+    expect(refusal(() => parcelOf(with8(2 ** 23 + 1)))).toBe(
+      `这份稿子里的 ${STORES} 太大，没打包。这样的文件一个最多 8 MB。删掉里面用不着的，或者拆成几页，再打包`,
+    );
+    expect(refused(forgedFrom(with8(2 ** 23 + 1)))).toBe(
+      `这个文件里的 ${STORES} 太大，没打开。这样的文件一个最多 8 MB。让对方删掉里面用不着的，或者拆成几页，再打包一次`,
+    );
+  });
+
+  test.each<[string, () => Record<string, string>, string]>([
+    [
+      "三千多页",
+      () =>
+        Object.fromEntries(
+          Array.from({ length: 3000 }, (_, k) => [`pages/${100 + k}-p.forge`, "{}"]),
+        ),
+      "的页太多，没打开。最多 3000 页，加起来最多 64 MB。让对方把稿子拆成几份，或者删掉用不着的页，再打包一次",
+    ],
+    [
+      "所有页加起来超过 64 MB",
+      () =>
+        Object.fromEntries(
+          Array.from({ length: 9 }, (_, k) => [`pages/${10 + k}-p.forge`, words(7_500_000 + k)]),
+        ),
+      "的页太多，没打开。最多 3000 页，加起来最多 64 MB。让对方把稿子拆成几份，或者删掉用不着的页，再打包一次",
+    ],
+    [
+      "页里塞了四百多万个空数组",
+      () => ({
+        "pages/10-p.forge": `{"pad":[${"[],".repeat(2_100_000)}0]}`,
+      }),
+      "的页太大，没打开。所有页加起来最多 400 万项内容，一个数、一段字都算一项。让对方把稿子拆成几份，或者删掉用不着的页，再打包一次",
+    ],
+    [
+      "网页和样式加起来超过 128 MB",
+      () => ({
+        "assets/a.html": `<html>${" ".repeat(70_000_000)}`,
+        "assets/a.css": " ".repeat(70_000_000),
+      }),
+      "的网页太大，没打开。assets/ 里的 HTML、CSS、JS 和 SVG 加起来最多 128 MB。让对方把写在里面的图和视频拿出来，单独放进 assets/，再打包一次",
+    ],
+  ])("%s：不打开", (_, more, sentence) => {
+    expect(refused(carrying(more()))).toBe(`这个文件里${sentence}`);
+  });
+
+  test("老实的大稿子：两百页、几百张图、上万条批注，打得进去，读出来一样", () => {
+    const files = demo();
+    for (let k = 0; k < 200; k++) files.set(`pages/${100 + k}-p${k}.forge`, files.get(STORES)!);
+    for (let k = 0; k < 300; k++)
+      files.set(`assets/photos/${k}.jpg`, new Uint8Array(500_000).fill(k));
+    const comments = {
+      v: 2,
+      deck: "",
+      choices: {},
+      pages: {},
+      all: Array.from({ length: 10_000 }, (_, k) => ({
+        id: `m${k}`,
+        kind: "deck",
+        lang: "zh",
+        msgs: [{ by: "小王", ts: "2026-12-28T07:00:00.000Z", text: `第 ${k} 条` }],
+      })),
+    };
+    const { manifest, bytes } = readParcel(
+      writeParcel({ ...manifestOf(files), comments }, contents(files)),
+    );
+    expect(manifest).toEqual({ ...manifestOf(files), comments });
+    expect(bytes).toEqual(contents(files));
   });
 
   test("同一份内容列在一千多个路径下，写到磁盘上会超过 1 GB", () => {

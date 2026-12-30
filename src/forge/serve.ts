@@ -59,7 +59,7 @@ import {
 import { decisionOn } from "./decided.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
-import { drop, eachHeld, isHeld } from "./held.ts";
+import { drop, eachHeld, heldIds } from "./held.ts";
 import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
@@ -534,9 +534,10 @@ export class ForgeService {
   private waiting(): object[] {
     const { held: all, unread } = eachHeld(this.root, "received");
     if (!all.length && !unread.length) return [];
+    const given = heldIds(this.root, "given");
     try {
       return waiting(this.root).map(({ id, by, ts, title, whole, rows, stuck }) => {
-        const started = isHeld(this.root, "given", id)
+        const started = given.has(id)
           ? []
           : all.filter(({ header }) => header.base === id).map(({ header }) => signed(header.by));
         return {

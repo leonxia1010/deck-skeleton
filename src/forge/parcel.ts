@@ -9,6 +9,16 @@ import { DeckError } from "../deck/error.ts";
 import { asText } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
+import {
+  listingFits,
+  listingReadable,
+  LONGEST_PATH,
+  MOST_SAID,
+  mustFit,
+  mustRead,
+  type Sized,
+  tooDeep,
+} from "./limits.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
@@ -32,6 +42,7 @@ export type Header = {
 };
 export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
+export type Sizes = ReadonlyMap<string, number>;
 type Part = { place: string; node: Json; lists: Json[] };
 type Entry = {
   name: string;
@@ -45,12 +56,7 @@ type Entry = {
 const LISTING = "parcel.json",
   FILES = "files/",
   ZIPPED = "PK";
-const MOST_FILES = 20_000,
-  MOST_BYTES = 2 ** 30,
-  MOST_SAID = 2 ** 25,
-  MOST_LEVELS = 200,
-  LONGEST_PATH = 1000,
-  LONGEST_NAME = 240;
+const LONGEST_NAME = 240;
 const SHA = /^[0-9a-f]{40}$/,
   STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/,
   SKELETON = /^(v\d+\.\d+\.\d+|dev)$/;
@@ -91,11 +97,6 @@ const MANIFEST = object({
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
 export const strange = (what: string) =>
   new DeckError(`这个文件里有不该有的东西（${what}），没打开。让对方用「打包给同事」重新打一份`);
-const huge = () =>
-  new DeckError(
-    `这个文件里的东西太多，没打开。最多 ${MOST_FILES} 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次`,
-  );
-
 const wordy = () =>
   new DeckError("这个文件带的批注太多，没打开。批注最多 32 MB，让对方删掉用不着的，再发一次");
 const saysTooMuch = (comments: Manifest["comments"]) =>
@@ -104,10 +105,10 @@ const saysTooMuch = (comments: Manifest["comments"]) =>
 export const sha1 = (...parts: (string | Uint8Array)[]) =>
   parts.reduce((hash, part) => hash.update(part), createHash("sha1")).digest("hex");
 export const blobId = (content: Uint8Array): string => sha1(`blob ${content.length}\0`, content);
-const tooMuch = (sizes: readonly number[]) =>
-  sizes.length > MOST_FILES || sizes.reduce((sum, size) => sum + size, 0) > MOST_BYTES;
-const sizesIn = (tree: Manifest["tree"], bytes: Parcel["bytes"]) =>
-  Object.values(tree).map(blob => bytes.get(blob)?.length ?? 0);
+const sizesOf = (bytes: Parcel["bytes"]): Sizes =>
+  new Map([...bytes].map(([blob, content]) => [blob, content.length]));
+export const described = (tree: Manifest["tree"], sizes: Sizes): Sized =>
+  Object.entries(tree).map(([path, blob]) => [path, sizes.get(blob) ?? 0]);
 
 const isPage = (path: string) => path.startsWith("pages/");
 const isSource = (path: string) =>
@@ -188,17 +189,11 @@ export function checkNames(paths: readonly string[]): void {
   );
 }
 
-function tooDeep(node: Json): boolean {
-  let level = [node];
-  for (let k = 0; k < MOST_LEVELS && level.length; k++)
-    level = level.flatMap(v => (typeof v === "object" && v !== null ? Object.values(v) : []));
-  return level.length > 0;
-}
-
 function parsed(words: string): Raw | null {
+  if (tooDeep(words)) return null;
   try {
     const data = JSON.parse(words) as Json;
-    return isRaw(data) && !tooDeep(data) ? data : null;
+    return isRaw(data) ? data : null;
   } catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
     return null;
@@ -221,13 +216,15 @@ function unnamed(list: Json): boolean {
   return !ids.every(name => typeof name === "string" && name) || new Set(ids).size < ids.length;
 }
 
-export const pagesIn = (texts: Texts): string[] =>
-  Object.keys(texts)
-    .filter(file => isPage(file) && isPageFile(file))
-    .sort(byCodePoint)
-    .map(pageName);
-export function placeIn(file: string, pages: readonly string[]): string {
-  const at = pages.indexOf(pageOf(file)) + 1,
+export const pagesIn = (texts: Texts): Map<string, number> =>
+  new Map(
+    Object.keys(texts)
+      .filter(file => isPage(file) && isPageFile(file))
+      .sort(byCodePoint)
+      .map((file, k) => [pageName(file), k + 1]),
+  );
+export function placeIn(file: string, pages: ReadonlyMap<string, number>): string {
+  const at = pages.get(pageOf(file)),
     variant = variantIn(file);
   return at ? `第 ${at} 页${variant ? `的方案 ${variant.n} ` : ""}` : `${file} `;
 }
@@ -236,7 +233,7 @@ function partsOf(
   file: string,
   raw: Raw,
   langs: readonly string[],
-  pages: readonly string[],
+  pages: ReadonlyMap<string, number>,
 ): Part[] {
   if (file === DECK_FILE) {
     const { master = null, layouts = null, styles: _, ...rest } = raw,
@@ -383,48 +380,33 @@ function unpacked(zip: Buffer, { method, sum, packed, size, at }: Entry): Uint8A
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
 }
 
-function unzipped(zip: Buffer): { listing: Uint8Array; bytes: Map<string, Uint8Array> } {
-  const entries = entriesOf(zip),
-    odd = entries.find(
-      ({ name }) =>
-        name !== LISTING && !(name.startsWith(FILES) && SHA.test(name.slice(FILES.length))),
-    );
-  if (odd) throw strange(shown(odd.name));
-  const listing = entries.find(e => e.name === LISTING),
-    contents = entries.filter(e => e.name !== LISTING);
-  if (tooMuch(contents.map(e => e.size)) || tooMuch([listing?.size ?? 0])) throw huge();
-  if (!listing) throw broken();
-  const bytes = new Map(contents.map(e => [e.name.slice(FILES.length), unpacked(zip, e)]));
-  for (const [blob, content] of bytes) if (blobId(content) !== blob) throw broken();
-  return { listing: unpacked(zip, listing), bytes };
-}
-
 export function manifestOf(words: string): Manifest | null {
   const data = parsed(words);
   return MANIFEST.fits(data) ? data : null;
 }
 
 function manifestIn(listing: Uint8Array): Manifest {
-  const data = parsed(new TextDecoder("utf-8", { fatal: true }).decode(listing)),
+  const words = new TextDecoder("utf-8", { fatal: true }).decode(listing);
+  listingReadable(words);
+  const data = parsed(words),
     header = data?.header;
   if (isRaw(header) && typeof header.v === "number" && header.v > 1)
     throw new DeckError(
       `这个文件是用骨架 ${shown(String(header.skeleton))} 做的，这里的骨架旧，读不了。先更新技能，再打开`,
     );
   if (!MANIFEST.fits(data)) throw broken();
-  return data;
+  const { v, kind, ts, by, title, skeleton, base, baseBy, after } = data.header;
+  return {
+    header: { v, kind, ts, by, title, skeleton, base, baseBy, after },
+    tree: data.tree,
+    comments: data.comments,
+  };
 }
 
-function checked(
-  { header: { kind }, tree }: Manifest,
-  bytes: Parcel["bytes"],
-  zipped: boolean,
-): void {
+function listed({ header: { kind }, tree }: Manifest, sizes: Sizes): void {
   const files = Object.keys(tree),
     blobs = new Set(Object.values(tree)),
-    extra = [...bytes.keys()].find(blob => !blobs.has(blob));
-  if (zipped !== (kind !== "comments") || (!zipped && files.length)) throw broken();
-  if (!zipped) return;
+    extra = [...sizes.keys()].find(blob => !blobs.has(blob));
   const odd = files.find(path => !sourcePath(path)) ?? twinIn(files);
   if (odd !== undefined) throw strange(pathShown(odd));
   const unclear = misnamed(files);
@@ -435,35 +417,64 @@ function checked(
   if (extra) throw strange(FILES + extra);
   if (
     ![DECK_FILE, CONFIG_FILE].every(file => Object.hasOwn(tree, file)) ||
-    (kind === "deck" && ![...blobs].every(blob => bytes.has(blob)))
+    (kind === "deck" && ![...blobs].every(blob => sizes.has(blob)))
   )
     throw broken();
-  if (tooMuch(sizesIn(tree, bytes))) throw huge();
-  const texts = Object.entries(tree).flatMap(([file, blob]) =>
-    file.startsWith("assets/") || !bytes.has(blob) ? [] : [[file, textOf(bytes.get(blob)!)]],
+  mustFit(described(tree, sizes), "打开");
+}
+
+function unzipped(zip: Buffer): Parcel {
+  const entries = entriesOf(zip),
+    odd = entries.find(
+      ({ name }) =>
+        name !== LISTING && !(name.startsWith(FILES) && SHA.test(name.slice(FILES.length))),
+    );
+  if (odd) throw strange(shown(odd.name));
+  const listing = entries.find(e => e.name === LISTING),
+    contents = entries.filter(e => e.name !== LISTING),
+    blobOf = ({ name }: Entry) => name.slice(FILES.length);
+  mustFit(
+    contents.map(e => [e.name, e.size]),
+    "打开",
   );
-  const [fault] = unfit(Object.fromEntries(texts));
+  if (!listing) throw broken();
+  listingFits(listing.size);
+  const said = unpacked(zip, listing),
+    manifest = manifestIn(said);
+  if (saysTooMuch(manifest.comments)) throw wordy();
+  if (manifest.header.kind === "comments") throw broken();
+  listed(manifest, new Map(contents.map(e => [blobOf(e), e.size])));
+  const bytes = new Map(contents.map(e => [blobOf(e), unpacked(zip, e)]));
+  for (const [blob, content] of bytes) if (blobId(content) !== blob) throw broken();
+  const texts = Object.fromEntries(
+    Object.entries(manifest.tree).flatMap(([file, blob]) =>
+      file.startsWith("assets/") || !bytes.has(blob) ? [] : [[file, textOf(bytes.get(blob)!)]],
+    ),
+  );
+  mustRead(texts, "打开");
+  const [fault] = unfit(texts);
   if (fault) throw strange(fault.where);
+  return { id: sha1(said), manifest, bytes };
+}
+
+function comments(listing: Uint8Array): Parcel {
+  if (listing.length > MOST_SAID) throw wordy();
+  const manifest = manifestIn(listing);
+  if (manifest.header.kind !== "comments" || Object.keys(manifest.tree).length) throw broken();
+  return { id: sha1(listing), manifest, bytes: new Map() };
 }
 
 export function readParcel(file: Uint8Array): Parcel {
   return orBroken(() => {
-    const data = Buffer.from(file.buffer, file.byteOffset, file.length),
-      zipped = data.toString("latin1", 0, 2) === ZIPPED;
-    if (!zipped && file.length > MOST_SAID) throw wordy();
-    const { listing, bytes } = zipped
-        ? unzipped(data)
-        : { listing: file, bytes: new Map<string, Uint8Array>() },
-      manifest = manifestIn(listing);
-    if (zipped && saysTooMuch(manifest.comments)) throw wordy();
-    checked(manifest, bytes, zipped);
-    return { id: sha1(listing), manifest, bytes };
+    const data = Buffer.from(file.buffer, file.byteOffset, file.length);
+    return data.toString("latin1", 0, 2) === ZIPPED ? unzipped(data) : comments(file);
   });
 }
 
 export function writeParcel(
   manifest: Manifest,
   bytes: ReadonlyMap<string, Uint8Array>,
+  sizes = sizesOf(bytes),
 ): Uint8Array {
   if (saysTooMuch(manifest.comments))
     throw new DeckError("这份稿子的批注太多，没打包。批注最多 32 MB，删掉用不着的，再打包");
@@ -483,10 +494,7 @@ export function writeParcel(
   if (twin !== undefined)
     throw new DeckError(`${pathShown(twin)} 和另一个文件只差大小写，带不过去。改个名字再打包`);
   checkNames(files);
-  if (tooMuch(sizesIn(manifest.tree, bytes)))
-    throw new DeckError(
-      `这份稿子太大，没打包。最多 ${MOST_FILES} 个文件，加起来最多 1 GB。删掉 assets/ 里用不着的，再打包`,
-    );
+  mustFit(described(manifest.tree, sizes), "打包");
   return zipSync({
     [LISTING]: listing,
     ...Object.fromEntries([...bytes].map(([blob, content]) => [FILES + blob, content])),
