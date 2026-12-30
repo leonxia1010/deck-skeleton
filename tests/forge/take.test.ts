@@ -110,6 +110,43 @@ describe("几位同事", () => {
     expect(li.list(two)).toEqual(["summary 第 2 页，两边都改了"]);
     expect(li.list(one)).toEqual(["summary ✓ 第 2 页，收了"]);
   });
+
+  test("一位同事的文件里写着自己接在另一位的后面：两份都列，各收各的", async () => {
+    const { li, wang, chen } = team();
+    chen.writes(SUMMARY, "小陈的");
+    wang.writes(STORES, "小王的");
+    const [hers, his] = [chen.back(li), wang.back(li)],
+      { manifest, bytes } = readParcel(readFileSync(join(li.dir, his)));
+    manifest.header.after = [readParcel(readFileSync(join(li.dir, hers))).id];
+    writeFileSync(join(li.dir, his), writeParcel(manifest, bytes));
+    expect(li.list(hers)).toEqual(["summary 第 2 页，小陈改了"]);
+    expect(li.list(his)).toEqual(["stores 第 3 页，小王改了"]);
+    const waits = li.does("take").out;
+    expect(waits).toContain("summary     第 2 页，小陈改了");
+    expect(waits).toContain("stores      第 3 页，小王改了");
+    await served(li.dir, async ask => {
+      const file = new Uint8Array(readFileSync(join(li.dir, hers))),
+        { body } = await ask("POST", "/api/receive", file);
+      expect([body.newer, body.rows.length]).toEqual([null, 1]);
+    });
+    expect(li.takes(hers, "summary")).toBe("收了 summary（第 2 页）");
+    expect(li.takes(his, "stores")).toBe("收了 stores（第 3 页）");
+    expect([li.title(SUMMARY), li.title(STORES)]).toEqual(["小陈的", "小王的"]);
+  });
+
+  test("同一份拷贝，第二次发回换了个名字：两份都列", () => {
+    const { li, wang } = team();
+    wang.writes(SUMMARY, "小王的");
+    const first = wang.back(li),
+      renamed = new Desk(wang.dir, "王五");
+    renamed.writes(STORES, "王五的");
+    const second = renamed.back(li);
+    expect(li.list(second)).toEqual(["summary 第 2 页，王五改了", "stores 第 3 页，王五改了"]);
+    expect(li.list(first)).toEqual(["summary 第 2 页，小王改了"]);
+    li.takes(second, "all");
+    expect(li.list(first)).toEqual([]);
+    expect(li.does("take").out).toBe("没有等着收的\n");
+  });
 });
 
 describe("加的页", () => {

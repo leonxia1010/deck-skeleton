@@ -220,9 +220,13 @@ describe("一样东西现在算什么：没有、他改了、两边都改了、�
   ]);
 
   const heldOf = (id: string, ...after: string[]) => ({
-    id,
-    header: { after, ts: `2026-12-28T0${after.length}:00:00Z` },
-  });
+      id,
+      header: { after, ts: `2026-12-28T0${after.length}:00:00Z`, base: "b1", by: "小王" },
+    }),
+    but = (held: ReturnType<typeof heldOf>, header: { base?: string; by?: string }) => ({
+      ...held,
+      header: { ...held.header, ...header },
+    });
   table("几位同事，或一份拷贝被复制成两份", [
     [
       "收了甲的，乙也改了同一页",
@@ -249,6 +253,16 @@ describe("一样东西现在算什么：没有、他改了、两边都改了、�
     [
       "复制出来的两份各发各的，谁也不盖谁",
       replacedBy("p2x", [heldOf("p2", "p1"), heldOf("p2x", "p1")]),
+      null,
+    ],
+    [
+      "写着接在后面，发的人不一样：不盖",
+      replacedBy("p1", [heldOf("p1"), but(heldOf("p2", "p1"), { by: "小陈" })]),
+      null,
+    ],
+    [
+      "写着接在后面，不是从同一份开始改的：不盖",
+      replacedBy("p1", [heldOf("p1"), but(heldOf("p2", "p1"), { base: "b2" })]),
       null,
     ],
   ]);
