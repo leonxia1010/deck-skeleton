@@ -28,6 +28,7 @@ import { naming } from "./pages.js";
 import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
 import { go, inMaster, keep, remembered, showAt } from "./ui.ts";
+import { saidIn, whyShut } from "./shut.ts";
 import * as host from "./host.ts";
 
 var PER_PAGE = 200,
@@ -169,6 +170,8 @@ export function when(ts) {
   );
 }
 function why() {
+  var shut = whyShut();
+  if (shut) return shut;
   if (!served)
     return t(
       "要在页面上改，先在稿子目录里启动本地服务：bun skeleton/cli.js serve",
@@ -376,7 +379,7 @@ function draw() {
   only.classList.toggle("on", picky);
   only.setAttribute("aria-pressed", picky);
   list.innerHTML = "";
-  [last && last.error, archives && (archives.error || archives.unavailable)]
+  [last && saidIn(last), archives && (saidIn(archives) || archives.unavailable)]
     .filter(Boolean)
     .forEach(function (said) {
       list.appendChild(el("p", "rv-hint", said));

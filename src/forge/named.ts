@@ -1,11 +1,4 @@
-import {
-  ArchiveError,
-  gitBytes,
-  idLength,
-  isWholeId,
-  onTheLine,
-  whyUnavailable,
-} from "../deck/archive.ts";
+import { ArchiveError, gitBytes, idLength, isWholeId, onTheLine } from "../deck/archive.ts";
 import {
   type Kept,
   keptOn,
@@ -15,6 +8,7 @@ import {
   timeline,
   treeNow,
   treeOf,
+  whyNoArchive,
 } from "./archive.ts";
 import { REFS } from "./held.ts";
 import type { Snapshot } from "./order.ts";
@@ -156,7 +150,7 @@ function plainly<T>(job: () => T): T {
 }
 
 function available(root: string): void {
-  const why = whyUnavailable(root);
+  const why = whyNoArchive(root);
   if (why) throw new ArchiveError(why);
 }
 

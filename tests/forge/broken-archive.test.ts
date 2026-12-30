@@ -176,7 +176,6 @@ describe.skipIf(!hasChrome())("存档的记录坏了，页面怎么说（真浏�
         await speaks("en");
         await until("换成英文", async () => (await hints()).join().startsWith("Editing"));
         expect(await hints()).toEqual([`Editing is off. ${en(git)}`]);
-        await visits(desk.url);
         expect(await banner()).toBe(`Editing is off. ${en(git)}`);
         await speaks("zh");
         putBack();

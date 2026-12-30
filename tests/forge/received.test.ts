@@ -1011,13 +1011,13 @@ describe("收到的几份", () => {
     chen.writes(SALES, "小陈的销售额");
     const [his, hers] = [await wang.sendsBack(), await chen.sendsBack()];
     const [one, two] = [await li.receives(his), await li.receives(hers)];
-    const { names, timeline, received } = await li.gets("/api/archives"),
+    const { timeline, received } = await li.gets("/api/archives"),
       LOST = "这份稿子的 git 里少了东西，这一份存档用不了";
     repoint(li.dir, RECEIVED + one.id, `deck/${SUMMARY}`, "f".repeat(40));
     const stuck = { id: one.id, by: "小王", ts: one.ts, title: one.title, whole: false, open: 0 };
     expect(await li.gets("/api/archives")).toEqual({
       unavailable: "",
-      names,
+      listed: expect.any(String),
       timeline,
       received: [received[0], { ...stuck, stuck: LOST }],
     });

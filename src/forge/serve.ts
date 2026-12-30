@@ -6,7 +6,6 @@ import {
   KEPT_AFTER_TAKE,
   KEPT_AT_BUILD,
   KEPT_AT_PAGE_SAVE,
-  whyUnavailable,
 } from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
@@ -27,7 +26,7 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs, keptOn, snapshot } from "./archive.ts";
+import { differs, keptOn, legibly, snapshot, UnreadableArchive, whyNoArchive } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -93,6 +92,10 @@ type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
+const refusal = (e: DeckError) => ({
+  error: e.message,
+  ...(e instanceof UnreadableArchive && { git: e.git }),
+});
 const PAUSE = 300;
 const WRITES = [
   "/api/edit",
@@ -457,7 +460,7 @@ export class ForgeService {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
-      if (e instanceof DeckError) return json(409, { error: e.message });
+      if (e instanceof DeckError) return json(409, refusal(e));
       const said = plainMessage(e);
       if (said === null) throw e;
       return json(500, { error: said });
@@ -539,19 +542,21 @@ export class ForgeService {
           return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
         }
         rev = { listed: this.listRev() };
-        const unavailable = whyUnavailable(this.root);
-        return json(200, {
-          ...rev,
-          unavailable,
-          timeline: unavailable ? [] : listed(this.root),
-          received: unavailable ? [] : this.waiting(),
-        } as Obj);
+        const kept = await legibly(() => {
+          const unavailable = whyNoArchive(this.root);
+          return {
+            unavailable,
+            timeline: unavailable ? [] : listed(this.root),
+            received: unavailable ? [] : this.waiting(),
+          };
+        });
+        return json(200, { ...rev, ...kept } as Obj);
       });
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
       return path === "/api/archive/view"
         ? reply(409, e.message, "text/plain; charset=utf-8")
-        : json(409, { error: e.message, ...rev });
+        : json(409, { ...refusal(e), ...rev });
     }
   }
 
@@ -857,12 +862,14 @@ export class ForgeService {
       );
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit")
-      return this.changeSource(req, () => ({
-        ...editState(this.root, this.shown),
-        local: near,
-        mustKeep: near ? whyNotDelete(this.root) : "",
-        copy: near ? this.copyOf() : null,
-      }));
+      return this.changeSource(req, () =>
+        legibly(() => ({
+          ...editState(this.root, this.shown),
+          local: near,
+          mustKeep: near ? whyNotDelete(this.root) : "",
+          copy: near ? this.copyOf() : null,
+        })),
+      );
     if (path === "/api/webs") {
       if (!near) return json(403, NOT_NEAR);
       const files = htmlIn(this.root),
