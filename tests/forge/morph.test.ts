@@ -577,6 +577,41 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     await until("放完", () => run(`T.left() === 0`));
   });
 
+  test("扇形从 90 度长到整圈：同一块一路长过去，不是两块淡入淡出", async () => {
+    const share = (sweep: number, bbox: number[]): Raw => ({
+      id: "share",
+      pie: "",
+      start_angle: 270,
+      sweep_angle: sweep,
+      bbox,
+      fill: "#accent1",
+    });
+    await open(
+      deck({
+        "01-a": page([share(90, [100, 100, 200, 200])]),
+        "02-b": page([share(200, [400, 100, 200, 200])], MORPH),
+        "03-c": page([share(360, [600, 100, 300, 300])], MORPH),
+      }),
+    );
+    const left = `(() => { const n = window.DECK.current().el.querySelector('.b[data-id="share"] path'); return [document.querySelectorAll('.fz-mix').length, [[40, 120], [150, 50]].map(([x, y]) => n.isPointInFill(new DOMPoint(x, y)))]; })()`;
+    await run(`T.key('ArrowRight')`);
+    await run(`T.at(0)`);
+    expect([await places("share"), await run(left)]).toEqual([
+      [[200, 100, 100, 100]],
+      [0, [false, true]],
+    ]);
+    await run(`T.end()`);
+    await until("放完", () => run(`T.left() === 0`));
+    await run(`T.key('ArrowRight')`);
+    await run(`T.at(999.99)`);
+    expect([await places("share"), await run(left)]).toEqual([
+      [[600, 100, 300, 300]],
+      [0, [true, true]],
+    ]);
+    await run(`T.end()`);
+    await until("放完", () => run(`T.left() === 0`));
+  });
+
   test("箭头换了样式：一开始还是旧的头，放的过程中旧头淡出新头淡入，放完是新的头", async () => {
     const ENDS = ["triangle", "stealth", "arrow", "diamond", "oval"],
       row = (turn: number, colour: string, width: number) =>
