@@ -804,6 +804,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
             bad = () => texts("#rv .fe-cc .fe-bad");
           await hands.go("stores");
           await hands.ui.openPanel("comments");
+          await hands.run(`document.querySelector('.fe-tab[data-tab=people]').click()`);
           await until("卡片画好", async () => (await cards()).length === 1);
           for (const [side, title] of [
             ["方案 1", words(dir, PAGE)],
