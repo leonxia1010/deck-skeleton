@@ -1,6 +1,6 @@
 import { strToU8 } from "fflate";
 import { CONTENT_TYPE, NS, Package, REL } from "./package.ts";
-import { formatGeneral, IndexError, PythonTypeError, SPACE, toInt, typeName } from "../python.ts";
+import { formatGeneral, PythonTypeError, SPACE, toInt, typeName } from "../python.ts";
 import type { Json } from "./schema.ts";
 
 export type SeriesColumn = Readonly<{
@@ -12,58 +12,16 @@ export type SeriesColumn = Readonly<{
 type Content =
   | Readonly<{ kind: "number"; text: string }>
   | Readonly<{ kind: "string"; index: number }>
-  | Readonly<{ kind: "blank" }>
-  | Readonly<{ kind: "formula"; formula: string; array: boolean }>;
+  | Readonly<{ kind: "blank" }>;
 type Cell = Readonly<{ content: Content; format: number | null }>;
 
 const DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const LAST_ROW = 1048575;
 const LAST_COLUMN = 16383;
 const MAX_STRING = 32767;
-const MAX_URL = 2079;
-const MAX_URLS = 65530;
 const FIRST_CUSTOM_FORMAT = 164;
 const CATEGORY_COLUMN_WIDTH = 10.7109375;
 const GENERAL = "General";
-const DYNAMIC_FUNCTIONS = [
-  "ANCHORARRAY",
-  "BYCOL",
-  "BYROW",
-  "CHOOSECOLS",
-  "CHOOSEROWS",
-  "DROP",
-  "EXPAND",
-  "FILTER",
-  "HSTACK",
-  "LAMBDA",
-  "MAKEARRAY",
-  "MAP",
-  "RANDARRAY",
-  "REDUCE",
-  "SCAN",
-  "SINGLE",
-  "SEQUENCE",
-  "SORT",
-  "SORTBY",
-  "SWITCH",
-  "TAKE",
-  "TEXTSPLIT",
-  "TOCOL",
-  "TOROW",
-  "UNIQUE",
-  "VSTACK",
-  "WRAPCOLS",
-  "WRAPROWS",
-  "XLOOKUP",
-];
-const WORD_START = "(?<![\\p{L}\\p{N}_])";
-const DYNAMIC = new RegExp(`${WORD_START}(?:${DYNAMIC_FUNCTIONS.join("|")})\\(`, "u");
-const PREFIXED: readonly (readonly [RegExp, string])[] = DYNAMIC_FUNCTIONS.map(name => {
-  const pattern = name === "SINGLE" ? "\\SINGLE\\(" : `${WORD_START}${name}\\(`;
-  const prefix = name === "FILTER" || name === "SORT" ? "_xlfn._xlws." : "_xlfn.";
-  return [new RegExp(pattern, "gu"), `${prefix}${name}(`] as const;
-});
-const URL = /^(?:(?:ftp|http)s?:\/\/|mailto:|(?:in|ex)ternal:|file:\/\/)/;
 const EDGE_SPACE = new RegExp(`^[${SPACE}]|[${SPACE}]$`);
 
 function truncated(text: string): string {
@@ -83,42 +41,6 @@ function columnName(index: number): string {
   for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26))
     name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
   return name;
-}
-
-function preparedFormula(text: string): string {
-  let formula = text.startsWith("{") ? text.slice(1) : text;
-  if (formula.startsWith("=")) formula = formula.slice(1);
-  if (formula.endsWith("}")) formula = formula.slice(0, -1);
-  if (formula.includes("_xlfn.")) return formula;
-  return PREFIXED.reduce(
-    (current, [pattern, replacement]) => current.replace(pattern, replacement),
-    formula,
-  );
-}
-
-function relativePath(path: string): boolean {
-  if (path.startsWith("\\\\")) return false;
-  if (!path.length) throw new IndexError("string index out of range");
-  if (/^\p{L}/u.test(path)) {
-    if (path.length < 2) throw new IndexError("string index out of range");
-    if (path[1] === ":") return false;
-  }
-  return true;
-}
-
-function linkText(url: string): string {
-  if (url.startsWith("mailto:")) return url.replace("mailto:", "");
-  if (url.startsWith("internal:")) return url.replace("internal:", "");
-  if (url.startsWith("file://") || url.startsWith("external:")) {
-    const path = url
-      .replace("external:", "file:///")
-      .replace("file:///", "")
-      .replace("file://", "")
-      .replaceAll("/", "\\");
-    relativePath(path);
-    return path;
-  }
-  return url;
 }
 
 function escapeControls(text: string): string {
@@ -145,7 +67,6 @@ class Sheet {
   private readonly strings: string[] = [];
   private readonly indexes = new Map<string, number>();
   private readonly formats: Json[] = [];
-  private links = 0;
   private widened = false;
 
   format(numberFormat: Json): number {
@@ -160,9 +81,6 @@ class Sheet {
     if (token === null) return this.blank(row, column, format);
     if (typeof token === "number") return this.number(row, column, token, format);
     if (token === "") return this.blank(row, column, format);
-    if (token.startsWith("=") || (token.startsWith("{=") && token.endsWith("}")))
-      return this.formula(row, column, token, format);
-    if (token.includes(":") && URL.test(token)) return this.url(row, column, token, format);
     return this.string(row, column, token, format);
   }
 
@@ -224,28 +142,6 @@ class Sheet {
       { kind: "number", text: formatGeneral(value, 16).toUpperCase() },
       format,
     );
-  }
-
-  private formula(row: number, column: number, text: string, format: number | null): number {
-    if (this.outside(row, column)) return -1;
-    const array = DYNAMIC.test(text) || (text.startsWith("{") && text.endsWith("}"));
-    return this.put(
-      row,
-      column,
-      { kind: "formula", formula: preparedFormula(text), array },
-      format,
-    );
-  }
-
-  private url(row: number, column: number, url: string, format: number | null): number {
-    if (this.outside(row, column)) return -1;
-    const hash = url.indexOf("#");
-    const [link, anchor] = hash < 0 ? [url, ""] : [url.slice(0, hash), url.slice(hash + 1)];
-    if (link.length > MAX_URL || anchor.length > MAX_URL) return -3;
-    const text = linkText(url);
-    this.links += 1;
-    if (this.links > MAX_URLS) return -4;
-    return this.string(row, column, text, format);
   }
 
   private string(row: number, column: number, text: string, format: number | null): number {
@@ -310,9 +206,7 @@ class Sheet {
     const content = cell.content;
     if (content.kind === "number") return `<c ${attributes}><v>${content.text}</v></c>`;
     if (content.kind === "string") return `<c ${attributes} t="s"><v>${content.index}</v></c>`;
-    if (content.kind === "blank") return `<c ${attributes}/>`;
-    const array = content.array ? ` t="array" ref="${ref}"` : "";
-    return `<c ${attributes}><f${array}>${escapeText(content.formula)}</f><v>0</v></c>`;
+    return `<c ${attributes}/>`;
   }
 
   private stylesXml(xfs: readonly bigint[], ids: readonly (bigint | null)[]): string {
