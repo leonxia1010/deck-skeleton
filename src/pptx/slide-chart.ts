@@ -111,8 +111,11 @@ export function readChart(frame: Element, scope: Scope, reader: Reader): Block[]
   const { data, names } = dataOf(series, flag(space, "c:date1904"), what =>
     warnOnce(reader, `${where}${what}`),
   );
+  const colourable = kind === "area" ? 0 : (data.table as readonly Json[]).length - 1;
   const specs = series.map((one, k) =>
-    seriesOf(one, k, names[k]!, plot, kind, look, what => warnOnce(reader, `${where}${what}`)),
+    seriesOf(one, k, names[k]!, plot, kind, colourable, look, what =>
+      warnOnce(reader, `${where}${what}`),
+    ),
   );
   const stacked = kind === "bar" ? STACKED[value(plot, "c:grouping", "")] : undefined;
   const spec: Draft = {
@@ -265,6 +268,7 @@ function seriesOf(
   name: string,
   plot: Element,
   kind: Kind,
+  colourable: number,
   look: Look,
   warn: (what: string) => void,
 ): JsonObject {
@@ -276,8 +280,9 @@ function seriesOf(
   if (kind === "line" && isMarked(series, plot))
     out.marker = markerOf(find(series, "c:marker"), at, fill, look.reader);
   const points = findAll(series, "c:dPt").flatMap(point => {
-    const own = paint(point);
-    return own ? [{ index: Number(value(point, "c:idx", "0")), fill: own }] : [];
+    const index = Number(value(point, "c:idx", "0")),
+      own = index < colourable ? paint(point) : null;
+    return own ? [{ index, fill: own }] : [];
   });
   if (points.length) out.points = points;
   const labels = find(series, "c:dLbls") ?? find(plot, "c:dLbls");
