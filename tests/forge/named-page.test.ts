@@ -822,7 +822,7 @@ describe.skipIf(!hasChrome())("改动历史里给存档起名（真浏览器）"
           await tab.run(`document.querySelector('#rv .fe-older').click()`);
           const rows = () =>
             tab.run(`[...document.querySelectorAll('#rv .fe-kept')].map(row => {
-              const box = row.getBoundingClientRect(), all = [...row.querySelectorAll('.fe-back')], at = all.map(b => b.getBoundingClientRect());
+              const box = row.getBoundingClientRect(), all = [...row.querySelectorAll('.fe-back')].filter(b => b.closest('.fe-kept') === row), at = all.map(b => b.getBoundingClientRect());
               return { folded: !!row.closest('.fe-kids'), buttons: all.length, lines: new Set(at.map(b => b.top)).size, inside: at.every(b => b.width > 0 && b.left >= box.left && b.right <= box.right), cut: all.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent) };
             })`) as Promise<{ folded: boolean }[]>;
           for (const lang of ["中文", "EN"]) {
