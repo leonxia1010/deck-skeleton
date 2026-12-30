@@ -13777,6 +13777,14 @@ var HEX = /^[0-9a-f]+$/;
 
 class ArchiveError extends DeckError {
 }
+
+class GitError extends ArchiveError {
+  said;
+  constructor(args, said) {
+    super(`git ${args.join(" ")} \u5931\u8D25\uFF1A${said}`);
+    this.said = said;
+  }
+}
 function gitBytes(root, args, how = {}) {
   const env = { ...process.env, ...COMMITTER, ...how.index ? { GIT_INDEX_FILE: how.index } : {} };
   const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
@@ -13788,7 +13796,7 @@ function gitBytes(root, args, how = {}) {
     return r.stdout;
   if (how.tolerate?.includes(r.exitCode))
     return null;
-  throw new ArchiveError(`git ${args.join(" ")} \u5931\u8D25\uFF1A${strip(r.stderr.toString())}`);
+  throw new GitError(args, strip(r.stderr.toString()));
 }
 function git(root, args, how = {}) {
   const out = gitBytes(root, args, how);
@@ -25579,50 +25587,9 @@ var DECLARATION2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 var LAST_ROW = 1048575;
 var LAST_COLUMN = 16383;
 var MAX_STRING = 32767;
-var MAX_URL = 2079;
-var MAX_URLS = 65530;
 var FIRST_CUSTOM_FORMAT = 164;
 var CATEGORY_COLUMN_WIDTH = 10.7109375;
 var GENERAL = "General";
-var DYNAMIC_FUNCTIONS = [
-  "ANCHORARRAY",
-  "BYCOL",
-  "BYROW",
-  "CHOOSECOLS",
-  "CHOOSEROWS",
-  "DROP",
-  "EXPAND",
-  "FILTER",
-  "HSTACK",
-  "LAMBDA",
-  "MAKEARRAY",
-  "MAP",
-  "RANDARRAY",
-  "REDUCE",
-  "SCAN",
-  "SINGLE",
-  "SEQUENCE",
-  "SORT",
-  "SORTBY",
-  "SWITCH",
-  "TAKE",
-  "TEXTSPLIT",
-  "TOCOL",
-  "TOROW",
-  "UNIQUE",
-  "VSTACK",
-  "WRAPCOLS",
-  "WRAPROWS",
-  "XLOOKUP"
-];
-var WORD_START = "(?<![\\p{L}\\p{N}_])";
-var DYNAMIC = new RegExp(`${WORD_START}(?:${DYNAMIC_FUNCTIONS.join("|")})\\(`, "u");
-var PREFIXED = DYNAMIC_FUNCTIONS.map((name) => {
-  const pattern = name === "SINGLE" ? "\\SINGLE\\(" : `${WORD_START}${name}\\(`;
-  const prefix = name === "FILTER" || name === "SORT" ? "_xlfn._xlws." : "_xlfn.";
-  return [new RegExp(pattern, "gu"), `${prefix}${name}(`];
-});
-var URL2 = /^(?:(?:ftp|http)s?:\/\/|mailto:|(?:in|ex)ternal:|file:\/\/)/;
 var EDGE_SPACE2 = new RegExp(`^[${SPACE}]|[${SPACE}]$`);
 function truncated(text) {
   if (text.length <= MAX_STRING)
@@ -25643,41 +25610,6 @@ function columnName(index) {
     name = String.fromCharCode(65 + (rest - 1) % 26) + name;
   return name;
 }
-function preparedFormula(text) {
-  let formula = text.startsWith("{") ? text.slice(1) : text;
-  if (formula.startsWith("="))
-    formula = formula.slice(1);
-  if (formula.endsWith("}"))
-    formula = formula.slice(0, -1);
-  if (formula.includes("_xlfn."))
-    return formula;
-  return PREFIXED.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), formula);
-}
-function relativePath(path) {
-  if (path.startsWith("\\\\"))
-    return false;
-  if (!path.length)
-    throw new IndexError("string index out of range");
-  if (/^\p{L}/u.test(path)) {
-    if (path.length < 2)
-      throw new IndexError("string index out of range");
-    if (path[1] === ":")
-      return false;
-  }
-  return true;
-}
-function linkText(url) {
-  if (url.startsWith("mailto:"))
-    return url.replace("mailto:", "");
-  if (url.startsWith("internal:"))
-    return url.replace("internal:", "");
-  if (url.startsWith("file://") || url.startsWith("external:")) {
-    const path = url.replace("external:", "file:///").replace("file:///", "").replace("file://", "").replaceAll("/", "\\");
-    relativePath(path);
-    return path;
-  }
-  return url;
-}
 function escapeControls2(text) {
   return text.replace(/(_x[0-9a-fA-F]{4}_)/g, "_x005F$1").replace(/[\x00-\x08\x0b-\x1f]/g, (char) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`).replaceAll("\uFFFE", "_xFFFE_").replaceAll("\uFFFF", "_xFFFF_");
 }
@@ -25694,7 +25626,6 @@ class Sheet {
   strings = [];
   indexes = new Map;
   formats = [];
-  links = 0;
   widened = false;
   format(numberFormat) {
     return this.formats.push(numberFormat) - 1;
@@ -25709,10 +25640,6 @@ class Sheet {
       return this.number(row, column, token, format);
     if (token === "")
       return this.blank(row, column, format);
-    if (token.startsWith("=") || token.startsWith("{=") && token.endsWith("}"))
-      return this.formula(row, column, token, format);
-    if (token.includes(":") && URL2.test(token))
-      return this.url(row, column, token, format);
     return this.string(row, column, token, format);
   }
   writeColumn(row, column, tokens, format) {
@@ -25754,25 +25681,6 @@ class Sheet {
     if (!Number.isFinite(value))
       throw new PythonTypeError("NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option");
     return this.put(row, column, { kind: "number", text: formatGeneral(value, 16).toUpperCase() }, format);
-  }
-  formula(row, column, text, format) {
-    if (this.outside(row, column))
-      return -1;
-    const array = DYNAMIC.test(text) || text.startsWith("{") && text.endsWith("}");
-    return this.put(row, column, { kind: "formula", formula: preparedFormula(text), array }, format);
-  }
-  url(row, column, url, format) {
-    if (this.outside(row, column))
-      return -1;
-    const hash = url.indexOf("#");
-    const [link, anchor] = hash < 0 ? [url, ""] : [url.slice(0, hash), url.slice(hash + 1)];
-    if (link.length > MAX_URL || anchor.length > MAX_URL)
-      return -3;
-    const text = linkText(url);
-    this.links += 1;
-    if (this.links > MAX_URLS)
-      return -4;
-    return this.string(row, column, text, format);
   }
   string(row, column, text, format) {
     if (this.outside(row, column))
@@ -25825,10 +25733,7 @@ class Sheet {
       return `<c ${attributes}><v>${content.text}</v></c>`;
     if (content.kind === "string")
       return `<c ${attributes} t="s"><v>${content.index}</v></c>`;
-    if (content.kind === "blank")
-      return `<c ${attributes}/>`;
-    const array = content.array ? ` t="array" ref="${ref}"` : "";
-    return `<c ${attributes}><f${array}>${escapeText(content.formula)}</f><v>0</v></c>`;
+    return `<c ${attributes}/>`;
   }
   stylesXml(xfs, ids) {
     const custom = [
