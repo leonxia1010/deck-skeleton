@@ -29,6 +29,8 @@ forge 版另外有：
 - 在网页上加文字框、形状、表格、图片和现成的组件。
 - 一页留几个方案，换着看。
 - 在网页上写一句要怎么改，交给正在等着的 Claude Code 去改；改完能把这一次的改动撤掉。
+- 几个人一起做一份稿子：把稿子打包成一个 `.deck` 文件发给同事，同事改完只把改动发回来，你一样一样看过、挑着收。
+- 请只有浏览器的人提意见：导出一份能写批注的网页，对方写完把批注文件发回来，你收进稿子。
 
 ## 要装什么
 
@@ -88,6 +90,8 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --title "标题"
 bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from 原稿.pptx
 ```
 
+同事打包发来的 `.deck` 文件也这样打开，`--from` 后面写那个文件。
+
 新建完，稿子目录里就有一份拼好的 `index.html`，双击就能看。用 `--title` 新建的稿子自带几页示范页，照着改。之后的命令都在稿子目录里跑：
 
 | 命令 | 做什么 |
@@ -99,11 +103,14 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from 原稿.pptx
 | `bun skeleton/cli.js pptx` | 转 PPTX |
 | `bun skeleton/cli.js pdf` | 转 PDF |
 | `bun skeleton/cli.js import-template 模板.pptx` | 只有 forge 版：把一份 PPT 模板的母版和版式搬进来 |
+| `bun skeleton/cli.js pack` | 只有 forge 版：把整份稿子打包成一个 `.deck` 文件，发给同事。同事那边用 `pack --back` 只把改动发回来 |
+| `bun skeleton/cli.js take 文件.deck` | 只有 forge 版：看同事发回了什么；后面写上页名就收进来。也能从另一份稿子拿几页 |
+| `bun skeleton/cli.js build --review` | 只有 forge 版：导出一份能写批注的网页，给只有浏览器的人 |
 
 全部命令和页面的写法，在每个技能自己的说明里：
 
 - HTML 版：[`skill/SKILL.md`](skill/SKILL.md)，页面写法见 [`skill/references/page-conventions.md`](skill/references/page-conventions.md)。
-- forge 版：[`skill-forge/SKILL.md`](skill-forge/SKILL.md)，页面写法见 [`skill-forge/references/forge-conventions.md`](skill-forge/references/forge-conventions.md)。
+- forge 版：[`skill-forge/SKILL.md`](skill-forge/SKILL.md)，页面写法见 [`skill-forge/references/forge-conventions.md`](skill-forge/references/forge-conventions.md)，几个人一起做一份稿子见 [`skill-forge/references/forge-handoff.md`](skill-forge/references/forge-handoff.md)。
 
 ## 版本和升级
 
