@@ -44,7 +44,7 @@ import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
-import { NUMBERS } from "./numbers.ts";
+import { NUMBERS, seatsAt } from "./numbers.ts";
 import { TOO_FAR, tooFar } from "./offpage.ts";
 import {
   idsFor,
@@ -3014,6 +3014,9 @@ function variantEdit(
   const used = [
     ...group.all.map(v => v.n),
     ...history.applied.filter(c => c.variants && pageName(c.file) === page).map(c => c.variants!.n),
+    ...history.applied
+      .flatMap(c => seatsAt((c.take ?? c.restore)?.numbers ?? [], page))
+      .map(seat => seat.n),
   ];
   const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n!,
     source = seatIn(group, page, e.op === "variant-add" ? from : n);
