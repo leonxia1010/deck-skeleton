@@ -32,6 +32,8 @@ import {
   stepsDeck,
   strayDeck,
   STRAYS,
+  UNLIKE,
+  unlikeDeck,
   WORDS,
 } from "./olddeck.ts";
 
@@ -606,6 +608,24 @@ describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
         expect(numbers.length).toBeGreaterThan(4);
         expect(numbers.some(n => n > 100 && n < 1200)).toBe(true);
       });
+    },
+    MINUTES,
+  );
+});
+
+describe.skipIf(!!OFF.convert)("画出来和老稿子不一样的几处", () => {
+  test(
+    "留作网页块，原因里说是底色、边线、图片、图形还是字，不带老稿子里的名字和内容",
+    async () => {
+      await using old = unlikeDeck();
+      const [told] = converted(old).pages;
+      like(told!);
+      expect(told!.web.map(({ id, why }) => [id, why])).toEqual(
+        ["底色", "边线", "图片", "图形", "字"].map((kind, k) => [
+          UNLIKE[k]!,
+          `${kind}画出来和老稿子不一样`,
+        ]),
+      );
     },
     MINUTES,
   );

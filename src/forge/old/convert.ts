@@ -855,7 +855,7 @@ class Conversion {
         other =>
           other !== part && parts.indexOf(other) < parts.indexOf(part) && overlap(other, part),
       );
-      if (!under && this.lower(sheet, part, "画出来和老稿子不一样")) changed = true;
+      if (!under && this.lower(sheet, part, unlike(part))) changed = true;
     }
     return this.doubt(sheet, marks, !changed && this.left > 2) || changed;
   }
@@ -1330,6 +1330,20 @@ class Conversion {
     for (const line of this.notes) this.say(`注意：${line}`);
   }
 }
+
+const KIND: Readonly<Record<Exclude<Part["role"], "web">, string>> = {
+  text: "字",
+  ground: "底色",
+  edge: "边线",
+  picture: "图片",
+  drawing: "图形",
+  table: "表格",
+  chart: "图表",
+};
+const unlike = ({ role, block, web }: Part): string =>
+  web || role === "web"
+    ? web!.why
+    : `${KIND[role === "ground" && block.fill === "none" ? "edge" : role]}画出来和老稿子不一样`;
 
 const percent = (share: number): string => `${(share * 100).toFixed(2)}%`;
 

@@ -463,6 +463,39 @@ ${SPOTS}.room{overflow:visible;contain:paint}
   return deck;
 }
 
+export const UNLIKE = ["fill", "border", "photo", "sketch", "words"];
+
+export function unlikeDeck(): Deck {
+  const deck = newDeck({ title: "画法不一样的", langs: ZH }),
+    held = [
+      '<i style="background:#c03060"></i>',
+      '<i style="border:12px solid #204080"></i>',
+      '<img src="assets/mark.svg" alt="">',
+      '<svg viewBox="0 0 30 20"><path d="M0 0H30V20H0Z" fill="#12a594"/></svg>',
+      "<p>描了边的字</p>",
+    ];
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}
+.held{position:absolute;top:0;width:200px;height:120px;contain:paint}
+.held :is(i,img,svg){position:absolute;left:0;top:0;width:300px;height:200px;box-sizing:border-box}
+.body .held p{margin:0;font-size:48px;-webkit-text-stroke:6px #c03060}
+`,
+  );
+  deck.write(
+    "pages/01-unlike.html",
+    `<section class="slide" lang="${ZH}">
+<h2 class="ttl">画法</h2>
+<div class="body">${held
+      .map((one, k) => `<div class="held" id="${UNLIKE[k]}" style="left:${k * 340}px">${one}</div>`)
+      .join("")}<p style="position:absolute;left:0;top:300px;margin:0">照旧的一句</p></div>
+</section>
+`,
+  );
+  return deck;
+}
+
 export function stepsDeck(): Deck {
   const deck = newDeck({ title: "一下一下出来", langs: `${ZH},${EN}` });
   const page = (file: string, body: (words: Record<string, string>) => string, tail = "") =>
