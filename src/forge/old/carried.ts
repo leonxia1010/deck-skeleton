@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { onlyFor, type Page as OldPage, readText } from "../../deck/build.ts";
+import { loadMaster, onlyFor, type Page as OldPage, readText } from "../../deck/build.ts";
 import { DEFAULT_VERSIONS } from "../../deck/config.ts";
 import { strays } from "../../deck/assets.ts";
 import { resolveMarks, reviewFile } from "../../deck/edit.ts";
@@ -205,8 +205,8 @@ export function carryComments(
 
 const count = (text: string, pattern: RegExp): number => [...text.matchAll(pattern)].length;
 
-export function leftOnPage(page: OldPage): string[] {
-  const text = [...page.secs.values()][0]!.replace(/<!--[\s\S]*?-->/g, ""),
+function leftIn(sections: Iterable<string>): string[] {
+  const text = [...sections].join("\n").replace(/<!--[\s\S]*?-->/g, ""),
     links = [
       ...text.matchAll(/<a\b[^>]*?\shref\s*=\s*["']?(?!https?:|mailto:|tel:|#)([^"'\s>]+)/gi),
     ],
@@ -221,6 +221,8 @@ export function leftOnPage(page: OldPage): string[] {
   ];
 }
 
+export const leftOnPage = (page: OldPage): string[] => leftIn(page.secs.values());
+
 export function leftInDeck({ root, cfg }: Source, keep: Keep): string[] {
   const css = readText(join(root, "theme.css")).replace(/\/\*[\s\S]*?\*\//g, ""),
     left = keep.unused(),
@@ -228,6 +230,7 @@ export function leftInDeck({ root, cfg }: Source, keep: Keep): string[] {
       .map(m => m[1]!.trim())
       .filter(family => !cfg.fonts.some(f => f.family === family));
   return [
+    ...leftIn(loadMaster(root, cfg.langs).values()).map(line => `母版里 ${line}`),
     ...(faces.length
       ? [
           `theme.css 里用 @font-face 引的字体（${[...new Set(faces)].join("、")}）没搬到普通的字上。要带上，写进 deck.json 的 fonts`,

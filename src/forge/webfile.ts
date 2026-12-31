@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, posix, resolve } from "node:path";
 import { assetsIn, inAssets, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
+import { DeckError } from "../deck/error.ts";
 import { unescape } from "../deck/html.ts";
 import { sha1 } from "../deck/serve.ts";
 import mimeTypes from "../deck/mime.json";
@@ -31,7 +32,7 @@ export type Packed = {
   sha: string;
 };
 
-type Kind = "html" | "css";
+export type Kind = "html" | "css";
 type Load = readonly [ref: string, framed: boolean];
 type Met = {
   load: (...load: Load) => string;
@@ -51,7 +52,10 @@ const MOST_KEPT = 2 ** 28,
   MOST_FOLDED = 50_000,
   LONGEST_FOLDED = 1000;
 const MIME: Readonly<Record<string, string>> = mimeTypes;
-const REMOTE = /^(https?:)?\/\//i;
+const REMOTE = {
+  test: (ref: string): boolean =>
+    /^(https?:)?\/\//i.test(ref) && URL.parse(ref, "file:///")?.host !== "",
+};
 const INSIDE = /^(#|(data|blob|about|javascript):)/i;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 export const HTML = /\.html?$/i;
@@ -62,6 +66,21 @@ const FRAMES = new Set(["iframe", "frame", "embed", "object"]);
 const DRAWN_IN_FRAMES = new Set(["text/html", "image/svg+xml"]);
 const LOADS = new Set(["url", "src", "image-set", "-webkit-image-set"]);
 const HREF = /^(xlink:)?href$/;
+const PAPERED = new Set(["body", "table", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+const PAINTS = new Set([
+  "fill",
+  "stroke",
+  "filter",
+  "mask",
+  "clip-path",
+  "cursor",
+  "marker-start",
+  "marker-mid",
+  "marker-end",
+]);
+const CHANGING = new Set(["set", "animate"]);
+const CHANGED_TO = new Set(["to", "from"]);
+const ENCODED = /^(data:[^,]*);base64,(.*)$/is;
 const GAPS = /[\s,]*/y,
   WORD = /\S+/y,
   SIZE = /(?:\([^)]*\)?|[^,(])*/y;
@@ -159,8 +178,9 @@ function fileNamed(ref: string): string {
 const isGap = ([type]: CSSToken) => type === TokenType.Whitespace || type === TokenType.Comment;
 const isAway = (ref: string) => !ref || REMOTE.test(ref) || INSIDE.test(ref);
 const typeOf = (path: string) => MIME[extname(path).toLowerCase()] ?? "application/octet-stream";
-const aimedAt = (from: string, ref: string) => posix.join(posix.dirname(from), fileNamed(ref));
-const kindOf = (path: string, framed: boolean): Kind | null =>
+export const aimedAt = (from: string, ref: string) =>
+  ref.startsWith("//") ? fileNamed(ref) : posix.join(posix.dirname(from), fileNamed(ref));
+export const kindOf = (path: string, framed: boolean): Kind | null =>
   typeOf(path) === "text/css" ? "css" : framed && DRAWN_IN_FRAMES.has(typeOf(path)) ? "html" : null;
 const pageKind = (page: string): Kind | null =>
   /\.css$/i.test(page) ? "css" : /\.js$/i.test(page) ? null : "html";
@@ -215,23 +235,38 @@ function css(text: string, { load, torn, tick }: Met): string {
   return out.join("");
 }
 
+const withoutSemicolons = (uri: string): string =>
+  uri.replace(
+    ENCODED,
+    (_, type: string, body: string) =>
+      `${type.replace(/;.*/s, "")},${Buffer.from(body, "base64").toString("hex").replace(/../g, "%$&")}`,
+  );
+
 function markup(source: string, met: Met, depth = 0): string {
   let style = "";
-  const inlined = (tag: string, name: string, value: string): string => {
+  const inlined = (tag: string, name: string, value: string, changes: string): string => {
     if (name === "srcdoc") {
       if (depth < MOST_NESTED) return markup(value, met, depth + 1);
       met.deep?.();
       return value;
     }
-    if (name === "style") return css(value, met);
+    if (name === "style" || (PAINTS.has(name) && value.includes("("))) return css(value, met);
     if (name === "srcset" || name === "imagesrcset")
       return candidatesIn(value)
         .map(([ref, size]) => `${met.load(ref, false)} ${size}`.trim())
         .join(", ");
+    const changed = CHANGING.has(tag) && HREF.test(changes);
+    if (changed && name === "values")
+      return value
+        .split(";")
+        .map(ref => withoutSemicolons(met.load(ref, false)))
+        .join(";");
     if (HREF.test(name) && CLICKED.has(tag)) met.link?.(value);
     const loads =
       name === "src" ||
       name === "poster" ||
+      (changed && CHANGED_TO.has(name)) ||
+      (name === "background" && PAPERED.has(tag)) ||
       (name === "data" && tag === "object") ||
       (HREF.test(name) && LINKING.has(tag));
     return loads ? met.load(value, FRAMES.has(tag)) : value;
@@ -240,9 +275,10 @@ function markup(source: string, met: Met, depth = 0): string {
     .on("*", {
       element(el) {
         met.tick(ELEMENT);
+        const changes = el.getAttribute("attributeName")?.trim() ?? "";
         for (const [name, raw] of [...el.attributes] as [string, string][]) {
           const value = unescape(raw),
-            now = inlined(el.tagName.toLowerCase(), name, value);
+            now = inlined(el.tagName.toLowerCase(), name, value, changes);
           if (now !== value) el.setAttribute(name, now.replaceAll("&", "&amp;"));
         }
       },
@@ -258,7 +294,11 @@ function markup(source: string, met: Met, depth = 0): string {
     .transform(source);
 }
 
-class TooMuch extends Error {}
+class TooMuch extends DeckError {
+  constructor() {
+    super(`老稿子有一个网页或样式文件${LONG}`);
+  }
+}
 const readAs = (kind: Kind, text: string, met: Omit<Met, "tick">): string => {
   let left = MOST_PARTS;
   const tick = (parts: number) => {
@@ -268,8 +308,10 @@ const readAs = (kind: Kind, text: string, met: Omit<Met, "tick">): string => {
   return kind === "css" ? css(text, { ...met, tick }) : markup(text, { ...met, tick });
 };
 
-export function relinked(kind: Kind, text: string, load: (ref: string) => string): string {
-  return readAs(kind, text, { load: given => (isAway(given.trim()) ? given : load(given)) });
+export function relinked(kind: Kind, text: string, load: Met["load"]): string {
+  return readAs(kind, text, {
+    load: (given, framed) => (isAway(given.trim()) ? given : load(given, framed)),
+  });
 }
 
 const loads = new Recent<Load[]>(MOST_KNOWN);
