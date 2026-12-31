@@ -1216,8 +1216,11 @@ class Conversion {
       if (passing.has(folded(bit.text)) || is(bit.text) > was(bit.text)) continue;
       left.push(bit.text);
     }
+    for (const { q, text } of seen.hidden)
+      if (!chartAbove(seen.nodes[q]!) && !read.parts.some(p => opens(seen, p, seen.nodes[q]!)))
+        left.push(text);
     for (const text of left) {
-      const line = `老稿子上看不见的字「${short(text)}」没搬（透明、在画面外或被裁掉）`;
+      const line = `老稿子上看不见的字「${short(text)}」没搬（藏着、透明、在画面外或被裁掉）`;
       if (!sheet.score.notes.includes(line)) sheet.score.notes.push(line);
     }
     for (const node of seen.nodes) {
@@ -1447,6 +1450,16 @@ function webHolds(part: Part, { holder, pseudo }: Bit): boolean {
   if (part.web.shell) return !!pseudo && holder === part.node;
   const number = pageNumberIn(part);
   return holding(part, holder) && !(number && inside(holder, number));
+}
+
+function opens(seen: Seen, part: Part, node: Node): boolean {
+  if (!part.web || part.web.shell || !holding(part, node)) return false;
+  return (
+    seen.touched.some(q => holding(part, seen.nodes[q]!)) ||
+    [...seen.hovers.map(h => h.subject), ...seen.motions.map(m => m.q)].some(q =>
+      inside(node, seen.nodes[q]!),
+    )
+  );
 }
 
 const chartAbove = (node: Node): boolean => {

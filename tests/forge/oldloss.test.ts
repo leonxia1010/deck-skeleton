@@ -140,7 +140,64 @@ const said = ({ blocks, webs }: Made): string[] => [
       html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/g, "").split(/<[^>]+>/),
     ),
   ],
-  midway = (what: string) => `${what}只在按到一半时出现，按完就没了，没搬`;
+  midway = (what: string) => `${what}只在按到一半时出现，按完就没了，没搬`,
+  hidden = (words: string) => `老稿子上看不见的字「${words}」没搬（藏着、透明、在画面外或被裁掉）`;
+
+describe.skipIf(!!OFF.convert)("一直没露过面的字", () => {
+  test(
+    "藏着的、点一下才出来的，逐句说没搬；骨架本来就藏的、鼠标放上去会出来的不说",
+    async () => {
+      await using old = deckOf(
+        [
+          {
+            title: "底价",
+            body: `<p class="ask" style="top:0">点这里看底价</p>
+              <p class="floor unseen" style="top:100px">底价<b>三百六十万元</b></p>
+              <p style="top:200px;display:none">藏起来的第一句</p>
+              <p style="top:300px;visibility:hidden">藏起来的第二句</p>
+              <p style="top:500px">写了两处的一句</p>
+              <p style="top:600px;display:none">写了两处的一句</p>
+              <p style="top:700px"><ruby>店<rp>（</rp><rt>dian</rt><rp>）</rp></ruby></p>
+              <p data-for="external" style="top:400px">报价按合同</p>
+              <template><p>模板里的一句</p></template>
+              <div class="glass"><p>玻璃上的一句</p><p style="display:none">玻璃上藏着的一句</p></div>
+              <div class="card"><p>鼠标放上来</p><p class="tip">放上来才有的一句</p></div>
+              <aside class="notes"><p>讲稿里的一句</p></aside>`,
+            script: `document.addEventListener("click", function (e) {
+              if (e.target.closest(".ask")) document.querySelector(".slide.on .floor").classList.toggle("unseen");
+            });`,
+          },
+        ],
+        `.glass{position:absolute;left:900px;top:0;width:400px;height:200px;filter:blur(1px)}
+.card{position:absolute;left:900px;top:300px;width:400px;height:200px}
+.body .tip{top:100px;display:none}.card:hover .tip{display:block}`,
+      );
+      const made = converted(old),
+        notes = made.told.flatMap(one => one.notes);
+      for (const words of [
+        "底价三百六十万元",
+        "藏起来的第一句",
+        "藏起来的第二句",
+        "玻璃上藏着的一句",
+        "写了两处的一句",
+      ])
+        expect(notes).toContain(hidden(words));
+      expect(said(made)).toEqual(
+        expect.arrayContaining(["点这里看底价", "玻璃上的一句", "放上来才有的一句"]),
+      );
+      for (const words of [
+        "报价按合同",
+        "模板里的一句",
+        "讲稿里的一句",
+        "字「（」",
+        "放上来才有的一句",
+        "点这里看底价",
+      ])
+        expect(made.err).not.toContain(words);
+    },
+    MINUTES,
+  );
+});
 
 describe.skipIf(!!OFF.convert)("按到一半时有、按完没了的", () => {
   test(

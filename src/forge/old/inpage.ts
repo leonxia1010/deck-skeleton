@@ -97,12 +97,14 @@ export type Passed = {
   partly: boolean;
 };
 export type Passing = { words: string[]; pictures: Passed[] };
+export type Hidden = { q: number; text: string };
 export type Described = {
   elems: Elem[];
   motions: Motion[];
   middles: Middle[];
   tallies: Tally[];
   passing: Passing;
+  hidden: Hidden[];
   hovers: Hover[];
   turned: Turned[];
   drawings: Drawing[];
@@ -201,7 +203,7 @@ function forgeOld(): void {
     value: string;
     drawn: boolean;
   };
-  type View = { lines: string[][]; sights: Sight[] };
+  type View = { lines: string[][]; texts: ChildNode[]; sights: Sight[] };
   type Run = { el: Element; motion: Omit<Motion, "q"> };
   type Said = { el: Element; step: number; took: number; said: [at: number, text: string][] };
   const walk = {
@@ -444,6 +446,8 @@ function forgeOld(): void {
       "defs,symbol,clipPath,mask,marker,pattern,linearGradient,radialGradient,title,desc,metadata",
     ADDRESS = /url\("((?:[^"\\]|\\.)*)"\)/g,
     HELD = /^(VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/,
+    BY_DESIGN =
+      "script,style,template,noscript,datalist,rp,aside.notes,.master,.pgno,svg title,svg desc,svg metadata",
     outermost = (el: Element): Element => {
       let top = el;
       for (let up: Element | null = el; up; up = up.parentElement)
@@ -545,7 +549,7 @@ function forgeOld(): void {
   function survey(): { all: Map<Element, Stand>; marks: Map<Element, string>; view: View } {
     const all = new Map<Element, Stand>(),
       marks = new Map<Element, string>(),
-      view: View = { lines: [], sights: [] };
+      view: View = { lines: [], texts: [], sights: [] };
     const fresh = (): string[] => {
       const said: string[] = [];
       view.lines.push(said);
@@ -608,7 +612,9 @@ function forgeOld(): void {
         else if (kid.nodeType === 3 && inked && kid.textContent!.trim()) {
           const range = document.createRange();
           range.selectNodeContents(kid);
-          if (inFrame(range.getClientRects(), inner)) own.said.push(kid.textContent!);
+          if (!inFrame(range.getClientRects(), inner)) continue;
+          own.said.push(kid.textContent!);
+          view.texts.push(kid);
         }
       }
       beside("::after");
@@ -672,6 +678,37 @@ function forgeOld(): void {
       pictures.set(ref ?? JSON.stringify(one), one);
     }
     return { words: [...words.values()], pictures: [...pictures.values()] };
+  }
+
+  function hiddenIn(slide: HTMLElement): Hidden[] {
+    const lines: { q: number; said: string[] }[] = [],
+      seen = new Set(walk.views.flatMap(({ texts }) => texts)),
+      named = new Set(passingIn().words.map(sameText));
+    const fresh = () => {
+      const one = { q: 0, said: [] as string[] };
+      lines.push(one);
+      return one;
+    };
+    const go = (el: Element, dark: boolean, above: { now: (typeof lines)[number] }): void => {
+      if (el.matches(BY_DESIGN)) return;
+      const cs = getComputedStyle(el),
+        shut = dark || cs.display === "none" || cs.contentVisibility === "hidden",
+        flat = flows(cs.display),
+        own = flat ? above : { now: fresh() };
+      for (const kid of el.childNodes) {
+        if (kid instanceof Element) go(kid, shut, own);
+        else if (kid.nodeType === 3 && kid.textContent!.trim() && !seen.has(kid))
+          if (shut || cs.visibility !== "visible") {
+            if (!own.now.said.length) own.now.q = numbered(el);
+            own.now.said.push(kid.textContent!);
+          }
+      }
+      if (!flat && !away(cs.position)) above.now = fresh();
+    };
+    go(slide, false, { now: fresh() });
+    return lines
+      .map(({ q, said }) => ({ q, text: said.join("") }))
+      .filter(({ text }) => text && !named.has(sameText(text)));
   }
 
   const filesIn = ({ sights }: View): string =>
@@ -1382,6 +1419,7 @@ function forgeOld(): void {
       middles: middlesOf(slide),
       tallies,
       passing: passingIn(),
+      hidden: hiddenIn(slide),
       hovers,
       touched,
       turned: [],
