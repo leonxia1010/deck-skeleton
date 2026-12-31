@@ -1,0 +1,102 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { openOld, shownTo, type Source } from "../../src/forge/old/source.ts";
+import { cleanUp, type Deck, type Done, newDeck, spawn, tempDir, ZH } from "../harness.ts";
+import { FORGE_CLI } from "../roundtrip.ts";
+
+afterAll(cleanUp);
+
+const WEB = "assets/web/demo.html",
+  put = (dir: string, files: Record<string, string>): void => {
+    for (const [file, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), body);
+    }
+  },
+  notCarried = (...refs: string[]) => refs.map(ref => `${ref} 在老稿子的文件夹外面，没搬`);
+
+function oldDeck(body = "", css = ""): Deck {
+  const deck = newDeck({ langs: ZH });
+  deck.remove("pages");
+  deck.write(
+    "pages/01-first.html",
+    `<section class="slide" lang="${ZH}">\n<h2 class="ttl">第一页</h2>\n<div class="body">${body}</div>\n</section>\n`,
+  );
+  deck.write("theme.css", `${deck.read("theme.css")}\n${css}\n`);
+  put(deck.tmp, { "outside/up.png": "外面的图" });
+  return deck;
+}
+
+function opened(deck: Deck): Source {
+  const stage = tempDir("old-stage-");
+  return openOld(deck.dir, stage);
+}
+
+async function readAs(source: Source): Promise<string> {
+  return (await shownTo(source, source.readers.each[0]!))!.html;
+}
+
+function built(files: Record<string, string>): Done {
+  const dir = tempDir("forge-refs-"),
+    block = { id: "demo", html: WEB, bbox: [100, 120, 400, 200], poster: "assets/web/demo.svg" };
+  put(dir, {
+    "deck.json": JSON.stringify({ title: "网页块" }),
+    "deck.forge": JSON.stringify({
+      schema: "deck.v1",
+      width: 960,
+      height: 540,
+      langs: ["zh"],
+      master: { zh: [] },
+    }),
+    "pages/01-first.forge": JSON.stringify({ zh: { blocks: [block] } }),
+    "assets/web/demo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>`,
+    ...files,
+  });
+  return spawn([process.execPath, FORGE_CLI, "build", dir], dir);
+}
+
+describe("两条斜杠开头、其实指着这台电脑的路径", () => {
+  test("老稿子里写了：不搬，清单里照写的样子说出来，读老稿子时也不去取", async () => {
+    await using deck = oldDeck();
+    const outside = join(deck.tmp, "outside/up.png"),
+      refs = [`//${outside}`, `//localhost${outside}`, `//LOCALHOST${outside}?v=1`];
+    deck.swap("first", "</div>", `<img src="${refs[0]}"><img src="${refs[1]}"></div>`);
+    deck.write("theme.css", `${deck.read("theme.css")}\n.wall{background:url(${refs[2]})}\n`);
+    const source = opened(deck);
+    expect(source.outside.toSorted()).toEqual(
+      notCarried(refs[2]!, `第 1 页的 ${refs[0]}`, `第 1 页的 ${refs[1]}`).toSorted(),
+    );
+    expect(await readAs(source)).not.toContain("outside/up.png");
+  });
+
+  test("真的网址还是网址：不说在文件夹外面，原样留着", async () => {
+    const web = [
+      "//cdn.example.com/x.js",
+      "https://example.com/a.png",
+      "http://localhost:3000/a.png",
+    ];
+    await using deck = oldDeck(web.map(url => `<img src="${url}">`).join(""));
+    const source = opened(deck);
+    expect(source.outside).toEqual([]);
+    const html = await readAs(source);
+    for (const url of web) expect(html).toContain(`src="${url}"`);
+  });
+
+  test.each([
+    ["图片", `<img src="///etc/x.png">`, "///etc/x.png"],
+    ["写了 localhost 的", `<img src="//localhost/etc/x.png">`, "//localhost/etc/x.png"],
+    ["样式里的", `<style>p{background:url(///etc/x.png)}</style><p>字</p>`, "///etc/x.png"],
+  ])("forge 稿子的网页块里写了：拼装停下，说不在 assets/ 里，不说是网上的：%s", (_, html, ref) => {
+    const { code, out, err } = built({ [WEB]: html });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`${WEB} 引的 ${ref} 不在 assets/ 里`);
+    expect(out + err).not.toContain("网上的");
+  });
+
+  test("forge 稿子的网页块引了网上的：照样拼，说是网上的", () => {
+    const { code, out } = built({ [WEB]: `<script src="//cdn.example.com/x.js"></script>` });
+    expect(code).toBe(0);
+    expect(out).toContain(`${WEB} 引了网上的 //cdn.example.com/x.js`);
+  });
+});

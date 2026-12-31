@@ -51,7 +51,10 @@ const MOST_KEPT = 2 ** 28,
   MOST_FOLDED = 50_000,
   LONGEST_FOLDED = 1000;
 const MIME: Readonly<Record<string, string>> = mimeTypes;
-const REMOTE = /^(https?:)?\/\//i;
+const REMOTE = {
+  test: (ref: string): boolean =>
+    /^(https?:)?\/\//i.test(ref) && URL.parse(ref, "file:///")?.host !== "",
+};
 const INSIDE = /^(#|(data|blob|about|javascript):)/i;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 export const HTML = /\.html?$/i;
@@ -159,7 +162,8 @@ function fileNamed(ref: string): string {
 const isGap = ([type]: CSSToken) => type === TokenType.Whitespace || type === TokenType.Comment;
 const isAway = (ref: string) => !ref || REMOTE.test(ref) || INSIDE.test(ref);
 const typeOf = (path: string) => MIME[extname(path).toLowerCase()] ?? "application/octet-stream";
-const aimedAt = (from: string, ref: string) => posix.join(posix.dirname(from), fileNamed(ref));
+export const aimedAt = (from: string, ref: string) =>
+  ref.startsWith("//") ? fileNamed(ref) : posix.join(posix.dirname(from), fileNamed(ref));
 const kindOf = (path: string, framed: boolean): Kind | null =>
   typeOf(path) === "text/css" ? "css" : framed && DRAWN_IN_FRAMES.has(typeOf(path)) ? "html" : null;
 const pageKind = (page: string): Kind | null =>
