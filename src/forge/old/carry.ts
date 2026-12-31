@@ -1,5 +1,5 @@
 import type { Raw } from "../deck.ts";
-import { union } from "./box.ts";
+import { grown, union } from "./box.ts";
 import {
   carriable,
   carried,
@@ -10,11 +10,13 @@ import {
   type Put,
   spotsOf,
 } from "./carriers.ts";
+import { windowOf } from "./ground.ts";
 import type { Hover, Motion, Rest, Shift, Tally, Timing } from "./inpage.ts";
 import { type Entry, type Herd, isHerd, type Item, stepIn } from "./lay.ts";
 import { moveOf } from "./moves.ts";
-import { type Fate, holding, type Read, sharedTop } from "./native.ts";
-import { inMaster, type Part, regionOf, stepOf, three } from "./parts.ts";
+import { IDENTITY } from "./matrix.ts";
+import { clips, type Fate, holding, outOf, type Read, sharedTop } from "./native.ts";
+import { inMaster, type Part, poseIn, regionOf, stepOf, three } from "./parts.ts";
 import type { Node, Pseudo, Rect, Seen } from "./seen.ts";
 import { inside } from "./text.ts";
 
@@ -43,6 +45,13 @@ export type Count = {
   figures: Figures | null;
 };
 export type Miss = { node: Node; step: number; middle: boolean; why: string };
+export const lookKey = (q: number, step: number): string => `look ${q} ${step}`;
+export function entryKey({ middles }: Pick<Seen, "middles">, { q, step, frames }: Motion): string {
+  const lights =
+    frames.every(f => Object.keys(f.props).every(name => name === "box-shadow")) &&
+    middles.some(m => m.q === q && m.step === step && "box-shadow" in m.props);
+  return lights ? lookKey(q, step) : `entry ${q} ${step}`;
+}
 export type Acting = { acts: Act[]; counts: Count[]; entries: ReadonlyMap<Item, Entry> };
 export type Carried = Acting & {
   items: Item[];
@@ -51,7 +60,14 @@ export type Carried = Acting & {
 };
 
 type Who = { node: Node; pseudo: Pseudo | null };
-type Flock = Who & { step: number | null; parts: Part[]; depth: number; framed: boolean };
+type Wall = { node: Node; region: Rect; radii: string };
+type Flock = Who & {
+  step: number | null;
+  parts: Part[];
+  depth: number;
+  framed: boolean;
+  wall: Wall | null;
+};
 
 const LIST = /^[uo]l$/,
   BLENDS = /^(transform|translate|rotate|scale|opacity|color|filter|box-shadow|background-color)$/,
@@ -63,6 +79,35 @@ const LIST = /^[uo]l$/,
     opacity: "1",
   },
   FAMILY = ["translate", "rotate", "scale"];
+
+const placing = ({ position }: Readonly<Record<string, string>>): boolean =>
+  position === "absolute" || position === "fixed";
+
+function wallsAround(node: Node, props: Decls): Wall[] {
+  if (!node.laid || !node.m || !props["box-shadow"]) return [];
+  const [left, top, wide, tall] = regionOf(node.m, grown(node.laid.rect, outOf(props))),
+    out: Wall[] = [];
+  let free = placing(node.laid.style);
+  for (let up = node.parent; up?.parent; up = up.parent) {
+    if (!up.laid) continue;
+    const { style } = up.laid,
+      anchors = style.position !== "static" || style.filter !== "none" || up.m !== up.parent.m,
+      pose = poseIn(up.m);
+    if (clips(style) && (!free || anchors) && pose && !pose.turn) {
+      const { rect, radii } = windowOf(up.laid),
+        region = regionOf(up.m ?? IDENTITY, rect),
+        [x, y, w, h] = region;
+      if (left < x || top < y || left + wide > x + w || top + tall > y + h)
+        out.push({
+          node: up,
+          region,
+          radii: radii.map(r => `${three(r * pose.scale)}px`).join(" "),
+        });
+    }
+    if (anchors) free = placing(style);
+  }
+  return out;
+}
 
 const deep = (node: Node): number => (node.parent ? deep(node.parent) + 1 : 0);
 
@@ -87,15 +132,35 @@ class Flocks {
 
   want(who: Who, step: number | null = who.node.step): Flock | null {
     const had = this.all.find(
-      f => f.node === who.node && f.pseudo === who.pseudo && f.step === step,
+      f => f.node === who.node && f.pseudo === who.pseudo && f.step === step && !f.wall,
     );
     if (had) return had;
     const parts = this.own(who, step);
     if (!parts.length) return null;
     const depth = deep(who.node) + (who.pseudo ? 0.5 : 0),
-      made = { ...who, step, parts, depth, framed: false };
+      made = { ...who, step, parts, depth, framed: false, wall: null };
     this.all.push(made);
     return made;
+  }
+
+  enclose(wall: Wall, step: number | null): void {
+    const { node } = wall;
+    if (this.all.some(f => f.wall?.node === node && f.step === step)) return;
+    const parts = this.own({ node, pseudo: null }, step).filter(p => p.node !== node);
+    if (!parts.length) return;
+    this.all.push({
+      node,
+      pseudo: null,
+      step,
+      parts,
+      depth: deep(node) + 0.7,
+      framed: true,
+      wall,
+    });
+  }
+
+  walls(): { item: Item; wall: Wall }[] {
+    return this.all.flatMap(f => (f.wall ? [{ item: this.found.get(f)!, wall: f.wall }] : []));
   }
 
   drop(flock: Flock): void {
@@ -105,6 +170,7 @@ class Flocks {
   private alone(flock: Flock): boolean {
     const [only, ...more] = flock.parts;
     return (
+      !flock.wall &&
       !(flock.framed && this.boxOf(flock).some((v, k) => Math.abs(v - only!.box[k]!) > 1)) &&
       !more.length &&
       !only!.turn &&
@@ -112,7 +178,8 @@ class Flocks {
     );
   }
 
-  private boxOf({ node, pseudo, parts }: Flock): Rect {
+  private boxOf({ node, pseudo, parts, wall }: Flock): Rect {
+    if (wall) return wall.region;
     const laid = pseudo ?? node.laid,
       m = pseudo?.m ?? node.m,
       own = laid && m ? regionOf(m, laid.rect) : null;
@@ -185,7 +252,13 @@ const whoIs = (seen: Seen, q: number, pseudo: string | null): Who | null => {
   return pseudo && !own ? null : { node, pseudo: own ?? null };
 };
 
-export function carry(seen: Seen, { parts }: Read): Carried {
+const UNLIKE = "搬过来和老稿子对不上";
+
+export function carry(
+  seen: Seen,
+  { parts }: Read,
+  dropped: ReadonlySet<string> = new Set(),
+): Carried {
   const asks: Carried["asks"] = [],
     misses: Miss[] = [],
     live = (node: Node) => parts.some(p => p.web && !p.web.shell && holding(p, node)),
@@ -259,12 +332,19 @@ export function carry(seen: Seen, { parts }: Read): Carried {
     const node = seen.nodes[motion.q]!,
       who = whoIs(seen, motion.q, motion.pseudo);
     if (node.step !== motion.step || !node.parent) continue;
-    if (within(node)) miss(node, motion.step, false, "它在网页块里面");
+    const key = entryKey(seen, motion);
+    if (dropped.has(key)) {
+      if (key !== lookKey(motion.q, motion.step)) miss(node, motion.step, false, UNLIKE);
+    } else if (within(node)) miss(node, motion.step, false, "它在网页块里面");
     else if (who && stands(who)) moving.push({ motion, who, step: node.step });
   }
   for (const middle of seen.middles) {
     const node = seen.nodes[middle.q]!,
       who = { node, pseudo: null };
+    if (dropped.has(lookKey(middle.q, middle.step))) {
+      miss(node, middle.step, true, UNLIKE);
+      continue;
+    }
     if (!node.parent || inMaster(node) || within(node)) {
       miss(
         node,
@@ -279,6 +359,7 @@ export function carry(seen: Seen, { parts }: Read): Carried {
       if (!stands(who, step)) continue;
       const flock = flocks.want(who, step);
       if (flock && "box-shadow" in middle.props) flock.framed = true;
+      if (flock) for (const wall of wallsAround(node, middle.props)) flocks.enclose(wall, step);
       dimming.push({ who, step, middle });
     }
   }
@@ -350,6 +431,13 @@ export function carry(seen: Seen, { parts }: Read): Carried {
       (s, k, all) => all.findIndex(o => o.property === s.property) === k,
     );
   };
+  for (const { item, wall } of flocks.walls())
+    actOn(item, {
+      part: null,
+      sub: "",
+      props: {},
+      still: { overflow: "hidden", "border-radius": wall.radii },
+    });
   for (const { motion, who, step } of moving) {
     const mover = moverOf(who, step, motion.q, motion.pseudo, motion.shift),
       item = flocks.itemOf(who, step),

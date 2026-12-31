@@ -14,7 +14,7 @@ import {
   until,
 } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
-import { LANGS, rewrite, Service, SUMMARY } from "./service.ts";
+import { LANGS, rewrite, Service, sourcesIn, SUMMARY } from "./service.ts";
 import { readPptx } from "../pptx.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
@@ -47,6 +47,29 @@ const demo = (more: Record<string, unknown> = {}) => ({
 const page = (...blocks: Record<string, unknown>[]) => ({
   zh: { blocks: [{ id: "title", tbox: "标题", bbox: [56, 40, 800, 40] }, ...blocks] },
 });
+
+const FONT = "assets/web/own.ttf",
+  FACE = "@font-face{font-family:Own;src:url(own.ttf)}",
+  TELL = `<script>const [words, image] = [document.querySelector("p"), document.querySelector("img")], wide = font => { words.style.font = "40px " + font; return words.getBoundingClientRect().width; }; (function look() { if (image.naturalWidth && wide("Own,monospace") !== wide("monospace")) parent.postMessage({ demo: document.title }, "*"); else requestAnimationFrame(look); })();</script>`,
+  SHARING = ["one", "two", "three"],
+  sharing = (name: string, k: number) => ({
+    id: name,
+    html: `assets/web/${name}.html`,
+    bbox: [100, 120 + k * 120, 400, 100],
+    poster: "assets/web/still.png",
+  }),
+  sheet = (name: string, look: string) =>
+    `<!doctype html><meta charset="utf-8"><title>${name}</title>${look}<p style="position:absolute">字 Wide</p><img src="demo.png" alt="">${TELL}`,
+  SHARED: Record<string, string | Uint8Array> = {
+    [FONT]: readFileSync("/System/Library/Fonts/Supplemental/Arial.ttf"),
+    [POSTER]: Buffer.concat([PNG, Buffer.alloc(3000, 7)]),
+    "assets/web/still.png": PNG,
+    "assets/web/two.css": `${FACE} p { color: red }`,
+    "assets/web/three.css": `${FACE} p { color: blue }`,
+    "assets/web/one.html": sheet("one", `<style>${FACE}</style>`),
+    "assets/web/two.html": sheet("two", '<link rel="stylesheet" href="two.css">'),
+    "assets/web/three.html": sheet("three", '<link rel="stylesheet" href="three.css">'),
+  };
 
 afterAll(cleanUp);
 
@@ -92,8 +115,6 @@ function pictures(
     return { id: id!, box: box.map(v => Number(v) / EMU), image: files[`ppt/${target}`]! };
   });
 }
-const sourcesIn = (html: string): Record<string, string> =>
-  JSON.parse(/window\.DECK\.web=(\{.*\});$/m.exec(html)?.[1] ?? "{}");
 const single = (...blocks: Record<string, unknown>[]) => deck([page(...blocks)]);
 
 describe("网页块转成 PPTX", () => {
@@ -166,6 +187,19 @@ describe("拼进单文件", () => {
     [...text.matchAll(new RegExp(`data:${type};(?:charset=utf-8;)?base64,([\\w+/=]+)`, "g"))].map(
       ([, body]) => Buffer.from(body!, "base64").toString(),
     );
+
+  test("三个网页块用同一个字体文件、同一张图：拼出来的网页里各只存一份，拼两次一样", () => {
+    const dir = deck([page(...SHARING.map(sharing))], SHARED),
+      build = () => {
+        said(dir, ["build", dir]);
+        return readFileSync(join(dir, "index.html"), "utf8");
+      };
+    const html = build();
+    for (const file of [FONT, POSTER])
+      expect(html.split(Buffer.from(SHARED[file]!).toString("base64"))).toHaveLength(2);
+    expect(html.length).toBeLessThan(SHARED[FONT]!.length * 3);
+    expect(build()).toBe(html);
+  });
 
   test("Windows 记事本存的文件开头有 BOM：装进去的样式里没有它，第一条规则才有效", () => {
     const [css] = unpacked(
@@ -855,6 +889,17 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
       await until("按钮接到点按", () => heard("hit"));
       await hitKey("ArrowRight", 39);
       await until("翻到下一页", async () => (await at()) === "p2");
+    },
+  );
+
+  test.each([
+    ["自己看的", []],
+    ["发出去的", ["--final"]],
+  ])(
+    "%s网页：几个网页块共用的字体和图只存一份，每一块照样用得上那个字体、看得见那张图",
+    async (_, args) => {
+      await open(built(deck([page(...SHARING.map(sharing))], SHARED), ...args));
+      for (const name of SHARING) await until(name, () => heard(name));
     },
   );
 

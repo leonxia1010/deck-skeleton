@@ -50,6 +50,7 @@ import { LINEBREAK } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
+import { inScript, webScript } from "./web/shelf.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 import { forWeb } from "./stills.ts";
 import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
@@ -201,7 +202,6 @@ const iconTag = (root: string, icon: string): string =>
   icon
     ? `<link rel="icon" href="${escapeHtml(inAssets(icon) ? inlineAssets(root, icon, null, WHOLE) : icon)}">\n`
     : "";
-const inScript = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 const filled = (shell: string, parts: Readonly<Record<string, string>>): string =>
   shell.replace(/\{\{(\w+)\}\}/g, (_, key: string) => parts[key]!);
 
@@ -492,10 +492,7 @@ export async function assemble(
   const fonts = cfg.fonts.length
     ? await fontFaces(root, page("", "") + drawnByEffects, cfg.fonts)
     : "";
-  const out = withFiles(
-    root,
-    page(fonts, Object.keys(web).length ? `window.DECK.web=${inScript(web)};` : ""),
-  );
+  const out = withFiles(root, page(fonts, webScript(web)));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
