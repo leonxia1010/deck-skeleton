@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { leftInDeck, leftOnPage } from "../../src/forge/old/carried.ts";
+import { Keep } from "../../src/forge/old/keep.ts";
 import { openOld, shownTo, type Source } from "../../src/forge/old/source.ts";
-import { cleanUp, type Deck, type Done, newDeck, spawn, tempDir, ZH } from "../harness.ts";
+import { cleanUp, type Deck, type Done, EN, newDeck, spawn, tempDir, ZH } from "../harness.ts";
 import { FORGE_CLI } from "../roundtrip.ts";
 
 afterAll(cleanUp);
@@ -143,5 +145,32 @@ describe("老稿子自己的文件是指到文件夹外面的链接", () => {
     renameSync(deck.path("pages"), join(deck.tmp, "outside/pages"));
     symlinkSync(join(deck.tmp, "outside/pages"), deck.path("pages"));
     expect(() => opened(deck)).toThrow("没转：pages/01-first.html 是个链接");
+  });
+});
+
+describe("没搬的链接，每种语言和母版里的都说", () => {
+  const LINK = `<a href="assets/plan.pdf">方案</a>`,
+    LINE = "1 处链接不是网址（如 assets/plan.pdf），链接没搬，字还在",
+    SKIP = `<p data-ppt="skip">只在网页上</p>`,
+    SKIPPED = `1 处标了 data-ppt="skip"（老稿子转 PPT 时跳过），新稿子转 PPT 时会带上`,
+    both = (zh: string, en: string) =>
+      `<section class="slide" lang="${ZH}">${zh}</section>\n<section class="slide" lang="${EN}">${en}</section>\n`;
+
+  test.each([
+    ["第一种语言", both(LINK + SKIP, "x")],
+    ["第二种语言", both("字", LINK + SKIP)],
+  ])("只写在%s里", async (_, text) => {
+    await using deck = newDeck();
+    deck.remove("pages");
+    deck.write("pages/01-first.html", text);
+    expect(opened(deck).pages.flatMap(leftOnPage)).toEqual([SKIPPED, LINE]);
+  });
+
+  test("只写在母版里", async () => {
+    await using deck = newDeck();
+    deck.write("master.html", both("字", LINK + SKIP));
+    const source = opened(deck),
+      lines = leftInDeck(source, new Keep(deck.dir, tempDir("new-deck-"), [], () => {}));
+    expect(lines).toEqual(expect.arrayContaining([`母版里 ${SKIPPED}`, `母版里 ${LINE}`]));
   });
 });
