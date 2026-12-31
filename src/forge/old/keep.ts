@@ -10,9 +10,11 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assetsIn, inAssets } from "../../deck/assets.ts";
+import { assetsIn, inAssets, strays } from "../../deck/assets.ts";
+import { asUri } from "../../deck/chrome.ts";
 import type { Font } from "../../deck/config.ts";
 import { fontFaces } from "../../deck/fonts.ts";
+import { relinked } from "../webfile.ts";
 import type { Cut } from "./inpage.ts";
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -40,15 +42,35 @@ const listed = (path: string) => {
   }
 };
 
+export const NOWHERE =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+export function without(
+  root: string,
+  kind: "html" | "css",
+  text: string,
+  left: (ref: string) => void,
+): string {
+  return relinked(kind, text, ref => {
+    const url = URL.parse(ref.trim(), `${asUri(root)}/`);
+    if (url?.protocol !== "file:" || !strays(root, fileURLToPath(url))) return ref;
+    left(ref.trim());
+    return NOWHERE;
+  });
+}
+
 export class Keep {
   private readonly from = new Map<string, string>();
   private readonly made = new Map<string, string>();
+  private readonly fonts: readonly Font[];
 
   constructor(
     private readonly root: string,
     readonly deck: string,
-    private readonly fonts: readonly Font[],
-  ) {}
+    fonts: readonly Font[],
+    private readonly left: (ref: string) => void,
+  ) {
+    this.fonts = fonts.filter(f => !strays(root, f.file));
+  }
 
   private put(name: string, write: (to: string) => void): string {
     const to = join(this.deck, name);
@@ -60,6 +82,7 @@ export class Keep {
   file(path: string, folder = "assets"): string | null {
     const known = this.from.get(path);
     if (known !== undefined) return known;
+    if (strays(this.root, path)) return null;
     if (!existsSync(path) || !statSync(path).isFile()) return null;
     const own = relative(this.root, path),
       name = inAssets(own)
@@ -101,8 +124,8 @@ export class Keep {
       if (!kept) gone.add(ref);
       return `../${(kept ?? ref).slice("assets/".length)}`;
     };
-    const aimed = (text: string) =>
-      text
+    const aimed = (kind: "html" | "css", text: string) =>
+      without(this.root, kind, text, this.left)
         .replace(REFERRED, (_, head: string, ref: string) => `${head}${refer(ref)}`)
         .replace(
           SETS,
@@ -113,7 +136,7 @@ export class Keep {
       faces = fonts.length ? await fontFaces(this.root, html + css, [...fonts]) : "";
     return this.text(
       `${name}.html`,
-      `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<style>\n${faces}${aimed(css)}\n${BARE}\n${CALM}\n</style>\n</head>\n<body>\n${aimed(html)}\n</body>\n</html>\n`,
+      `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<style>\n${faces}${aimed("css", css)}\n${BARE}\n${CALM}\n</style>\n</head>\n<body>\n${aimed("html", html)}\n</body>\n</html>\n`,
     );
   }
 
@@ -138,7 +161,7 @@ export class Keep {
       if (!used.has(path)) rmSync(join(this.deck, path), { force: true });
   }
 
-  left(): string[] {
+  unused(): string[] {
     const used = new Set(this.from.values());
     return assetsIn(this.root).files.filter(f => !used.has(f) && !basename(f).startsWith("."));
   }

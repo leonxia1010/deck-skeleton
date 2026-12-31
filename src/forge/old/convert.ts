@@ -35,7 +35,7 @@ import { blame, differing, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
 import { AWAY, Eye } from "./eye.ts";
 import type { Cut, LineAt, Motion } from "./inpage.ts";
-import { Keep } from "./keep.ts";
+import { Keep, NOWHERE } from "./keep.ts";
 import { IDENTITY } from "./matrix.ts";
 import { blocksOf, Ids, type Item, nameOf, type Where } from "./lay.ts";
 import {
@@ -52,7 +52,7 @@ import {
 } from "./native.ts";
 import { type Env, HALF, inMaster, type Part, regionOf, three } from "./parts.ts";
 import { describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
-import { openOld, type Shown, shownTo, type Source } from "./source.ts";
+import { openOld, outsideLine, type Shown, shownTo, type Source } from "./source.ts";
 import { inside, UNFITTED } from "./text.ts";
 
 type Say = (line: string) => void;
@@ -190,8 +190,12 @@ class Conversion {
   ) {
     const text = tokensText(source.root);
     this.tokens = text === null ? { colors: [], fonts: [] } : asked(text);
-    this.keep = new Keep(source.root, deck, source.cfg.fonts);
+    this.keep = this.keeping(source.cfg.fonts);
+    source.outside.forEach(this.note);
   }
+
+  private keeping = (fonts: readonly Font[]): Keep =>
+    new Keep(this.source.root, this.deck, fonts, ref => this.note(outsideLine(ref)));
 
   private note = (line: string): void => {
     if (!this.notes.includes(line)) this.notes.push(line);
@@ -316,7 +320,7 @@ class Conversion {
           : [];
       }),
     ];
-    this.keep = new Keep(this.source.root, this.deck, this.faces);
+    this.keep = this.keeping(this.faces);
   }
 
   private envOf(sheet: Sheet): Env {
@@ -986,7 +990,7 @@ class Conversion {
     }
     for (const node of sheet.seen.nodes) {
       if (node.tag !== "img" && node.tag !== "video") continue;
-      if (node.tag === "img" && !node.natural?.[0]) continue;
+      if (node.tag === "img" && (!node.natural?.[0] || node.attrs.src === NOWHERE)) continue;
       if (!node.laid || !node.m || !meets(regionOf(node.m, node.laid.rect), SLIDE)) continue;
       if (
         !sheet.read.parts.some(

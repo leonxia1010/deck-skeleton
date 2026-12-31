@@ -19,7 +19,16 @@ import {
   ZH,
 } from "../harness.ts";
 import { FORGE_CLI, type Raw } from "../roundtrip.ts";
-import { LOOKS, looksDeck, movesDeck, oldDeck, SECRETS, WORDS } from "./olddeck.ts";
+import {
+  LOOKS,
+  looksDeck,
+  movesDeck,
+  oldDeck,
+  SECRETS,
+  strayDeck,
+  STRAYS,
+  WORDS,
+} from "./olddeck.ts";
 
 const LANGS = [ZH, EN],
   MINUTES = 300_000;
@@ -290,6 +299,36 @@ describe.skipIf(!!OFF.convert)("两种语言、几个版本的老稿子", () => 
       floor = page(made.dir, "cost")[ZH].blocks.find((b: Raw) => wordsIn(b) === WORDS[ZH]!.ours);
     expect(pages.cost.marks).toMatchObject([{ id: "m1", kind: "el", at: { e: floor.id } }]);
     expect(made.said).toContain("批注「整页重做」没搬");
+  });
+});
+
+describe.skipIf(!!OFF.convert)("老稿子引了文件夹外面的图", () => {
+  let old: Deck, made: Made;
+  beforeAll(() => {
+    old = strayDeck();
+    made = converted(old);
+  }, MINUTES);
+  afterAll(() => old[Symbol.asyncDispose]());
+
+  test("外面的图一张都没进新稿子，用链接指出去的也没有；清单里逐条写了没搬，页上别的都在", () => {
+    const files = Object.values(hashes(made.dir));
+    for (const secret of STRAYS.secrets)
+      expect(files).not.toContain(createHash("sha256").update(secret).digest("hex"));
+    for (const ref of STRAYS.refs) expect(made.said).toContain(`${ref} 在老稿子的文件夹外面，没搬`);
+    const text = readdirSync(made.dir, { recursive: true, encoding: "utf8" })
+      .filter(f => /\.(forge|html|css|json)$/.test(f))
+      .map(f => readFileSync(join(made.dir, f), "utf8"))
+      .join("\n");
+    for (const secret of STRAYS.secrets) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(Buffer.from(secret).toString("base64").slice(0, 60));
+    }
+    const { blocks } = page(made.dir, "stray")[ZH];
+    expect(flat(blocks).filter(b => b.image)).toMatchObject([{ image: "assets/mark.svg" }]);
+    expect(flat(blocks).map(wordsIn)).toContain(STRAYS.words[0]!);
+    const held = readFileSync(join(made.dir, "assets/web/stray-glass.html"), "utf8");
+    expect(spoken(held)).toBe(STRAYS.words[1]!);
+    made.pages.forEach(like);
   });
 });
 

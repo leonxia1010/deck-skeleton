@@ -268,6 +268,10 @@ const readAs = (kind: Kind, text: string, met: Omit<Met, "tick">): string => {
   return kind === "css" ? css(text, { ...met, tick }) : markup(text, { ...met, tick });
 };
 
+export function relinked(kind: Kind, text: string, load: (ref: string) => string): string {
+  return readAs(kind, text, { load: given => (isAway(given.trim()) ? given : load(given)) });
+}
+
 const loads = new Recent<Load[]>(MOST_KNOWN);
 
 function loadsOf(shelf: Shelf, path: string, kind: Kind): Load[] {

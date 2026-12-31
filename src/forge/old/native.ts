@@ -12,6 +12,7 @@ import {
   shadowsIn,
   withShadow,
 } from "./ground.ts";
+import { NOWHERE } from "./keep.ts";
 import { cover, IDENTITY, type Matrix, type Pose, times } from "./matrix.ts";
 import { moveOf, posesOf, STILL, swept } from "./moves.ts";
 import { contentOf, type Env, HALF, type Part, placed, poseIn, px, regionOf } from "./parts.ts";
@@ -323,6 +324,7 @@ export function nativeOf(
             m,
           }
         : clip;
+    if (node.attrs.src === NOWHERE) return;
     if (node.tag === "img" && !hidden) {
       const made = pictureIn(
         env,

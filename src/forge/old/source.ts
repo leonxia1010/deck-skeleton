@@ -17,6 +17,7 @@ import { fontFaces } from "../../deck/fonts.ts";
 import { stamp } from "../../deck/html.ts";
 import type { Obj } from "../../deck/json.ts";
 import { CONFIG_FILE, DECK_FILE } from "../deck.ts";
+import { without } from "./keep.ts";
 
 export type Source = {
   root: string;
@@ -25,6 +26,7 @@ export type Source = {
   cfg: Config;
   pages: OldPage[];
   readers: Readers;
+  outside: string[];
 };
 export type Readers = { each: readonly string[]; of: (who: string) => readonly string[] };
 export type Shown = {
@@ -76,14 +78,19 @@ export function mustBeOld(given: string, deck: string): string {
 
 const stamped = (text: string): string => text.replace(SECTION, section => stamp(section));
 
-function stageOf(root: string, stage: string): void {
+export const outsideLine = (ref: string): string => `${ref} 在老稿子的文件夹外面，没搬`;
+
+function stageOf(root: string, stage: string): string[] {
+  const outside = new Set<string>();
   const put = (name: string, text: string) => {
     mkdirSync(dirname(join(stage, name)), { recursive: true });
     writeFileSync(join(stage, name), text);
   };
-  for (const name of [...NEEDED, ...ALSO]
-    .map(n => `skeleton/${n}`)
-    .concat("theme.css", "tokens.css")) {
+  const inside = (kind: "html" | "css", text: string, where = "") =>
+    without(root, kind, text, ref => outside.add(outsideLine(`${where}${ref}`)));
+  for (const name of ["theme.css", "tokens.css"])
+    if (existsSync(join(root, name))) put(name, inside("css", readText(join(root, name))));
+  for (const name of [...NEEDED, ...ALSO].map(n => `skeleton/${n}`)) {
     if (!existsSync(join(root, name))) continue;
     mkdirSync(dirname(join(stage, name)), { recursive: true });
     copyFileSync(join(root, name), join(stage, name));
@@ -92,10 +99,14 @@ function stageOf(root: string, stage: string): void {
   if (existsSync(join(root, "master.html")))
     put(
       "master.html",
-      stamped(readText(join(root, "master.html"))).replaceAll('data-e="', 'data-e="m'),
+      inside("html", stamped(readText(join(root, "master.html"))), "母版的 ").replaceAll(
+        'data-e="',
+        'data-e="m',
+      ),
     );
-  for (const [name, text] of pageFiles(root))
-    put(`pages/${name}`, stamped(text.replace(HIDDEN, "")));
+  for (const [k, [name, text]] of pageFiles(root).entries())
+    put(`pages/${name}`, inside("html", stamped(text.replace(HIDDEN, "")), `第 ${k + 1} 页的 `));
+  return [...outside];
 }
 
 const fitting = (page: OldPage, who: string): boolean =>
@@ -120,13 +131,13 @@ function readersIn(cfg: Config, pages: readonly OldPage[], root: string): Reader
 export function openOld(root: string, stage: string): Source {
   const raw = readRaw(root),
     cfg = readConfig(root, raw);
-  stageOf(root, stage);
+  const outside = stageOf(root, stage);
   const pages = pageFiles(root).map(([name, text]) => {
     const page = readPage(name, text.replace(HIDDEN, ""), cfg.langs);
     return { ...page, hidden: parsePage(name, text, cfg.langs).hidden };
   });
   if (!pages.length) throw new DeckError(`${root} 的 pages/ 里没有页面`);
-  return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root) };
+  return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root), outside };
 }
 
 export async function shownTo(source: Source, who: string): Promise<Shown | null> {

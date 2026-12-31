@@ -1,5 +1,6 @@
 import type { Raw } from "../deck.ts";
 import { colorIn, inkOf, rampIn, rampTo, splitTop } from "./color.ts";
+import { NOWHERE } from "./keep.ts";
 import type { Matrix, Pose } from "./matrix.ts";
 import { type Env, HALF, type Part, placed, px, regionOf, three } from "./parts.ts";
 import type { Laid, Node, Pseudo, Rect, Style } from "./seen.ts";
@@ -287,6 +288,7 @@ export function groundOf(
     ];
     if (layer.css.startsWith("url(")) {
       const src = layer.css.slice(4, -1).replace(/^["']|["']$/g, "");
+      if (src === NOWHERE) continue;
       const natural = naturalOf(env, src),
         spread = natural && pictureBox(layer.size, layer.spot, [inner[2], inner[3]], natural);
       if (

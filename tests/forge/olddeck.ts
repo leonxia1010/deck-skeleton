@@ -1,3 +1,5 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { EN, newDeck, type Deck, ZH } from "../harness.ts";
 
 const CHART =
@@ -273,6 +275,53 @@ export function movesDeck(): Deck {
   page(
     "03-rest",
     `<div class="wide"></div><p class="soft">从模糊变清楚</p><p style="opacity:0">谁也看不见的一句</p>`,
+  );
+  return deck;
+}
+
+const drawn = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="${color}"/></svg>`;
+export const STRAYS = {
+  secrets: ["#a01010", "#10a010", "#1010a0", "#a0a010"].map(drawn),
+  refs: ["../outside/up.svg", "assets/linked.svg", "../outside/held.svg", "../outside/ground.svg"],
+  words: ["图旁边的一句话", "玻璃里的一句话"],
+};
+
+export function strayDeck(): Deck {
+  const deck = newDeck({ title: "外面的图", langs: ZH }),
+    outside = join(deck.dir, "..", "outside"),
+    [up, linked, held, ground] = STRAYS.secrets;
+  mkdirSync(outside);
+  for (const [name, text] of [
+    ["up", up],
+    ["linked", linked],
+    ["held", held],
+    ["ground", ground],
+  ])
+    writeFileSync(join(outside, `${name}.svg`), text!);
+  symlinkSync(join(outside, "linked.svg"), join(deck.dir, "assets/linked.svg"));
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}
+.glass{position:absolute;left:900px;top:0;width:500px;height:260px;filter:blur(1px)}
+.wall{position:absolute;left:0;top:400px;width:300px;height:200px;background:#e0e4ea url("../outside/ground.svg")}
+`,
+  );
+  deck.write(
+    "pages/01-stray.html",
+    `<section class="slide" lang="${ZH}">
+<h2 class="ttl">外面的图</h2>
+<div class="body">
+  <img src="../outside/up.svg" alt="" style="position:absolute;left:0;top:0;width:200px;height:120px">
+  <img src="assets/linked.svg" alt="" style="position:absolute;left:220px;top:0;width:200px;height:120px">
+  <img src="assets/mark.svg" alt="" style="position:absolute;left:440px;top:0;width:120px;height:120px">
+  <p style="position:absolute;left:0;top:200px;margin:0">${STRAYS.words[0]}</p>
+  <div class="wall"></div>
+  <div class="glass"><img src="../outside/held.svg" alt=""><p>${STRAYS.words[1]}</p></div>
+</div>
+</section>
+`,
   );
   return deck;
 }

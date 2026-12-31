@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { onlyFor, type Page as OldPage, readText } from "../../deck/build.ts";
 import { DEFAULT_VERSIONS } from "../../deck/config.ts";
+import { strays } from "../../deck/assets.ts";
 import { resolveMarks, reviewFile } from "../../deck/edit.ts";
 import { BrokenFile } from "../../deck/error.ts";
 import { dump, type Obj } from "../../deck/json.ts";
@@ -112,6 +113,7 @@ export function carryTemplate({ root, cfg }: Source, deck: string, say: Say): vo
   const from = resolve(root, template),
     to = `assets/tpl/${basename(template)}`;
   if (!existsSync(from)) return say(`底版文件找不到，没搬：${template}`);
+  if (strays(root, from)) return say(`底版文件 ${template} 在老稿子的文件夹外面，没搬`);
   mkdirSync(dirname(join(deck, to)), { recursive: true });
   copyFileSync(from, join(deck, to));
   say(
@@ -221,7 +223,7 @@ export function leftOnPage(page: OldPage): string[] {
 
 export function leftInDeck({ root, cfg }: Source, keep: Keep): string[] {
   const css = readText(join(root, "theme.css")).replace(/\/\*[\s\S]*?\*\//g, ""),
-    left = keep.left(),
+    left = keep.unused(),
     faces = [...css.matchAll(/@font-face\s*\{[^}]*?font-family\s*:\s*["']?([^;"'}]+)/g)]
       .map(m => m[1]!.trim())
       .filter(family => !cfg.fonts.some(f => f.family === family));
