@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -26,7 +27,8 @@ import { fontFaces } from "../../deck/fonts.ts";
 import { stamp } from "../../deck/html.ts";
 import type { Obj } from "../../deck/json.ts";
 import { CONFIG_FILE, DECK_FILE } from "../deck.ts";
-import { without } from "./keep.ts";
+import { type Kind, kindOf, textOf } from "../webfile.ts";
+import { isFile, within, without } from "./keep.ts";
 
 export type Source = {
   root: string;
@@ -105,8 +107,24 @@ function stageOf(root: string, stage: string): string[] {
     mkdirSync(dirname(join(stage, name)), { recursive: true });
     writeFileSync(join(stage, name), text);
   };
-  const inside = (kind: "html" | "css", text: string, where = "") =>
-    without(root, kind, text, ref => outside.add(outsideLine(`${where}${ref}`)));
+  const read = new Set<string>();
+  const cleaned = (kind: Kind, text: string, left: (ref: string) => void, folder = root): string =>
+    without(root, kind, text, left, folder, ({ path }, given, framed) => {
+      const inner = kindOf(path, framed);
+      if (inner && !read.has(path) && isFile(path)) {
+        read.add(path);
+        const own = relative(root, path);
+        cleaned(
+          inner,
+          textOf(readFileSync(path)),
+          ref => outside.add(outsideLine(within(own, ref))),
+          dirname(path),
+        );
+      }
+      return given;
+    });
+  const inside = (kind: Kind, text: string, where = "") =>
+    cleaned(kind, text, ref => outside.add(outsideLine(`${where}${ref}`)));
   for (const name of STYLES)
     if (existsSync(join(root, name))) put(name, inside("css", readText(join(root, name))));
   for (const name of SKELETON) {

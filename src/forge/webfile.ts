@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, posix, resolve } from "node:path";
 import { assetsIn, inAssets, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
+import { DeckError } from "../deck/error.ts";
 import { unescape } from "../deck/html.ts";
 import { sha1 } from "../deck/serve.ts";
 import mimeTypes from "../deck/mime.json";
@@ -31,7 +32,7 @@ export type Packed = {
   sha: string;
 };
 
-type Kind = "html" | "css";
+export type Kind = "html" | "css";
 type Load = readonly [ref: string, framed: boolean];
 type Met = {
   load: (...load: Load) => string;
@@ -164,7 +165,7 @@ const isAway = (ref: string) => !ref || REMOTE.test(ref) || INSIDE.test(ref);
 const typeOf = (path: string) => MIME[extname(path).toLowerCase()] ?? "application/octet-stream";
 export const aimedAt = (from: string, ref: string) =>
   ref.startsWith("//") ? fileNamed(ref) : posix.join(posix.dirname(from), fileNamed(ref));
-const kindOf = (path: string, framed: boolean): Kind | null =>
+export const kindOf = (path: string, framed: boolean): Kind | null =>
   typeOf(path) === "text/css" ? "css" : framed && DRAWN_IN_FRAMES.has(typeOf(path)) ? "html" : null;
 const pageKind = (page: string): Kind | null =>
   /\.css$/i.test(page) ? "css" : /\.js$/i.test(page) ? null : "html";
@@ -262,7 +263,11 @@ function markup(source: string, met: Met, depth = 0): string {
     .transform(source);
 }
 
-class TooMuch extends Error {}
+class TooMuch extends DeckError {
+  constructor() {
+    super(`老稿子有一个网页或样式文件${LONG}`);
+  }
+}
 const readAs = (kind: Kind, text: string, met: Omit<Met, "tick">): string => {
   let left = MOST_PARTS;
   const tick = (parts: number) => {
@@ -272,8 +277,10 @@ const readAs = (kind: Kind, text: string, met: Omit<Met, "tick">): string => {
   return kind === "css" ? css(text, { ...met, tick }) : markup(text, { ...met, tick });
 };
 
-export function relinked(kind: Kind, text: string, load: (ref: string) => string): string {
-  return readAs(kind, text, { load: given => (isAway(given.trim()) ? given : load(given)) });
+export function relinked(kind: Kind, text: string, load: Met["load"]): string {
+  return readAs(kind, text, {
+    load: (given, framed) => (isAway(given.trim()) ? given : load(given, framed)),
+  });
 }
 
 const loads = new Recent<Load[]>(MOST_KNOWN);

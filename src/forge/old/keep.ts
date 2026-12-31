@@ -8,13 +8,21 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
 import { assetsIn, inAssets, strays } from "../../deck/assets.ts";
 import { asUri } from "../../deck/chrome.ts";
 import type { Font } from "../../deck/config.ts";
 import { fontFaces } from "../../deck/fonts.ts";
-import { relinked } from "../webfile.ts";
+import {
+  aimedAt,
+  filesFrom,
+  HTML,
+  type Kind,
+  kindOf,
+  onDisk,
+  relinked,
+  textOf,
+} from "../webfile.ts";
 import type { Cut } from "./inpage.ts";
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -24,36 +32,54 @@ const TYPES: Readonly<Record<string, string>> = {
     "image/webp": ".webp",
     "image/svg+xml": ".svg",
   },
-  REFERRED =
-    /((?:\s(?:src|href|poster|data|xlink:href)=["']|url\(["']?)(?:\.\/)?)(assets\/[^"')\s]+)/g,
-  SETS = /(\s(?:srcset|imagesrcset)=")([^"]*)"/g,
+  SPECIAL = /[\s"'()<>&,;#?%\\\p{Cc}]/gu,
   BARE = "html,body{margin:0;background:transparent;overflow:hidden}",
   CALM =
     "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important}}";
 
+export const isFile = (path: string): boolean => existsSync(path) && statSync(path).isFile();
 const named = (bytes: Uint8Array | string) =>
   createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-const listed = (path: string) => {
-  try {
-    return decodeURIComponent(path.split(/[?#]/, 1)[0]!);
-  } catch (e) {
-    if (!(e instanceof URIError)) throw e;
-    return path;
-  }
-};
+const decoded = (text: string) =>
+  text.replace(/(?:%[\da-f]{2})+/gi, run => {
+    try {
+      return decodeURIComponent(run);
+    } catch (e) {
+      if (!(e instanceof URIError)) throw e;
+      return run;
+    }
+  });
+const encoded = (text: string, special: RegExp) =>
+  text.replace(special, one => Buffer.from(one).toString("hex").replace(/../g, "%$&"));
 
+type Aim = { path: string; tail: string };
+function aimed(folder: string, ref: string): Aim | null {
+  const url = URL.parse(ref, `${asUri(folder)}/`);
+  return url?.protocol === "file:"
+    ? {
+        path: resolve(decoded(url.pathname)),
+        tail: encoded(url.search + url.hash, /['();]/g),
+      }
+    : null;
+}
+
+export const within = (file: string, ref: string): string => `${file} 里的 ${ref}`;
 export const NOWHERE =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 export function without(
   root: string,
-  kind: "html" | "css",
+  kind: Kind,
   text: string,
   left: (ref: string) => void,
+  folder = root,
+  held: (to: Aim, given: string, framed: boolean) => string = (_, given) => given,
 ): string {
-  return relinked(kind, text, ref => {
-    const url = URL.parse(ref.trim(), `${asUri(root)}/`);
-    if (url?.protocol !== "file:" || !strays(root, fileURLToPath(url))) return ref;
-    left(ref.trim());
+  return relinked(kind, text, (given, framed) => {
+    const ref = given.trim(),
+      to = aimed(folder, ref);
+    if (!to) return given;
+    if (!strays(root, to.path)) return held(to, given, framed);
+    left(ref);
     return NOWHERE;
   });
 }
@@ -83,25 +109,40 @@ export class Keep {
     const known = this.from.get(path);
     if (known !== undefined) return known;
     if (strays(this.root, path)) return null;
-    if (!existsSync(path) || !statSync(path).isFile()) return null;
+    if (!isFile(path)) return null;
     const own = relative(this.root, path),
       name = inAssets(own)
         ? own
         : `${folder}/${named(readFileSync(path))}${extname(path).toLowerCase()}`;
     this.from.set(path, name);
-    return this.put(name, to => copyFileSync(path, to));
+    const kind = kindOf(path, true);
+    if (!kind) return this.put(name, to => copyFileSync(path, to));
+    const text = textOf(readFileSync(path)),
+      now = this.moved(kind, text, dirname(path), name, ref => this.left(within(own, ref)));
+    return this.put(name, to => (now === text ? copyFileSync(path, to) : writeFileSync(to, now)));
+  }
+
+  private moved(kind: Kind, text: string, folder: string, name: string, left = this.left): string {
+    return without(this.root, kind, text, left, folder, ({ path, tail }, given) => {
+      const now = this.file(path) ?? relative(this.root, path);
+      return !inAssets(now) || aimedAt(name, given.trim()) === now
+        ? given
+        : encoded(posix.relative(posix.dirname(name), now), SPECIAL) + tail;
+    });
   }
 
   picture(src: string): string | null {
-    if (src.startsWith("file:")) return this.file(fileURLToPath(src.split(/[?#]/, 1)[0]!));
     const data = /^data:([^;,]+)[^,]*?(;base64)?,([\s\S]*)$/.exec(src);
     if (data) {
       const ext = TYPES[data[1]!];
       if (!ext) return null;
-      const bytes = data[2] ? Buffer.from(data[3]!, "base64") : Buffer.from(listed(data[3]!));
+      const bytes = data[2]
+        ? Buffer.from(data[3]!, "base64")
+        : Buffer.from(decoded(data[3]!.split(/[?#]/, 1)[0]!));
       return this.put(`assets/${named(bytes)}${ext}`, to => writeFileSync(to, bytes));
     }
-    return /^[a-z][a-z\d+.-]*:/i.test(src) ? null : this.file(resolve(this.root, listed(src)));
+    const to = aimed(this.root, src);
+    return to && this.file(to.path);
   }
 
   text(name: string, text: string): string {
@@ -118,25 +159,13 @@ export class Keep {
   }
 
   async piece(name: string, { html, css, families }: Cut, lang: string): Promise<string> {
-    const gone = new Set<string>();
-    const refer = (ref: string): string => {
-      const kept = this.file(join(this.root, listed(ref)));
-      if (!kept) gone.add(ref);
-      return `../${(kept ?? ref).slice("assets/".length)}`;
-    };
-    const aimed = (kind: "html" | "css", text: string) =>
-      without(this.root, kind, text, this.left)
-        .replace(REFERRED, (_, head: string, ref: string) => `${head}${refer(ref)}`)
-        .replace(
-          SETS,
-          (_, head: string, list: string) =>
-            `${head}${list.replace(/(^|[\s,])(assets\/[^\s,]+)/g, (__, gap: string, ref: string) => `${gap}${refer(ref)}`)}"`,
-        );
+    const moved = (kind: Kind, text: string) =>
+      this.moved(kind, text, this.root, `assets/web/${name}.html`);
     const fonts = this.fonts.filter(f => families.includes(f.family)),
       faces = fonts.length ? await fontFaces(this.root, html + css, [...fonts]) : "";
     return this.text(
       `${name}.html`,
-      `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<style>\n${faces}${aimed("css", css)}\n${BARE}\n${CALM}\n</style>\n</head>\n<body>\n${aimed("html", html)}\n</body>\n</html>\n`,
+      `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<style>\n${faces}${moved("css", css)}\n${BARE}\n${CALM}\n</style>\n</head>\n<body>\n${moved("html", html)}\n</body>\n</html>\n`,
     );
   }
 
@@ -146,19 +175,15 @@ export class Keep {
   }
 
   tidy(said: string): void {
-    const used = new Set<string>();
-    const visit = (path: string) => {
-      if (used.has(path)) return;
-      used.add(path);
-      const text = this.made.get(path);
-      if (text === undefined || !/\.(html|css|svg)$/.test(path)) return;
-      for (const [, , ref] of text.matchAll(/((?:["'(,\s])\.\.\/)([^"')\s,]+)/g))
-        visit(`assets/${ref}`);
-    };
-    const all = [...this.from.values(), ...this.made.keys()];
-    for (const path of all) if (said.includes(JSON.stringify(path).slice(1, -1))) visit(path);
+    const shelf = onDisk(this.deck),
+      used = new Set(
+        [...this.from.values(), ...this.made.keys()]
+          .filter(path => said.includes(JSON.stringify(path).slice(1, -1)))
+          .flatMap(path => (kindOf(path, HTML.test(path)) ? filesFrom(shelf, path) : [path])),
+      );
     for (const path of assetsIn(this.deck).files)
       if (!used.has(path)) rmSync(join(this.deck, path), { force: true });
+    for (const [path, name] of this.from) if (!used.has(name)) this.from.delete(path);
   }
 
   unused(): string[] {
