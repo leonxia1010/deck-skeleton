@@ -528,11 +528,13 @@ export function stepsDeck(): Deck {
 .glass{left:700px;width:600px;height:260px;background:#e0e4ea;filter:blur(1px)}
 .body .glass p{left:20px;top:20px}
 .body .glass p+p{top:120px}
-${SPOTS}.spot.glass-over{backdrop-filter:blur(2px)}
+${SPOTS}.room::after{content:"2027";position:absolute;right:40px;bottom:20px;padding:0 20px;color:#fff;background:#204080;animation:sweep 1s ease-out both}
+.spot.glass-over{backdrop-filter:blur(2px)}
 .spot.stays.unseen,.spot.stays.past{opacity:1;transform:none}
 .body .tale{top:500px}
 .tale.lead{box-shadow:none}
 @keyframes grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes sweep{from{opacity:0}}
 `,
   );
   page(

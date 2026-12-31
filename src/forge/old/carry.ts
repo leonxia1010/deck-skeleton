@@ -146,9 +146,8 @@ class Flocks {
   enclose(wall: Wall, step: number | null): void {
     const { node } = wall;
     if (this.all.some(f => f.wall?.node === node && f.step === step)) return;
-    const parts = this.own({ node, pseudo: null }, step).filter(
-      p => p.node !== node || p.pseudo || !["ground", "edge"].includes(p.role),
-    );
+    const parts = this.own({ node, pseudo: null }, step).filter(p => p.node !== node);
+    if (!parts.length) return;
     this.all.push({
       node,
       pseudo: null,
@@ -360,7 +359,7 @@ export function carry(
       if (!stands(who, step)) continue;
       const flock = flocks.want(who, step);
       if (flock && "box-shadow" in middle.props) flock.framed = true;
-      for (const wall of wallsAround(node, middle.props)) flocks.enclose(wall, step);
+      if (flock) for (const wall of wallsAround(node, middle.props)) flocks.enclose(wall, step);
       dimming.push({ who, step, middle });
     }
   }
