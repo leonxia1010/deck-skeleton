@@ -54,7 +54,7 @@ cd deck-skeleton
 TAG=$(git tag --sort=-v:refname | head -n 1)
 ```
 
-这样取到的 `TAG` 是最新的版本标签，比如 `v0.28.0`。要装旧版，换成那个标签：`TAG=v0.27.3`。
+这样取到的 `TAG` 是最新的版本标签，比如 `v0.29.0`。要装旧版，换成那个标签：`TAG=v0.28.0`。
 
 HTML 版，装成 `deck-skeleton`：
 
@@ -92,6 +92,8 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from 原稿.pptx
 
 同事打包发来的 `.deck` 文件也这样打开，`--from` 后面写那个文件。
 
+v0.29.0 起，用 HTML 版做的稿子也这样转过来：`--from` 后面写那份稿子的文件夹。要本机有浏览器。转出来的每一页都和老的比过，没搬过来的会列出来，老稿子不动。
+
 新建完，稿子目录里就有一份拼好的 `index.html`，双击就能看。用 `--title` 新建的稿子自带几页示范页，照着改。之后的命令都在稿子目录里跑：
 
 | 命令 | 做什么 |
@@ -114,7 +116,7 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from 原稿.pptx
 
 ## 版本和升级
 
-- 发过的版本都是标签，像 `v0.28.0`。每一版改了什么、已有的稿子要不要动、怎么验的，写在 [`CHANGELOG.md`](CHANGELOG.md)。
+- 发过的版本都是标签，像 `v0.29.0`。每一版改了什么、已有的稿子要不要动、怎么验的，写在 [`CHANGELOG.md`](CHANGELOG.md)。
 - `main` 和 `versions` 两个分支是开发中的最新，比最新的标签多一些还没发版的改动，列在 `CHANGELOG.md` 最上面的「还没发版」。
 - 每份稿子自带一份骨架程序：稿子目录里的 `skeleton/`，版本写在 `skeleton/VERSION`。所以装了新版技能，已有的稿子不会跟着变。
 

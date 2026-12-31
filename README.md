@@ -54,7 +54,7 @@ cd deck-skeleton
 TAG=$(git tag --sort=-v:refname | head -n 1)
 ```
 
-`TAG` now holds the newest version tag, for example `v0.28.0`. To install an older version, set it yourself: `TAG=v0.27.3`.
+`TAG` now holds the newest version tag, for example `v0.29.0`. To install an older version, set it yourself: `TAG=v0.28.0`.
 
 The HTML edition, installed as `deck-skeleton`:
 
@@ -92,6 +92,8 @@ bun ~/.claude/skills/deck-forge/skeleton/cli.js new my-deck --from original.pptx
 
 A `.deck` file packed by a colleague opens the same way: put that file after `--from`.
 
+From v0.29.0 on, a deck made with the HTML edition converts the same way: put its folder after `--from`. This needs a browser. Every converted slide is compared with the old one, the command lists what it could not carry over, and the old deck is left as it is.
+
 When it finishes, the deck folder holds a built `index.html` that you can open with a double click. A deck created with `--title` comes with a few sample slides to adapt. Run every later command inside the deck folder:
 
 | Command | What it does |
@@ -114,7 +116,7 @@ Every command, and the rules for writing slides, are in each skill's own instruc
 
 ## Versions and upgrading
 
-- Every released version is a tag, such as `v0.28.0`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
+- Every released version is a tag, such as `v0.29.0`. [`CHANGELOG.md`](CHANGELOG.md) (in Chinese) records what each version changed, whether existing decks need attention, and how it was checked.
 - The `main` and `versions` branches hold the latest development state. They also contain changes that are not released yet, which are listed at the top of `CHANGELOG.md` under 「还没发版」 (not yet released).
 - Each deck carries its own copy of the skeleton program: the `skeleton/` folder in the deck, with its version in `skeleton/VERSION`. So installing a newer skill does not change existing decks.
 
