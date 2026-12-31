@@ -222,7 +222,13 @@ class Conversion {
   }
 
   private keeping = (fonts: readonly Font[]): Keep =>
-    new Keep(this.source.root, this.deck, fonts, ref => this.note(outsideLine(ref)));
+    new Keep(
+      this.source.root,
+      this.deck,
+      fonts,
+      () => [...this.views.values()].map(view => view.shown.html).join(""),
+      ref => this.note(outsideLine(ref)),
+    );
 
   private note = (line: string): void => {
     if (!this.notes.includes(line)) this.notes.push(line);

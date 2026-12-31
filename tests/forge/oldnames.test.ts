@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { Told } from "../../src/forge/old/convert.ts";
 import { type Deck, hasChrome, newDeck, skipping, spawn, tempDir, ZH } from "../harness.ts";
@@ -162,6 +169,46 @@ describe.skipIf(!!OFF.convert)("老稿子的文件名和引用写法", () => {
       const { said, pages } = converted(old);
       expect(pages).toMatchObject([{ settled: true }]);
       expect(said).toContain("样式文件 assets/in/late.css 读不到里面的写法");
+    },
+    MINUTES,
+  );
+});
+
+describe.skipIf(!!OFF.convert)("老稿子自带的字体", () => {
+  test(
+    "几个网页块用同一种字体、字各不相同：字体只存一个文件，拼出来的网页里也只有一份",
+    async () => {
+      await using old = deckOf(
+        ["Łódź", "Привет", "Ωμέγα"]
+          .map(
+            (words, k) =>
+              `<div style="${AT};left:${k * 220}px;top:0;background:#d0d4d8"></div><div class="glass own" style="left:${k * 220}px">${words}</div>`,
+          )
+          .join("\n"),
+        `${GLASS}.own{font:48px/1.2 "Own Face";color:#102030}`,
+        {},
+      );
+      mkdirSync(join(old.dir, "assets"), { recursive: true });
+      copyFileSync(
+        "/System/Library/Fonts/Supplemental/Georgia.ttf",
+        join(old.dir, "assets/own.ttf"),
+      );
+      old.write(
+        "deck.json",
+        JSON.stringify({
+          ...(JSON.parse(old.read("deck.json")) as object),
+          fonts: [{ family: "Own Face", file: "assets/own.ttf" }],
+        }),
+      );
+      const { dir, pages } = converted(old);
+      expect(pages).toMatchObject([
+        { settled: true, web: [{ whole: false }, { whole: false }, { whole: false }] },
+      ]);
+      const fonts = readdirSync(join(dir, "assets/web")).filter(file => file.endsWith(".woff2"));
+      expect(fonts).toHaveLength(1);
+      const font = readFileSync(join(dir, "assets/web", fonts[0]!)).toString("base64"),
+        page = readFileSync(join(dir, "index.html"), "utf8");
+      expect(page.split(font)).toHaveLength(2);
     },
     MINUTES,
   );
