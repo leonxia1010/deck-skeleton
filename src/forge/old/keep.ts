@@ -133,10 +133,15 @@ export class Keep {
 
   called(ref: string): string {
     if (/^data:/i.test(ref)) return "写在页面里的文件";
+    const own = this.own(ref);
+    if (own !== null) return own;
     const to = aimed(this.root, ref.trim());
-    if (!to) return ref;
-    if (!strays(this.root, to.path)) return relative(this.root, to.path);
-    return /^(file:|[\\/])/i.test(ref.trim()) ? basename(to.path) : ref;
+    return to && /^(file:|[\\/])/i.test(ref.trim()) ? basename(to.path) : ref;
+  }
+
+  own(ref: string): string | null {
+    const to = aimed(this.root, ref.trim());
+    return to && !strays(this.root, to.path) ? relative(this.root, to.path) : null;
   }
 
   picture(src: string): string | null {

@@ -37,7 +37,7 @@ import { AWAY, Eye } from "./eye.ts";
 import type { Begun, Cut, LineAt, Timing } from "./inpage.ts";
 import { Keep, NOWHERE } from "./keep.ts";
 import { IDENTITY } from "./matrix.ts";
-import { blocksOf, Ids, type Item, nameOf, stepIn, type Where } from "./lay.ts";
+import { blocksOf, calledBy, Ids, type Item, nameOf, stepIn, type Where } from "./lay.ts";
 import {
   type Fate,
   type Fates,
@@ -46,6 +46,7 @@ import {
   gridOf,
   holding,
   keyOf,
+  LIVE,
   nativeOf,
   outOf,
   reachOf,
@@ -327,8 +328,16 @@ class Conversion {
     const blind = wanted.length - Object.keys(hovered).length;
     if (blind) notes.push(`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`);
     if (told.touched.length) notes.push("有脚本在动这一页，动到一半的样子没有比过，打开放一遍");
-    for (const words of new Set(told.passing))
-      notes.push(`「${words.slice(0, 30)}」只在按到一半时出现，按完就没了，没搬`);
+    for (const what of [
+      ...told.passing.words.map(words => `「${short(words)}」`),
+      ...told.passing.pictures
+        .filter(({ ref }) => ref !== NOWHERE)
+        .map(({ tag, ref, named, partly }) => {
+          const name = (ref && this.keep.own(ref)) || calledBy(named);
+          return `${PICTURED[tag] ?? LIVE[tag]!} ${name} ${partly ? "里的一部分" : ""}`;
+        }),
+    ])
+      notes.push(`${what}只在按到一半时出现，按完就没了，没搬`);
     const seen = await see(eye, told);
     return {
       ...given,
@@ -1197,13 +1206,18 @@ class Conversion {
       ),
       was = counting(lines.map(line => line.join(""))),
       is = counting(now.page),
+      passing = new Set(seen.passing.words.map(folded)),
+      left: string[] = [],
       out: string[] = [];
     for (const text of new Set(lines.flat()))
       if (is(text) < was(text)) out.push(`${where}少了字「${short(text)}」`);
     for (const bit of seen.nodes.flatMap(bitsOf)) {
       if (!bit.text.trim() || isHidden(bit) || shows(bit) || apart(bit)) continue;
-      if (is(bit.text) > was(bit.text)) continue;
-      const line = `老稿子上看不见的字「${short(bit.text)}」没搬（透明、在画面外或被裁掉）`;
+      if (passing.has(folded(bit.text)) || is(bit.text) > was(bit.text)) continue;
+      left.push(bit.text);
+    }
+    for (const text of left) {
+      const line = `老稿子上看不见的字「${short(text)}」没搬（透明、在画面外或被裁掉）`;
       if (!sheet.score.notes.includes(line)) sheet.score.notes.push(line);
     }
     for (const node of seen.nodes) {
@@ -1311,6 +1325,11 @@ class Conversion {
   }
 }
 
+const PICTURED: Readonly<Record<string, string>> = {
+  img: "图片",
+  svg: "图形",
+  ground: "渐变底",
+};
 const KIND: Readonly<Record<Exclude<Part["role"], "web">, string>> = {
   text: "字",
   ground: "底色",

@@ -53,6 +53,7 @@ const LIVE: Readonly<Record<string, string>> = {
     math: "公式",
   },
   SILENT = new Set(["script", "style", "br", "template", "link", "meta", "title", "noscript"]);
+export { LIVE };
 
 export const keyOf = (node: Node): string =>
   node.e ?? (node.cls.includes("pgno") ? "pgno" : `q${node.q}`);

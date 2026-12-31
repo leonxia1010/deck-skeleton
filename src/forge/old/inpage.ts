@@ -90,12 +90,19 @@ export type ChartLook = {
 };
 export type FontLook = [up: number, down: number, dot: number];
 export type Face = { family: string; weight: string; style: string; src: string };
+export type Passed = {
+  tag: string;
+  ref: string | null;
+  named: { tag: string; cls: string[]; attrs: Record<string, string> };
+  partly: boolean;
+};
+export type Passing = { words: string[]; pictures: Passed[] };
 export type Described = {
   elems: Elem[];
   motions: Motion[];
   middles: Middle[];
   tallies: Tally[];
-  passing: string[];
+  passing: Passing;
   hovers: Hover[];
   turned: Turned[];
   drawings: Drawing[];
@@ -188,6 +195,13 @@ function forgeOld(): void {
     text: string;
     look: Record<string, string>;
   };
+  type Sight = Omit<Passed, "partly"> & {
+    el: Element;
+    owner: Element;
+    value: string;
+    drawn: boolean;
+  };
+  type View = { lines: string[][]; sights: Sight[] };
   type Run = { el: Element; motion: Omit<Motion, "q"> };
   type Said = { el: Element; step: number; took: number; said: [at: number, text: string][] };
   const walk = {
@@ -199,6 +213,7 @@ function forgeOld(): void {
     fresh: new Map<Any, number>(),
     stands: [] as Map<Element, Stand>[],
     marks: [] as Map<Element, string>[],
+    views: [] as View[],
     runs: [] as Run[],
     tallies: [] as Said[],
   };
@@ -424,22 +439,134 @@ function forgeOld(): void {
     return dash >= whole * 0.99 && Math.abs(parseFloat(cs.strokeDashoffset)) >= whole * 0.99;
   }
 
+  const SHAPES = /^(path|rect|circle|ellipse|line|polyline|polygon|use|image)$/,
+    UNDRAWN =
+      "defs,symbol,clipPath,mask,marker,pattern,linearGradient,radialGradient,title,desc,metadata",
+    ADDRESS = /url\("((?:[^"\\]|\\.)*)"\)/g,
+    HELD = /^(VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/,
+    outermost = (el: Element): Element => {
+      let top = el;
+      for (let up: Element | null = el; up; up = up.parentElement)
+        if (up.tagName === "svg") top = up;
+      return top;
+    };
+
   const ownText = (el: Element): string =>
     [...el.childNodes].flatMap(n => (n.nodeType === 3 ? [n.textContent!.trim()] : [])).join("");
 
-  function survey(): { all: Map<Element, Stand>; marks: Map<Element, string> } {
+  type Frame = { l: number; t: number; r: number; b: number };
+  type Frames = { flow: Frame; placed: Frame; fixed: Frame };
+  type Line = { said: string[] };
+
+  const flows = (display: string) => /^(inline|contents)$/.test(display),
+    away = (position: string) => position === "absolute" || position === "fixed",
+    sameText = (text: string) => text.replace(/\s+/g, "");
+
+  const pins = (cs: CSSStyleDeclaration): boolean =>
+    [
+      cs.transform,
+      cs.translate,
+      cs.rotate,
+      cs.scale,
+      cs.perspective,
+      cs.filter,
+      cs.backdropFilter,
+    ].some(value => value && value !== "none") ||
+    /paint|layout|strict|content/.test(cs.contain) ||
+    /transform|filter|perspective/.test(cs.willChange);
+
+  const counted = new Map<Element, number>(),
+    countOf = (el: Element): number => counted.get(el) ?? counted.set(el, counted.size).get(el)!;
+
+  function inkless(el: Element, cs: CSSStyleDeclaration): boolean {
+    if (!/^rgba\(.*, 0\)$|\/ 0\)$/.test(cs.webkitTextFillColor)) return false;
+    for (let up: Element | null = el; up; up = up.parentElement)
+      if (getComputedStyle(up).backgroundClip.includes("text")) return false;
+    return true;
+  }
+
+  function inFrame(rects: Iterable<DOMRect>, { l, t, r, b }: Frame, thin = false): boolean {
+    return [...rects].some(
+      ({ left, top, right, bottom, width, height }) =>
+        (thin ? width || height : width && height) &&
+        Math.min(right, r) - Math.max(left, l) >= (thin ? 0 : 0.01) &&
+        Math.min(bottom, b) - Math.max(top, t) >= (thin ? 0 : 0.01),
+    );
+  }
+
+  function sightsOf(el: Any, cs: CSSStyleDeclaration, frame: Frame): Sight[] {
+    const all: Sight[] = [],
+      owner = el.closest("svg") ? outermost(el) : el,
+      rects = [el.getBoundingClientRect()],
+      add = (tag: string, ref: string | null, value: string, drawn = false) =>
+        all.push({
+          el,
+          owner,
+          tag,
+          ref,
+          value,
+          drawn,
+          named: {
+            tag: owner.tagName.toLowerCase(),
+            cls: [...owner.classList],
+            attrs: { id: owner.id, "data-m": owner.getAttribute("data-m") ?? "" },
+          },
+        });
+    if (owner !== el) {
+      if (!SHAPES.test(el.tagName) || el.closest(UNDRAWN)) return [];
+      if (cs.fill === "none" && cs.stroke === "none" && !/^(use|image)$/.test(el.tagName))
+        return [];
+      const own = [...el.attributes]
+        .filter(({ name }) => !/^(class|style|id|data-.*)$/.test(name))
+        .map(({ name, value }) => `${name}=${value}`);
+      if (inFrame(rects, frame, true)) add("svg", null, [el.tagName, ...own].join(" "), true);
+      return all;
+    }
+    if (!inFrame(rects, frame)) return [];
+    if (el.tagName === "IMG") {
+      if (el.naturalWidth) add("img", el.currentSrc || el.src, el.currentSrc || el.src);
+    } else if (HELD.test(el.tagName)) {
+      const ref = el.currentSrc || el.src || el.data || null;
+      add(el.tagName.toLowerCase(), ref, ref ?? `#${countOf(el)}`, !ref);
+    }
+    for (const kind of [null, "::before", "::after"]) {
+      const own = getComputedStyle(el, kind),
+        text = `${own.backgroundClip}` === "text" ? "none" : own.backgroundImage,
+        said = `${text} ${kind ? own.content : ""}`,
+        refs = [...said.matchAll(ADDRESS)].map(m => m[1]!);
+      if (kind && (own.content === "none" || own.display === "none")) continue;
+      if (own.visibility !== "visible") continue;
+      for (const ref of refs) add("img", ref, ref);
+      if (!refs.length && text !== "none") add("ground", null, `${kind ?? ""}${text}`, true);
+    }
+    return all;
+  }
+
+  function survey(): { all: Map<Element, Stand>; marks: Map<Element, string>; view: View } {
     const all = new Map<Element, Stand>(),
-      marks = new Map<Element, string>();
-    type Frame = { l: number; t: number; r: number; b: number };
-    const go = (el: Element, above: number, frame: Frame, dark: boolean): void => {
+      marks = new Map<Element, string>(),
+      view: View = { lines: [], sights: [] };
+    const fresh = (): string[] => {
+      const said: string[] = [];
+      view.lines.push(said);
+      return said;
+    };
+    const go = (el: Element, above: number, frames: Frames, dark: boolean, line: Line): void => {
       const cs = getComputedStyle(el),
+        frame =
+          cs.position === "fixed"
+            ? frames.fixed
+            : cs.position === "absolute"
+              ? frames.placed
+              : frames.flow,
         { left, top, right, bottom, width, height } = el.getBoundingClientRect(),
         opacity = above * Number(cs.opacity),
-        closed = dark || cs.display === "none" || shut(cs, width, height) || undrawn(el, cs);
+        closed = dark || cs.display === "none" || shut(cs, width, height) || undrawn(el, cs),
+        seen = !closed && cs.visibility === "visible" && opacity > CLEAREST;
       const look = Object.fromEntries(MIDDLE.map(name => [name, cs.getPropertyValue(name)]));
       if (cs.display === "none") look.visibility = "hidden";
       all.set(el, {
-        seen: !closed && cs.visibility === "visible" && opacity > CLEAREST,
+        seen,
         area: width * height > 0,
         within: right > frame.l && left < frame.r && bottom > frame.t && top < frame.b,
         text: ownText(el),
@@ -447,29 +574,120 @@ function forgeOld(): void {
       });
       marks.set(el, el.getAttribute("class") + "|" + el.getAttribute("style"));
       const inner =
-        cs.overflowX === "visible"
-          ? frame
-          : {
-              l: Math.max(frame.l, left),
-              t: Math.max(frame.t, top),
-              r: Math.min(frame.r, right),
-              b: Math.min(frame.b, bottom),
-            };
-      for (const kid of el.children) go(kid, opacity, inner, closed);
+          cs.overflowX === "visible"
+            ? frame
+            : {
+                l: Math.max(frame.l, left),
+                t: Math.max(frame.t, top),
+                r: Math.min(frame.r, right),
+                b: Math.min(frame.b, bottom),
+              },
+        pinned = pins(cs),
+        within: Frames = {
+          flow: inner,
+          placed: pinned || cs.position !== "static" ? inner : frames.placed,
+          fixed: pinned ? inner : frames.fixed,
+        },
+        flat = flows(cs.display),
+        own: Line = flat ? line : { said: fresh() },
+        inked = seen && !inkless(el, cs);
+      if (seen) view.sights.push(...sightsOf(el, cs, frame));
+      const beside = (kind: string): void => {
+        const now = getComputedStyle(el, kind),
+          words = spokenAs(el, kind);
+        if (!words || !seen || Number(now.opacity) <= CLEAREST) return;
+        if (flows(now.display)) own.said.push(words);
+        else {
+          fresh().push(words);
+          if (!away(now.position)) own.said = fresh();
+        }
+      };
+      beside("::before");
+      for (const kid of el.childNodes) {
+        if (kid instanceof Element) go(kid, opacity, within, closed, own);
+        else if (kid.nodeType === 3 && inked && kid.textContent!.trim()) {
+          const range = document.createRange();
+          range.selectNodeContents(kid);
+          if (inFrame(range.getClientRects(), inner)) own.said.push(kid.textContent!);
+        }
+      }
+      beside("::after");
+      if (!flat && !away(cs.position)) line.said = fresh();
     };
-    go(shown(), 1, { l: 0, t: 0, r: 1920, b: 1080 }, false);
-    return { all, marks };
+    const whole = { l: 0, t: 0, r: 1920, b: 1080 };
+    go(shown(), 1, { flow: whole, placed: whole, fixed: whole }, false, { said: fresh() });
+    view.lines = view.lines.filter(said => said.length);
+    return { all, marks, view };
   }
 
+  function less<T>(mine: readonly T[], theirs: readonly T[], key: (one: T) => string): T[] {
+    const left = new Map<string, number>();
+    for (const one of theirs) left.set(key(one), (left.get(key(one)) ?? 0) + 1);
+    return mine.filter(one => {
+      const count = left.get(key(one)) ?? 0;
+      left.set(key(one), count - 1);
+      return count <= 0;
+    });
+  }
+
+  const joinedLine = (line: readonly string[]) => sameText(line.join(""));
+
+  function wordsGone(then: View, end: View): string[] {
+    const lost = less(then.lines, end.lines, joinedLine).flatMap(line =>
+        line.map(piece => ({ line, piece })),
+      ),
+      found = less(end.lines, then.lines, joinedLine).flatMap(line =>
+        line.map(piece => ({ line, piece })),
+      ),
+      gone = Map.groupBy(
+        less(lost, found, ({ piece }) => sameText(piece)),
+        ({ line }) => line,
+      );
+    return [...gone].flatMap(([line, all]) =>
+      all.length === line.length ? [line.join("")] : all.map(({ piece }) => piece),
+    );
+  }
+
+  function sightsGone(then: View, end: View): Sight[] {
+    const apart = (mine: View, theirs: View): Sight[] => {
+      const on = Map.groupBy(theirs.sights, ({ el }) => el);
+      return mine.sights.filter(
+        ({ el, tag, value, drawn }) =>
+          !on.get(el)?.some(one => one.tag === tag && (drawn || one.value === value)),
+      );
+    };
+    return less(apart(then, end), apart(end, then), ({ value }) => value);
+  }
+
+  function passingIn(): Passing {
+    const end = walk.views.at(-1)!,
+      before = walk.views.slice(0, -1),
+      words = new Map<string, string>(),
+      pictures = new Map<string, Passed>();
+    for (const text of before.flatMap(view => wordsGone(view, end)))
+      if (!words.has(sameText(text))) words.set(sameText(text), text);
+    for (const { owner, tag, ref, named } of before.flatMap(view => sightsGone(view, end))) {
+      const partly = tag === "svg" && end.sights.some(one => one.owner === owner),
+        one = { tag, ref, named, partly };
+      pictures.set(ref ?? JSON.stringify(one), one);
+    }
+    return { words: [...words.values()], pictures: [...pictures.values()] };
+  }
+
+  const filesIn = ({ sights }: View): string =>
+    JSON.stringify(sights.map(({ ref }) => ref).filter(Boolean));
+
   function stand(): boolean {
-    const { all, marks } = survey(),
+    const { all, marks, view } = survey(),
       was = walk.stands.at(-1),
       changed =
         !was ||
         was.size !== all.size ||
+        filesIn(view) !== filesIn(walk.views.at(-1)!) ||
         [...all].some(([el, now]) => JSON.stringify(now) !== JSON.stringify(was.get(el)));
     walk.stands.push(all);
     walk.marks.push(marks);
+    walk.views.push(view);
     return changed;
   }
 
@@ -484,7 +702,7 @@ function forgeOld(): void {
 
   function upTo(steps: number): void {
     ends.set(walk.slide!, walk.stands[steps]!);
-    walk.stands.length = walk.marks.length = steps + 1;
+    walk.stands.length = walk.marks.length = walk.views.length = steps + 1;
     walk.runs = walk.runs.filter(({ motion }) => motion.step <= steps);
     walk.tallies = walk.tallies.filter(({ step }) => step <= steps);
   }
@@ -536,15 +754,6 @@ function forgeOld(): void {
     });
   }
 
-  function passingIn(slide: HTMLElement): string[] {
-    return [...slide.querySelectorAll("*")]
-      .filter(
-        el => !walk.stands.at(-1)?.get(el)?.seen && walk.stands.some(stand => stand.get(el)?.seen),
-      )
-      .map(ownText)
-      .filter(Boolean);
-  }
-
   async function at(time: number): Promise<void> {
     seek(time);
     await drawn();
@@ -562,7 +771,14 @@ function forgeOld(): void {
       await drawn();
     }
     calmVideos();
+    await pictured();
     await drawn();
+  }
+
+  async function pictured(): Promise<void> {
+    const loading = () =>
+      [...shown().querySelectorAll("img")].some(img => !img.complete && img.loading !== "lazy");
+    for (let k = 0; k < 100 && loading(); k++) await sleep(30);
   }
 
   function tag(): number {
@@ -960,12 +1176,7 @@ function forgeOld(): void {
     const parts: Drawn[] = [];
     let odd = "";
     for (const el of svg.querySelectorAll("*") as Any) {
-      if (
-        el.closest(
-          "defs,symbol,clipPath,mask,marker,pattern,linearGradient,radialGradient,title,desc,metadata",
-        )
-      )
-        continue;
+      if (el.closest(UNDRAWN)) continue;
       if (
         /^(g|a|text|tspan|textPath|title|desc|metadata|style|script|animate.*|set)$/.test(
           el.tagName,
@@ -1111,7 +1322,7 @@ function forgeOld(): void {
   }
 
   function begin(source: string): Begun {
-    Object.assign(walk, { stands: [], marks: [], runs: [], tallies: [] });
+    Object.assign(walk, { stands: [], marks: [], views: [], runs: [], tallies: [] });
     tag();
     return { timings: began(), running: touchedBy(shown(), source).length > 0 };
   }
@@ -1170,7 +1381,7 @@ function forgeOld(): void {
       motions,
       middles: middlesOf(slide),
       tallies,
-      passing: passingIn(slide),
+      passing: passingIn(),
       hovers,
       touched,
       turned: [],
@@ -1526,17 +1737,16 @@ function forgeOld(): void {
   }
 
   const plain = (text: string) => text.replace(/\s+/g, "");
-  const spokenBy = (el: Element): string => {
-    const view = el.ownerDocument.defaultView!;
-    return ["::before", "::after"]
-      .flatMap(kind => {
-        const { content, visibility, display } = view.getComputedStyle(el, kind);
-        return visibility === "hidden" || display === "none"
-          ? []
-          : [...content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]!);
-      })
-      .join("");
+  const spokenAs = (el: Element, kind: string): string => {
+    const { content, visibility, display } = el.ownerDocument.defaultView!.getComputedStyle(
+      el,
+      kind,
+    );
+    return visibility === "hidden" || display === "none"
+      ? ""
+      : [...content.replace(ADDRESS, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]!).join("");
   };
+  const spokenBy = (el: Element): string => spokenAs(el, "::before") + spokenAs(el, "::after");
 
   const seenText = (top: Element, without: readonly Element[] = []): string => {
     const view = top.ownerDocument.defaultView!,

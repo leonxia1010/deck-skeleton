@@ -56,6 +56,8 @@ const STEPPER = `(function () {
 const drawn = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="${color}"/></svg>`;
 
+const REEL = Array.from({ length: 8 }, (_, k) => `assets/reel${k}.svg`);
+
 type Page = { title: string; body: string; script?: string };
 
 function deckOf(pages: Page[], css = "", files: Record<string, string> = {}): Deck {
@@ -131,6 +133,113 @@ function converted(old: Deck): Made {
       : [],
   };
 }
+
+const said = ({ blocks, webs }: Made): string[] => [
+    ...blocks.flat().map(wordsIn),
+    ...webs.flatMap(html =>
+      html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/g, "").split(/<[^>]+>/),
+    ),
+  ],
+  midway = (what: string) => `${what}只在按到一半时出现，按完就没了，没搬`;
+
+describe.skipIf(!!OFF.convert)("按到一半时有、按完没了的", () => {
+  test(
+    "图：一张一张说出来，有文件的写文件名；按完还在的不说",
+    async () => {
+      await using old = deckOf(
+        [
+          stepped(
+            "换图",
+            `<svg class="at plan-old" data-till="1" style="top:0" viewBox="0 0 300 200"><rect width="300" height="200" fill="#c03060"/></svg>
+             <svg class="at plan-new unseen" data-from="1" style="left:300px;top:0" viewBox="0 0 300 200"><circle cx="150" cy="100" r="90" fill="#3060c0"/></svg>
+             <svg class="at map" style="left:600px;top:0" viewBox="0 0 300 200"><rect width="140" height="200" fill="#12a594"/><rect class="pin" data-till="1" x="160" width="140" height="200" fill="#12a594"/></svg>
+             <img class="at" src="assets/before.svg" data-till="1" style="top:200px" alt="">
+             <img class="at" src="assets/twice.svg" data-till="1" style="left:300px;top:200px" alt="">
+             <img class="at" src="assets/twice.svg" style="left:600px;top:200px" alt="">
+             <img class="at" src="assets/kept.svg" style="left:900px;top:200px" alt="">
+             <div class="at wall" data-till="1" style="top:400px"></div>
+             <div class="at fade" data-gone="1" style="left:300px;top:400px"></div>`,
+          ),
+          stepped(
+            "换掉一张图里的文件",
+            `<img class="at" src="assets/one.svg" data-turn="assets/two.svg" style="top:0" alt="">`,
+          ),
+          stepped(
+            "一张一张翻的图",
+            `<img class="at" src="assets/reel0.svg" data-turn="${REEL.slice(1).join(" ")}" style="top:0" alt="">`,
+            REEL.length - 1,
+          ),
+        ],
+        `.wall{background:url(assets/wall.svg)}.fade{background:linear-gradient(90deg,#204080,#80a0f0)}`,
+        Object.fromEntries(
+          [
+            ...["before", "twice", "kept", "wall", "one", "two"].map(name => `assets/${name}.svg`),
+            ...REEL,
+          ].map((file, k) => [file, drawn(`hsl(${k * 23} 70% 45%)`)]),
+        ),
+      );
+      const { told, err, out } = converted(old),
+        lines = told.map(one => one.notes.filter(note => note.includes("只在按到一半时出现")));
+      expect(lines[0]!.toSorted()).toEqual(
+        [
+          "图形 at-plan-old ",
+          "图形 at-map 里的一部分",
+          "图片 assets/before.svg ",
+          "图片 assets/twice.svg ",
+          "图片 assets/wall.svg ",
+          "渐变底 at-fade ",
+        ]
+          .map(midway)
+          .toSorted(),
+      );
+      expect(lines[1]).toEqual([midway("图片 assets/one.svg ")]);
+      expect(lines[2]).toEqual(REEL.slice(0, -1).map(file => midway(`图片 ${file} `)));
+      expect(out + err).not.toContain("file:");
+    },
+    MINUTES,
+  );
+
+  test(
+    "字：又藏回去的、一下换掉的、先清空再写的、从页面上删掉的、早先有两处后来剩一处的，都说是哪一句",
+    async () => {
+      await using old = deckOf([
+        stepped("一下换掉", `<p style="top:0" data-then="现在的说法甲">以前的说法甲</p>`),
+        stepped(
+          "先清空再写",
+          `<p style="top:0" data-slow data-then="现在的说法乙">以前的说法乙</p>`,
+        ),
+        stepped(
+          "藏回去和删掉",
+          `<p style="top:0">一直在的一句</p>
+           <p class="unseen" style="top:100px" data-from="1" data-till="2">出来又<b>藏回去</b>的一句</p>
+           <p style="top:200px" data-gone="1">讲完就删的一句</p>
+           <p style="top:300px">说两遍的一句</p>
+           <p style="top:400px" data-till="1">说两遍的一句</p>
+           <p style="top:500px" data-till="1">3 家店</p>
+           <p style="top:600px">23 家店</p>
+           <p style="top:700px">单店投入<b data-till="1">，内部测算</b></p>`,
+          2,
+        ),
+      ]);
+      const made = converted(old),
+        lines = made.told.map(one =>
+          one.notes.filter(note => note.includes("只在按到一半时出现")).toSorted(),
+        );
+      expect(lines).toEqual(
+        [
+          ["以前的说法甲"],
+          ["以前的说法乙"],
+          ["出来又藏回去的一句", "讲完就删的一句", "说两遍的一句", "3 家店", "，内部测算"],
+        ].map(all => all.map(words => midway(`「${words}」`)).toSorted()),
+      );
+      expect(made.told[1]!.notes.join("\n")).toContain("脚本一下一下改的字");
+      expect(said(made)).toEqual(
+        expect.arrayContaining(["现在的说法甲", "现在的说法乙", "一直在的一句", "说两遍的一句"]),
+      );
+    },
+    MINUTES,
+  );
+});
 
 describe.skipIf(!!OFF.convert)("表格的标题", () => {
   test(
