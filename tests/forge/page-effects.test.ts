@@ -6,7 +6,7 @@ import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
-import { rewrite, Service, SUMMARY } from "./service.ts";
+import { rewrite, Service, sourcesIn, SUMMARY } from "./service.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -83,8 +83,6 @@ function built(dir: string, ...args: string[]): string {
   return join(dir, /已拼好 (\S+)：/.exec(said(dir, "build", dir, ...args))![1]!);
 }
 const without = (pages: Raw[]) => pages.map(({ web: _, ...rest }) => rest);
-const sourcesIn = (html: string): Record<string, string> =>
-  JSON.parse(/window\.DECK\.web=(\{.*\});$/m.exec(html)?.[1] ?? "{}");
 
 describe("转成 PPTX", () => {
   test("和没写 web 的时候逐字节一样", () => {
