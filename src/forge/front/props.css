@@ -29,6 +29,8 @@ body.sh #rv:has(.fe-props){padding:0;overflow:hidden}
 #rv .fe-note-card{border-radius:9px;background:var(--fe-ctl)}
 #rv .fe-note-card:focus-within{box-shadow:0 0 0 2px var(--fe-blue)}
 body.sh #rv .fe-note-words{all:unset;box-sizing:border-box;display:block;width:100%;min-height:31px;max-height:320px;padding:6px 12px;overflow:hidden auto;scrollbar-width:thin;field-sizing:content;white-space:pre-wrap;overflow-wrap:anywhere;line-height:19px;cursor:text;-webkit-user-select:text;user-select:text}
+#rv .fe-web-words{box-sizing:border-box;min-height:31px;max-height:320px;padding:6px 12px;outline:none;overflow:hidden auto;scrollbar-width:thin;white-space:pre-wrap;overflow-wrap:anywhere;line-height:19px;cursor:text;-webkit-user-select:text;user-select:text}
+#rv .fe-web-words .fe-own{border-radius:4px;background:#dbe6f8}
 #rv .fe-note-words::placeholder{color:#8e8e8e}
 #rv .fe-note-foot{display:flex;align-items:center;justify-content:space-between;padding:0 4px 4px 6px}
 #fe .fe-note-foot .fe-b{height:25px;border-radius:7px;color:#5e5e5e}

@@ -177,6 +177,10 @@ async function take(
   behind = false;
   tellTale();
 }
+export function ownWeb({ path, sha }: { readonly path: string; readonly sha: string }): void {
+  const { files, web } = painted ?? host.drawn();
+  painted = { files: { ...files, [path]: sha }, web };
+}
 export function hear({ made, used, gone, lost }: Takes): void {
   made.forEach(page => tale.takes.add(nameIn(page)));
   used.forEach(page => tale.used.add(nameIn(page)));

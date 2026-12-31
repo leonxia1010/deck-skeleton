@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -84,6 +85,7 @@ import {
   CUTS,
   type Files,
   inverse,
+  narrowed,
   neighbours,
   PAGE,
   type Patch,
@@ -164,7 +166,21 @@ import {
   variantIn,
   writeUse,
 } from "./variants.ts";
-import { onDisk } from "./webfile.ts";
+import { HTML, onDisk, withPage, wrongFile } from "./webfile.ts";
+import {
+  flipped,
+  htmlAt,
+  lifted,
+  lineCut,
+  linesIn,
+  takenBack,
+  type Web,
+  WEB,
+  webState,
+  type WebState,
+  wordsIn,
+} from "./webtext.ts";
+import { textsOf } from "./webline.ts";
 
 const OPS = [
   "text",
@@ -203,6 +219,8 @@ const OPS = [
   "variant-add",
   "variant-use",
   "variant-del",
+  "web-text",
+  "web-source",
 ] as const;
 const RECORDED = [...OPS, "ai-undo", "restore", "take"] as const;
 type Op = (typeof OPS)[number];
@@ -249,6 +267,9 @@ type Edit = Where & {
   under?: string;
   n?: number;
   added?: string;
+  html?: string;
+  was?: string;
+  seen?: string[][];
 };
 export type Doc = {
   file: string;
@@ -278,6 +299,7 @@ const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
 const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del"];
+const WEBBED: readonly Recorded[] = ["web-text", "web-source"];
 const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
 const ON_PAGE: readonly Recorded[] = [
   ...SHARING,
@@ -407,6 +429,7 @@ export const CHANGE = rule(
     ask: maybe(TURNED_BACK),
     restore: maybe(RESTORED),
     take: maybe(TAKEN),
+    web: maybe(WEB),
     flaws: maybe(list(text)),
   }),
   c => {
@@ -419,9 +442,10 @@ export const CHANGE = rule(
       ask: ["ai-undo"] as readonly Recorded[],
       restore: ["restore"] as readonly Recorded[],
       take: ["take"] as readonly Recorded[],
+      web: WEBBED,
     };
     const extra = (
-      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take"] as const
+      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take", "web"] as const
     ).find(k => c[k] !== undefined && !ops[k].includes(c.op));
     if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
     return c.op === "rename"
@@ -444,7 +468,9 @@ export const CHANGE = rule(
                       ? object({ pages: object({ body: text, of: text }) }).fault(c)
                       : LISTS.includes(c.op)
                         ? object({ pages: object({ body: text }) }).fault(c)
-                        : null;
+                        : WEBBED.includes(c.op)
+                          ? object({ web: WEB }).fault(c)
+                          : null;
   },
 );
 
@@ -1510,7 +1536,9 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "variant-add":
     case "variant-use":
     case "variant-del":
-      throw new BadRequest("加块、版式、风格、方案和整页不按现有的块改");
+    case "web-text":
+    case "web-source":
+      throw new BadRequest("加块、版式、风格、方案、网页和整页不按现有的块改");
   }
 }
 
@@ -2464,6 +2492,21 @@ function parseEdit(body: Json): Edit {
     const fault = malformed(body);
     if (fault) throw new BadRequest(fault);
   }
+  if (WEBBED.includes(body.op as Op)) {
+    const { html, was, value, at, seen } = body,
+      words = list(text);
+    if (typeof html !== "string") throw new BadRequest("改网页块要写 html：网页的路径");
+    if (body.op === "web-source" && [was, value].some(said => typeof said !== "string"))
+      throw new BadRequest("改源码要写 was：读到的版本；value：改成什么");
+    if (body.op === "web-text") {
+      if (!list(words).fits(seen))
+        throw new BadRequest("改字要写 seen：页面上这份网页的每一句，一句里分几段字就写几段");
+      const line = typeof at === "number" ? seen[at] : undefined;
+      if (!line) throw new BadRequest("at 要写第几句，从 0 数");
+      if (!words.fits(value) || value.length !== line.length)
+        throw new BadRequest("value 要写改成什么，和 seen 里这一句的段数一样多");
+    }
+  }
   if (body.op === "add") {
     const fault = NEW.fault(body.value);
     if (fault) throw new BadRequest(`value ${fault.at}${fault.says}`);
@@ -2689,6 +2732,7 @@ export type Done = {
   pages?: string[];
   moves?: Record<string, string>;
   stays?: string;
+  web?: WebState;
 };
 export type Undone = {
   files: string[];
@@ -2922,6 +2966,7 @@ function written(root: string, given: Edit, shown: Shown): Done {
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename") return renameEdit(root, e, was, doc, seen, history, shown);
   if (SHEETS.includes(e.op)) return sheetEdit(root, e, was, doc, seen, history, shown);
+  if (WEBBED.includes(e.op)) return webEdit(root, e, was, doc, seen, history, shown);
   const last = history.applied.at(-1),
     found = stepsFor(root, doc, e, deck),
     file = seatsNow(root).held(doc.file, e.op);
@@ -2988,6 +3033,131 @@ function written(root: string, given: Edit, shown: Shown): Done {
     history,
   );
   return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
+}
+
+function webFile(root: string, path: Json | undefined): string {
+  refuse(
+    [wrongFile(onDisk(root), path, "html", "assets/web/demo.html", HTML, " HTML 文件")].filter(
+      why => why !== null,
+    ),
+  );
+  if (lstatSync(join(root, path as string)).isSymbolicLink())
+    throw new Conflict(`${path} 是指向另一份文件的链接，在这里改不了。去改它指向的那一份`);
+  return path as string;
+}
+
+function webCut(root: string, doc: Doc, e: Edit, read: (path: string) => string) {
+  const block = blockIn(doc, e.lang, e.id),
+    late = (what: string) => new Conflict(`${what}在外面改过了，没写。等页面换上新内容再改`);
+  if (!block || block.html !== e.html) throw late(`${label(doc.part, e.lang, e.id)} `);
+  const path = webFile(root, block.html),
+    before = read(path),
+    whole = (typed: string) =>
+      before.includes("\r\n") && !typed.includes("\r\n") ? typed.replaceAll("\n", "\r\n") : typed,
+    current = e.op === "web-text" ? same(textsOf(linesIn(before)), e.seen) : sha1(before) === e.was;
+  if (!current) throw late(`${path} `);
+  const cut =
+      e.op === "web-text"
+        ? lineCut(before, e.at!, e.value as string[])
+        : narrowed(before, whole(e.value as string)),
+    after = spliced(before, cut)!;
+  if (e.op === "web-source") {
+    const faults = (html: string) => blockFaults(withPage(onDisk(root), path, html), block),
+      known = faults(before);
+    refuse(faults(after).filter(why => !known.includes(why)));
+  }
+  return { path, before, after, cut };
+}
+
+function putWeb(root: string, path: string, html: string): WebState {
+  keepIn(root, [path]);
+  write(join(root, path), html);
+  return webState(path, html);
+}
+
+function webEdit(
+  root: string,
+  e: Edit,
+  was: ReadonlySet<string>,
+  doc: Doc,
+  seen: Doc,
+  history: History,
+  shown: Shown,
+): Done {
+  const { path, before, after, cut } = webCut(root, doc, e, path => htmlAt(root, path));
+  if (before === after) return done(e.file, seen.rev, null, history);
+  const change: Change = {
+    id: changeId(),
+    ts: stamp(),
+    by: e.by,
+    op: e.op,
+    ...whereOf(doc.part),
+    file: seatsNow(root).held(doc.file, e.op),
+    lang: e.lang,
+    block: e.id,
+    steps: [],
+    web: { path, was: sha1(before), now: sha1(after), cut },
+  };
+  return allOrNothing(root, shown, [{ path }], () => {
+    const web = putWeb(root, path, after);
+    remember(root, was, history, change, null);
+    return { ...done(e.file, seen.rev, change, history), made: [path], web };
+  });
+}
+
+const websOn = (path: string, changes: readonly Change[]): Change[] =>
+  changes.filter(c => c.web?.path === path);
+const apart = (c: Change, later: readonly Change[]) =>
+  !later.length || [c, ...later].every(({ op }) => op === "web-text");
+
+function webTurned(
+  root: string,
+  c: Change,
+  web: Web,
+  forward: boolean,
+  since: readonly Change[],
+): Rewound {
+  const path = webFile(root, web.path),
+    later = websOn(path, since),
+    verb = forward ? "重做" : "撤销";
+  if (!apart(c, later))
+    throw new Conflict(`${path} 改过源码，要从最近的一条往回撤销。先撤销这一条后面的那几条`);
+  const turn = takenBack(
+    htmlAt(root, path),
+    forward ? flipped(web) : web,
+    later.map(x => x.web!),
+  );
+  if (!turn)
+    throw new Conflict(`${path} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  c.web = forward ? flipped(turn.web) : turn.web;
+  later.forEach((x, k) => (x.web = turn.later[k]!));
+  return {
+    rev: "",
+    files: [seatsNow(root).of(c)],
+    made: [path],
+    web: putWeb(root, path, turn.html),
+  };
+}
+
+function webStands(
+  root: string,
+  c: Change,
+  web: Web,
+  since: readonly Change[],
+  read: Map<string, string | null>,
+): boolean {
+  const after = websOn(web.path, since),
+    later = after.map(x => x.web!);
+  if (!apart(c, after)) return false;
+  if (!read.has(web.path)) {
+    try {
+      read.set(web.path, sha1(htmlAt(root, webFile(root, web.path))));
+    } catch (e) {
+      if (!(e instanceof Conflict)) throw e;
+      read.set(web.path, null);
+    }
+  }
+  return lifted(web, later) !== null && (later.at(-1) ?? web).now === read.get(web.path);
 }
 
 function seatIn(group: Group, page: string, n: number): string {
@@ -3152,6 +3322,7 @@ export type Preview = {
   added: { at: number; id: string; ids?: string[] }[];
   failed: { at: number; error: string } | null;
   spare: Record<string, string>;
+  webs: ReadonlyMap<string, string>;
 };
 
 type Desk = {
@@ -3160,6 +3331,7 @@ type Desk = {
   pages: () => string[];
   added: Preview["added"];
   spare: Preview["spare"];
+  webs: Preview["webs"];
   run: (ops: readonly Json[]) => Preview["failed"];
   typeIn: (texts: readonly Json[]) => void;
 };
@@ -3172,7 +3344,8 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     return docs.get(file)!;
   };
   const added: Preview["added"] = [],
-    spare: Preview["spare"] = {};
+    spare: Preview["spare"] = {},
+    webs = new Map<string, string>();
   let list = pagesNow(root);
   const aside = () =>
     variantFiles(root).flatMap(file => (docs.has(file) || rawIn(root, file) ? [docOf(file)] : []));
@@ -3230,6 +3403,10 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
       return;
     }
     const here = { ...doc, part: partOf(e) };
+    if (WEBBED.includes(e.op)) {
+      const { path, after } = webCut(root, here, e, path => webs.get(path) ?? htmlAt(root, path));
+      return void webs.set(path, after);
+    }
     const steps = stepsFor(root, here, e, deck);
     apply(here, e.id, steps, true, lang => label(here.part, lang, e.id));
     withinReach(here, e, steps, deck);
@@ -3256,7 +3433,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
       }
     }
   };
-  return { docOf, docs, pages: () => list, added, spare, run, typeIn };
+  return { docOf, docs, pages: () => list, added, spare, webs, run, typeIn };
 }
 
 function typedIn(body: Raw): Json[] {
@@ -3271,7 +3448,7 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
     throw new BadRequest("要写 file 和 ops");
   const file = body.file,
     texts = typedIn(body),
-    { docOf, docs, pages, added, spare, run, typeIn } = desk(root, file, shown);
+    { docOf, docs, pages, added, spare, webs, run, typeIn } = desk(root, file, shown);
   const failed = run(body.ops);
   const raw = failed ? (docs.get(file)?.raw ?? {}) : structuredClone(docOf(file).raw);
   if (!failed) typeIn(texts);
@@ -3283,6 +3460,7 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
     added,
     failed,
     spare,
+    webs,
   };
 }
 
@@ -3318,6 +3496,7 @@ type Rewound = {
   files: string[];
   made?: string[];
   revs?: Record<string, string>;
+  web?: WebState;
 } & Partial<Written>;
 
 export function bookOf(texts: ReadonlyMap<string, string>, uses: Uses): Book {
@@ -3878,7 +4057,9 @@ function rewound(
   c: Change,
   forward: boolean,
   trails?: Trails,
+  later: readonly Change[] = [],
 ): Rewound {
+  if (c.web) return webTurned(root, c, c.web, forward, later);
   const before = pagesNow(root),
     photo = c.pages?.photo;
   if (photo !== undefined && forward) photoBack(root, photo);
@@ -3920,6 +4101,7 @@ function sameBodies(root: string, c: Change, verb: string): void {
 const filesOf = (c: Change): Files => [
   ...(patchIn(c)?.files ?? []),
   ...(c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]),
+  ...(c.web ? [{ path: c.web.path, old: null, new: null }] : []),
 ];
 
 function turnedOver(
@@ -4086,7 +4268,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
       root,
       rest.filter(({ id }) => again.has(id)),
     );
-    const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
+    const { rev, ...wrote } = rewound(root, shown, history, c, false, trails, rest.slice(at));
     writeHistory(root, history);
     return { ...done(c.file, rev, c, history), ...wrote };
   });
@@ -4267,7 +4449,9 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
       ? cellChange(step.old, step.new)
       : spoken
         ? { at: "", old: spoken[0], new: spoken[1] }
-        : null;
+        : c.op === "web-text"
+          ? { at: "", old: wordsIn(c.web!.cut.old), new: wordsIn(c.web!.cut.new) }
+          : null;
   const touched = new Set(c.steps.map(s => s.lang));
   if (c.batch)
     for (const x of applied)
@@ -4322,7 +4506,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
                                       was: named(step?.old),
                                       now: named(step?.new),
                                     })
-                                  : textual
+                                  : textual || c.op === "web-text"
                                     ? ""
                                     : recorded(LABELS.blocks, {
                                         names:
@@ -4358,10 +4542,16 @@ function lostIds(root: string, all: readonly Today[], langs: string[]): Set<stri
     seats = seatsNow(root),
     uses = usesNow(root),
     deck = deckRaw(root),
-    trails = trailsIn(all.map(x => x.change));
-  for (const { change: c, lost } of all) {
+    trails = trailsIn(all.map(x => x.change)),
+    changes = all.map(x => x.change),
+    read = new Map<string, string | null>();
+  for (const [k, { change: c, lost }] of all.entries()) {
     if (stolen(deck, lost) !== undefined) {
       out.add(c.id);
+      continue;
+    }
+    if (c.web) {
+      if (!webStands(root, c, c.web, changes.slice(k + 1), read)) out.add(c.id);
       continue;
     }
     if (c.pages) {
