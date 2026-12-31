@@ -248,7 +248,8 @@ CSS：
 - 挪动、缩放、转动写 `translate`、`scale`、`rotate`，不写 `transform`：转过角度的块自己用着 `transform`。
 - 阴影写 `filter: drop-shadow(…)`，对形状、图片、`group` 都管用。
 - 改形状的填充写 `[data-id="card"] path { fill: … }`。改字色写 `[data-id="fig"] [data-r] { color: … !important; }`，字的样式写在字自己身上，不加 `!important` 盖不过它。
-- 带 `step` 的块，想等它出来再动，写 `[data-id="card"]:not(.fz-wait) { animation: … }`。
+- 带 `step` 的块，想等它出来再动，写 `[data-id="card"]:not(.fz-wait) { animation: … }`。它的 `enter` 也会放，两个会叠在一起。只要 CSS 这一个，再给这块写 `[data-id="card"] { --enter: none; }`，网页上就不放 `enter` 了；转出的 PPTX 照 `enter` 放。
+- 放映有 `step` 的页时，`:scope` 上的 `data-reached` 是现在出到了第几个 `step`，一下都没按时是 `0`。讲到后面时让前面的变淡，写 `:scope[data-reached="2"] [data-id="card"] { opacity: 0.34; }`。没有 `step` 的页，和不在放映的时候，没有这个属性。
 - 引图片、字体用 `url()`，路径从 CSS 文件所在的文件夹算，拼装时装进网页。不能写 `@import`。
 
 JS 和稿子本身一样可信。它跑在页面自己里面，页面能做的它都能做，包括调本地服务改稿子。来路不明的脚本不要写在这里，要用就放进「网页块」，那里是隔开的。

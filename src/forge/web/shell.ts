@@ -144,9 +144,12 @@ function forgeMotion(
     const list = steps(here);
     reached = at ? list[at - 1]! : 0;
     items(here).forEach(item => item.el.classList.toggle("fz-wait", live() && item.step > reached));
+    if (live() && list.length) here.dataset.reached = String(reached);
+    else delete here.dataset.reached;
   }
   function clear(slide: HTMLElement): void {
     slide.querySelectorAll(".fz-wait").forEach(el => el.classList.remove("fz-wait"));
+    delete slide.dataset.reached;
   }
   function play(el: HTMLElement, frames: Keyframe[]): void {
     playing.push(el.animate(frames, { duration: MS }));
@@ -307,6 +310,7 @@ function forgeMotion(
   }
   function enter(item: Item): void {
     const { el, enter: kind, from } = item;
+    if (getComputedStyle(el).getPropertyValue("--enter").trim() === "none") return;
     if (kind === "fade") shapes(el).forEach(one => play(one, [{ opacity: 0 }, { opacity: 1 }]));
     if (!here || !["zoom", "fly", "wipe"].includes(kind)) return;
     const s = here.getBoundingClientRect(),
