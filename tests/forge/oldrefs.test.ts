@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openOld, shownTo, type Source } from "../../src/forge/old/source.ts";
 import { cleanUp, type Deck, type Done, newDeck, spawn, tempDir, ZH } from "../harness.ts";
@@ -98,5 +98,50 @@ describe("两条斜杠开头、其实指着这台电脑的路径", () => {
     const { code, out } = built({ [WEB]: `<script src="//cdn.example.com/x.js"></script>` });
     expect(code).toBe(0);
     expect(out).toContain(`${WEB} 引了网上的 //cdn.example.com/x.js`);
+  });
+});
+
+describe("老稿子自己的文件是指到文件夹外面的链接", () => {
+  const OWN = [
+    "pages/01-first.html",
+    "theme.css",
+    "tokens.css",
+    "master.html",
+    "deck.json",
+    "skeleton/deck.css",
+    "skeleton/VERSION",
+    "skeleton/notes.js",
+    "review/comments.json",
+    "review/done.json",
+  ];
+
+  test.each(OWN)("停下，说是哪个文件、怎么办，不留半份新稿子：%s", async name => {
+    await using deck = oldDeck();
+    const outside = join(deck.tmp, "outside/linked"),
+      dir = join(tempDir("from-html-"), "新稿子");
+    if (deck.has(name)) renameSync(deck.path(name), outside);
+    else put(deck.tmp, { "outside/linked": name.endsWith(".json") ? "{}" : ":root{}" });
+    mkdirSync(dirname(deck.path(name)), { recursive: true });
+    symlinkSync(outside, deck.path(name));
+    const { code, out, err } = spawn(
+      [process.execPath, FORGE_CLI, "new", dir, "--from", deck.dir],
+      deck.tmp,
+    );
+    expect(code).not.toBe(0);
+    expect(err).toContain(
+      `没转：${name} 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件，再转一次`,
+    );
+    expect(out + err).not.toContain(outside);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test("整个 pages/ 是链接也停下；指到文件夹里面的链接照样读", async () => {
+    await using deck = oldDeck("<p>里面的一句</p>");
+    renameSync(deck.path("theme.css"), deck.path("assets/theme.css"));
+    symlinkSync("assets/theme.css", deck.path("theme.css"));
+    expect(await readAs(opened(deck))).toContain("里面的一句");
+    renameSync(deck.path("pages"), join(deck.tmp, "outside/pages"));
+    symlinkSync(join(deck.tmp, "outside/pages"), deck.path("pages"));
+    expect(() => opened(deck)).toThrow("没转：pages/01-first.html 是个链接");
   });
 });

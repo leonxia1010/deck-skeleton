@@ -1,5 +1,14 @@
-import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { linkedOut, linkLine } from "../../deck/assets.ts";
 import {
   assemble,
   audiencesIn,
@@ -41,7 +50,16 @@ const SECTION = /<section\b[\s\S]*?<\/section>/g,
   HIDDEN = "<!-- hidden -->",
   NEEDED = ["shell.html", "deck.css", "deck.js"],
   ALSO = ["deck-tokens.css", "notes.css", "notes.js", "VERSION"],
+  SKELETON = [...NEEDED, ...ALSO].map(name => `skeleton/${name}`),
+  STYLES = ["theme.css", "tokens.css"],
+  REVIEWS = ["comments.json", "replies.json", "done.json"].map(name => `review/${name}`),
   OLDEST = [0, 5] as const;
+
+function mustBeOwn(root: string, names: readonly string[]): void {
+  for (const name of names)
+    if (lstatSync(join(root, name), { throwIfNoEntry: false }) && linkedOut(root, name))
+      throw new DeckError(`没转：${linkLine(root, name)}。把链接换成真的文件，再转一次`);
+}
 
 const tooOld = (version: string): boolean => {
   const [, major, minor] = /^v?(\d+)\.(\d+)\./.exec(version) ?? [];
@@ -67,6 +85,7 @@ export function mustBeOld(given: string, deck: string): string {
     throw new DeckError(
       `${given} 的 skeleton/ 里缺 ${gone.join("、")}，老稿子自己都拼不出来。先用 HTML 版的技能跑一次 upgrade，再来转`,
     );
+  mustBeOwn(root, ["skeleton/VERSION"]);
   const version = join(root, "skeleton", "VERSION"),
     made = existsSync(version) ? readText(version).trim() : "v0.0.0";
   if (tooOld(made))
@@ -88,9 +107,9 @@ function stageOf(root: string, stage: string): string[] {
   };
   const inside = (kind: "html" | "css", text: string, where = "") =>
     without(root, kind, text, ref => outside.add(outsideLine(`${where}${ref}`)));
-  for (const name of ["theme.css", "tokens.css"])
+  for (const name of STYLES)
     if (existsSync(join(root, name))) put(name, inside("css", readText(join(root, name))));
-  for (const name of [...NEEDED, ...ALSO].map(n => `skeleton/${n}`)) {
+  for (const name of SKELETON) {
     if (!existsSync(join(root, name))) continue;
     mkdirSync(dirname(join(stage, name)), { recursive: true });
     copyFileSync(join(root, name), join(stage, name));
@@ -129,6 +148,16 @@ function readersIn(cfg: Config, pages: readonly OldPage[], root: string): Reader
 }
 
 export function openOld(root: string, stage: string): Source {
+  mustBeOwn(root, [
+    CONFIG_FILE,
+    "master.html",
+    ...STYLES,
+    ...SKELETON,
+    ...REVIEWS,
+    ...readdirSync(join(root, "pages"))
+      .filter(name => name.endsWith(".html"))
+      .map(name => `pages/${name}`),
+  ]);
   const raw = readRaw(root),
     cfg = readConfig(root, raw);
   const outside = stageOf(root, stage);
