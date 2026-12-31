@@ -1,5 +1,4 @@
 import { asUri, Chrome, evaluate, openPage } from "../../deck/chrome.ts";
-import { type Picture, readPng } from "../png.ts";
 import { EARLY, IN_PAGE, type Pressed } from "./inpage.ts";
 
 const WHOLE = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -53,10 +52,6 @@ export class Eye {
         this.id,
       );
     return Buffer.from(data, "base64");
-  }
-
-  async shoot(): Promise<Picture> {
-    return readPng(await this.png());
   }
 
   async point(x: number, y: number): Promise<void> {

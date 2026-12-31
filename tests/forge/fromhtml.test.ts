@@ -38,7 +38,7 @@ const LANGS = [ZH, EN],
 const OFF = skipping("fromhtml.test.ts", { convert: hasChrome() ? "" : "没有 Chrome" });
 
 const forge = (cwd: string, ...args: string[]): Done =>
-  spawn([process.execPath, FORGE_CLI, ...args], cwd);
+  spawn([process.execPath, FORGE_CLI, ...args], cwd, process.env, MINUTES);
 
 type Made = { dir: string; said: string; pages: Told[] };
 

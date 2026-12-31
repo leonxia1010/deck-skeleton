@@ -53,17 +53,18 @@ export function spawn(
   cmd: string[],
   cwd: string,
   env: Record<string, string | undefined> = process.env,
+  timeout = COMMAND_TIMEOUT,
 ): Done {
   const r = Bun.spawnSync(cmd, {
     cwd,
     env,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: COMMAND_TIMEOUT,
+    timeout,
     killSignal: "SIGKILL",
   });
   if (r.exitedDueToTimeout)
-    throw new Error(`${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
+    throw new Error(`${cmd.join(" ")} 跑了 ${timeout / 1000} 秒还没完，杀掉了`);
   return { code: r.exitCode ?? -1, out: r.stdout.toString(), err: r.stderr.toString() };
 }
 

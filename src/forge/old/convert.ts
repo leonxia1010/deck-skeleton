@@ -719,9 +719,12 @@ class Conversion {
     await eye.show(sheet.at, sheet.lang);
     const marks = new Map<string, Marked>();
     const look = async (moment: string) => {
-      const old = readPng(sheet.old.get(moment)!),
-        now = await eye.shoot();
-      marks.set(moment, unrest(differing(old, now), sheet.restless));
+      const old = sheet.old.get(moment)!,
+        now = await eye.png(),
+        mark = Buffer.compare(old, now)
+          ? differing(readPng(old), readPng(now))
+          : { mask: new Uint8Array(PIXELS), raw: 0, bad: 0 };
+      marks.set(moment, unrest(mark, sheet.restless));
     };
     for (const step of [0, ...reveals]) {
       if (step) await eye.press(false);
