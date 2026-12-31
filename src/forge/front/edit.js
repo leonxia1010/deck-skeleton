@@ -18,6 +18,7 @@ import { mountOverview } from "./overview.ts";
 import { mountPop } from "./pop.js";
 import { mountPrint } from "./print.ts";
 import { mountProps } from "./props.ts";
+import { mountWebs } from "./webs.ts";
 import { mountReturn } from "./return.ts";
 import { drawBar, mountShow } from "./show.ts";
 import { refuse, whyShut } from "./shut.ts";
@@ -118,6 +119,7 @@ export function mount() {
         mountPrint,
         mountFloat,
         mountProps,
+        mountWebs,
         mountCompare,
         mountReceived,
         mountOutside,

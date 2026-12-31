@@ -6,7 +6,7 @@ import { effectFaults, effectFiles, effectsOf } from "./effects.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { faultsIn, webBlocks } from "./uses.ts";
 import { readyStills, stillOf } from "./stills.ts";
-import { onDisk, pack } from "./webfile.ts";
+import { onDisk, pack, type Shelf, withPage } from "./webfile.ts";
 
 const GAP: Raw = {
   fill: "#F2F2F2",
@@ -94,8 +94,11 @@ const shadowsOpen = (html: string) =>
     .transform(html)
     .replace(BEFORE_ANY_TAG, start => start + OPEN_SHADOWS_SCRIPT);
 
-export const webSource = (root: string, html: string) =>
-  shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
+const drawnFrom = (shelf: Shelf, html: string) =>
+  shadowsOpen(pack(shelf, html).text) + GUEST_SCRIPT;
+export const webSource = (root: string, html: string) => drawnFrom(onDisk(root), html);
+export const webSourceOf = (root: string, path: string, html: string) =>
+  drawnFrom(withPage(onDisk(root), path, html), path);
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
   const files = new Map(

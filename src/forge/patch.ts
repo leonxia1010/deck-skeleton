@@ -102,18 +102,24 @@ type Found = { keys: Touch[]; outs: Touch[]; ins: Touch[] };
 
 const isRaw = (v: Json | undefined): v is Raw => raw.fits(v);
 
-export function cutOf(before: string, after: string): Cut {
+export function narrowed(before: string, after: string): Cut {
   const top = Math.min(before.length, after.length);
   let at = 0,
     tail = 0;
   while (at < top && before[at] === after[at]) at++;
   while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
     tail++;
-  const laid = { old: laidIn(before, after), new: laidIn(after, before) };
   return {
     at,
     old: before.slice(at, before.length - tail),
     new: after.slice(at, after.length - tail),
+  };
+}
+
+export function cutOf(before: string, after: string): Cut {
+  const laid = { old: laidIn(before, after), new: laidIn(after, before) };
+  return {
+    ...narrowed(before, after),
     ...(laid.old.length || laid.new.length ? { laid } : {}),
   };
 }

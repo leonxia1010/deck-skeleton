@@ -56,6 +56,7 @@ import { land, layerName, layerTitle, movePicks, naming, newPage, paint, rows } 
 import { wear } from "./worn.ts";
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from "./text.js";
 import { noteTyped, settleNote } from "./page-notes.ts";
+import { draftWebs, keepWeb, settleWeb, webTyped } from "./webs.ts";
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from "./ui.ts";
 import { drawnAside, putBack, seatFile, takeAway } from "./variants.ts";
 import { hear, listing, tellLost } from "./outside.ts";
@@ -106,6 +107,9 @@ export function open(body) {
 }
 function laidAs(p) {
   return [p.file, p.hidden, p.for, p.section];
+}
+export function savedAside() {
+  savedOnce = true;
 }
 export function hold(on) {
   sending = on;
@@ -1260,6 +1264,7 @@ export function save() {
     Object.keys(res.body.raws).forEach(function (f) {
       reseat(f, (res.body.revs || {})[f] || res.body.rev, res.body.raws[f], true, ++paints);
     });
+    keepWeb(res.body.web).forEach(drawAgain);
   }
   staged
     .reduce(function (chain, o) {
@@ -1497,6 +1502,7 @@ export function discard() {
 }
 function letGo() {
   settleNote(false);
+  settleWeb(false);
   if (cur) {
     cur.el.innerHTML = cur.orig;
     finish();
@@ -2081,6 +2087,7 @@ export function busy() {
 }
 export function typing() {
   return noteTyped() ||
+    webTyped() ||
     (cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])))
     ? 1
     : 0;
@@ -2230,6 +2237,7 @@ function drawn(file, sent, body, at) {
     if (x.ids) o.ids = o.ids || x.ids;
     else o.id = o.id || x.id;
   });
+  draftWebs(body.web);
   work[file] =
     sent.ops.some(function (o) {
       return o.file === file;

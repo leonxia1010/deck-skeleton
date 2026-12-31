@@ -27,6 +27,7 @@ import { canType, cellRow, commit, cur, start, typeIn, unitAt } from "./text.js"
 import { editing, inMaster, revealSide, showAt, ui, working } from "./ui.ts";
 import { readerNames } from "../audience.ts";
 import { offPage, tooFar, turnedBox } from "../offpage.ts";
+import { enterWeb } from "./webs.ts";
 import * as host from "./host.ts";
 
 function masterWhy(target) {
@@ -1594,6 +1595,16 @@ export function mountCanvas() {
     if (chart) {
       select([chart]);
       revealSide("format");
+      return;
+    }
+    var web = chain(e.target)
+      .filter(function (n) {
+        return kindOf(n) === "html";
+      })
+      .pop();
+    if (web) {
+      select([web]);
+      void enterWeb(web);
       return;
     }
     var unit = unitAt(e.target);

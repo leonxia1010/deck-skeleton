@@ -46,6 +46,7 @@ import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
 import { transitionLabel } from "./transitions.ts";
 import { inMaster, ui } from "./ui.ts";
+import { settleWeb, webWords } from "./webs.ts";
 import { styleSets } from "./worn.ts";
 
 type Block = HTMLElement;
@@ -95,8 +96,10 @@ export function follow(moving?: readonly number[][]): void {
 }
 
 export function draw(): void {
-  if (keyNow() !== drawnFor) settleNote();
-  else if (composing) return;
+  if (keyNow() !== drawnFor) {
+    settleNote();
+    settleWeb();
+  } else if (composing) return;
   const key = keyNow(),
     on = blockNow(),
     again = key === drawnFor,
@@ -641,6 +644,7 @@ function running(node: Block): HTMLElement {
     ...(poster || drawn
       ? []
       : [el("p", "fe-remark", "存好后自动截一张。截不成，PPTX 和 PDF 里是一个虚线框")]),
+    ...webWords(node, poster !== undefined),
   ]);
 }
 function oneFacts({ node, kind, words, list, typing }: One): Node[] {
@@ -774,8 +778,8 @@ export function undoneFrom(field: Field, e: KeyboardEvent): boolean {
   return true;
 }
 export function leaveField(field: HTMLElement): void {
-  if (field instanceof HTMLInputElement && field.dataset.was !== undefined)
-    field.value = field.dataset.was;
+  if (field.matches("input,.fe-web-words") && field.dataset.was !== undefined)
+    (field as Field).value = field.dataset.was;
   field.blur();
 }
 function showGeometry(box: readonly number[] | null): void {

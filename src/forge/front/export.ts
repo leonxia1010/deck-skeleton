@@ -51,7 +51,7 @@ const line = (name: string, value: string) => {
 };
 const button = () => document.querySelector<HTMLElement>("#fe [data-cmd=menu-export]")!;
 
-function saved(): Promise<boolean> {
+export function saved(): Promise<boolean> {
   save();
   return new Promise(resolve => {
     const look = () => {

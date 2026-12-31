@@ -90,7 +90,7 @@ import {
   viewMenu,
   zoomMenu,
 } from "./menus.ts";
-import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
+import { closeModal, leaveModal, modalOpen, shortcutsOpen } from "./modal.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
 import { newPageDlg } from "./new-page.ts";
 import { MV_NO, say } from "./notice.ts";
@@ -170,6 +170,7 @@ import {
   zoomStep,
   zoomTo,
 } from "./ui.ts";
+import { editSource, saveSource, sourceOpen } from "./webs.ts";
 
 export type Scope =
   | "menu"
@@ -344,7 +345,15 @@ const COMMANDS = {
     scope: "dialog",
     inFields: true,
     when: ({ key }) => modalOpen() && (!key || !shortcutsOpen()),
-    run: () => closeModal(),
+    run: () => leaveModal(),
+  },
+  "web-source-save": {
+    name: ["保存", "Save"],
+    keys: ["⌘S"],
+    scope: "dialog",
+    inFields: true,
+    when: sourceOpen,
+    run: saveSource,
   },
   "shortcuts-close": {
     name: ["关掉说明", "Close shortcuts"],
@@ -764,6 +773,12 @@ const COMMANDS = {
     scope: "blocks",
     when: () => oneWeb()?.poster !== undefined,
     run: () => act([opFor(onlyOne(), "image", { value: null })]),
+  },
+  "web-source-edit": {
+    name: ["改源码", "Edit source"],
+    scope: "blocks",
+    when: () => oneWeb() !== null,
+    run: () => void editSource(onlyOne()!),
   },
   "master-edit-this": {
     name: ["去母版里改", "Edit on the master"],
