@@ -223,9 +223,9 @@ function leftIn(sections: Iterable<string>): string[] {
 
 export const leftOnPage = (page: OldPage): string[] => leftIn(page.secs.values());
 
-export function leftInDeck({ root, cfg }: Source, keep: Keep): string[] {
+export function leftInDeck({ root, cfg, sheets }: Source, keep: Keep): string[] {
   const css = readText(join(root, "theme.css")).replace(/\/\*[\s\S]*?\*\//g, ""),
-    left = keep.unused(),
+    left = keep.unused().filter(file => !sheets.has(file)),
     faces = [...css.matchAll(/@font-face\s*\{[^}]*?font-family\s*:\s*["']?([^;"'}]+)/g)]
       .map(m => m[1]!.trim())
       .filter(family => !cfg.fonts.some(f => f.family === family));

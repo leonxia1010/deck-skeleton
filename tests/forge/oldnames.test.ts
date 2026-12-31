@@ -115,8 +115,53 @@ describe.skipIf(!!OFF.convert)("老稿子的文件名和引用写法", () => {
       expect(said).toContain(
         "assets/in/demo.html 里的 ../../../outside/up.svg 在老稿子的文件夹外面，没搬",
       );
-      expect(text).not.toContain("outside");
+      expect(text).not.toContain("outside/up.svg");
       expect(text).not.toContain("#a01010");
+    },
+    MINUTES,
+  );
+
+  test(
+    "页面用 link 引的样式文件：字、底图、鼠标效果和网页块都照它的样子；它引到文件夹外面的，说出来",
+    async () => {
+      await using old = deckOf(
+        `<link rel="stylesheet" href="assets/in/look.css"><p class="tint">红的一句</p><div class="wash"></div><div class="glass" style="left:0"><p class="tint">玻璃里的</p></div><div class="away"></div>`,
+        GLASS,
+        {
+          "assets/in/look.css":
+            ".body .tint{margin:0;color:#c03060;font-weight:700}.tint:hover{color:#1010a0}.wash{position:absolute;left:600px;top:0;width:200px;height:120px;background:url(ok.svg)}.away{background:url(../../../outside/up.svg)}",
+          "assets/in/ok.svg": drawn("#10a010"),
+          "../outside/up.svg": drawn("#a01010"),
+        },
+      );
+      const { dir, said, text, pages } = converted(old),
+        page = readFileSync(join(dir, "pages", readdirSync(join(dir, "pages"))[0]!), "utf8"),
+        glass = readFileSync(join(dir, "assets/web/first-glass.html"), "utf8");
+      expect(pages).toMatchObject([{ settled: true }]);
+      expect(page).toMatch(/"text": "红的一句", "st": "[^"]*#C03060, bold/);
+      expect(readFileSync(join(dir, "assets/web/first.css"), "utf8")).toContain(":hover");
+      expect(existsSync(join(dir, "assets/in/ok.svg"))).toBe(true);
+      expect(glass).toContain("rgb(192, 48, 96)");
+      expect(said).toContain(
+        "assets/in/look.css 里的 ../../../outside/up.svg 在老稿子的文件夹外面，没搬",
+      );
+      expect(said).not.toContain("没搬：assets/in/look.css");
+      expect(text).not.toContain("outside/up.svg");
+    },
+    MINUTES,
+  );
+
+  test(
+    "脚本后来加的样式文件：不停下，说这个文件读不到",
+    async () => {
+      await using old = deckOf(
+        `<p class="tint">红的一句</p><script>document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "assets/in/late.css" }))</script>`,
+        "",
+        { "assets/in/late.css": ".body .tint{margin:0;color:#c03060}" },
+      );
+      const { said, pages } = converted(old);
+      expect(pages).toMatchObject([{ settled: true }]);
+      expect(said).toContain("样式文件 assets/in/late.css 读不到里面的写法");
     },
     MINUTES,
   );

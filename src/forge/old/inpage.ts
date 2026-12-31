@@ -105,6 +105,7 @@ export type Described = {
   tallies: Tally[];
   passing: Passing;
   hidden: Hidden[];
+  unread: string[];
   hovers: Hover[];
   turned: Turned[];
   drawings: Drawing[];
@@ -165,7 +166,18 @@ function forgeOld(): void {
     [...document.styleSheets].filter(
       s => !(s.ownerNode as Element | null)?.hasAttribute("data-forge"),
     );
-  const rules = () => sheets().flatMap(sheet => flat(sheet.cssRules));
+  const readable = (sheet: Any): boolean => {
+    try {
+      return !!sheet.cssRules;
+    } catch (e) {
+      if (!(e instanceof DOMException)) throw e;
+      return false;
+    }
+  };
+  const rules = () =>
+    sheets()
+      .filter(readable)
+      .flatMap(sheet => flat(sheet.cssRules));
   const applies = ({ wrap }: { wrap: string[] }) =>
     wrap.every(w =>
       w.startsWith("@media")
@@ -1420,6 +1432,9 @@ function forgeOld(): void {
       tallies,
       passing: passingIn(),
       hidden: hiddenIn(slide),
+      unread: sheets()
+        .filter(sheet => !readable(sheet))
+        .map(({ href }) => href ?? ""),
       hovers,
       touched,
       turned: [],

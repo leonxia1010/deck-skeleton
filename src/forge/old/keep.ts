@@ -84,6 +84,12 @@ export function without(
   });
 }
 
+export const inPage = (root: string, file: string, css: string): string =>
+  relinked("css", css, given => {
+    const to = aimed(dirname(file), given.trim());
+    return to ? encoded(relative(root, to.path), SPECIAL) + to.tail : given;
+  });
+
 export class Keep {
   private readonly from = new Map<string, string>();
   private readonly made = new Map<string, string>();

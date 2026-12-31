@@ -325,6 +325,10 @@ class Conversion {
       old.set(hoverAt(q), await eye.png());
     }
     if (triggers.length) await over(eye, null);
+    for (const href of new Set(told.unread))
+      this.note(
+        `样式文件 ${this.keep.called(href)} 读不到里面的写法。普通块照看到的样子搬了，留作网页块的可能少了它的样子，鼠标放上去的变化可能没搬，打开看一眼`,
+      );
     const blind = wanted.length - Object.keys(hovered).length;
     if (blind) notes.push(`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`);
     if (told.touched.length) notes.push("有脚本在动这一页，动到一半的样子没有比过，打开放一遍");
