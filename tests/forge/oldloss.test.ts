@@ -1,0 +1,164 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Told } from "../../src/forge/old/convert.ts";
+import { type Deck, hasChrome, newDeck, skipping, spawn, tempDir, ZH } from "../harness.ts";
+import { FORGE_CLI, type Raw } from "../roundtrip.ts";
+
+const MINUTES = 300_000,
+  OFF = skipping("oldloss.test.ts", { convert: hasChrome() ? "" : "没有 Chrome" });
+
+const STEPPER = `(function () {
+  if (window.stepping) return;
+  window.stepping = true;
+  var out = 0, turn = 0, away = [];
+  function page() { return document.querySelector("#stage > .slide.on"); }
+  function all(q) { return [].slice.call(page().querySelectorAll(q)); }
+  function most() { var el = page().querySelector("[data-steps]"); return el ? +el.dataset.steps : 0; }
+  function say(el, text) {
+    if (el.textContent === text) return;
+    if (!el.hasAttribute("data-slow") || !out) { el.textContent = text; return; }
+    var mine = turn;
+    el.textContent = "";
+    setTimeout(function () { if (mine === turn) el.textContent = text; }, 200);
+  }
+  function draw() {
+    turn += 1;
+    away.forEach(function (one) { one.up.insertBefore(one.el, one.next); });
+    away = [];
+    all("[data-from],[data-till]").forEach(function (el) {
+      var from = +(el.dataset.from || 0), till = +(el.dataset.till || 99);
+      el.classList.toggle("unseen", out < from || out >= till);
+    });
+    all("[data-then]").forEach(function (el) {
+      el.first = el.first || el.textContent;
+      say(el, out ? el.dataset.then : el.first);
+    });
+    all("[data-turn]").forEach(function (el) {
+      el.files = el.files || [el.getAttribute("src")].concat(el.dataset.turn.split(" "));
+      el.setAttribute("src", el.files[Math.min(out, el.files.length - 1)]);
+    });
+    if (out) all("[data-gone]").forEach(function (el) {
+      away.push({ el: el, up: el.parentNode, next: el.nextSibling });
+      el.remove();
+    });
+  }
+  addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowRight" || out >= most()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    out += 1;
+    draw();
+  }, true);
+  document.addEventListener("deck:show", function () { out = 0; draw(); });
+})();`;
+
+type Page = { title: string; body: string; script?: string };
+
+function deckOf(pages: Page[], css = "", files: Record<string, string> = {}): Deck {
+  const deck = newDeck({ title: "会丢东西的稿子", langs: ZH });
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}\n.unseen{display:none}\n.body p,.at{position:absolute;left:0;margin:0}\n.at{width:200px;height:120px}\n${css}\n`,
+  );
+  for (const [k, { title, body, script }] of pages.entries())
+    deck.write(
+      `pages/0${k + 1}-page${k + 1}.html`,
+      `<section class="slide" lang="${ZH}">\n<h2 class="ttl">${title}</h2>\n<div class="body">${body}</div>\n${script ? `<script>${script}</script>\n` : ""}</section>\n`,
+    );
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(deck.dir, file)), { recursive: true });
+    writeFileSync(join(deck.dir, file), text);
+  }
+  return deck;
+}
+
+const stepped = (title: string, body: string, steps = 1): Page => ({
+  title,
+  body: `<div data-steps="${steps}">${body}</div>`,
+  script: STEPPER,
+});
+
+type Ran = { dir: string; code: number; out: string; err: string };
+type Made = Ran & { told: Told[]; blocks: Raw[][]; webs: string[] };
+
+function run(old: Deck): Ran {
+  const dir = join(tempDir("from-html-"), "新稿子");
+  return {
+    dir,
+    ...spawn(
+      [process.execPath, FORGE_CLI, "new", dir, "--from", old.dir, "--json"],
+      old.tmp,
+      process.env,
+      MINUTES,
+    ),
+  };
+}
+
+const flat = (blocks: Raw[]): Raw[] =>
+  blocks.flatMap(block => [block, ...(block.group ? flat(block.group as Raw[]) : [])]);
+const wordsIn = (block: Raw): string =>
+  ((block.tbox ?? []) as Raw[])
+    .flatMap(para => (para.runs as Raw[]).map(one => (one.text as string | undefined) ?? "#"))
+    .join("");
+
+function converted(old: Deck): Made {
+  const ran = run(old),
+    { dir, code, out, err } = ran;
+  if (code !== 0) throw new Error(`退出码 ${code}\n${err}`);
+  const web = join(dir, "assets/web");
+  return {
+    ...ran,
+    told: out
+      .trim()
+      .split("\n")
+      .map(line => JSON.parse(line) as Told)
+      .filter(line => line.page),
+    blocks: readdirSync(join(dir, "pages"))
+      .toSorted()
+      .map(file => {
+        const page = JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
+        return flat(page[ZH].blocks as Raw[]);
+      }),
+    webs: existsSync(web)
+      ? readdirSync(web)
+          .filter(file => file.endsWith(".html"))
+          .map(file => readFileSync(join(web, file), "utf8"))
+      : [],
+  };
+}
+
+describe.skipIf(!!OFF.convert)("表格的标题", () => {
+  test(
+    "搬成表格上面的一块字，样子照旧，和表格同一下出来；留作网页块的表格带着它",
+    async () => {
+      const table = (more: string, caption: string) =>
+        `<table class="shops ${more}"><caption>${caption}</caption><tr><td>甲店</td><td>420</td></tr><tr><td>乙店</td><td>390</td></tr></table>`;
+      await using old = deckOf(
+        [
+          stepped(
+            "各店投入对比",
+            `<div class="unseen" data-from="1">${table("", "各店投入")}</div>`,
+          ),
+          { title: "各店面积对比", body: table("glass", "各店面积") },
+        ],
+        ".shops{position:absolute;left:0;top:0;width:800px;border-collapse:collapse}.shops td{border:2px solid #204080;padding:12px}.shops caption{padding:0 0 40px;color:#c03060;font-weight:700}.glass{filter:blur(1px)}",
+      );
+      const made = converted(old),
+        [first] = made.blocks as [Raw[]],
+        caption = first.find(block => wordsIn(block) === "各店投入")!,
+        grid = first.find(block => block.table)!;
+      expect(made.told).toMatchObject([
+        { settled: true, web: [], steps: 1 },
+        { settled: true, web: [{ why: "滤镜" }] },
+      ]);
+      const [, top, , height] = caption.bbox as number[];
+      expect(top! + height!).toBeLessThanOrEqual((grid.bbox as number[])[1]!);
+      expect(((caption.tbox as Raw[])[0]!.runs as Raw[])[0]!.st).toMatch(/#C03060.*bold/);
+      expect([caption.step, grid.step]).toEqual([1, 1]);
+      expect(made.webs.some(html => html.includes(">各店面积</caption>"))).toBe(true);
+    },
+    MINUTES,
+  );
+});

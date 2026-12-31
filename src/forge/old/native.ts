@@ -221,8 +221,7 @@ export function nativeOf(
 ): Read {
   const parts: Part[] = [],
     asks: Read["asks"] = [],
-    passages = passagesIn(seen.nodes),
-    taken = new Set<Passage>();
+    passages = passagesIn(seen.nodes);
   const ask = (node: Node, way: Way, why: string) => {
     const top = wholeOf(node);
     asks.push({ node: top, fate: { way: top === node ? way : "whole", why } });
@@ -312,7 +311,7 @@ export function nativeOf(
     pose: Pose,
     only: Passage | null = null,
   ): void => {
-    const own = passages.filter(p => p.node === node && p.pseudo === pseudo && !taken.has(p));
+    const own = passages.filter(p => p.node === node && p.pseudo === pseudo);
     own.forEach((passage, k) => {
       if (only && passage !== only) return;
       const { holder } = passage.bits[0]!;
@@ -430,7 +429,7 @@ export function nativeOf(
       );
       if (table) {
         parts.push(table);
-        for (const p of passages) if (inside(p.node, node)) taken.add(p);
+        node.kids.filter(kid => kid.tag === "caption").forEach(kid => visit(kid, inner));
         return;
       }
     }
