@@ -10,6 +10,7 @@ import {
   pictureIn,
   radiiOf,
   shadowsIn,
+  windowOf,
   withShadow,
 } from "./ground.ts";
 import { NOWHERE } from "./keep.ts";
@@ -114,7 +115,7 @@ const blurOf = (style: Style | undefined): number => {
 };
 const hazeOver = (node: Node): number =>
   node.parent ? blurOf(node.parent.laid?.style) + hazeOver(node.parent) : 0;
-const outOf = (style: Style | undefined): number =>
+export const outOf = (style: Style | undefined): number =>
   blurOf(style) +
   Math.max(
     0,
@@ -183,7 +184,7 @@ export function reachOf(seen: Seen, top: Node, shell = false, from: Node = top):
   return outward(still ? within(whole, [-frame[4], -frame[5], SLIDE[2], SLIDE[3]]) : whole);
 }
 
-const clips = (style: Style) =>
+export const clips = (style: Style) =>
   style["overflow-x"] !== "visible" || style["overflow-y"] !== "visible";
 
 const FAINTEST = 0.004;
@@ -375,24 +376,7 @@ export function nativeOf(
     if (fate?.way !== "shell")
       for (const p of node.pseudos) if (p.kind === "before") pseudoOf(node, p, clip);
     const frame = contentOf(laid),
-      inner: Clip = clips(laid.style)
-        ? {
-            rect: [
-              laid.rect[0] + px(laid.style["border-left-width"]),
-              laid.rect[1] + px(laid.style["border-top-width"]),
-              laid.rect[2] -
-                px(laid.style["border-left-width"]) -
-                px(laid.style["border-right-width"]),
-              laid.rect[3] -
-                px(laid.style["border-top-width"]) -
-                px(laid.style["border-bottom-width"]),
-            ],
-            radii: radiiOf(laid.style, laid.rect).map(r =>
-              Math.max(0, r - px(laid.style["border-top-width"])),
-            ),
-            m,
-          }
-        : clip;
+      inner: Clip = clips(laid.style) ? { ...windowOf(laid), m } : clip;
     if (node.attrs.src === NOWHERE) return;
     if (node.tag === "img" && !hidden) {
       const made = pictureIn(

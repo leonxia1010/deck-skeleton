@@ -342,6 +342,12 @@ export const STEPS: Record<string, Record<string, string>> = {
     one: "先选址",
     two: "再装修",
     three: "最后开门",
+    desk: "收银台",
+    shelf: "货架",
+    door: "店门",
+    pay: "先从收银台看起",
+    pick: "再看货架",
+    leave: "最后看店门",
   },
   [EN]: {
     first: "The first line",
@@ -358,6 +364,12 @@ export const STEPS: Record<string, Record<string, string>> = {
     one: "Pick a place",
     two: "Fit it out",
     three: "Open the door",
+    desk: "Till",
+    shelf: "Shelf",
+    door: "Exit",
+    pay: "Begin at the till",
+    pick: "Then the shelf",
+    leave: "Then the exit",
   },
 };
 
@@ -414,6 +426,43 @@ export function lostDeck(): Deck {
   return deck;
 }
 
+const SPOTS = `.room{position:absolute;left:0;top:60px;width:1100px;height:380px;border-radius:40px;overflow:hidden;background:#dfe7f2}
+.room .past{opacity:.34}
+.room .lead{box-shadow:0 0 0 4000px rgba(17,24,39,.42);z-index:3}
+.spot{position:absolute;top:80px;width:240px;height:200px;border-radius:16px;transition:opacity .8s,transform .8s,box-shadow .9s}
+.body .spot p{position:absolute;margin:0;left:24px;top:24px}
+`;
+const room = (names: (string | undefined)[], look: (k: number) => string): string =>
+  `<div class="room" data-lit>${names
+    .map(
+      (name, k) =>
+        `<div class="spot${look(k)}" data-go="${k + 1}" style="left:${40 + k * 340}px"><p>${name}</p></div>`,
+    )
+    .join("")}</div>`;
+
+export function paintedDeck(): Deck {
+  const deck = newDeck({ title: "圈在框里的灯", langs: ZH }),
+    w = STEPS[ZH]!;
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}
+.unseen{opacity:0;transform:translateY(18px)}
+${SPOTS}.room{overflow:visible;contain:paint}
+`,
+  );
+  deck.write(
+    "pages/01-painted.html",
+    `<section class="slide" lang="${ZH}">
+<h2 class="ttl">painted</h2>
+<div class="body">${room([w.near, w.middle, w.far], () => "")}</div>
+<script>${UNFOLD}</script>
+</section>
+`,
+  );
+  return deck;
+}
+
 export function stepsDeck(): Deck {
   const deck = newDeck({ title: "一下一下出来", langs: `${ZH},${EN}` });
   const page = (file: string, body: (words: Record<string, string>) => string, tail = "") =>
@@ -446,6 +495,10 @@ export function stepsDeck(): Deck {
 .glass{left:700px;width:600px;height:260px;background:#e0e4ea;filter:blur(1px)}
 .body .glass p{left:20px;top:20px}
 .body .glass p+p{top:120px}
+${SPOTS}.spot.glass-over{backdrop-filter:blur(2px)}
+.spot.stays.unseen,.spot.stays.past{opacity:1;transform:none}
+.body .tale{top:500px}
+.tale.lead{box-shadow:none}
 @keyframes grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 `,
   );
@@ -480,6 +533,17 @@ export function stepsDeck(): Deck {
     "05-count",
     w => `<p data-go="1"><b data-upto="1280">1,280</b> ${w.shops}</p>
     <div class="glass"><p>${w.glass}</p><p data-go="2">${w.held}</p></div>`,
+  );
+  page("06-room", w => room([w.near, w.middle, w.far], () => ""));
+  page(
+    "07-tour",
+    w =>
+      room([w.desk, w.shelf, w.door], k => (k === 1 ? " stays glass-over" : " stays")) +
+      [w.pay, w.pick, w.leave]
+        .map(
+          (said, k) => `<p class="tale" data-go="${k + 1}" style="left:${k * 560}px">${said}</p>`,
+        )
+        .join(""),
   );
   return deck;
 }

@@ -392,6 +392,8 @@ function wiped(mover: Mover, state: Decls): Put[] | string {
 
 function lit(mover: Mover, state: Decls): Put[] | string {
   const all = shadowsIn(state["box-shadow"]);
+  if (mover.below && !groundIn(mover) && all.every(s => colorIn(s.color)?.[3] === 0))
+    return [{ part: null, sub: "", props: { "box-shadow": "none" } }];
   if (!mover.below || !all.some(s => s.spread > 0 && !s.inset)) return cast(mover, state);
   const laid = laidOf(mover);
   if (mover.within || !laid) return "字上撑大的阴影";

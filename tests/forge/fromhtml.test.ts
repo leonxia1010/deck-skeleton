@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { stamp } from "../../src/deck/html.ts";
+import { readPng } from "../../src/forge/png.ts";
 import type { Told } from "../../src/forge/old/convert.ts";
 import {
   type Deck,
@@ -25,6 +26,7 @@ import {
   lostDeck,
   movesDeck,
   oldDeck,
+  paintedDeck,
   SECRETS,
   STEPS,
   stepsDeck,
@@ -339,9 +341,10 @@ type Tab = {
   ask: (expression: string) => Promise<any>;
   open: (page: number, lang: string) => Promise<void>;
   press: () => Promise<void>;
+  dots: (at: number, points: readonly (readonly [number, number])[]) => Promise<Dot[]>;
 };
 type Seen = { page: number; seen: string[] };
-const PAGES = { open: 1, rest: 2, focus: 3, list: 4, count: 5 },
+const PAGES = { open: 1, rest: 2, focus: 3, list: 4, count: 5, room: 6, tour: 7 },
   LOOK = `(words => {
   const slide = [...document.querySelectorAll("#stage > .slide")].find(s => s.getClientRects().length);
   slide.getAnimations({ subtree: true }).forEach(a => a.finish());
@@ -360,6 +363,77 @@ const PAGES = { open: 1, rest: 2, focus: 3, list: 4, count: 5 },
   };
 })`;
 
+const shownIn = async (file: string, job: (tab: Tab) => Promise<void>): Promise<void> => {
+  const chrome = Chrome.within(tempDir("from-html-steps-"));
+  try {
+    const tab = await openPage(chrome),
+      ask = (expression: string) => evaluate(chrome, tab, expression) as Promise<any>;
+    await chrome.call(
+      "Emulation.setEmulatedMedia",
+      { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
+      tab,
+    );
+    await chrome.call("Page.navigate", { url: asUri(file) }, tab);
+    await until("网页打开", () => ask("!!globalThis.DECK?.current?.()"));
+    await job({
+      ask,
+      open: async (page, lang) => {
+        await ask(`location.hash = "#${page}/${lang}"`);
+        await until("翻到这一页", () =>
+          ask(
+            `DECK.current().index === ${page - 1} && DECK.current().el.lang === "${lang}" && DECK.current().el.getClientRects().length > 0`,
+          ),
+        );
+      },
+      press: async () => {
+        for (const type of ["keyDown", "keyUp"])
+          await chrome.call(
+            "Input.dispatchKeyEvent",
+            { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+            tab,
+          );
+        await ask("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      },
+      dots: async (at, points) => {
+        const [left, top, k, across] = (await ask(
+          `DECK.current().el.getAnimations({ subtree: true }).forEach(a => ${at === Infinity ? "a.finish()" : `{ a.pause(); a.currentTime = ${at}; }`}), (r => [r.left, r.top, r.width / 1920, innerWidth])(DECK.current().el.getBoundingClientRect())`,
+        )) as [number, number, number, number];
+        const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, tab),
+          { width, rgb } = readPng(Buffer.from(data as string, "base64"));
+        return points.map(([x, y]): Dot => {
+          const [u, v] = [left + x * k, top + y * k].map(p => Math.round((p * width) / across));
+          return [...rgb.subarray((v! * width + u!) * 3).subarray(0, 3)] as Dot;
+        });
+      },
+    });
+  } finally {
+    await chrome.close();
+  }
+};
+type Dot = [r: number, g: number, b: number];
+const INSIDE = [400, 700] as const,
+  OUTSIDE = [
+    [1300, 600],
+    [600, 900],
+  ] as const;
+const light = ([r, g, b]: Dot) => r + g + b;
+
+async function dimmed({ press, dots }: Tab): Promise<{ inside: number[]; outside: Dot[][] }> {
+  const inside: number[] = [],
+    outside: Dot[][] = [];
+  const note = async (at: number) => {
+    const [first, ...others] = await dots(at, [INSIDE, ...OUTSIDE]);
+    inside.push(light(first!));
+    outside.push(others);
+  };
+  await note(Infinity);
+  for (let n = 0; n < 3; n++) {
+    await press();
+    for (const at of [80, 450, Infinity]) await note(at);
+  }
+  return { inside, outside };
+}
+
 describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
   let old: Deck, made: Made;
   beforeAll(() => {
@@ -368,44 +442,6 @@ describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
   }, MINUTES);
   afterAll(() => old[Symbol.asyncDispose]());
 
-  const shownIn = async (file: string, job: (tab: Tab) => Promise<void>): Promise<void> => {
-    const chrome = Chrome.within(tempDir("from-html-steps-"));
-    try {
-      const tab = await openPage(chrome),
-        ask = (expression: string) => evaluate(chrome, tab, expression) as Promise<any>;
-      await chrome.call(
-        "Emulation.setEmulatedMedia",
-        { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
-        tab,
-      );
-      await chrome.call("Page.navigate", { url: asUri(file) }, tab);
-      await until("网页打开", () => ask("!!globalThis.DECK?.current?.()"));
-      await job({
-        ask,
-        open: async (page, lang) => {
-          await ask(`location.hash = "#${page}/${lang}"`);
-          await until("翻到这一页", () =>
-            ask(
-              `DECK.current().index === ${page - 1} && DECK.current().el.lang === "${lang}" && DECK.current().el.getClientRects().length > 0`,
-            ),
-          );
-        },
-        press: async () => {
-          for (const type of ["keyDown", "keyUp"])
-            await chrome.call(
-              "Input.dispatchKeyEvent",
-              { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
-              tab,
-            );
-          await ask(
-            "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
-          );
-        },
-      });
-    } finally {
-      await chrome.close();
-    }
-  };
   const walked = async (tab: Tab, page: number, lang: string): Promise<Seen[]> => {
     const words = JSON.stringify(Object.values(STEPS[lang]!)),
       out: Seen[] = [];
@@ -426,7 +462,9 @@ describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
       for (const share of Object.values(told.pixelsMoving)) expect(share).toBeLessThan(0.001);
     }
     for (const lang of LANGS)
-      expect(made.pages.filter(p => p.lang === lang).map(p => p.steps)).toEqual([4, 0, 3, 3, 2]);
+      expect(made.pages.filter(p => p.lang === lang).map(p => p.steps)).toEqual([
+        4, 0, 3, 3, 2, 3, 3,
+      ]);
     const focus = made.pages.find(p => p.name === "focus")!;
     expect(Object.keys(focus.pixelsMoving)).toEqual(
       expect.arrayContaining(["0+rest", "1+rest", "2+rest", "3+480"]),
@@ -499,6 +537,27 @@ describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
   );
 
   test(
+    "放的时候：在一个框里打亮一处，只有框里变暗，框外从头到尾不变，按下一下、按到最后也不闪",
+    async () => {
+      expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
+      await shownIn(join(made.dir, "index.html"), async tab => {
+        for (const name of ["room", "tour"] as const) {
+          await tab.open(PAGES[name], ZH);
+          const { inside, outside } = await dimmed(tab),
+            [clear, , coming, lit] = inside as [number, number, number, number];
+          for (const one of outside) expect(one).toEqual(outside[0]!);
+          expect(lit).toBeLessThan(clear - 100);
+          expect(coming).toBeLessThan(clear);
+          expect(coming).toBeGreaterThan(lit);
+          expect(inside[6]).toBe(lit);
+          expect(inside[9]).toBe(clear);
+        }
+      });
+    },
+    MINUTES,
+  );
+
+  test(
     "放的时候：先出来的让暗、正在讲的打亮，按完都恢复；数字真的一路数上去；动画等到那一下才开始",
     async () => {
       expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
@@ -546,6 +605,46 @@ describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
         );
         expect(numbers.length).toBeGreaterThan(4);
         expect(numbers.some(n => n > 100 && n < 1200)).toBe(true);
+      });
+    },
+    MINUTES,
+  );
+});
+
+describe.skipIf(!!OFF.convert)("打亮的那一处搬过来不对", () => {
+  test(
+    "宁可不打亮，也不把整页压暗；清单里说了是哪一处，字和先后都在",
+    async () => {
+      await using old = paintedDeck();
+      const made = converted(old),
+        [told] = made.pages,
+        w = STEPS[ZH]!;
+      expect(told!.notes.join("\n")).toMatch(/spot 在按到一半时的样子搬不过来/);
+      expect(
+        (page(made.dir, "painted")[ZH].blocks as Raw[])
+          .filter(b => b.step)
+          .map(b => [b.step, flat([b]).map(wordsIn).join("")]),
+      ).toEqual([
+        [1, w.near],
+        [2, w.middle],
+        [3, w.far],
+      ]);
+      expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
+      await shownIn(join(made.dir, "index.html"), async tab => {
+        await tab.open(1, ZH);
+        const { outside } = await dimmed(tab);
+        for (const one of outside) expect(one).toEqual(outside[0]!);
+      });
+      await shownIn(join(made.dir, "index.html"), async tab => {
+        await tab.open(1, ZH);
+        await tab.press();
+        await tab.press();
+        await tab.dots(Infinity, []);
+        expect(
+          await tab.ask(
+            `[...DECK.current().el.querySelectorAll('[data-step]')].map(b => Number(getComputedStyle(b).opacity))`,
+          ),
+        ).toEqual([0.34, 1, 1]);
       });
     },
     MINUTES,

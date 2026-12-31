@@ -19,7 +19,7 @@ import { formatForge } from "../format.ts";
 import { readPng } from "../png.ts";
 import { variantIn } from "../variants.ts";
 import { checkWeb } from "../webblock.ts";
-import { type Acting, carry, type Miss } from "./carry.ts";
+import { type Acting, carry, entryKey, lookKey, type Miss } from "./carry.ts";
 import { scriptOf, sealOf, writtenFor } from "./written.ts";
 import {
   carryComments,
@@ -30,7 +30,7 @@ import {
   marked,
   notesOf,
 } from "./carried.ts";
-import { meets, SLIDE } from "./box.ts";
+import { grown, meets, SLIDE, within } from "./box.ts";
 import { blame, differing, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
 import { AWAY, Eye } from "./eye.ts";
@@ -47,6 +47,7 @@ import {
   holding,
   keyOf,
   nativeOf,
+  outOf,
   reachOf,
   type Read,
   sharedTop,
@@ -60,6 +61,9 @@ import { inside, UNFITTED } from "./text.ts";
 
 type Say = (line: string) => void;
 type Instant = { step: number; at: number };
+type Moment = readonly [at: string, mark: Marked];
+type Suspect = { key: string; reach: Rect; bad: number };
+type Trial = Suspect & { step: number; next: Suspect[] };
 type Sheet = {
   page: number;
   lang: string;
@@ -81,6 +85,9 @@ type Sheet = {
   items: Item[];
   acting: Acting;
   misses: Miss[];
+  dropped: Set<string>;
+  cleared: Set<string>;
+  trials: Trial[];
   found: Where[];
   dirty: boolean;
   score: Score;
@@ -121,6 +128,9 @@ const REST = "rest",
   LINE_OFF = 1,
   LINE_NEAR = 0.2,
   NEARER = 2,
+  FAR_OFF = 3,
+  AS_MUCH = 0.9,
+  MENDED = 0.75,
   RUNNING_MS = 2500,
   AGAIN_MS = 600,
   FEW_INSTANTS = 4,
@@ -193,6 +203,7 @@ class Conversion {
   private oldAt = "";
   private master: Map<string, Map<string, Raw[]>> = new Map();
   private keep: Keep;
+  private left = ROUNDS;
 
   constructor(
     private readonly source: Source,
@@ -337,6 +348,9 @@ class Conversion {
       items: [],
       acting: { acts: [], counts: [], entries: new Map() },
       misses: [],
+      dropped: new Set(),
+      cleared: new Set(),
+      trials: [],
       found: [],
       dirty: true,
       score: { pixels: new Map(), lines: 0, clean: true, off: new Set(), notes },
@@ -438,7 +452,7 @@ class Conversion {
     };
     while (true) {
       sheet.read = nativeOf(env, seen, fates, fits, sheet.frames);
-      const done = carry(seen, sheet.read);
+      const done = carry(seen, sheet.read, sheet.dropped);
       sheet.items = done.items;
       sheet.acting = done;
       sheet.misses = done.misses;
@@ -843,7 +857,102 @@ class Conversion {
       );
       if (!under && this.lower(sheet, part, "画出来和老稿子不一样")) changed = true;
     }
-    return changed;
+    return this.doubt(sheet, marks, !changed && this.left > 2) || changed;
+  }
+
+  private doubt(sheet: Sheet, marks: ReadonlyMap<string, Marked>, more: boolean): boolean {
+    const { read, dropped, cleared, trials } = sheet,
+      moments = Map.groupBy(
+        [...marks].filter(([at]) => at.includes("+")),
+        ([at]) => parseInt(at),
+      ),
+      wrong = new Map<number, Suspect[]>(),
+      busy = new Set<number>();
+    for (const [step, all] of moments) {
+      const trial = trials.find(t => t.step === step);
+      if (trial && badIn(all, trial.reach) > trial.bad * MENDED) {
+        dropped.delete(trial.key);
+        busy.add(step);
+        wrong.set(step, trial.next);
+        continue;
+      }
+      const off = all.filter(([, mark]) => {
+        const { by, loose } = blame(mark, read.parts);
+        return (
+          loose > allowed(SLIDE) ||
+          [...by].some(
+            ([{ region, role }, count]) => role !== "chart" && count > allowed(region) * FAR_OFF,
+          )
+        );
+      });
+      if (off.length) wrong.set(step, this.suspects(sheet, step, all, off));
+    }
+    const restored = busy.size > 0;
+    sheet.trials = [];
+    if (more)
+      for (const [step, all] of wrong) {
+        const [first, ...next] = all.filter(({ key }) => !cleared.has(key));
+        if (!first || busy.has(step - 1) || busy.has(step + 1)) continue;
+        busy.add(step);
+        dropped.add(first.key);
+        cleared.add(first.key);
+        sheet.trials.push({ ...first, step, next });
+      }
+    return restored || sheet.trials.length > 0;
+  }
+
+  private suspects(
+    { seen, cleared, misses }: Sheet,
+    step: number,
+    all: readonly Moment[],
+    off: readonly Moment[],
+  ): Suspect[] {
+    const reachAt = (q: number, motions: Seen["motions"], shadow = "none"): Rect => {
+      const node = seen.nodes[q]!,
+        own = reachOf({ ...seen, motions, hovers: [] }, node);
+      return within(
+        grown(regionOf(node.parent?.m ?? IDENTITY, own), outOf({ "box-shadow": shadow })),
+        SLIDE,
+      );
+    };
+    const missed = (q: number, at: number, middle: boolean) =>
+        misses.some(m => m.node.q === q && m.step === at && m.middle === middle),
+      rest = off.some(([at]) => at.endsWith(REST)),
+      moving = off.some(([at]) => !at.endsWith(REST)),
+      looks = seen.middles.filter(
+        m =>
+          ((m.step === step && (rest || m.shifts.length)) ||
+            (moving && m.step === step - 1 && m.shifts.length)) &&
+          !missed(m.q, m.step, true),
+      ),
+      entries = seen.motions.filter(
+        m =>
+          moving &&
+          m.shift &&
+          m.step === step &&
+          seen.nodes[m.q]!.step === step &&
+          !missed(m.q, step, false),
+      ),
+      reaches = new Map([
+        ...[...Map.groupBy(entries, m => entryKey(seen, m))].map(
+          ([key, own]) => [key, reachAt(own[0]!.q, own)] as const,
+        ),
+        ...looks.map(m => [lookKey(m.q, m.step), reachAt(m.q, [], m.props["box-shadow"])] as const),
+      ]);
+    let left = [...reaches]
+      .filter(([key]) => !cleared.has(key))
+      .map(([key, reach]) => ({ key, reach, bad: badIn(off, reach) }))
+      .filter(({ bad }) => bad > LEAST);
+    const out: Suspect[] = [];
+    while (left.length) {
+      const most = Math.max(...left.map(one => one.bad)) * AS_MUCH,
+        first = left
+          .filter(one => one.bad >= most)
+          .reduce((a, b) => (areaOf(b.reach) < areaOf(a.reach) ? b : a));
+      out.push({ ...first, bad: badIn(all, first.reach) });
+      left = left.filter(one => one !== first);
+    }
+    return out;
   }
 
   private stands({ read, score }: Sheet, moment: string, mark: Marked): void {
@@ -1010,6 +1119,7 @@ class Conversion {
     await this.readOld();
     this.grid = await this.old.ask(`forgeOld.vars(${JSON.stringify(GRID.map(g => `--${g}`))})`);
     for (let round = 1; ; round++) {
+      this.left = ROUNDS - round;
       for (const sheet of this.sheets) {
         if (!sheet.dirty) continue;
         if (round === ROUNDS) {
@@ -1033,6 +1143,7 @@ class Conversion {
   }
 
   private async finish(): Promise<void> {
+    this.left = 0;
     this.keep.again();
     for (const sheet of this.sheets) {
       this.settle(sheet);
@@ -1223,6 +1334,19 @@ class Conversion {
 const percent = (share: number): string => `${(share * 100).toFixed(2)}%`;
 
 const allowed = ([, , w, h]: Rect, share = SHARE): number => Math.max(LEAST, w * h * share);
+
+const badIn = (all: readonly Moment[], reach: Rect): number =>
+  all.reduce((sum, [, mark]) => sum + countIn(mark, reach), 0);
+
+const areaOf = ([, , w, h]: Rect): number => w * h;
+
+function countIn({ mask }: Marked, [x, y, w, h]: Rect): number {
+  let bad = 0;
+  for (let v = Math.max(0, Math.floor(y)); v < Math.min(SLIDE[3], y + h); v++)
+    for (let u = Math.max(0, Math.floor(x)); u < Math.min(SLIDE[2], x + w); u++)
+      bad += mask[v * SLIDE[2] + u]!;
+  return bad;
+}
 
 const overlap = ({ region: a }: Part, { region: b }: Part): boolean =>
   a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];

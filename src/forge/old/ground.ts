@@ -25,6 +25,22 @@ export const radiiOf = (style: Style, [, , w, h]: Rect): number[] => {
   return given.map(v => v / over);
 };
 
+export function windowOf({ rect: [x, y, w, h], style }: Laid): {
+  rect: Rect;
+  radii: number[];
+} {
+  const [top, right, bottom, left] = SIDES.map(side => px(style[`border-${side}-width`])) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  return {
+    rect: [x + left, y + top, w - left - right, h - top - bottom],
+    radii: radiiOf(style, [x, y, w, h]).map(r => Math.max(0, r - top)),
+  };
+}
+
 const DROPPED = /^drop-shadow\(((?:rgba?|color)\([^)]*\)) (\S+) (\S+) ([\d.]+)px\)$/;
 
 export function droppedAs({ style }: Pick<Laid, "style">): string | null {
