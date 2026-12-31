@@ -1,0 +1,1130 @@
+export type Frame = { at: number; easing: string; props: Record<string, string> };
+export type Timing = {
+  delay: number;
+  duration: number;
+  iterations: number | null;
+  direction: string;
+  fill: string;
+  easing: string;
+};
+export type Motion = {
+  q: number;
+  pseudo: string | null;
+  name: string;
+  timing: Timing;
+  frames: Frame[];
+  origin: [number, number];
+  odd: boolean;
+};
+export type Shift = { property: string; duration: string; easing: string; delay: string };
+export type Hover = {
+  trigger: number;
+  subject: number;
+  pseudo: string | null;
+  props: Record<string, string>;
+  origin: [number, number];
+  shifts: Shift[];
+};
+export type Turned = { q: number; pseudo: string | null; m: number[]; origin: [number, number] };
+export type Stops = { at: number; color: string; alpha: number }[];
+export type SvgPaint =
+  | { color: string }
+  | { from: [number, number]; to: [number, number]; box: boolean; m: number[]; stops: Stops }
+  | "odd"
+  | null;
+export type Drawn = {
+  q: number;
+  tag: string;
+  d: string;
+  round: [cx: number, cy: number, rx: number, ry: number] | null;
+  m: number[];
+  opacity: number;
+  fill: SvgPaint;
+  stroke: SvgPaint;
+  width: number;
+  dash: number[];
+  offset: number;
+  unit: number;
+  cap: string;
+  odd: string;
+};
+export type Drawing = { q: number; parts: Drawn[]; odd: string; file: string };
+export type Elem = {
+  q: number;
+  e: string | null;
+  up: number;
+  tag: string;
+  cls: string[];
+  attrs: Record<string, string>;
+  natural: [number, number] | null;
+  chart: ChartLook | null;
+};
+export type ChartLook = {
+  colors: string[];
+  mute: string;
+  axis: string;
+  color: string;
+  family: string;
+  label: number;
+  value: number;
+  gap: number | null;
+  plot: [number, number, number, number] | null;
+};
+export type FontLook = [up: number, down: number, dot: number];
+export type Face = { family: string; weight: string; style: string; src: string };
+export type Described = {
+  elems: Elem[];
+  motions: Motion[];
+  hovers: Hover[];
+  turned: Turned[];
+  drawings: Drawing[];
+  touched: number[];
+  colors: Record<string, string>;
+  fonts: Record<string, string>;
+  faces: Face[];
+  ascents: Record<string, FontLook>;
+};
+export type Cutting = {
+  roots: { q: number; shell: boolean; at: [number, number, number, number] }[];
+  without: string[];
+  scripts: boolean;
+};
+export type Cut = { html: string; css: string; families: string[] };
+export type LineAt = { id: string; x: number; y: number; w: number; h: number; text: string };
+
+type Any = any;
+
+function forgeOld(): void {
+  const W = globalThis as Any,
+    dynamic = /:(hover|focus-within|focus-visible|focus|active|visited)\b/g,
+    pseudoElement = /::?(before|after|marker|first-line|first-letter|placeholder|selection)\b/g;
+  const shown = () => document.querySelector("#stage > .slide.on") as HTMLElement;
+  const frames = (): Any[] =>
+    [...document.querySelectorAll("#stage > .slide.on .fz-web")].flatMap(host => [
+      ...(host.shadowRoot?.querySelectorAll("iframe") ?? []),
+    ]);
+  const docs = (): Document[] => [
+    document,
+    ...frames().flatMap(frame => (frame.contentDocument ? [frame.contentDocument] : [])),
+  ];
+  const isMoving = (a: Any) => {
+    const target = a.effect?.target as Element | undefined;
+    return (
+      !!target && (target.ownerDocument !== document || !!target.closest("#stage > .slide.on"))
+    );
+  };
+  const moving = (): Any[] => docs().flatMap(d => d.getAnimations().filter(isMoving));
+  const lasts = (a: Any) => Number.isFinite(Number(a.effect.getComputedTiming().endTime));
+  const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const drawn = () =>
+    Promise.race([
+      new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))),
+      sleep(150),
+    ]);
+  const flat = (rules: Any, wrap: string[] = []): { rule: Any; wrap: string[] }[] =>
+    [...rules].flatMap((rule: Any) => {
+      if (rule.selectorText !== undefined || !rule.cssRules || rule.type === 7)
+        return [{ rule, wrap }];
+      const text = rule.cssText as string;
+      return flat(rule.cssRules, [...wrap, text.slice(0, text.indexOf("{")).trim()]);
+    });
+  const sheets = () =>
+    [...document.styleSheets].filter(
+      s => !(s.ownerNode as Element | null)?.hasAttribute("data-forge"),
+    );
+  const rules = () => sheets().flatMap(sheet => flat(sheet.cssRules));
+  const applies = ({ wrap }: { wrap: string[] }) =>
+    wrap.every(w =>
+      w.startsWith("@media")
+        ? matchMedia(w.slice(6)).matches
+        : w.startsWith("@supports")
+          ? CSS.supports(w.slice(9))
+          : true,
+    );
+  const listed = (selector: string): string[] => {
+    const out: string[] = [];
+    let depth = 0,
+      from = 0;
+    [...selector].forEach((c, k) => {
+      if ("([".includes(c)) depth++;
+      if (")]".includes(c)) depth--;
+      if (c === "," && !depth) {
+        out.push(selector.slice(from, k));
+        from = k + 1;
+      }
+    });
+    return [...out, selector.slice(from)].map(s => s.trim());
+  };
+  const numbered = (el: Element) => Number(el.getAttribute("data-q"));
+  const byNumber = (q: number) => document.querySelector(`#stage [data-q="${q}"]`) as HTMLElement;
+  const seek = (time: number) => {
+    for (const a of moving()) {
+      a.pause();
+      a.currentTime = time;
+    }
+  };
+
+  function calmVideos(): void {
+    for (const d of docs())
+      for (const video of d.querySelectorAll("video")) {
+        video.pause();
+        if (video.currentTime) video.currentTime = 0;
+      }
+  }
+
+  async function show(hash: string): Promise<boolean> {
+    document.body.classList.add("bare");
+    if (location.hash !== hash) {
+      const turned = new Promise(done =>
+        document.addEventListener("deck:show", done, { once: true }),
+      );
+      location.hash = hash;
+      await Promise.race([turned, sleep(2000)]);
+    }
+    const slide = shown();
+    if (!slide) return false;
+    for (let k = 0; k < 100 && frames().some(f => !f.classList.contains("up")); k++)
+      await sleep(30);
+    await document.fonts.ready;
+    await Promise.all(
+      docs().flatMap(d => [
+        d.fonts.ready,
+        ...[...d.querySelectorAll("img")]
+          .filter(img => d !== document || slide.contains(img))
+          .map(img => img.decode().catch(() => undefined)),
+        ...[...d.querySelectorAll("video")]
+          .filter(video => d !== document || slide.contains(video))
+          .map(video =>
+            video.readyState >= 2 || video.error
+              ? undefined
+              : Promise.race([
+                  new Promise(done => video.addEventListener("loadeddata", done, { once: true })),
+                  sleep(3000),
+                ]),
+          ),
+      ]),
+    );
+    calmVideos();
+    await drawn();
+    return true;
+  }
+
+  async function at(time: number): Promise<void> {
+    seek(time);
+    await drawn();
+    seek(time);
+    await drawn();
+  }
+
+  async function rest(): Promise<void> {
+    for (let k = 0; k < 4; k++) {
+      const left = moving().filter(a => a.playState !== "finished");
+      if (!left.length) break;
+      for (const a of left)
+        if (lasts(a)) a.finish();
+        else a.cancel();
+      await drawn();
+    }
+    calmVideos();
+    await drawn();
+  }
+
+  function tag(): number {
+    document.querySelectorAll("style[data-still]").forEach(node => node.remove());
+    document.querySelectorAll("[data-q]").forEach(node => node.removeAttribute("data-q"));
+    const all = [shown(), ...shown().querySelectorAll("*")];
+    all.forEach((el, k) => el.setAttribute("data-q", String(k)));
+    return all.length;
+  }
+
+  const originOf = (el: Element, pseudo: string | null) =>
+    getComputedStyle(el, pseudo).transformOrigin.split(" ").slice(0, 2).map(parseFloat) as [
+      number,
+      number,
+    ];
+
+  function resolved(el: Element, name: string, value: string): string {
+    if (/^(transform|translate|rotate|scale)$/.test(name) && !value.includes("var(")) return value;
+    const { style } = el as HTMLElement,
+      was = style.cssText;
+    style.setProperty("transition", "none", "important");
+    style.setProperty("animation", "none", "important");
+    style.setProperty(name, value, "important");
+    const said = getComputedStyle(el).getPropertyValue(name);
+    style.cssText = was;
+    return said;
+  }
+
+  function motionOf(a: Any): Motion {
+    const effect = a.effect,
+      timing = effect.getTiming(),
+      name = String(a.animationName ?? a.transitionProperty ?? a.id ?? "");
+    const custom = a.animationName
+      ? rules().find(({ rule }) => rule.type === 7 && rule.name === name)?.rule
+      : undefined;
+    const extra = new Map<number, Record<string, string>>();
+    for (const frame of custom?.cssRules ?? [])
+      for (const key of frame.keyText.split(",")) {
+        const own = [...frame.style].filter((p: string) => p.startsWith("--"));
+        if (own.length)
+          extra.set(
+            parseFloat(key) / 100,
+            Object.fromEntries(own.map(p => [p, frame.style.getPropertyValue(p).trim()])),
+          );
+      }
+    const frames = (effect.getKeyframes() as Any[]).map(
+      ({ offset: _, computedOffset, easing, composite: __, ...props }) => ({
+        at: computedOffset as number,
+        easing: easing as string,
+        props: {
+          ...Object.fromEntries(
+            Object.entries(props).map(([key, value]) => [
+              key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`),
+              String(value),
+            ]),
+          ),
+          ...extra.get(computedOffset),
+        },
+      }),
+    );
+    return {
+      q: numbered(effect.target),
+      pseudo: effect.pseudoElement ?? null,
+      name,
+      timing: {
+        delay: timing.delay,
+        duration: Number(timing.duration) || 0,
+        iterations: Number.isFinite(timing.iterations) ? timing.iterations : null,
+        direction: timing.direction,
+        fill: timing.fill,
+        easing: timing.easing,
+      },
+      frames,
+      origin: originOf(effect.target, effect.pseudoElement ?? null),
+      odd: a.timeline !== document.timeline,
+    };
+  }
+
+  function shiftsOf(el: Element, pseudo: string | null): Shift[] {
+    const cs = getComputedStyle(el, pseudo),
+      part = (text: string) => listed(text),
+      [names, times, easings, waits] = [
+        cs.transitionProperty,
+        cs.transitionDuration,
+        cs.transitionTimingFunction,
+        cs.transitionDelay,
+      ].map(part);
+    return names!.flatMap((property, k) => {
+      const duration = times![k % times!.length]!,
+        delay = waits![k % waits!.length]!;
+      return parseFloat(duration) + parseFloat(delay) > 0
+        ? [{ property, duration, easing: easings![k % easings!.length]!, delay }]
+        : [];
+    });
+  }
+
+  function hoversOf(slide: HTMLElement): Hover[] {
+    const out = new Map<string, Hover>();
+    for (const given of rules()) {
+      const { rule } = given;
+      if (!rule.selectorText?.includes(":hover") || !applies(given)) continue;
+      for (const selector of listed(rule.selectorText)) {
+        if (!selector.includes(":hover")) continue;
+        const pseudo = /::?(before|after)\b/.exec(selector)?.[1],
+          plain = selector.replace(pseudoElement, "").replace(dynamic, "") || "*",
+          upTo = selector.slice(0, selector.lastIndexOf(":hover") + 6),
+          compound = /^[^\s>+~]*/.exec(selector.slice(upTo.length))![0],
+          holder = (upTo + compound).replace(pseudoElement, "").replace(dynamic, "") || "*";
+        for (const subject of [slide, ...slide.querySelectorAll("*")]) {
+          if (!subject.matches(plain)) continue;
+          const trigger = subject.closest(holder);
+          if (!trigger || !slide.contains(trigger)) continue;
+          const own = pseudo ? `::${pseudo}` : null,
+            key = `${numbered(trigger)} ${numbered(subject)} ${own}`,
+            had = out.get(key) ?? {
+              trigger: numbered(trigger),
+              subject: numbered(subject),
+              pseudo: own,
+              props: {},
+              origin: originOf(subject, own),
+              shifts: shiftsOf(subject, own),
+            };
+          for (const p of [...rule.style] as string[])
+            if (p !== "cursor")
+              had.props[p] = resolved(subject, p, rule.style.getPropertyValue(p).trim());
+          out.set(key, had);
+        }
+      }
+    }
+    return [...out.values()].filter(h => Object.keys(h.props).length);
+  }
+
+  function localMatrix(cs: CSSStyleDeclaration, w: number, h: number): DOMMatrix {
+    const m = new DOMMatrix();
+    const length = (text: string | undefined, whole: number) =>
+      !text ? 0 : text.endsWith("%") ? (parseFloat(text) / 100) * whole : parseFloat(text);
+    if (cs.translate !== "none") {
+      const [x, y] = cs.translate.split(" ");
+      m.translateSelf(length(x, w), length(y, h));
+    }
+    if (cs.rotate !== "none") m.rotateSelf(parseFloat(cs.rotate));
+    if (cs.scale !== "none") {
+      const [x, y] = cs.scale.split(" ").map(Number);
+      m.scaleSelf(x!, y ?? x!);
+    }
+    return cs.transform === "none" ? m : m.multiply(new DOMMatrix(cs.transform));
+  }
+
+  function turnedIn(slide: HTMLElement): Turned[] {
+    const out: Turned[] = [];
+    for (const el of [slide, ...slide.querySelectorAll("*")]) {
+      if (el.parentElement?.closest("svg")) continue;
+      for (const pseudo of [null, "::before", "::after"]) {
+        const cs = getComputedStyle(el, pseudo);
+        if (pseudo && (cs.content === "none" || cs.content === "normal")) continue;
+        if ([cs.transform, cs.translate, cs.rotate, cs.scale].every(v => v === "none")) continue;
+        const [w, h] = [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0],
+          box = el as HTMLElement,
+          m = localMatrix(
+            cs,
+            pseudo ? w : box.offsetWidth || w,
+            pseudo ? h : box.offsetHeight || h,
+          ),
+          [x, y] = cs.transformOrigin.split(" ").map(parseFloat);
+        out.push({
+          q: numbered(el),
+          pseudo,
+          m: m.is2D ? [m.a, m.b, m.c, m.d, m.e, m.f] : [],
+          origin: [x!, y!],
+        });
+      }
+    }
+    return out;
+  }
+
+  const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  function plainColor(text: string): string {
+    ink.clearRect(0, 0, 1, 1);
+    ink.fillStyle = "#000";
+    ink.fillStyle = text;
+    ink.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r}, ${g}, ${b}, ${a! / 255})`;
+  }
+
+  function svgPaint(value: string, alpha: number): SvgPaint {
+    if (value === "none") return null;
+    const named = /^url\(["']?#([^"')]+)["']?\)/.exec(value);
+    if (!named) {
+      if (value.startsWith("url")) return "odd";
+      const [r, g, b, a = "1"] = plainColor(value).match(/[\d.]+/g)!;
+      return Number(a) * alpha > 0
+        ? { color: `rgba(${r}, ${g}, ${b}, ${Number(a) * alpha})` }
+        : null;
+    }
+    let node = document.getElementById(named[1]!) as Any;
+    if (!node || node.tagName !== "linearGradient" || node.spreadMethod.baseVal > 1) return "odd";
+    const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map(k => {
+      const own = node[k].baseVal;
+      return own.unitType === 2 ? own.valueInSpecifiedUnits / 100 : own.value;
+    });
+    const box = node.gradientUnits.baseVal === 2,
+      turn = node.gradientTransform.baseVal.consolidate()?.matrix;
+    if (!box && [node.x1, node.x2, node.y1, node.y2].some((v: Any) => v.baseVal.unitType === 2))
+      return "odd";
+    for (let hop = 0; hop < 5 && !node.querySelector("stop"); hop++) {
+      const next = document.getElementById(node.href.baseVal.slice(1));
+      if (!next) return "odd";
+      node = next;
+    }
+    return {
+      from: [x1, y1],
+      to: [x2, y2],
+      box,
+      m: turn ? [turn.a, turn.b, turn.c, turn.d, turn.e, turn.f] : [1, 0, 0, 1, 0, 0],
+      stops: [...node.querySelectorAll("stop")].map((stop: Any) => {
+        const cs = getComputedStyle(stop);
+        return {
+          at: stop.offset.baseVal,
+          color: plainColor(cs.stopColor),
+          alpha: Number(cs.stopOpacity) * alpha,
+        };
+      }),
+    };
+  }
+
+  const LOOKS = [
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-width",
+    "stroke-opacity",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "opacity",
+    "visibility",
+    "display",
+    "clip-path",
+    "clip-rule",
+    "mask",
+    "filter",
+    "stop-color",
+    "stop-opacity",
+    "mix-blend-mode",
+    "vector-effect",
+    "paint-order",
+    "transform",
+    "transform-origin",
+    "transform-box",
+  ];
+
+  function alone(svg: SVGSVGElement): string {
+    const copy = svg.cloneNode(true) as SVGSVGElement,
+      box = svg.getBoundingClientRect(),
+      olds = [svg, ...svg.querySelectorAll("*")],
+      news = [copy, ...copy.querySelectorAll("*")];
+    const dressed = (from: Element, to: Element, top: boolean) => {
+      const cs = getComputedStyle(from);
+      for (const name of LOOKS) {
+        const value = cs.getPropertyValue(name);
+        if (top && /^(transform|display|opacity|filter|clip-path|mask)/.test(name)) continue;
+        if (value) (to as SVGElement).style.setProperty(name, value);
+      }
+      for (const name of ["class", "data-q", "data-e", "data-t"]) to.removeAttribute(name);
+    };
+    olds.forEach((from, k) => dressed(from, news[k]!, k === 0));
+    copy.querySelectorAll("text, script").forEach(node => node.remove());
+    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    if (!copy.hasAttribute("viewBox"))
+      copy.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+    copy.setAttribute("width", String(box.width));
+    copy.setAttribute("height", String(box.height));
+    const text = () => new XMLSerializer().serializeToString(copy);
+    for (let hop = 0; hop < 5; hop++) {
+      const missing = [...text().matchAll(/(?:url\(["']?(?:&quot;)?#|href=["']#)([\w-]+)/g)]
+        .map(m => m[1]!)
+        .filter(id => !copy.querySelector(`#${CSS.escape(id)}`));
+      if (!missing.length) break;
+      const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+      copy.prepend(defs);
+      for (const id of new Set(missing)) {
+        const from = document.getElementById(id);
+        if (!from) return "";
+        const to = from.cloneNode(true) as Element,
+          inner = [to, ...to.querySelectorAll("*")];
+        [from, ...from.querySelectorAll("*")].forEach((node, k) => dressed(node, inner[k]!, false));
+        defs.append(to);
+      }
+    }
+    return text();
+  }
+
+  function shapeOf(el: Any): Pick<Drawn, "d" | "round"> | null {
+    const v = (name: string) => el[name].baseVal.value as number;
+    if (el.tagName === "path") return { d: el.getAttribute("d") ?? "", round: null };
+    if (el.tagName === "line")
+      return { d: `M${v("x1")} ${v("y1")}L${v("x2")} ${v("y2")}`, round: null };
+    if (el.tagName === "polyline" || el.tagName === "polygon") {
+      const points = [...el.points].map((p: Any) => `${p.x} ${p.y}`);
+      return {
+        d: points.length ? `M${points.join("L")}${el.tagName === "polygon" ? "Z" : ""}` : "",
+        round: null,
+      };
+    }
+    if (el.tagName === "circle" || el.tagName === "ellipse") {
+      const cs = getComputedStyle(el),
+        [cx, cy] = [v("cx"), v("cy")],
+        [rx, ry] =
+          el.tagName === "circle"
+            ? [
+                parseFloat(cs.getPropertyValue("r")) || v("r"),
+                parseFloat(cs.getPropertyValue("r")) || v("r"),
+              ]
+            : [v("rx"), v("ry")];
+      return {
+        d: `M${cx - rx} ${cy}A${rx} ${ry} 0 1 1 ${cx + rx} ${cy}A${rx} ${ry} 0 1 1 ${cx - rx} ${cy}Z`,
+        round: [cx, cy, rx, ry],
+      };
+    }
+    if (el.tagName === "rect") {
+      const [x, y, w, h] = [v("x"), v("y"), v("width"), v("height")],
+        given = [v("rx"), v("ry")] as const,
+        rx = Math.min(given[0] || given[1], w / 2),
+        ry = Math.min(given[1] || given[0], h / 2);
+      return {
+        d: rx
+          ? `M${x + rx} ${y}H${x + w - rx}A${rx} ${ry} 0 0 1 ${x + w} ${y + ry}V${y + h - ry}A${rx} ${ry} 0 0 1 ${x + w - rx} ${y + h}H${x + rx}A${rx} ${ry} 0 0 1 ${x} ${y + h - ry}V${y + ry}A${rx} ${ry} 0 0 1 ${x + rx} ${y}Z`
+          : `M${x} ${y}H${x + w}V${y + h}H${x}Z`,
+        round: null,
+      };
+    }
+    return null;
+  }
+
+  function drawingOf(svg: SVGSVGElement): Drawing {
+    const parts: Drawn[] = [];
+    let odd = "";
+    for (const el of svg.querySelectorAll("*") as Any) {
+      if (
+        el.closest(
+          "defs,symbol,clipPath,mask,marker,pattern,linearGradient,radialGradient,title,desc,metadata",
+        )
+      )
+        continue;
+      if (
+        /^(g|a|text|tspan|textPath|title|desc|metadata|style|script|animate.*|set)$/.test(
+          el.tagName,
+        )
+      ) {
+        if (/^(animate|set|textPath)/.test(el.tagName)) odd ||= el.tagName;
+        const cs = getComputedStyle(el);
+        if (cs.clipPath !== "none" || cs.maskImage !== "none" || cs.filter !== "none")
+          odd ||= "clip";
+        continue;
+      }
+      const cs = getComputedStyle(el),
+        shape = shapeOf(el);
+      if (cs.visibility === "hidden" || !el.checkVisibility()) continue;
+      if (!shape) {
+        odd ||= el.tagName;
+        continue;
+      }
+      const m = el.getScreenCTM()!;
+      let opacity = 1;
+      for (let up: Any = el; up && up !== svg; up = up.parentElement)
+        opacity *= Number(getComputedStyle(up).opacity);
+      const strokeWidth = parseFloat(cs.strokeWidth) || 0,
+        joined = cs.markerStart + cs.markerMid + cs.markerEnd;
+      const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1,
+        still = cs.vectorEffect === "non-scaling-stroke",
+        whole = el.pathLength?.baseVal ?? 0,
+        unit = (whole ? el.getTotalLength() / whole : 1) * (still ? 1 : scale);
+      parts.push({
+        q: numbered(el),
+        tag: el.tagName,
+        ...shape,
+        m: [m.a, m.b, m.c, m.d, m.e, m.f],
+        opacity,
+        fill: svgPaint(cs.fill, Number(cs.fillOpacity)),
+        stroke: strokeWidth ? svgPaint(cs.stroke, Number(cs.strokeOpacity)) : null,
+        width: strokeWidth * (still ? 1 : scale),
+        dash:
+          cs.strokeDasharray === "none"
+            ? []
+            : cs.strokeDasharray.split(/[\s,]+/).map(v => parseFloat(v) * unit),
+        offset: (parseFloat(cs.strokeDashoffset) || 0) * unit,
+        unit,
+        cap: cs.strokeLinecap,
+        odd:
+          joined !== "nonenonenone"
+            ? "marker"
+            : cs.clipPath !== "none" || cs.maskImage !== "none" || cs.filter !== "none"
+              ? "clip"
+              : cs.fillRule === "evenodd" && (shape.d.match(/[Mm]/g) ?? []).length > 1
+                ? "evenodd"
+                : "",
+      });
+    }
+    return { q: numbered(svg), parts, odd, file: alone(svg) };
+  }
+
+  function touchedIn(slide: HTMLElement, source: string): number[] {
+    const was = new DOMParser().parseFromString(source, "text/html"),
+      own = (el: Element) =>
+        [...el.attributes]
+          .filter(a => !["data-q", "class"].includes(a.name))
+          .map(a => `${a.name}=${a.value}`)
+          .sort()
+          .join("|"),
+      classes = (el: Element) =>
+        [...el.classList]
+          .filter(c => c !== "on")
+          .sort()
+          .join(" "),
+      said = (el: Element) =>
+        [...el.childNodes]
+          .map(n => (n.nodeType === 3 ? n.textContent!.trim() : n.nodeName))
+          .join("|");
+    const heard = W.oldHeard as Set<Element>,
+      out: number[] = [];
+    for (const el of slide.querySelectorAll("*")) {
+      if (el.tagName === "SCRIPT") continue;
+      if (
+        el.tagName === "CANVAS" ||
+        heard.has(el) ||
+        [...el.attributes].some(a => a.name.startsWith("on"))
+      ) {
+        out.push(numbered(el));
+        continue;
+      }
+      const key = el.getAttribute("data-e");
+      if (key === null) continue;
+      const old = was.querySelector(`[data-e="${key}"]`);
+      if (!old || own(old) !== own(el) || classes(old) !== classes(el) || said(old) !== said(el))
+        out.push(numbered(el));
+    }
+    return out;
+  }
+
+  function chartOf(el: Element): ChartLook | null {
+    if (!el.hasAttribute("data-chart")) return null;
+    const cs = getComputedStyle(el),
+      drawn = el.querySelector(".ch") ?? el,
+      own = getComputedStyle(drawn),
+      color = (name: string) => plainColor(cs.getPropertyValue(name).trim() || "#888"),
+      wide = (selector: string) =>
+        drawn.querySelector(selector)?.getBoundingClientRect().width ?? 0,
+      tall = (selector: string) =>
+        drawn.querySelector(selector)?.getBoundingClientRect().height ?? 0,
+      across = !!drawn.classList.contains("ch-hbar"),
+      size = across ? tall : wide,
+      bar = size(".ch-bar");
+    return {
+      colors: [1, 2, 3, 4, 5, 6].map(k => color(`--chart-${k}`)),
+      mute: color("--chart-mute"),
+      axis: color("--chart-axis"),
+      color: plainColor(own.color),
+      family: own.fontFamily,
+      label: parseFloat(cs.getPropertyValue("--chart-label-size")) || parseFloat(own.fontSize),
+      value: parseFloat(cs.getPropertyValue("--chart-value-size")) || parseFloat(own.fontSize),
+      gap: bar
+        ? Math.max(0, Math.min(500, Math.round(((size(".ch-cat") - size(".ch-cols")) / bar) * 100)))
+        : null,
+      plot: null,
+    };
+  }
+
+  function describe(source: string, asked: { colors: string[]; fonts: string[] }): Described {
+    const slide = shown(),
+      root = getComputedStyle(slide),
+      all = [slide, ...slide.querySelectorAll("*")];
+    const scripted = /<script\b/i.test(source) || /\son[a-z]+\s*=/i.test(source);
+    const motions = moving().map(motionOf),
+      hovers = hoversOf(slide),
+      touched = scripted || slide.querySelector("canvas") ? touchedIn(slide, source) : [];
+    const ascents: Record<string, FontLook> = {};
+    for (const el of all)
+      for (const pseudo of [null, "::before", "::after"]) {
+        const cs = getComputedStyle(el, pseudo),
+          key = `${cs.fontFamily}|${cs.fontWeight}|${cs.fontStyle}`;
+        if (ascents[key]) continue;
+        ink.font = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`;
+        const m = ink.measureText("A"),
+          dot = ink.measureText("•");
+        ascents[key] = [
+          m.fontBoundingBoxAscent / 100,
+          m.fontBoundingBoxDescent / 100,
+          (dot.actualBoundingBoxRight - dot.actualBoundingBoxLeft) / 200,
+        ];
+      }
+    const natural = (el: Element): [number, number] | null =>
+      el instanceof HTMLImageElement
+        ? [el.naturalWidth, el.naturalHeight]
+        : el instanceof HTMLVideoElement
+          ? [el.videoWidth, el.videoHeight]
+          : null;
+    return {
+      elems: all.map(el => ({
+        q: numbered(el),
+        e: el.getAttribute("data-e"),
+        up: el === slide ? -1 : numbered(el.parentElement!),
+        tag: el.tagName.toLowerCase(),
+        cls: [...el.classList],
+        attrs: {
+          ...Object.fromEntries([...el.attributes].map(a => [a.name, a.value])),
+          ...(el instanceof HTMLImageElement ? { src: el.currentSrc || el.src } : {}),
+        },
+        natural: natural(el),
+        chart: chartOf(el),
+      })),
+      motions,
+      hovers,
+      touched,
+      turned: [],
+      drawings: [],
+      colors: Object.fromEntries(
+        asked.colors.map(n => [n, plainColor(root.getPropertyValue(n).trim() || "transparent")]),
+      ),
+      fonts: Object.fromEntries(asked.fonts.map(n => [n, root.getPropertyValue(n)])),
+      faces: rules().flatMap(({ rule }) =>
+        rule.type === 5
+          ? [
+              {
+                family: rule.style.getPropertyValue("font-family").replace(/^["']|["']$/g, ""),
+                weight: rule.style.getPropertyValue("font-weight") || "400",
+                style: rule.style.getPropertyValue("font-style") || "normal",
+                src: rule.style.getPropertyValue("src"),
+              },
+            ]
+          : [],
+      ),
+      ascents,
+    };
+  }
+
+  async function neutral(): Promise<Pick<Described, "turned" | "drawings">> {
+    await rest();
+    const slide = shown(),
+      css = document.createElement("style");
+    css.setAttribute("data-forge", "");
+    css.setAttribute("data-still", "");
+    css.textContent = "*,*::before,*::after{transition:none!important}";
+    document.head.append(css);
+    const turned = turnedIn(slide);
+    css.textContent += turned
+      .map(
+        ({ q, pseudo }) =>
+          `#stage [data-q="${q}"]${pseudo ?? ""}{transform:matrix(1,0,0,1,0,0)!important;translate:none!important;rotate:none!important;scale:none!important}`,
+      )
+      .join("\n");
+    await drawn();
+    const outer = [...slide.querySelectorAll("svg")].filter(
+      svg => !svg.parentElement!.closest("svg"),
+    );
+    return { turned, drawings: outer.map(svg => drawingOf(svg as SVGSVGElement)) };
+  }
+
+  function cut({ roots, without, scripts }: Cutting): Cut {
+    const slide = shown(),
+      root = new Map(roots.map(one => [byNumber(one.q), one] as const)),
+      chain = new Set<Element>();
+    for (const el of root.keys())
+      for (let up = el.parentElement; up && up.id !== "stage"; up = up.parentElement) chain.add(up);
+    const all = rules(),
+      ordered = all.some(({ rule }) =>
+        /:(nth|first|last|only)-|[+~]/.test(rule.selectorText ?? ""),
+      );
+    const kept: Element[] = [];
+    const clean = (copy: Element) => {
+      for (const el of [copy, ...copy.querySelectorAll("*")])
+        for (const name of ["data-q", "data-e", "data-t", "data-page", "data-ppt", "data-live"])
+          el.removeAttribute(name);
+      return copy;
+    };
+    const place = (el: Element): Node | null => {
+      const one = root.get(el as HTMLElement);
+      if (one) {
+        const copy = el.cloneNode(!one.shell) as HTMLElement;
+        kept.push(el, ...(one.shell ? [] : el.querySelectorAll("*")));
+        for (const selector of without) copy.querySelectorAll(selector).forEach(n => n.remove());
+        if (!scripts) copy.querySelectorAll("script").forEach(n => n.remove());
+        const [x, y, w, h] = one.at,
+          set = (name: string, value: string) => copy.style.setProperty(name, value, "important");
+        set("position", "absolute");
+        set("left", `${x}px`);
+        set("top", `${y}px`);
+        set("right", "auto");
+        set("bottom", "auto");
+        set("width", `${w}px`);
+        set("height", `${h}px`);
+        set("margin", "0");
+        set("box-sizing", "border-box");
+        for (const name of ["min-width", "min-height"]) set(name, "0");
+        for (const name of ["max-width", "max-height"])
+          if (!moving().some(a => a.effect.target === el)) set(name, "none");
+        const shape = getComputedStyle(el).display;
+        if (shape.startsWith("inline"))
+          set("display", shape === "inline" ? "block" : shape.slice(7));
+        return copy;
+      }
+      if (chain.has(el)) {
+        const copy = el.cloneNode(false) as HTMLElement;
+        kept.push(el);
+        copy.style.setProperty("display", "contents", "important");
+        for (const kid of el.children) {
+          const placed = place(kid);
+          if (placed) copy.append(placed);
+        }
+        return copy;
+      }
+      if (!ordered || /^(SCRIPT|STYLE)$/.test(el.tagName)) return null;
+      const copy = document.createElement(el.tagName);
+      copy.className = (el as HTMLElement).className ?? "";
+      copy.hidden = true;
+      copy.style.setProperty("display", "none", "important");
+      return copy;
+    };
+    const stage = document.createElement("div");
+    stage.id = "stage";
+    stage.style.setProperty("display", "contents", "important");
+    const placed = clean(place(slide) as Element);
+    placed.classList.add("on");
+    stage.append(placed);
+    const walker = document.createTreeWalker(stage, NodeFilter.SHOW_COMMENT),
+      notes: Node[] = [];
+    while (walker.nextNode()) notes.push(walker.currentNode);
+    notes.forEach(n => (n as ChildNode).remove());
+    if (scripts && !root.has(slide))
+      for (const script of slide.querySelectorAll("script"))
+        if (![...root.keys()].some(el => el.contains(script))) stage.append(script.cloneNode(true));
+
+    const on = new Set(kept),
+      hits = (selector: string) => {
+        const bare = selector.replace(pseudoElement, "").replace(dynamic, "").trim() || "*";
+        try {
+          return [slide, ...document.querySelectorAll(bare)].some(
+            el => on.has(el) && el.matches(bare),
+          );
+        } catch {
+          return false;
+        }
+      };
+    const wraps = (text: string, wrap: string[]) =>
+        wrap.reduceRight((inner, w) => `${w}{${inner}}`, text),
+      picked: string[] = [],
+      vars: { text: (used: Set<string>) => string }[] = [],
+      moves = new Map<string, string>(),
+      props = new Map<string, string>(),
+      faces = new Map<string, string[]>();
+    for (const { rule, wrap } of all) {
+      if (rule.type === 7) moves.set(rule.name, rule.cssText);
+      else if (rule.selectorText === undefined) {
+        const face = rule.type === 5;
+        if (face) {
+          const family = rule.style.getPropertyValue("font-family").replace(/^["']|["']$/g, "");
+          if (!/url\(["']?data:/.test(rule.cssText))
+            faces.set(family, [...(faces.get(family) ?? []), rule.cssText]);
+        } else if (rule.cssText.startsWith("@property")) props.set(rule.name, rule.cssText);
+      } else {
+        const tops = listed(rule.selectorText).filter(s => /^(:root|html|body)$/.test(s));
+        if (tops.length) {
+          const names = [...rule.style] as string[];
+          vars.push({
+            text: used => {
+              const own = names.filter(n => used.has(n));
+              return own.length
+                ? wraps(
+                    `${tops.join(",")}{${own.map(n => `${n}:${rule.style.getPropertyValue(n)}`).join(";")}}`,
+                    wrap,
+                  )
+                : "";
+            },
+          });
+        } else if (listed(rule.selectorText).some(hits)) picked.push(wraps(rule.cssText, wrap));
+      }
+    }
+    const body = stage.outerHTML,
+      used = new Set<string>();
+    let said = picked.join("\n") + body;
+    const animated = [...moves].filter(([name]) =>
+      new RegExp(`(^|[^\\w-])${CSS.escape(name)}([^\\w-]|$)`).test(said),
+    );
+    said += animated.map(([, text]) => text).join("\n");
+    for (let before = -1; before !== used.size;) {
+      before = used.size;
+      for (const [name] of said.matchAll(/--[\w-]+/g)) used.add(name);
+      for (const { text } of vars) said += text(used);
+    }
+    const outer = getComputedStyle(document.getElementById("stage")!),
+      handed = [
+        "color",
+        "font-family",
+        "font-weight",
+        "font-style",
+        "line-height",
+        "letter-spacing",
+        "text-align",
+        "text-rendering",
+        "font-kerning",
+        "font-feature-settings",
+        "font-variant-numeric",
+        "white-space",
+        "word-break",
+        "overflow-wrap",
+        "line-break",
+        "text-spacing-trim",
+      ].map(name => `${name}:${outer.getPropertyValue(name)}`),
+      rootSize = getComputedStyle(document.documentElement).fontSize;
+    const families = [...new Set(kept.flatMap(el => listed(getComputedStyle(el).fontFamily)))].map(
+      f => f.replace(/^["']|["']$/g, ""),
+    );
+    return {
+      html: body,
+      css: [
+        ...families.flatMap(f => faces.get(f) ?? []),
+        ...[...props].filter(([name]) => used.has(name)).map(([, text]) => text),
+        ...vars.map(({ text }) => text(used)).filter(Boolean),
+        `html{font-size:${rootSize}}#stage{font-size:${outer.fontSize};${handed.join(";")}}`,
+        ...picked,
+        ...animated.map(([, text]) => text),
+      ].join("\n"),
+      families,
+    };
+  }
+
+  function lines(): LineAt[] {
+    const out: LineAt[] = [];
+    for (const block of shown().querySelectorAll<HTMLElement>(".b[data-id]")) {
+      if (block.dataset.kind === "group" || block.dataset.kind === "chart") continue;
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const rows: (LineAt & { cell: Element | null })[] = [];
+      while (walker.nextNode()) {
+        const node = walker.currentNode,
+          holder = node.parentElement!,
+          cell = holder.closest("td");
+        if (
+          holder.closest(".b") !== block ||
+          holder.closest("svg,.bu") ||
+          !node.textContent!.trim()
+        )
+          continue;
+        const range = document.createRange(),
+          text = node.textContent!;
+        for (let from = 0; from < text.length;) {
+          range.setStart(node, from);
+          range.setEnd(node, from + 1);
+          let r = range.getBoundingClientRect(),
+            to = from + 1;
+          const top = r.top;
+          for (; to < text.length; to++) {
+            range.setEnd(node, to + 1);
+            const more = range.getClientRects(),
+              last = more[more.length - 1];
+            if (last?.width && Math.abs(last.top - top) > 2) break;
+            r = range.getBoundingClientRect();
+          }
+          const said = text.slice(from, to);
+          if (said.trim() && r.width) {
+            const row = rows.find(
+              l =>
+                l.cell === cell &&
+                Math.abs(l.y + l.h / 2 - (r.top + r.height / 2)) < Math.max(l.h, r.height) / 3,
+            );
+            if (row) {
+              const right = Math.max(row.x + row.w, r.right),
+                bottom = Math.max(row.y + row.h, r.bottom);
+              row.x = Math.min(row.x, r.left);
+              row.y = Math.min(row.y, r.top);
+              row.w = right - row.x;
+              row.h = bottom - row.y;
+              row.text += said;
+            } else
+              rows.push({
+                cell,
+                id: block.dataset.id!,
+                x: r.left,
+                y: r.top,
+                w: r.width,
+                h: r.height,
+                text: said,
+              });
+          }
+          from = to;
+        }
+      }
+      out.push(...rows.map(({ cell: _, ...row }) => row));
+    }
+    return out;
+  }
+
+  const plain = (text: string) => text.replace(/\s+/g, "");
+  const seenText = (top: Element): string => {
+    const view = top.ownerDocument.defaultView!,
+      walker = top.ownerDocument.createTreeWalker(top, NodeFilter.SHOW_TEXT),
+      out: string[] = [];
+    while (walker.nextNode()) {
+      const holder = walker.currentNode.parentElement!;
+      if (/^(SCRIPT|STYLE|TEMPLATE)$/.test(holder.tagName)) continue;
+      if (view.getComputedStyle(holder).visibility !== "hidden" && holder.checkVisibility())
+        out.push(walker.currentNode.textContent!);
+    }
+    return plain(out.join(""));
+  };
+
+  function said(): { page: string; webs: { id: string; text: string }[] } {
+    return {
+      page: seenText(shown()),
+      webs: [...shown().querySelectorAll<HTMLElement>(".fz-web")].map(host => ({
+        id: (host.closest(".b") as HTMLElement).dataset.id!,
+        text: seenText((host.shadowRoot!.querySelector("iframe") as Any).contentDocument.body),
+      })),
+    };
+  }
+
+  const vars = (names: string[]): Record<string, string> => {
+    const root = getComputedStyle(document.documentElement);
+    return Object.fromEntries(names.map(name => [name, root.getPropertyValue(name).trim()]));
+  };
+
+  const textIn = (q: number): string => seenText(byNumber(q));
+
+  const joined = (all: Element[]): [number, number, number, number] | null => {
+    const boxes = all.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+    if (!boxes.length) return null;
+    const [x, y] = [Math.min(...boxes.map(r => r.left)), Math.min(...boxes.map(r => r.top))];
+    return [
+      x,
+      y,
+      Math.max(...boxes.map(r => r.right)) - x,
+      Math.max(...boxes.map(r => r.bottom)) - y,
+    ];
+  };
+
+  const oldPlot = (q: number) =>
+    joined([...byNumber(q).querySelectorAll(".ch-bar,.ch-pie svg path,.ch-area polyline")]);
+
+  function plots(): Record<string, [number, number, number, number]> {
+    const marker = (el: Element) =>
+      el.tagName === "rect" &&
+      Math.abs(Number(el.getAttribute("width")) - Number(el.getAttribute("height"))) < 0.01 &&
+      Number(el.getAttribute("width")) < 14;
+    return Object.fromEntries(
+      [...shown().querySelectorAll<HTMLElement>('.b[data-kind="chart"]')].flatMap(block => {
+        const box = joined(
+          [...block.querySelectorAll("svg.g rect,svg.g path,svg.g polyline")].filter(
+            el => !el.closest("defs") && !marker(el),
+          ),
+        );
+        return box ? [[block.dataset.id!, box] as const] : [];
+      }),
+    );
+  }
+
+  const pageNumber = (): number => plain(shown().querySelector(".pgno")?.textContent ?? "").length;
+
+  W.forgeOld = {
+    pageNumber,
+    oldPlot,
+    plots,
+    said,
+    vars,
+    textIn,
+    show,
+    at,
+    rest,
+    tag,
+    describe,
+    neutral,
+    cut,
+    lines,
+  };
+}
+
+function forgeOldEarly(): void {
+  const W = globalThis as Any;
+  const heard = new Set<EventTarget>(),
+    listen = EventTarget.prototype.addEventListener;
+  W.oldHeard = heard;
+  EventTarget.prototype.addEventListener = function (...given: Any) {
+    if (this instanceof Element) heard.add(this);
+    return listen.apply(this, given);
+  };
+  const set = Element.prototype.setAttribute;
+  HTMLIFrameElement.prototype.setAttribute = function (name: string, value: string) {
+    if (name !== "sandbox") set.call(this, name, value);
+  };
+  listen.call(document, "DOMContentLoaded", () => {
+    const css = document.createElement("style");
+    css.setAttribute("data-forge", "");
+    css.textContent =
+      "*{-webkit-font-smoothing:antialiased!important}html{background:transparent!important}";
+    document.documentElement.append(css);
+  });
+}
+
+export const EARLY = `(${forgeOldEarly.toString()})();`;
+export const IN_PAGE = `(${forgeOld.toString()})();`;

@@ -269,7 +269,7 @@ async function measure(
   return out;
 }
 
-class Writer {
+export class Writer {
   private n = 0;
 
   constructor(

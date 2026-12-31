@@ -46,6 +46,8 @@ import {
 } from "./importdeck.ts";
 import { spare } from "./links.ts";
 import { minute } from "./named.ts";
+import { fromHtml } from "./old/convert.ts";
+import { mustBeOld } from "./old/source.ts";
 import { signed, startFrom, standing } from "./pack.ts";
 import { newerThan, type Parcel, readParcel } from "./parcel.ts";
 import { Pictures } from "./pictures.ts";
@@ -54,7 +56,7 @@ import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 
 const NEW_USAGE =
-  "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx，或同事给的 .deck]";
+  "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx，或同事给的 .deck，或 HTML 版稿子的文件夹 [--json]]";
 const SHELL_DIR = "assets/tpl",
   PACKED = /\.deck$/i;
 const UPGRADE_USAGE = "用法：bun <技能目录>/skeleton/cli.js upgrade <稿子目录>";
@@ -103,7 +105,12 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { title: { type: "string" }, langs: { type: "string" }, from: { type: "string" } },
+    options: {
+      title: { type: "string" },
+      langs: { type: "string" },
+      from: { type: "string" },
+      json: { type: "boolean" },
+    },
   });
   if (positionals.length !== 1) throw new UsageError(`${NEW_USAGE}\n要给一个稿子目录`);
   const deck = resolved(positionals[0]!);
@@ -125,11 +132,31 @@ export async function create(skill: string, argv: string[]): Promise<void> {
       );
     return open(skill, deck, values.from);
   }
+  const folder =
+    values.from !== undefined && statSync(values.from, { throwIfNoEntry: false })?.isDirectory()
+      ? values.from
+      : null;
+  if (values.json && folder === null)
+    throw new UsageError(`${NEW_USAGE}\n--json 只在转 HTML 版的稿子时能写`);
+  if (folder !== null && langs !== null)
+    throw new UsageError(`${NEW_USAGE}\n转 HTML 版的稿子时不写 --langs，有哪几种语言照老稿子的`);
+  const old = folder === null ? null : mustBeOld(folder, deck);
   if (!Bun.which("git"))
     throw new DeckError(
       "新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建",
     );
   askWhoCommits(deck);
+  if (old !== null)
+    return convert(
+      skill,
+      deck,
+      old,
+      values.title,
+      values.json ? console.error : console.log,
+      line => {
+        if (values.json) console.log(line);
+      },
+    );
   const title = values.title || basename(deck);
   if (values.from !== undefined) {
     if (langs !== null && langs.length > 1)
@@ -174,6 +201,27 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   );
 }
 
+async function convert(
+  skill: string,
+  deck: string,
+  old: string,
+  title: string | undefined,
+  say: (line: string) => void,
+  tell: (line: string) => void,
+): Promise<void> {
+  const { told, notes } = await allOrNothing(deck, async () => {
+    copySkeleton(skill, deck);
+    const made = await fromHtml(old, deck, title, say);
+    await started(skill, deck, `从 HTML 版转来 ${made.pages} 页`, say);
+    return made;
+  });
+  for (const page of told) tell(JSON.stringify(page));
+  tell(JSON.stringify({ notes }));
+  say(
+    `稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 对着老稿子看一遍。老稿子没有动，还在 ${old}，改动记录和以前存的版本也在那里。`,
+  );
+}
+
 function ownGit(deck: string): void {
   writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
   makeRepo(deck);
@@ -186,9 +234,14 @@ function committed(skill: string, deck: string, what: string): void {
   else gitBytes(deck, commit);
 }
 
-async function started(skill: string, deck: string, what: string): Promise<void> {
+async function started(
+  skill: string,
+  deck: string,
+  what: string,
+  say: (line: string) => void = console.log,
+): Promise<void> {
   ownGit(deck);
-  await build(deck);
+  await build(deck, say);
   committed(skill, deck, what);
 }
 

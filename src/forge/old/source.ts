@@ -1,0 +1,151 @@
+import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import {
+  assemble,
+  audiencesIn,
+  loadMaster,
+  type Page as OldPage,
+  pageFiles,
+  parsePage,
+  readPage,
+  readText,
+} from "../../deck/build.ts";
+import { asUri } from "../../deck/chrome.ts";
+import { type Config, readConfig, readRaw } from "../../deck/config.ts";
+import { DeckError } from "../../deck/error.ts";
+import { fontFaces } from "../../deck/fonts.ts";
+import { stamp } from "../../deck/html.ts";
+import type { Obj } from "../../deck/json.ts";
+import { CONFIG_FILE, DECK_FILE } from "../deck.ts";
+
+export type Source = {
+  root: string;
+  stage: string;
+  raw: Obj;
+  cfg: Config;
+  pages: OldPage[];
+  readers: Readers;
+};
+export type Readers = { each: readonly string[]; of: (who: string) => readonly string[] };
+export type Shown = {
+  who: string;
+  html: string;
+  pages: string[];
+  sections: ReadonlyMap<string, readonly string[]>;
+  notes: ReadonlyMap<string, ReadonlyMap<string, string>>;
+};
+
+const SECTION = /<section\b[\s\S]*?<\/section>/g,
+  HIDDEN = "<!-- hidden -->",
+  NEEDED = ["shell.html", "deck.css", "deck.js"],
+  ALSO = ["deck-tokens.css", "notes.css", "notes.js", "VERSION"],
+  OLDEST = [0, 5] as const;
+
+const tooOld = (version: string): boolean => {
+  const [, major, minor] = /^v?(\d+)\.(\d+)\./.exec(version) ?? [];
+  if (major === undefined) return false;
+  const [a, b] = [Number(major) - OLDEST[0], Number(minor) - OLDEST[1]];
+  return a < 0 || (a === 0 && b < 0);
+};
+
+export function mustBeOld(given: string, deck: string): string {
+  const root = realpathSync(resolve(given));
+  if (existsSync(join(root, DECK_FILE)))
+    throw new DeckError(
+      `${given} 已经是 forge 版的稿子，不用转，直接用。要另存一份，把整个文件夹复制过去`,
+    );
+  if (!existsSync(join(root, CONFIG_FILE)) || !existsSync(join(root, "pages")))
+    throw new DeckError(
+      `${given} 不是 HTML 版的稿子（没有 deck.json 或 pages/）。--from 后面写稿子的文件夹，里面有 deck.json 和 pages/ 的那一层`,
+    );
+  if (!relative(root, deck).startsWith(".."))
+    throw new DeckError(`新稿子不能放在老稿子里面，换一个地方：${deck}`);
+  const gone = NEEDED.filter(name => !existsSync(join(root, "skeleton", name)));
+  if (gone.length)
+    throw new DeckError(
+      `${given} 的 skeleton/ 里缺 ${gone.join("、")}，老稿子自己都拼不出来。先用 HTML 版的技能跑一次 upgrade，再来转`,
+    );
+  const version = join(root, "skeleton", "VERSION"),
+    made = existsSync(version) ? readText(version).trim() : "v0.0.0";
+  if (tooOld(made))
+    throw new DeckError(
+      `${given} 的骨架是 ${existsSync(version) ? made : "没写版本的老骨架"}，能转的是 v${OLDEST.join(".")}.0 和更新的。先用 HTML 版的技能在它上面跑一次 upgrade，再来转`,
+    );
+  return root;
+}
+
+const stamped = (text: string): string => text.replace(SECTION, section => stamp(section));
+
+function stageOf(root: string, stage: string): void {
+  const put = (name: string, text: string) => {
+    mkdirSync(dirname(join(stage, name)), { recursive: true });
+    writeFileSync(join(stage, name), text);
+  };
+  for (const name of [...NEEDED, ...ALSO]
+    .map(n => `skeleton/${n}`)
+    .concat("theme.css", "tokens.css")) {
+    if (!existsSync(join(root, name))) continue;
+    mkdirSync(dirname(join(stage, name)), { recursive: true });
+    copyFileSync(join(root, name), join(stage, name));
+  }
+  put(CONFIG_FILE, readText(join(root, CONFIG_FILE)));
+  if (existsSync(join(root, "master.html")))
+    put(
+      "master.html",
+      stamped(readText(join(root, "master.html"))).replaceAll('data-e="', 'data-e="m'),
+    );
+  for (const [name, text] of pageFiles(root))
+    put(`pages/${name}`, stamped(text.replace(HIDDEN, "")));
+}
+
+const fitting = (page: OldPage, who: string): boolean =>
+  !page.for?.length || page.for.includes(who);
+
+function readersIn(cfg: Config, pages: readonly OldPage[], root: string): Readers {
+  const used = new Set([
+      ...pages.flatMap(p => [...p.used]),
+      ...[...loadMaster(root, cfg.langs).values()].flatMap(inner => [
+        ...audiencesIn(inner, "master.html"),
+      ]),
+    ]),
+    alike = [
+      ...new Set(
+        [...cfg.versions.values()].flatMap(v => [v.audience, ...(v.notes ? [v.notes] : [])]),
+      ),
+    ].filter(a => !used.has(a)),
+    of = (who: string) => (who === alike[0] ? alike : [who]);
+  return { each: [...used, ...alike.slice(0, 1)], of };
+}
+
+export function openOld(root: string, stage: string): Source {
+  const raw = readRaw(root),
+    cfg = readConfig(root, raw);
+  stageOf(root, stage);
+  const pages = pageFiles(root).map(([name, text]) => {
+    const page = readPage(name, text.replace(HIDDEN, ""), cfg.langs);
+    return { ...page, hidden: parsePage(name, text, cfg.langs).hidden };
+  });
+  if (!pages.length) throw new DeckError(`${root} 的 pages/ 里没有页面`);
+  return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root) };
+}
+
+export async function shownTo(source: Source, who: string): Promise<Shown | null> {
+  const { root, stage, cfg, pages } = source;
+  if (!pages.some(page => fitting(page, who))) return null;
+  const [made, info] = await assemble(
+    stage,
+    { ...cfg, fonts: [], versions: new Map([["all", { name: {}, audience: who, notes: who }]]) },
+    { view: { audience: who, notes: who }, inline: false, notesUi: false },
+  );
+  const fonts = cfg.fonts.length ? await fontFaces(root, made, cfg.fonts) : "";
+  return {
+    who,
+    html: made.replace(
+      /<head[^>]*>/i,
+      head => `${head}<base href="${asUri(root)}/">${fonts && `<style data-face>${fonts}</style>`}`,
+    ),
+    pages: info.shown,
+    sections: info.byLang,
+    notes: info.notes as Shown["notes"],
+  };
+}
