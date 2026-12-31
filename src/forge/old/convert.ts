@@ -19,7 +19,8 @@ import { formatForge } from "../format.ts";
 import { readPng } from "../png.ts";
 import { variantIn } from "../variants.ts";
 import { checkWeb } from "../webblock.ts";
-import { carry } from "./carry.ts";
+import { type Acting, carry } from "./carry.ts";
+import { scriptOf, sealOf, writtenFor } from "./written.ts";
 import {
   carryComments,
   carryTemplate,
@@ -31,12 +32,23 @@ import {
 } from "./carried.ts";
 import { blame, differing, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
-import { Eye } from "./eye.ts";
+import { AWAY, Eye } from "./eye.ts";
 import type { Cut, LineAt, Motion } from "./inpage.ts";
 import { Keep } from "./keep.ts";
+import { IDENTITY } from "./matrix.ts";
 import { blocksOf, Ids, type Item, nameOf, type Where } from "./lay.ts";
-import { type Fate, type Fates, type Fits, keyOf, nativeOf, type Read, wholeOf } from "./native.ts";
-import { type Env, HALF, type Part, three } from "./parts.ts";
+import {
+  type Fate,
+  type Fates,
+  type Fits,
+  keyOf,
+  nativeOf,
+  reachOf,
+  type Read,
+  sharedTop,
+  wholeOf,
+} from "./native.ts";
+import { type Env, HALF, inMaster, type Part, regionOf, three } from "./parts.ts";
 import { describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
 import { openOld, type Shown, shownTo, type Source } from "./source.ts";
 import { inside, UNFITTED } from "./text.ts";
@@ -51,6 +63,7 @@ type Sheet = {
   html: string;
   instants: number[];
   old: Map<number, Uint8Array>;
+  hovered: Record<string, [number, number]>;
   restless: Uint8Array | null;
   said: string;
   fates: Fates;
@@ -59,11 +72,17 @@ type Sheet = {
   tried: Map<string, number>;
   read: Read;
   items: Item[];
+  acting: Acting;
   found: Where[];
   dirty: boolean;
   score: Score;
 };
-type Score = { pixels: ReadonlyMap<number, number>; lines: number; notes: string[] };
+type Score = {
+  pixels: ReadonlyMap<number, number>;
+  lines: number;
+  clean: boolean;
+  notes: string[];
+};
 export type Told = {
   page: number;
   name: string;
@@ -72,6 +91,7 @@ export type Told = {
   textOffPx: number;
   pixelsAtRest: number;
   pixelsMoving: Record<string, number>;
+  pixelsHovering: Record<string, number>;
   web: { id: string; whole: boolean; why: string }[];
   charts: string[];
   settled: boolean;
@@ -83,33 +103,49 @@ const REST = Infinity,
   ROUNDS = 14,
   MOST_FITS = 4,
   SHARE = 0.004,
+  WORDS_SHARE = 0.01,
   LEAST = 24,
   LINE_OFF = 1,
   LINE_NEAR = 0.2,
   NEARER = 2,
   RUNNING_MS = 2500,
   AGAIN_MS = 600,
-  MOST_INSTANTS = 4,
+  FEW_INSTANTS = 4,
+  MOST_INSTANTS = 12,
+  MOST_HOVERS = 12,
   PIXELS = 1920 * 1080,
   GRID = ["bleed-x", "title-top", "body-top", "body-bottom", "foot-top"];
 
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
-const bare = (name: string) => name.trim().replace(/^["']|["']$/g, "");
-const inMaster = (node: Node): boolean => {
-  for (let up: Node | null = node; up; up = up.parent) if (up.cls.includes("master")) return true;
-  return node.cls.includes("pgno");
+const hoverAt = (q: string): number => -1 - Number(q);
+const over = async (eye: Eye, spot: [number, number] | null): Promise<void> => {
+  const [x, y] = spot ?? AWAY;
+  await eye.point(x, y);
+  await eye.ask("forgeOld.rest()");
 };
+const bare = (name: string) => name.trim().replace(/^["']|["']$/g, "");
 
 function instantsOf(motions: readonly Motion[]): number[] {
-  const wanted = motions.flatMap(({ timing: { delay, duration } }) =>
-      duration ? [0.2, 0.6].map(part => Math.round(delay + duration * part)) : [],
+  const running = motions.filter(m => m.timing.duration > 0),
+    wanted = running.flatMap(({ timing: { delay, duration } }) =>
+      [0.2, 0.6].map(part => Math.round(delay + duration * part)),
     ),
-    all = [...new Set(wanted.filter(t => t > 0))].toSorted((a, b) => a - b);
-  if (all.length <= MOST_INSTANTS) return all;
-  return Array.from(
-    { length: MOST_INSTANTS },
-    (_, k) => all[Math.round((k * (all.length - 1)) / (MOST_INSTANTS - 1))]!,
-  );
+    all = [...new Set(wanted.filter(t => t > 0))].toSorted((a, b) => a - b),
+    during = ({ timing: { delay, duration, iterations } }: Motion, at: number) =>
+      at > delay && (iterations === null || at < delay + duration * iterations);
+  const out: number[] = [];
+  let unseen = running;
+  while (unseen.length && out.length < MOST_INSTANTS) {
+    const seenAt = (at: number) => unseen.filter(m => during(m, at)).length,
+      best = all.reduce((a, b) => (seenAt(b) > seenAt(a) ? b : a), all[0] ?? 0);
+    if (!seenAt(best)) break;
+    out.push(best);
+    unseen = unseen.filter(m => !during(m, best));
+  }
+  const rest = all.filter(at => !out.includes(at)),
+    more = Math.min(rest.length, FEW_INSTANTS - out.length);
+  for (let k = 0; k < more; k++) out.push(rest[Math.floor(((k + 0.5) * rest.length) / more)]!);
+  return out.toSorted((a, b) => a - b);
 }
 
 function fontsOf(seen: Seen, declared: ReadonlySet<string>): Env["fontOf"] {
@@ -215,12 +251,25 @@ class Conversion {
       restless = differing(first, readPng(await eye.png())).mask;
     }
     const said = await eye.ask<string>("forgeOld.textIn(0)"),
-      seen = await see(eye, told);
+      wanted = [...new Set(told.hovers.map(h => h.trigger))],
+      triggers = wanted.slice(0, MOST_HOVERS),
+      hovered = triggers.length
+        ? await eye.ask<Sheet["hovered"]>(`forgeOld.spots(${JSON.stringify(triggers)})`)
+        : {};
+    for (const [q, spot] of Object.entries(hovered)) {
+      await over(eye, spot);
+      old.set(hoverAt(q), await eye.png());
+    }
+    if (triggers.length) await over(eye, null);
+    const blind = wanted.length - Object.keys(hovered).length,
+      unwatched = blind ? [`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`] : [];
+    const seen = await see(eye, told);
     return {
       ...given,
       seen,
       instants,
       old,
+      hovered,
       restless,
       said,
       fates: new Map(),
@@ -229,9 +278,10 @@ class Conversion {
       tried: new Map(),
       read: { parts: [], asks: [], passages: [] },
       items: [],
+      acting: { acts: [], counts: [] },
       found: [],
       dirty: true,
-      score: { pixels: new Map(), lines: 0, notes: [] },
+      score: { pixels: new Map(), lines: 0, clean: true, notes: unwatched },
     };
   }
 
@@ -265,6 +315,11 @@ class Conversion {
   }
 
   private envOf(sheet: Sheet): Env {
+    const { motions, hovers } = sheet.seen,
+      stirred = new Set([...motions.map(m => m.q), ...hovers.map(h => h.subject)]),
+      counters = motions
+        .filter(m => m.frames.some(f => Object.keys(f.props).some(name => name.startsWith("--"))))
+        .map(m => m.q);
     return {
       names: this.colors!.named,
       keep: src => this.keep.picture(src),
@@ -273,7 +328,11 @@ class Conversion {
       fontOf: fontsOf(sheet.seen, new Set(this.faces.map(f => f.family))),
       ascents: sheet.seen.ascents,
       lang: sheet.lang,
-      running: new Set(sheet.seen.motions.map(m => `${m.q}${m.pseudo ?? ""}`)),
+      moverOf: node => {
+        for (let up: Node | null = node; up; up = up.parent) if (stirred.has(up.q)) return up.q;
+        return null;
+      },
+      counting: node => counters.some(q => inside(node, sheet.seen.nodes[q]!)),
       say: line => void (sheet.score.notes.includes(line) || sheet.score.notes.push(line)),
     };
   }
@@ -308,6 +367,7 @@ class Conversion {
       sheet.read = nativeOf(env, seen, fates, fits, sheet.frames);
       const done = carry(seen, sheet.read);
       sheet.items = done.items;
+      sheet.acting = done;
       const container = crowded(sheet.read.parts);
       if (
         !take([
@@ -336,6 +396,7 @@ class Conversion {
           await this.openAt(sheet.who);
           await this.old.show(sheet.at, sheet.lang);
           await this.old.ask("forgeOld.tag()");
+          await this.old.ask("forgeOld.rest()");
           shown = true;
         }
         cut = await this.old.ask<Cut>(
@@ -368,12 +429,10 @@ class Conversion {
           const found: Where[] = [],
             taken = new Set<string>(),
             [above, own] = splitMaster(sheet.items);
-          const list = blocksOf(above, whole, taken, () => "", found);
+          const seal = sealOf(sheet.acting),
+            list = blocksOf(above, whole, taken, seal, found);
           masters.push({ page, lang, who, list });
-          bodies.set(
-            `${page} ${lang} ${who}`,
-            blocksOf(own, ids, taken, () => "", found),
-          );
+          bodies.set(`${page} ${lang} ${who}`, blocksOf(own, ids, taken, seal, found));
           sheet.found = found;
         }
       }
@@ -395,12 +454,14 @@ class Conversion {
     return pages.map((page, k): Raw => {
       const mine = masters.filter(one => one.page === k),
         apart = mine.some(one => JSON.stringify(one.list) !== usual(one)),
-        ground = this.groundOf(k);
+        ground = this.groundOf(k),
+        web = this.effects(k);
       return {
         ...(page.for?.length ? { for: page.for } : {}),
         ...(page.hidden ? { hidden: true } : {}),
         ...(apart ? { master: false } : {}),
         ...(ground ? { bg_color: ground } : {}),
+        ...(web ? { web } : {}),
         ...Object.fromEntries(
           cfg.langs.map(lang => {
             const lists = new Map(
@@ -428,6 +489,48 @@ class Conversion {
         ),
       };
     });
+  }
+
+  private effects(page: number): Raw | null {
+    const mine = this.sheets.filter(
+        s => s.page === page && s.acting.acts.length + s.acting.counts.length,
+      ),
+      { langs } = this.source.cfg;
+    const read = (scoped: boolean) =>
+      langs.map(lang => {
+        const all = mine
+          .filter(s => s.lang === lang)
+          .map(({ acting, found }) => {
+            const ids = new Map(found.map(f => [f.item, f.id]));
+            return writtenFor(
+              acting,
+              item => ids.get(item)!,
+              scoped ? `:scope[lang="${lang}"] ` : "",
+              scoped ? `${lang}-` : "",
+            );
+          });
+        return {
+          lang,
+          css: [...new Set(all.flatMap(one => one.rules))].join("\n"),
+          scripts: all.flatMap(one => one.scripts),
+        };
+      });
+    const plain = read(false),
+      alike = plain.every(one => one.css === plain[0]!.css),
+      css = alike
+        ? plain[0]!.css
+        : read(true)
+            .map(one => one.css)
+            .filter(Boolean)
+            .join("\n"),
+      js = scriptOf(new Map(plain.map(one => [one.lang, one.scripts]))),
+      { name } = this.source.pages[page]!;
+    return css || js
+      ? {
+          ...(css ? { css: this.keep.text(`${name}.css`, `${css}\n`) } : {}),
+          ...(js ? { js: this.keep.text(`${name}.js`, `${js}\n`) } : {}),
+        }
+      : null;
   }
 
   private groundOf(page: number): string | null {
@@ -543,12 +646,18 @@ class Conversion {
     if (running) await sleep(RUNNING_MS);
     await eye.ask("forgeOld.rest()");
     await look(REST);
+    for (const [q, spot] of Object.entries(sheet.hovered)) {
+      await over(eye, spot);
+      await look(hoverAt(q));
+    }
+    if (Object.keys(sheet.hovered).length) await over(eye, null);
     const lines = await eye.ask<LineAt[]>("forgeOld.lines()"),
       plots = await eye.ask<Record<string, Rect>>("forgeOld.plots()");
     sheet.score = {
       ...sheet.score,
       pixels: new Map([...marks].map(([at, { raw }]) => [at, raw / PIXELS])),
       lines: 0,
+      clean: true,
     };
     const shifted = this.frame(sheet, plots);
     sheet.dirty = this.weigh(sheet, marks, lines) || shifted;
@@ -593,6 +702,7 @@ class Conversion {
         changed = true;
       }
       if (off > LINE_OFF) {
+        sheet.score.clean = false;
         tried.set(key, times);
         if (times > MOST_FITS || !part.lines[0]!.key) this.lower(sheet, part, "字排得不一样");
         fitting.add(part);
@@ -600,13 +710,19 @@ class Conversion {
       }
     }
     const failing = new Map<Part, number>();
-    for (const [, mark] of marks) {
+    for (const [at, mark] of marks) {
+      if (at !== REST) {
+        if (this.stirs(sheet, at, mark, marks.get(REST)!.bad)) changed = true;
+        continue;
+      }
       const { by, loose, spot } = blame(mark, parts);
       for (const [part, bad] of by) {
-        const share = bad / allowed(part);
-        if (share > 1 && !fitting.has(part) && part.role !== "chart")
-          failing.set(part, Math.max(share, failing.get(part) ?? 0));
+        const share = bad / allowed(part.region, part.role === "text" ? WORDS_SHARE : SHARE);
+        if (share <= 1 || part.role === "chart") continue;
+        sheet.score.clean = false;
+        if (!fitting.has(part)) failing.set(part, Math.max(share, failing.get(part) ?? 0));
       }
+      if (loose > LEAST) sheet.score.clean = false;
       if (loose > LEAST && spot && !changed) {
         const [x, y, w, h] = spot,
           near = seen.nodes.findLast(
@@ -629,6 +745,47 @@ class Conversion {
           other !== part && parts.indexOf(other) < parts.indexOf(part) && overlap(other, part),
       );
       if (!under && this.lower(sheet, part, "画出来和老稿子不一样")) changed = true;
+    }
+    return changed;
+  }
+
+  private stirs(
+    { seen, fates, read, tried, score }: Sheet,
+    at: number,
+    mark: Marked,
+    still: number,
+  ): boolean {
+    const webs = read.parts.filter(p => p.web && !p.web.shell),
+      hovering = at < 0,
+      tops = new Set(
+        hovering
+          ? seen.hovers
+              .filter(h => hoverAt(String(h.trigger)) === at)
+              .map(h => sharedTop(seen, [h.trigger, h.subject]))
+          : seen.motions.map(m => wholeOf(seen.nodes[m.q]!)),
+      ),
+      owners = [...tops]
+        .filter(node => node.laid)
+        .toSorted((a, b) => a.q - b.q)
+        .map(node => ({
+          node,
+          region: regionOf(node.parent?.m ?? IDENTITY, reachOf(seen, node)),
+        }));
+    const { by, loose } = blame(mark, owners);
+    let changed = false;
+    if (loose > still + LEAST) score.clean = false;
+    for (const [{ node, region }, bad] of by) {
+      if (bad <= allowed(region)) continue;
+      score.clean = false;
+      const web = webs.find(p => inside(node, p.node)),
+        own = web?.node ?? node,
+        why = hovering ? "鼠标放上去和老稿子不一样" : "动起来和老稿子不一样";
+      if (tried.get(`${keyOf(own)} ${web ? "web" : ""}`)) continue;
+      tried.set(`${keyOf(own)} ${web ? "web" : ""}`, 1);
+      const up = web ? own.parent : own;
+      if (!up?.laid) continue;
+      fates.set(keyOf(up), { way: "whole", why });
+      changed = true;
     }
     return changed;
   }
@@ -799,6 +956,11 @@ class Conversion {
       ]) {
         const style = bit.pseudo?.style ?? bit.holder.laid?.style,
           said = squeeze(bit.text);
+        if (
+          bit.pseudo?.style.content!.includes("counter") &&
+          sheet.read.parts.some(p => p.web && inside(node, p.node))
+        )
+          continue;
         if (said && style?.visibility !== "hidden") texts.set(said, (texts.get(said) ?? 0) + 1);
       }
     }
@@ -845,7 +1007,7 @@ class Conversion {
     return `第 ${page + 1} 页${this.source.cfg.langs.length > 1 ? `（${lang}）` : ""}`;
   }
 
-  private told({ page, lang, who, found, score, dirty }: Sheet): Told {
+  private told({ page, lang, who, seen, found, score, dirty }: Sheet): Told {
     const of = (role: Part["role"]) => found.filter(f => f.part?.role === role);
     return {
       page: page + 1,
@@ -854,14 +1016,19 @@ class Conversion {
       audience: who,
       textOffPx: three(score.lines),
       pixelsAtRest: score.pixels.get(REST) ?? 0,
-      pixelsMoving: Object.fromEntries([...score.pixels].filter(([at]) => at !== REST)),
+      pixelsMoving: Object.fromEntries([...score.pixels].filter(([at]) => at !== REST && at > 0)),
+      pixelsHovering: Object.fromEntries(
+        [...score.pixels]
+          .filter(([at]) => at < 0)
+          .map(([at, share]) => [`${nameOf(seen.nodes[-1 - at]!)} ${-1 - at}`, share]),
+      ),
       web: of("web").map(({ id, node, part }) => ({
         id,
         whole: !node.parent,
         why: part!.web!.why,
       })),
       charts: of("chart").map(({ id }) => id),
-      settled: !dirty,
+      settled: !dirty && score.clean,
       notes: score.notes,
     };
   }
@@ -881,7 +1048,9 @@ class Conversion {
           ),
         ),
         most = (pick: (one: Told) => number) => Math.max(0, ...mine.map(pick)),
-        moving = most(one => Math.max(0, ...Object.values(one.pixelsMoving)));
+        moving = most(one =>
+          Math.max(0, ...Object.values(one.pixelsMoving), ...Object.values(one.pixelsHovering)),
+        );
       this.say(
         `第 ${k + 1} 页：${webs.size ? `${webs.size} 处留作网页块（${[...webs].map(([id, why]) => `${id}：${why}`).join("；")}）` : "全是能直接改的块"}。最多差 ${percent(most(one => one.pixelsAtRest))} 的像素${moving ? `，动的时候 ${percent(moving)}` : ""}，字最多偏 ${most(one => one.textOffPx).toFixed(1)} px`,
       );
@@ -899,7 +1068,7 @@ class Conversion {
 
 const percent = (share: number): string => `${(share * 100).toFixed(2)}%`;
 
-const allowed = ({ region: [, , w, h] }: Part): number => Math.max(LEAST, w * h * SHARE);
+const allowed = ([, , w, h]: Rect, share = SHARE): number => Math.max(LEAST, w * h * share);
 
 const overlap = ({ region: a }: Part, { region: b }: Part): boolean =>
   a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];

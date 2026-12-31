@@ -24,6 +24,22 @@ export const radiiOf = (style: Style, [, , w, h]: Rect): number[] => {
   return given.map(v => v / over);
 };
 
+const DROPPED = /^drop-shadow\(((?:rgba?|color)\([^)]*\)) (\S+) (\S+) ([\d.]+)px\)$/;
+
+export function droppedAs({ style }: Pick<Laid, "style">): string | null {
+  const [, color, x, y, blur] = DROPPED.exec(style.filter ?? "") ?? [];
+  return color && style["box-shadow"] === "none" && colorIn(style["background-color"]!)?.[3] === 1
+    ? `${color} ${x} ${y} ${Number(blur) * 2}px 0px`
+    : null;
+}
+
+export function withShadow(laid: Laid): Laid {
+  const cast = droppedAs(laid);
+  return cast === null
+    ? laid
+    : { ...laid, style: { ...laid.style, filter: "none", "box-shadow": cast } };
+}
+
 export function shadowsIn(text: string | undefined): Shadow[] {
   return !text || text === "none"
     ? []
@@ -213,7 +229,9 @@ export function groundOf(
   const onText = clips.includes("text");
   const [frame, corners] = clippedTo(rect, radii, clip, m);
   if (frame[2] <= 0 || frame[3] <= 0) return [];
-  const shape = style["clip-path"] === "none" ? null : polygonIn(style["clip-path"]!, rect, u);
+  const shape = !style["clip-path"]!.startsWith("polygon(")
+    ? null
+    : polygonIn(style["clip-path"]!, rect, u);
   const line = even ? widths[0]! : 0,
     middle: Rect = [frame[0] + line / 2, frame[1] + line / 2, frame[2] - line, frame[3] - line],
     curved = corners.map(r => Math.max(0, r - line / 2)),

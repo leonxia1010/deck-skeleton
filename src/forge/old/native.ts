@@ -3,7 +3,15 @@ import { Writer } from "../../deck/topptx.ts";
 import { grown, outward, union, within } from "./box.ts";
 import { colorIn, hexOf, splitTop } from "./color.ts";
 import { drawable, drawnPart } from "./drawing.ts";
-import { type Clip, groundOf, knowSize, pictureIn, radiiOf, shadowsIn } from "./ground.ts";
+import {
+  type Clip,
+  groundOf,
+  knowSize,
+  pictureIn,
+  radiiOf,
+  shadowsIn,
+  withShadow,
+} from "./ground.ts";
 import { cover, IDENTITY, type Matrix, type Pose, times } from "./matrix.ts";
 import { moveOf, posesOf, STILL, swept } from "./moves.ts";
 import { contentOf, type Env, HALF, type Part, placed, poseIn, px, regionOf } from "./parts.ts";
@@ -45,13 +53,17 @@ const inverse = ([a, b, c, d, e, f]: Matrix): Matrix => {
   return [d / k, -b / k, -c / k, a / k, (c * f - d * e) / k, (b * e - a * f) / k];
 };
 
+const NO_FILTER =
+    /^(none|((blur\(0px\)|(brightness|contrast|saturate|opacity)\(1\)|(grayscale|sepia|invert)\(0\)|hue-rotate\(0deg\))\s*)+)$/,
+  NO_CLIP = /^(none|inset\(0(px|%)?( 0(px|%)?)*\))$/;
+
 function oddIn(node: Node, { style }: Laid): string {
-  if (style.filter !== "none") return "滤镜";
+  if (!NO_FILTER.test(style.filter!)) return "滤镜";
   if (style["mask-image"] !== "none") return "蒙版";
   if (style["mix-blend-mode"] !== "normal") return "和底下混色";
   if (style["backdrop-filter"] !== "none") return "毛玻璃";
   if (style["text-shadow"] !== "none" && node.bits.length) return "字带阴影";
-  if (style["clip-path"] === "none") return "";
+  if (NO_CLIP.test(style["clip-path"]!)) return "";
   const filled = node.kids.length || node.bits.length || node.pseudos.length;
   return !filled && style["clip-path"]!.startsWith("polygon(") ? "" : "裁出来的形状";
 }
@@ -236,7 +248,7 @@ export function nativeOf(
 
   const visit = (node: Node, clip: Clip): void => {
     if (SILENT.has(node.tag)) return;
-    const { laid } = node;
+    const laid = node.laid && withShadow(node.laid);
     if (!laid) {
       for (const p of node.pseudos) if (p.kind !== "marker") pseudoOf(node, p, clip);
       return node.kids.forEach(kid => visit(kid, clip));

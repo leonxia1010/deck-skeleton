@@ -56,9 +56,15 @@ export function moveIn(value: string, [, , w, h]: Rect): Move | null {
       move.sy *= name === "scalex" ? 1 : name === "scaley" ? a : b;
     } else if (name === "matrix") {
       const [a, b, c, d, e, f] = args.map(Number) as unknown as Matrix;
-      if (stage > 0 || Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) return null;
+      if (stage > 0 || Math.abs(a * c + b * d) > 1e-4 || a * d - b * c <= 0) return null;
       stage = 2;
-      Object.assign(move, { x: move.x + e, y: move.y + f, sx: a, sy: d });
+      Object.assign(move, {
+        x: move.x + e,
+        y: move.y + f,
+        turn: (Math.atan2(b, a) * 180) / Math.PI,
+        sx: Math.hypot(a, b),
+        sy: Math.hypot(c, d),
+      });
     } else return null;
   }
   return move;

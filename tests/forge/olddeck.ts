@@ -180,3 +180,81 @@ export function looksDeck(): Deck {
   );
   return deck;
 }
+
+export function movesDeck(): Deck {
+  const deck = newDeck({ title: "动效", langs: `${ZH},${EN}` });
+  const page = (file: string, body: string, english = body) =>
+    deck.write(
+      `pages/${file}.html`,
+      [
+        [ZH, body],
+        [EN, english],
+      ]
+        .map(
+          ([lang, inner]) =>
+            `<section class="slide" lang="${lang}">\n<h2 class="ttl">${file}</h2>\n<div class="body">${inner}</div>\n</section>\n`,
+        )
+        .join("\n"),
+    );
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}
+@property --n{syntax:"<integer>";initial-value:0;inherits:false}
+.body .count{position:absolute;left:0;top:0;margin:0;font-size:120px;line-height:1;counter-reset:n var(--n);animation:count 1.2s ease-out .2s both}
+.count::after{content:counter(n) "%"}
+.badge{position:absolute;left:500px;top:0;width:260px;height:120px;border-radius:20px;background:#204080;transform:rotate(6deg);animation:drop .8s ease-out .1s both}
+.body .badge p{margin:0;padding:30px;color:#fff;animation:lit 1.6s ease-in-out infinite}
+.body .type{position:absolute;left:900px;top:20px;margin:0;white-space:nowrap;overflow:hidden;max-width:700px;animation:type 1s steps(8) .3s both}
+.wipe{position:absolute;left:0;top:200px;width:400px;height:100px;background:#12a594;animation:wipe .9s linear both}
+.wipe::after{content:"";position:absolute;right:20px;top:20px;width:60px;height:60px;border-radius:50%;background:#f59f00;animation:beat 1s ease-in-out infinite alternate}
+.gauge{position:absolute;left:500px;top:180px;width:200px;height:200px}
+.gauge .arc{fill:none;stroke:#e5484d;stroke-width:12;stroke-dasharray:251.3;stroke-dashoffset:100.5;animation:arc 1s ease-out both}
+.gauge .hand{transform-origin:50px 50px;animation:turn 1s ease-out both}
+.link{position:absolute;left:0;top:420px;width:420px;height:180px;border-radius:16px;background:#f6f7f9;transition:background-color .2s}
+.body .link p{margin:0;padding:20px 24px 0;color:#1a1a1a;transition:color .2s}
+.link:hover{background-color:#dbe6ff}
+.link:hover p{color:#c03060}
+.link .more{opacity:.4;transition:opacity .3s}
+.link:hover .more{opacity:1}
+.wide{position:absolute;left:500px;top:420px;height:60px;width:600px;background:#8e4ec6;animation:wide 1s linear both}
+.body .soft{position:absolute;left:500px;top:520px;margin:0;animation:soft 1s linear both}
+.body .steps{position:absolute;left:0;top:0;margin:0}
+.steps li{animation:up .6s ease-out both}
+.steps li:nth-child(2){animation-delay:.3s}
+.card{position:absolute;left:600px;top:0;width:420px;height:200px;border-radius:18px;background:#fff;filter:drop-shadow(0 6px 10px rgba(0,0,0,.2));animation:up .5s ease both;transition:transform .25s}
+.card:hover{transform:translateY(-12px)}
+.body .card p{margin:0;padding:24px}
+@keyframes count{from{--n:0}to{--n:86}}
+@keyframes drop{from{opacity:0;transform:translateY(-60px) rotate(-20deg) scale(.5)}to{opacity:1;transform:translateY(0) rotate(6deg) scale(1)}}
+@keyframes lit{50%{color:#f59f00}}
+@keyframes type{from{max-width:0}}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes beat{to{transform:scale(1.4)}}
+@keyframes arc{from{stroke-dashoffset:251.3}}
+@keyframes turn{from{transform:rotate(-120deg)}}
+@keyframes wide{from{width:0}}
+@keyframes up{from{opacity:0;transform:translateY(30px)}}
+@keyframes soft{from{filter:blur(12px)}to{filter:none}}
+`,
+  );
+  const moving = (words: { type: string; badge: string }) =>
+    `<p class="count"></p>
+     <div class="badge"><p>${words.badge}</p></div>
+     <p class="type">${words.type}</p>
+     <div class="wipe"></div>
+     <svg class="gauge" viewBox="0 0 100 100"><path class="arc" d="M50 10a40 40 0 1 1 0 80a40 40 0 1 1 0-80"/><g class="hand"><path d="M50 50V22" stroke="#1a1a1a" stroke-width="4" fill="none"/><circle cx="50" cy="50" r="6" fill="#1a1a1a"/></g></svg>`;
+  page(
+    "01-moves",
+    moving({ type: "一个字一个字出来的一句话", badge: "落下来" }),
+    moving({ type: "A line that types itself out", badge: "Drops in" }),
+  );
+  page(
+    "02-hover",
+    `<div class="link" data-ppt="group"><p>鼠标放上来</p><p class="more">再多说一句</p></div>
+     <ul class="steps"><li>先开店</li><li>再铺货</li></ul>
+     <div class="card" data-ppt="group"><p>抬起来的卡片</p></div>`,
+  );
+  page("03-rest", `<div class="wide"></div><p class="soft">从模糊变清楚</p>`);
+  return deck;
+}

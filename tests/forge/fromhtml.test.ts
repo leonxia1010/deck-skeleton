@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { stamp } from "../../src/deck/html.ts";
 import type { Told } from "../../src/forge/old/convert.ts";
 import {
@@ -14,10 +15,11 @@ import {
   skipping,
   spawn,
   tempDir,
+  until,
   ZH,
 } from "../harness.ts";
 import { FORGE_CLI, type Raw } from "../roundtrip.ts";
-import { LOOKS, looksDeck, oldDeck, SECRETS, WORDS } from "./olddeck.ts";
+import { LOOKS, looksDeck, movesDeck, oldDeck, SECRETS, WORDS } from "./olddeck.ts";
 
 const LANGS = [ZH, EN],
   MINUTES = 300_000;
@@ -128,6 +130,75 @@ describe.skipIf(!!OFF.convert)("各种画法的老稿子", () => {
     expect(by("tag")).toMatchObject({ path: expect.any(String) });
     expect(blocks.filter(b => b.image)).toEqual([]);
   });
+});
+
+describe.skipIf(!!OFF.convert)("会动的老稿子", () => {
+  let old: Deck, made: Made;
+  beforeAll(() => {
+    old = movesDeck();
+    made = converted(old);
+  }, MINUTES);
+  afterAll(() => old[Symbol.asyncDispose]());
+
+  test("动起来、鼠标放上去、停下来都和老稿子对得上，搬不了的只留它自己做网页块", () => {
+    for (const told of made.pages) {
+      like(told);
+      for (const share of [
+        ...Object.values(told.pixelsMoving),
+        ...Object.values(told.pixelsHovering),
+      ])
+        expect(share).toBeLessThan(0.01);
+    }
+    expect(made.pages.map(p => p.web.map(w => w.id))).toEqual([[], [], ["wide"], [], [], ["wide"]]);
+    const words = flat(page(made.dir, "moves")[ZH].blocks).map(wordsIn);
+    expect(words).toEqual(expect.arrayContaining(["86%", "落下来", "一个字一个字出来的一句话"]));
+  });
+
+  test(
+    "拼出来的网页上，数字真的从小数到大，鼠标放上去整块一起变",
+    async () => {
+      expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
+      const chrome = Chrome.within(tempDir("from-html-look-"));
+      try {
+        const tab = await openPage(chrome),
+          at = asUri(join(made.dir, "index.html")),
+          ask = (expression: string) => evaluate(chrome, tab, expression) as Promise<any>;
+        const shown = (id: string) =>
+          `document.querySelector('.slide[lang="${ZH}"] [data-id="${id}"]')`;
+        await chrome.call(
+          "Emulation.setEmulatedMedia",
+          { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
+          tab,
+        );
+        await chrome.call("Page.navigate", { url: `${at}#2` }, tab);
+        await until("第 2 页出来", () => ask(`!!${shown("more")}?.getClientRects().length`));
+        await ask(
+          `window.counted = []; (function note() { const n = ${shown("count")}; if (n?.getClientRects().length) counted.push(n.textContent.trim()); requestAnimationFrame(note); })()`,
+        );
+        for (const type of ["keyDown", "keyUp"])
+          await chrome.call(
+            "Input.dispatchKeyEvent",
+            { type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+            tab,
+          );
+        await until("数字数到头", () => ask(`counted.length > 60 && counted.at(-1) === "86%"`));
+        const steps = (await ask("[...new Set(counted)]")) as string[];
+        expect(steps.length).toBeGreaterThan(2);
+        const look = () => ask(`Number(getComputedStyle(${shown("more")}).opacity)`);
+        await chrome.call("Page.navigate", { url: `${at}#2` }, tab);
+        await until("翻到第 2 页", () => ask(`!!${shown("more")}?.getClientRects().length`));
+        expect(await look()).toBeCloseTo(0.4);
+        const [x, y] = await ask(
+          `(() => { const { left, top, width } = ${shown("link")}.getBoundingClientRect(); return [left + width * 0.9, top + 10]; })()`,
+        );
+        await chrome.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, tab);
+        await until("那句话变清楚", async () => (await look()) === 1);
+      } finally {
+        await chrome.close();
+      }
+    },
+    MINUTES,
+  );
 });
 
 const marks = (old: Deck) => {

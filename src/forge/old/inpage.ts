@@ -1,4 +1,9 @@
-export type Frame = { at: number; easing: string; props: Record<string, string> };
+export type Frame = {
+  at: number;
+  easing: string;
+  props: Record<string, string>;
+  implied: string[];
+};
 export type Timing = {
   delay: number;
   duration: number;
@@ -13,8 +18,8 @@ export type Motion = {
   name: string;
   timing: Timing;
   frames: Frame[];
-  origin: [number, number];
-  odd: boolean;
+  base: Record<string, string>;
+  odd: string;
 };
 export type Shift = { property: string; duration: string; easing: string; delay: string };
 export type Hover = {
@@ -22,8 +27,13 @@ export type Hover = {
   subject: number;
   pseudo: string | null;
   props: Record<string, string>;
-  origin: [number, number];
   shifts: Shift[];
+};
+export type Asking = { q: number; pseudo: string | null; props: string[] };
+export type Rest = {
+  style: Record<string, string>;
+  origin: [number, number];
+  inner: { m: number[]; box: [number, number, number, number] } | null;
 };
 export type Turned = { q: number; pseudo: string | null; m: number[]; origin: [number, number] };
 export type Stops = { at: number; color: string; alpha: number }[];
@@ -83,6 +93,7 @@ export type Described = {
   fonts: Record<string, string>;
   faces: Face[];
   ascents: Record<string, FontLook>;
+  rests: Record<string, Rest>;
 };
 export type Cutting = {
   roots: { q: number; shell: boolean; at: [number, number, number, number] }[];
@@ -251,6 +262,8 @@ function forgeOld(): void {
     style.setProperty("animation", "none", "important");
     style.setProperty(name, value, "important");
     const said = getComputedStyle(el).getPropertyValue(name);
+    style.cssText = `${was};transition:none!important;animation:none!important`;
+    getComputedStyle(el).getPropertyValue(name);
     style.cssText = was;
     return said;
   }
@@ -262,9 +275,12 @@ function forgeOld(): void {
     const custom = a.animationName
       ? rules().find(({ rule }) => rule.type === 7 && rule.name === name)?.rule
       : undefined;
-    const extra = new Map<number, Record<string, string>>();
+    const extra = new Map<number, Record<string, string>>(),
+      declared = new Map<number, Set<string>>();
     for (const frame of custom?.cssRules ?? [])
       for (const key of frame.keyText.split(",")) {
+        const at = parseFloat(key) / 100;
+        declared.set(at, new Set([...(declared.get(at) ?? []), ...frame.style]));
         const own = [...frame.style].filter((p: string) => p.startsWith("--"));
         if (own.length)
           extra.set(
@@ -273,19 +289,22 @@ function forgeOld(): void {
           );
       }
     const frames = (effect.getKeyframes() as Any[]).map(
-      ({ offset: _, computedOffset, easing, composite: __, ...props }) => ({
-        at: computedOffset as number,
-        easing: easing as string,
-        props: {
-          ...Object.fromEntries(
-            Object.entries(props).map(([key, value]) => [
-              key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`),
-              String(value),
-            ]),
-          ),
-          ...extra.get(computedOffset),
-        },
-      }),
+      ({ offset: _, computedOffset, easing, composite: __, ...given }) => {
+        const props: Record<string, string> = Object.fromEntries(
+          Object.entries(given).map(([key, value]) => [
+            key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`),
+            String(value),
+          ]),
+        );
+        return {
+          at: computedOffset as number,
+          easing: easing as string,
+          props: { ...props, ...extra.get(computedOffset) },
+          implied: custom
+            ? Object.keys(props).filter(name => !declared.get(computedOffset)?.has(name))
+            : [],
+        };
+      },
     );
     return {
       q: numbered(effect.target),
@@ -300,9 +319,34 @@ function forgeOld(): void {
         easing: timing.easing,
       },
       frames,
-      origin: originOf(effect.target, effect.pseudoElement ?? null),
-      odd: a.timeline !== document.timeline,
+      base: {},
+      odd: !a.animationName
+        ? "脚本放的动效"
+        : a.timeline !== document.timeline
+          ? "跟着滚动走的动效"
+          : timing.easing !== "linear" ||
+              (effect.getKeyframes() as Any[]).some(f => /add|accumulate/.test(f.composite))
+            ? "叠加的动效"
+            : "",
     };
+  }
+
+  function basesOf(motions: readonly Motion[]): Motion[] {
+    const css = document.createElement("style");
+    css.setAttribute("data-forge", "");
+    css.textContent =
+      "#stage *,#stage *::before,#stage *::after{animation:none!important;transition:none!important}";
+    document.head.append(css);
+    const out = motions.map(motion => {
+      const cs = getComputedStyle(byNumber(motion.q), motion.pseudo),
+        names = new Set(motion.frames.flatMap(f => Object.keys(f.props)));
+      return {
+        ...motion,
+        base: Object.fromEntries([...names].map(n => [n, cs.getPropertyValue(n).trim()])),
+      };
+    });
+    css.remove();
+    return out;
   }
 
   function shiftsOf(el: Element, pseudo: string | null): Shift[] {
@@ -337,16 +381,17 @@ function forgeOld(): void {
           holder = (upTo + compound).replace(pseudoElement, "").replace(dynamic, "") || "*";
         for (const subject of [slide, ...slide.querySelectorAll("*")]) {
           if (!subject.matches(plain)) continue;
-          const trigger = subject.closest(holder);
+          const trigger =
+            subject.closest(holder) ??
+            [...slide.querySelectorAll(holder)].find(el => el.parentElement!.contains(subject));
           if (!trigger || !slide.contains(trigger)) continue;
           const own = pseudo ? `::${pseudo}` : null,
             key = `${numbered(trigger)} ${numbered(subject)} ${own}`,
-            had = out.get(key) ?? {
+            had: Hover = out.get(key) ?? {
               trigger: numbered(trigger),
               subject: numbered(subject),
               pseudo: own,
               props: {},
-              origin: originOf(subject, own),
               shifts: shiftsOf(subject, own),
             };
           for (const p of [...rule.style] as string[])
@@ -546,7 +591,7 @@ function forgeOld(): void {
               ]
             : [v("rx"), v("ry")];
       return {
-        d: `M${cx - rx} ${cy}A${rx} ${ry} 0 1 1 ${cx + rx} ${cy}A${rx} ${ry} 0 1 1 ${cx - rx} ${cy}Z`,
+        d: `M${cx + rx} ${cy}A${rx} ${ry} 0 1 1 ${cx - rx} ${cy}A${rx} ${ry} 0 1 1 ${cx + rx} ${cy}Z`,
         round: [cx, cy, rx, ry],
       };
     }
@@ -703,7 +748,7 @@ function forgeOld(): void {
       root = getComputedStyle(slide),
       all = [slide, ...slide.querySelectorAll("*")];
     const scripted = /<script\b/i.test(source) || /\son[a-z]+\s*=/i.test(source);
-    const motions = moving().map(motionOf),
+    const motions = basesOf(moving().map(motionOf)),
       hovers = hoversOf(slide),
       touched = scripted || slide.querySelector("canvas") ? touchedIn(slide, source) : [];
     const ascents: Record<string, FontLook> = {};
@@ -746,6 +791,7 @@ function forgeOld(): void {
       touched,
       turned: [],
       drawings: [],
+      rests: {},
       colors: Object.fromEntries(
         asked.colors.map(n => [n, plainColor(root.getPropertyValue(n).trim() || "transparent")]),
       ),
@@ -766,9 +812,35 @@ function forgeOld(): void {
     };
   }
 
-  async function neutral(): Promise<Pick<Described, "turned" | "drawings">> {
+  function restOf({ q, pseudo, props }: Asking): Rest {
+    const el = byNumber(q) as Element,
+      cs = getComputedStyle(el, pseudo),
+      svg = el.closest("svg");
+    return {
+      style: Object.fromEntries(props.map(p => [p, cs.getPropertyValue(p).trim()])),
+      origin: originOf(el, pseudo),
+      inner: svg && svg !== el ? innerOf(el as Any, cs) : null,
+    };
+  }
+
+  function innerOf(el: Any, cs: CSSStyleDeclaration): NonNullable<Rest["inner"]> {
+    const { a, b, c, d, e, f } = el.parentElement.getScreenCTM(),
+      { x, y, width, height } = el.getBBox();
+    return {
+      m: [a, b, c, d, e, f],
+      box:
+        cs.getPropertyValue("transform-box") === "fill-box"
+          ? [x, y, width, height]
+          : [0, 0, width, height],
+    };
+  }
+
+  async function neutral(
+    asked: Asking[],
+  ): Promise<Pick<Described, "turned" | "drawings" | "rests">> {
     await rest();
     const slide = shown(),
+      rests = Object.fromEntries(asked.map(one => [`${one.q}${one.pseudo ?? ""}`, restOf(one)])),
       css = document.createElement("style");
     css.setAttribute("data-forge", "");
     css.setAttribute("data-still", "");
@@ -785,8 +857,19 @@ function forgeOld(): void {
     const outer = [...slide.querySelectorAll("svg")].filter(
       svg => !svg.parentElement!.closest("svg"),
     );
-    return { turned, drawings: outer.map(svg => drawingOf(svg as SVGSVGElement)) };
+    return { turned, rests, drawings: outer.map(svg => drawingOf(svg as SVGSVGElement)) };
   }
+
+  const animatedOn = (el: Element, all: ReturnType<typeof rules>): Set<string> => {
+    const names = listed(getComputedStyle(el).animationName);
+    return new Set(
+      all.flatMap(({ rule }) =>
+        rule.type === 7 && names.includes(rule.name)
+          ? [...rule.cssRules].flatMap((frame: Any) => [...frame.style] as string[])
+          : [],
+      ),
+    );
+  };
 
   function cut({ roots, without, scripts }: Cutting): Cut {
     const slide = shown(),
@@ -813,7 +896,9 @@ function forgeOld(): void {
         for (const selector of without) copy.querySelectorAll(selector).forEach(n => n.remove());
         if (!scripts) copy.querySelectorAll("script").forEach(n => n.remove());
         const [x, y, w, h] = one.at,
-          set = (name: string, value: string) => copy.style.setProperty(name, value, "important");
+          stirred = animatedOn(el, all),
+          set = (name: string, value: string) =>
+            copy.style.setProperty(name, value, stirred.has(name) ? "" : "important");
         set("position", "absolute");
         set("left", `${x}px`);
         set("top", `${y}px`);
@@ -824,8 +909,12 @@ function forgeOld(): void {
         set("margin", "0");
         set("box-sizing", "border-box");
         for (const name of ["min-width", "min-height"]) set(name, "0");
-        for (const name of ["max-width", "max-height"])
-          if (!moving().some(a => a.effect.target === el)) set(name, "none");
+        for (const name of ["max-width", "max-height"]) if (!stirred.has(name)) set(name, "none");
+        if (one.shell) {
+          const now = getComputedStyle(el);
+          for (const name of stirred) copy.style.setProperty(name, now.getPropertyValue(name));
+          for (const name of ["animation", "transition"]) set(name, "none");
+        }
         const shape = getComputedStyle(el).display;
         if (shape.startsWith("inline"))
           set("display", shape === "inline" ? "block" : shape.slice(7));
@@ -843,7 +932,7 @@ function forgeOld(): void {
       }
       if (!ordered || /^(SCRIPT|STYLE)$/.test(el.tagName)) return null;
       const copy = document.createElement(el.tagName);
-      copy.className = (el as HTMLElement).className ?? "";
+      copy.setAttribute("class", el.getAttribute("class") ?? "");
       copy.hidden = true;
       copy.style.setProperty("display", "none", "important");
       return copy;
@@ -1022,15 +1111,31 @@ function forgeOld(): void {
   }
 
   const plain = (text: string) => text.replace(/\s+/g, "");
+  const spokenBy = (el: Element): string => {
+    const view = el.ownerDocument.defaultView!;
+    return ["::before", "::after"]
+      .flatMap(kind => {
+        const { content, visibility, display } = view.getComputedStyle(el, kind);
+        return visibility === "hidden" || display === "none"
+          ? []
+          : [...content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]!);
+      })
+      .join("");
+  };
+
   const seenText = (top: Element): string => {
     const view = top.ownerDocument.defaultView!,
-      walker = top.ownerDocument.createTreeWalker(top, NodeFilter.SHOW_TEXT),
+      walker = top.ownerDocument.createTreeWalker(
+        top,
+        NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+      ),
       out: string[] = [];
-    while (walker.nextNode()) {
-      const holder = walker.currentNode.parentElement!;
-      if (/^(SCRIPT|STYLE|TEMPLATE)$/.test(holder.tagName)) continue;
-      if (view.getComputedStyle(holder).visibility !== "hidden" && holder.checkVisibility())
-        out.push(walker.currentNode.textContent!);
+    for (let node: Node | null = top; node; node = walker.nextNode()) {
+      const text = node.nodeType === 3,
+        holder = text ? node.parentElement! : (node as Element);
+      if (/^(SCRIPT|STYLE|TEMPLATE)$/.test(holder.tagName) || !holder.checkVisibility()) continue;
+      if (!text) out.push(spokenBy(holder));
+      else if (view.getComputedStyle(holder).visibility !== "hidden") out.push(node.textContent!);
     }
     return plain(out.join(""));
   };
@@ -1043,6 +1148,25 @@ function forgeOld(): void {
         text: seenText((host.shadowRoot!.querySelector("iframe") as Any).contentDocument.body),
       })),
     };
+  }
+
+  function spots(numbers: number[]): Record<string, [number, number]> {
+    return Object.fromEntries(
+      numbers.flatMap(q => {
+        const el = byNumber(q),
+          { left, top, width, height } = el.getBoundingClientRect();
+        for (const [a, b] of [
+          [0.5, 0.5],
+          [0.5, 0.1],
+          [0.1, 0.5],
+          [0.9, 0.9],
+        ] as const) {
+          const [x, y] = [left + width * a, top + height * b];
+          if (el.contains(document.elementFromPoint(x, y))) return [[q, [x, y]] as const];
+        }
+        return [];
+      }),
+    );
   }
 
   const vars = (names: string[]): Record<string, string> => {
@@ -1087,6 +1211,7 @@ function forgeOld(): void {
   const pageNumber = (): number => plain(shown().querySelector(".pgno")?.textContent ?? "").length;
 
   W.forgeOld = {
+    spots,
     pageNumber,
     oldPlot,
     plots,

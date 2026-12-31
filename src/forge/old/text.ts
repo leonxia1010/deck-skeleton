@@ -280,7 +280,9 @@ export function textPart(
   };
 
   const same = (a: RunNote, b: RunNote) =>
-    a.pseudo === b.pseudo && !(a.pseudo && env.running.has(`${a.node.q}::${a.pseudo.kind}`));
+    a.pseudo === b.pseudo &&
+    env.moverOf(a.node) === env.moverOf(b.node) &&
+    !(a.pseudo && env.counting(a.node));
   const runs: Raw[] = [],
     notes: RunNote[] = [];
   const push = (text: string, look: Look, lift: number) => {
@@ -351,7 +353,8 @@ export function textPart(
   });
   if (runs.length) {
     const last = runs.at(-1)!;
-    if (!notes.at(-1)!.pseudo) last.text = (last.text as string).trimEnd() || last.text!;
+    if (!notes.at(-1)!.pseudo && !passage.broken)
+      last.text = (last.text as string).trimEnd() || last.text!;
   }
 
   const inner = contentOf(laid),

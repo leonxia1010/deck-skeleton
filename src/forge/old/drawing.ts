@@ -321,7 +321,7 @@ export function drawnPart(
     scale: pose.scale,
     lines: [],
     notes: [],
-    drawn: { q: drawn.q, dash: drawn.dash.length > 0 },
+    drawn: { q: drawn.q, unit: drawn.unit * u },
     ramp: null,
     pseudo: null,
     web: null,

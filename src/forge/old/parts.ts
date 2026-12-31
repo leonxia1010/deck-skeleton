@@ -20,7 +20,7 @@ export type Part = {
   scale: number;
   lines: Line[];
   notes: RunNote[];
-  drawn: { q: number; dash: boolean } | null;
+  drawn: { q: number; unit: number } | null;
   ramp: { css: string; size: string; radius: number } | null;
   pseudo: Pseudo | null;
   web: { shell: boolean; why: string } | null;
@@ -33,7 +33,8 @@ export type Env = {
   fontOf: (node: Node, style: Readonly<Record<string, string>>) => { lt: string; ea: string };
   ascents: Readonly<Record<string, FontLook>>;
   lang: string;
-  running: ReadonlySet<string>;
+  moverOf: (node: Node) => number | null;
+  counting: (node: Node) => boolean;
   say: (line: string) => void;
 };
 
@@ -67,4 +68,9 @@ export const contentOf = ({
   const side = (name: string) => px(style[`padding-${name}`]) + px(style[`border-${name}-width`]),
     [left, top] = [side("left"), side("top")];
   return [x + left, y + top, w - left - side("right"), h - top - side("bottom")] as const;
+};
+
+export const inMaster = (node: Node): boolean => {
+  for (let up: Node | null = node; up; up = up.parent) if (up.cls.includes("master")) return true;
+  return node.cls.includes("pgno");
 };

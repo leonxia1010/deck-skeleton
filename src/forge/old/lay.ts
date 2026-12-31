@@ -4,7 +4,7 @@ import type { Node, Rect } from "./seen.ts";
 
 export type Herd = { node: Node; box: Rect; items: Item[] };
 export type Item = Part | Herd;
-export type Where = { id: string; part: Part | null; node: Node };
+export type Where = { id: string; item: Item; part: Part | null; node: Node };
 
 export const isHerd = (item: Item): item is Herd => "items" in item;
 
@@ -78,7 +78,7 @@ export function blocksOf(
       name = `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`;
     }
     const id = ids.claim(name, JSON.stringify(body) + seal(item), taken);
-    found.push({ id, part: isHerd(item) ? null : item, node: item.node });
+    found.push({ id, item, part: isHerd(item) ? null : item, node: item.node });
     return { id, ...body };
   });
 }

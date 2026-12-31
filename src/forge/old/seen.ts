@@ -1,6 +1,6 @@
 import { type Chrome, evaluate } from "../../deck/chrome.ts";
 import { type Matrix, IDENTITY, about, times } from "./matrix.ts";
-import type { Described, Drawing, Elem } from "./inpage.ts";
+import type { Asking, Described, Drawing, Elem } from "./inpage.ts";
 
 export type Rect = readonly [x: number, y: number, w: number, h: number];
 export type Style = Readonly<Record<string, string>>;
@@ -94,6 +94,17 @@ export const STYLE = [
   "z-index",
 ] as const;
 
+const ALWAYS = [
+  "transform",
+  "translate",
+  "rotate",
+  "scale",
+  "opacity",
+  "color",
+  "stroke-dasharray",
+  "overflow-x",
+];
+
 type Session = { chrome: Chrome; id: string };
 
 export type Asked = { colors: string[]; fonts: string[] };
@@ -110,10 +121,23 @@ export const describe = async (
   )) as Described;
 
 export async function see({ chrome, id }: Session, said: Described): Promise<Seen> {
-  const { turned, drawings } = (await evaluate(chrome, id, "forgeOld.neutral()")) as Pick<
-    Described,
-    "turned" | "drawings"
-  >;
+  const asking = new Map<string, Asking>();
+  for (const { q, pseudo, props } of [
+    ...said.motions.map(m => ({
+      ...m,
+      props: [...new Set(m.frames.flatMap(f => Object.keys(f.props)))],
+    })),
+    ...said.hovers.map(h => ({ q: h.subject, pseudo: h.pseudo, props: Object.keys(h.props) })),
+  ]) {
+    const key = `${q}${pseudo ?? ""}`,
+      had = asking.get(key)?.props ?? [];
+    asking.set(key, { q, pseudo, props: [...new Set([...had, ...props, ...ALWAYS])] });
+  }
+  const { turned, drawings, rests } = (await evaluate(
+    chrome,
+    id,
+    `forgeOld.neutral(${JSON.stringify([...asking.values()])})`,
+  )) as Pick<Described, "turned" | "drawings" | "rests">;
   const shot = await chrome.call(
     "DOMSnapshot.captureSnapshot",
     { computedStyles: STYLE, includePaintOrder: true, includeDOMRects: true },
@@ -224,7 +248,7 @@ export async function see({ chrome, id }: Session, said: Described): Promise<See
     if (chart)
       chart.plot = (await evaluate(chrome, id, `forgeOld.oldPlot(${q})`)) as (typeof chart)["plot"];
   const usedFonts = await fontsUsed({ chrome, id }, nodes, backend);
-  return { ...said, nodes, usedFonts };
+  return { ...said, rests, nodes, usedFonts };
 }
 
 async function fontsUsed(

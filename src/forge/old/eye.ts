@@ -2,8 +2,8 @@ import { asUri, Chrome, evaluate, openPage } from "../../deck/chrome.ts";
 import { type Picture, readPng } from "../png.ts";
 import { EARLY, IN_PAGE } from "./inpage.ts";
 
-const WHOLE = { x: 0, y: 0, width: 1920, height: 1080 },
-  AWAY = [-10, -10] as const;
+const WHOLE = { x: 0, y: 0, width: 1920, height: 1080 };
+export const AWAY = [-10, -10] as const;
 
 export class Eye {
   private constructor(
@@ -14,6 +14,11 @@ export class Eye {
   static async open(chrome: Chrome): Promise<Eye> {
     const id = await openPage(chrome);
     await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: EARLY }, id);
+    await chrome.call(
+      "Emulation.setEmulatedMedia",
+      { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
+      id,
+    );
     return new Eye(chrome, id);
   }
 
