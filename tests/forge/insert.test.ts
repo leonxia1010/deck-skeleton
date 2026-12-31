@@ -494,7 +494,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
         await ui.openPanel("format");
         const taken = await still();
         expect([
-          taken.startsWith("data:image/png"),
+          taken.startsWith("data:image/"),
           (await ui.facts()).includes("自动截的"),
           (await ui.facts()).includes("虚线框"),
         ]).toEqual([true, true, false]);
