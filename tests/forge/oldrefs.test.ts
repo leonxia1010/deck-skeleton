@@ -57,7 +57,13 @@ async function carried(
   left: string[] = [],
 ): Promise<Carried> {
   const dir = tempDir("new-deck-"),
-    keep = new Keep(deck.dir, dir, [], ref => left.push(ref)),
+    keep = new Keep(
+      deck.dir,
+      dir,
+      [],
+      () => "",
+      ref => left.push(ref),
+    ),
     html = await keep.piece("first", { html: "", css: "", families: [], ...cut }, ZH);
   keep.tidy(JSON.stringify([{ html }]));
   const { text, wrong } = packNow(onDisk(dir), html),
@@ -365,7 +371,16 @@ describe("没搬的链接，每种语言和母版里的都说", () => {
     await using deck = newDeck();
     deck.write("master.html", both("字", LINK + SKIP));
     const source = opened(deck),
-      lines = leftInDeck(source, new Keep(deck.dir, tempDir("new-deck-"), [], () => {}));
+      lines = leftInDeck(
+        source,
+        new Keep(
+          deck.dir,
+          tempDir("new-deck-"),
+          [],
+          () => "",
+          () => {},
+        ),
+      );
     expect(lines).toEqual(expect.arrayContaining([`母版里 ${SKIPPED}`, `母版里 ${LINE}`]));
   });
 });

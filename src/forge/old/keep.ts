@@ -93,12 +93,14 @@ export const inPage = (root: string, file: string, css: string): string =>
 export class Keep {
   private readonly from = new Map<string, string>();
   private readonly made = new Map<string, string>();
+  private readonly faced = new Map<string, Promise<string>>();
   private readonly fonts: readonly Font[];
 
   constructor(
     private readonly root: string,
     readonly deck: string,
     fonts: readonly Font[],
+    private readonly letters: () => string,
     private readonly left: (ref: string) => void,
   ) {
     this.fonts = fonts.filter(f => !strays(root, f.file));
@@ -177,13 +179,30 @@ export class Keep {
     }
   }
 
+  private face(family: string): Promise<string> {
+    const known = this.faced.get(family);
+    if (known) return known;
+    const faces = fontFaces(
+      this.root,
+      this.letters(),
+      this.fonts.filter(f => f.family === family),
+    ).then(css =>
+      css.replace(/url\(data:font\/woff2;base64,([^)]*)\)/g, (_, data: string) => {
+        const bytes = Buffer.from(data, "base64");
+        return `url(${basename(this.put(`assets/web/${named(bytes)}.woff2`, to => writeFileSync(to, bytes)))})`;
+      }),
+    );
+    this.faced.set(family, faces);
+    return faces;
+  }
+
   async piece(name: string, { html, css, families }: Cut, lang: string): Promise<string> {
     const moved = (kind: Kind, text: string) =>
       this.moved(kind, text, this.root, `assets/web/${name}.html`, ref =>
         this.left(this.called(ref)),
       );
-    const fonts = this.fonts.filter(f => families.includes(f.family)),
-      faces = fonts.length ? await fontFaces(this.root, html + css, [...fonts]) : "";
+    const own = [...new Set(this.fonts.map(f => f.family))].filter(f => families.includes(f)),
+      faces = (await Promise.all(own.map(f => this.face(f)))).join("");
     return this.text(
       `${name}.html`,
       `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<style>\n${faces}${moved("css", css)}\n${BARE}\n${CALM}\n</style>\n</head>\n<body>\n${moved("html", html)}\n</body>\n</html>\n`,
