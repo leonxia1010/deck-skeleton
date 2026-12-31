@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -170,15 +171,16 @@ import {
   flipped,
   htmlAt,
   lifted,
+  lineCut,
+  linesIn,
   takenBack,
-  textCut,
-  textsIn,
   type Web,
   WEB,
   webState,
   type WebState,
   wordsIn,
 } from "./webtext.ts";
+import { textsOf } from "./webline.ts";
 
 const OPS = [
   "text",
@@ -267,6 +269,7 @@ type Edit = Where & {
   added?: string;
   html?: string;
   was?: string;
+  seen?: string[][];
 };
 export type Doc = {
   file: string;
@@ -2490,12 +2493,19 @@ function parseEdit(body: Json): Edit {
     if (fault) throw new BadRequest(fault);
   }
   if (WEBBED.includes(body.op as Op)) {
-    if (["html", "was", "value"].some(k => typeof body[k] !== "string"))
-      throw new BadRequest(
-        "改网页块要写 html：网页的路径；was：页面上现在的字，改源码时写读到的版本；value：改成什么",
-      );
-    if (body.op === "web-text" && !(isCount(body.at) || body.at === 0))
-      throw new BadRequest("at 要写第几处字，从 0 数");
+    const { html, was, value, at, seen } = body,
+      words = list(text);
+    if (typeof html !== "string") throw new BadRequest("改网页块要写 html：网页的路径");
+    if (body.op === "web-source" && [was, value].some(said => typeof said !== "string"))
+      throw new BadRequest("改源码要写 was：读到的版本；value：改成什么");
+    if (body.op === "web-text") {
+      if (!list(words).fits(seen))
+        throw new BadRequest("改字要写 seen：页面上这份网页的每一句，一句里分几段字就写几段");
+      const line = typeof at === "number" ? seen[at] : undefined;
+      if (!line) throw new BadRequest("at 要写第几句，从 0 数");
+      if (!words.fits(value) || value.length !== line.length)
+        throw new BadRequest("value 要写改成什么，和 seen 里这一句的段数一样多");
+    }
   }
   if (body.op === "add") {
     const fault = NEW.fault(body.value);
@@ -3031,6 +3041,8 @@ function webFile(root: string, path: Json | undefined): string {
       why => why !== null,
     ),
   );
+  if (lstatSync(join(root, path as string)).isSymbolicLink())
+    throw new Conflict(`${path} 是指向另一份文件的链接，在这里改不了。去改它指向的那一份`);
   return path as string;
 }
 
@@ -3040,14 +3052,14 @@ function webCut(root: string, doc: Doc, e: Edit, read: (path: string) => string)
   if (!block || block.html !== e.html) throw late(`${label(doc.part, e.lang, e.id)} `);
   const path = webFile(root, block.html),
     before = read(path),
-    typed = e.value as string,
-    ends = before.includes("\r\n") && !typed.includes("\r\n");
-  if (e.op === "web-text" ? textsIn(before)[e.at!] !== e.was : sha1(before) !== e.was)
-    throw late(`${path} `);
+    whole = (typed: string) =>
+      before.includes("\r\n") && !typed.includes("\r\n") ? typed.replaceAll("\n", "\r\n") : typed,
+    current = e.op === "web-text" ? same(textsOf(linesIn(before)), e.seen) : sha1(before) === e.was;
+  if (!current) throw late(`${path} `);
   const cut =
       e.op === "web-text"
-        ? textCut(before, e.at!, typed)
-        : narrowed(before, ends ? typed.replaceAll("\n", "\r\n") : typed),
+        ? lineCut(before, e.at!, e.value as string[])
+        : narrowed(before, whole(e.value as string)),
     after = spliced(before, cut)!;
   if (e.op === "web-source") {
     const faults = (html: string) => blockFaults(withPage(onDisk(root), path, html), block),
@@ -3095,6 +3107,8 @@ function webEdit(
 
 const websOn = (path: string, changes: readonly Change[]): Change[] =>
   changes.filter(c => c.web?.path === path);
+const apart = (c: Change, later: readonly Change[]) =>
+  !later.length || [c, ...later].every(({ op }) => op === "web-text");
 
 function webTurned(
   root: string,
@@ -3105,12 +3119,14 @@ function webTurned(
 ): Rewound {
   const path = webFile(root, web.path),
     later = websOn(path, since),
-    verb = forward ? "重做" : "撤销",
-    turn = takenBack(
-      htmlAt(root, path),
-      forward ? flipped(web) : web,
-      later.map(x => x.web!),
-    );
+    verb = forward ? "重做" : "撤销";
+  if (!apart(c, later))
+    throw new Conflict(`${path} 改过源码，要从最近的一条往回撤销。先撤销这一条后面的那几条`);
+  const turn = takenBack(
+    htmlAt(root, path),
+    forward ? flipped(web) : web,
+    later.map(x => x.web!),
+  );
   if (!turn)
     throw new Conflict(`${path} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
   c.web = forward ? flipped(turn.web) : turn.web;
@@ -3125,11 +3141,14 @@ function webTurned(
 
 function webStands(
   root: string,
+  c: Change,
   web: Web,
   since: readonly Change[],
   read: Map<string, string | null>,
 ): boolean {
-  const later = websOn(web.path, since).map(x => x.web!);
+  const after = websOn(web.path, since),
+    later = after.map(x => x.web!);
+  if (!apart(c, after)) return false;
   if (!read.has(web.path)) {
     try {
       read.set(web.path, sha1(htmlAt(root, webFile(root, web.path))));
@@ -4532,7 +4551,7 @@ function lostIds(root: string, all: readonly Today[], langs: string[]): Set<stri
       continue;
     }
     if (c.web) {
-      if (!webStands(root, c.web, changes.slice(k + 1), read)) out.add(c.id);
+      if (!webStands(root, c, c.web, changes.slice(k + 1), read)) out.add(c.id);
       continue;
     }
     if (c.pages) {

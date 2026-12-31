@@ -13,7 +13,7 @@ import {
   sending,
   work,
 } from "./doc.js";
-import { el, get, post, t, who } from "./dom.js";
+import { el, get, post, same, t, who } from "./dom.js";
 import { saved } from "./export.ts";
 import { held } from "./held.ts";
 import * as host from "./host.ts";
@@ -23,14 +23,19 @@ import { say } from "./notice.ts";
 import { ownWeb } from "./outside.ts";
 import { draw, part, redrawing, undoneFrom, wired } from "./props.ts";
 import { revealSide, ui } from "./ui.ts";
+import { type LineField, lineField } from "./webfield.ts";
+import { edited, type Line, settled, textsOf } from "../webline.ts";
 
-type Web = { readonly path: string; readonly sha: string; readonly texts: readonly string[] };
+type Web = { readonly path: string; readonly sha: string; readonly lines: readonly Line[] };
 type Staged = {
   readonly op: string;
   readonly file: string;
   readonly html?: string;
+};
+type Typed = Staged & {
   readonly at: number;
-  readonly value: string;
+  readonly seen: readonly (readonly string[])[];
+  readonly value: readonly string[];
 };
 type Raws = Readonly<Record<string, unknown>>;
 
@@ -41,12 +46,11 @@ let send: (() => Promise<void>) | null = null;
 
 export const webOf = (node: Element) => (rawOf(node) as { html: string }).html;
 const stagedOn = (path: string) =>
-  (ops as Staged[]).filter(({ op, html }) => op === "web-text" && html === path);
-const textsOf = (path: string) =>
-  stagedOn(path).reduce<readonly string[]>(
-    (texts, { at, value }) =>
-      at >= texts.length ? texts : value ? texts.with(at, value) : texts.toSpliced(at, 1),
-    known.get(path)?.texts ?? [],
+  (ops as Typed[]).filter(({ op, html }) => op === "web-text" && html === path);
+const linesOf = (path: string) =>
+  stagedOn(path).reduce<readonly Line[]>(
+    (lines, { at, seen, value }) => (same(textsOf(lines), seen) ? edited(lines, at, value) : lines),
+    known.get(path)?.lines ?? [],
   );
 
 function usesOf(path: string): Map<string, Set<string>> {
@@ -97,47 +101,45 @@ export function draftWebs(sources: Readonly<Record<string, string>>): void {
 
 const typingIn = () => {
   const at = document.activeElement;
-  return at instanceof HTMLTextAreaElement && at.matches(".fe-web-words") ? at : null;
+  return at?.matches(".fe-web-words") ? (at as LineField) : null;
 };
 export function webTyped(): boolean {
-  const area = typingIn();
-  return area !== null && area.value.trim() !== area.dataset.was;
+  const field = typingIn();
+  return field !== null && field.value !== field.dataset.was;
 }
 export function settleWeb(keep = true): void {
-  const area = typingIn();
-  if (!area) return;
-  if (!keep) area.value = area.dataset.was!;
-  area.blur();
+  const field = typingIn();
+  if (!field) return;
+  if (!keep) field.value = field.dataset.was!;
+  field.blur();
 }
 
 export function webWords(node: HTMLElement, own: boolean): Node[] {
   const place = refOf(node),
     path = webOf(node);
   if (!asked.has(path)) void refresh(path);
-  const texts = textsOf(path),
+  const lines = linesOf(path),
     count = [...usesOf(path).values()].reduce((sum, ids) => sum + ids.size, 0);
-  const cards = texts.map((was, at) => {
-    const area = wired(
-      el("textarea", "fe-note-words fe-web-words") as HTMLTextAreaElement,
-      `web-${at}`,
-      was,
-      area => {
-        area.onkeydown = e => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            area.blur();
-          } else undoneFrom(area, e);
-        };
-        area.onblur = () => {
-          const value = area.value.trim();
-          if (!redrawing && value !== was)
-            act([opAt(place, "web-text", { html: path, at, was, value })]);
-        };
-      },
-    );
-    area.rows = 1;
-    area.setAttribute("aria-label", t(`网页里第 ${at + 1} 处字`, `Text ${at + 1} in the web page`));
-    return part("div", "fe-note-card", area);
+  const seen = textsOf(lines);
+  const cards = lines.map((line, at) => {
+    const field = wired(lineField(), `web-${at}`, JSON.stringify(line), field => {
+      field.onkeydown = e => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          field.blur();
+        } else undoneFrom(field, e);
+      };
+      field.onblur = () => {
+        if (redrawing) return;
+        const typed = field.value,
+          [value] = textsOf([JSON.parse(typed) as Line]),
+          changed = !same(settled(line, value!), line);
+        field.value = changed ? typed : field.dataset.was!;
+        if (changed) act([opAt(place, "web-text", { html: path, at, seen, value })]);
+      };
+    });
+    field.setAttribute("aria-label", t(`网页里第 ${at + 1} 句`, `Line ${at + 1} in the web page`));
+    return part("div", "fe-note-card", field);
   });
   const remarks = [
     ...(count > 1
@@ -161,8 +163,11 @@ export async function enterWeb(node: HTMLElement): Promise<void> {
   revealSide("format");
   if (!known.has(path)) await load(path);
   draw();
-  if (textsOf(path).length) document.querySelector<HTMLElement>("#rv .fe-web-words")?.focus();
-  else await editSource(node);
+  const first = document.querySelector<LineField>("#rv .fe-web-words");
+  if (!first) return editSource(node);
+  first.focus();
+  getSelection()!.selectAllChildren(first);
+  getSelection()!.collapseToEnd();
 }
 
 export async function editSource(node: HTMLElement): Promise<void> {

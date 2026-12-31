@@ -115,7 +115,7 @@ export function draw(): void {
   if (!again) layers.querySelector(".fe-layer.on")?.scrollIntoView({ block: "nearest" });
   marks();
 }
-type Field = HTMLInputElement | HTMLTextAreaElement;
+type Field = HTMLElement & { value: string };
 const wirings = new WeakMap<Element, (field: Field) => void>();
 export function wired<T extends Field>(
   field: T,
@@ -160,6 +160,7 @@ function renew(old: Element, fresh: Element): Element {
 function renewField(old: Field, fresh: Field): void {
   const here = old === document.activeElement,
     typed = here && old.value !== old.dataset.was;
+  if (typed && old.matches(".fe-web-words")) return;
   old.dataset.was = fresh.dataset.was;
   wirings.get(fresh)!(old);
   if (!typed && old.value !== fresh.value) old.value = fresh.value;

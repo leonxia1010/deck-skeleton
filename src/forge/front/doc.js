@@ -2222,8 +2222,23 @@ function shownOn(file, going) {
     return !going || going.indexOf(e) < 0;
   }
   var paged = ops.some(isList),
+    drawnFrom = [file].concat(
+      ops
+        .filter(function (o) {
+          return o.op === "web-text";
+        })
+        .map(function (o) {
+          return o.file;
+        }),
+    ),
     list = ops.filter(stays).filter(function (o) {
-      return paged || file === DECK_FILE || o.file === file || isLayer(o) || o.op === "layout";
+      return (
+        paged ||
+        file === DECK_FILE ||
+        drawnFrom.indexOf(o.file) >= 0 ||
+        isLayer(o) ||
+        o.op === "layout"
+      );
     });
   var texts = dirty().filter(stays).filter(isLayer).map(typedOp);
   return list.length || texts.length ? { ops: list, texts: texts } : null;
