@@ -10,6 +10,12 @@ export const DECK = "deck.forge";
 export const LANGS = ["zh", "en"] as const;
 export const MADE = /^b[a-z0-9]{6}$/;
 
+export const sourcesIn = (html: string): Record<string, string> => ({
+  ...(new Function(
+    `return ${/window\.DECK\.web=((?:\(function[\s\S]*?\n\}\)\()?\{.*\}\)?);$/m.exec(html)?.[1] ?? "{}"}`,
+  )() as Record<string, string>),
+});
+
 export type Block = Record<string, any>;
 type Reply = { status: number; body: Record<string, any> };
 

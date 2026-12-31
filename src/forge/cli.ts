@@ -38,6 +38,8 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
   new <稿子目录> --from 同事给的.deck  打开同事打包的稿子，得到一份能接着改的拷贝
+  new <稿子目录> --from HTML版稿子的文件夹 [--json]
+                                    把 HTML 版骨架做的稿子转过来：长得一样、动得一样，能改的都变成块；老稿子不动
   upgrade <稿子目录>
   build [--final | --version 版本] [--with-notes]
   build --at 存档 (--final | --version 版本) [--with-notes]

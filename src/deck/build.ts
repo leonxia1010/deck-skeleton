@@ -134,7 +134,7 @@ function marks(text: string, where: string): Mark[] {
   return found;
 }
 
-function onlyFor(text: string, audience: string, where: string): string {
+export function onlyFor(text: string, audience: string, where: string): string {
   const out: string[] = [];
   let pos = 0;
   for (const m of marks(text, where)) {

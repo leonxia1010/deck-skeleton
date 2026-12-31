@@ -6,7 +6,7 @@ import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
-import { rewrite, Service, SUMMARY } from "./service.ts";
+import { rewrite, Service, sourcesIn, SUMMARY } from "./service.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -83,8 +83,6 @@ function built(dir: string, ...args: string[]): string {
   return join(dir, /已拼好 (\S+)：/.exec(said(dir, "build", dir, ...args))![1]!);
 }
 const without = (pages: Raw[]) => pages.map(({ web: _, ...rest }) => rest);
-const sourcesIn = (html: string): Record<string, string> =>
-  JSON.parse(/window\.DECK\.web=(\{.*\});$/m.exec(html)?.[1] ?? "{}");
 
 describe("转成 PPTX", () => {
   test("和没写 web 的时候逐字节一样", () => {
@@ -526,6 +524,33 @@ describe.skipIf(!hasChrome())("页面效果在浏览器里", () => {
     ]).toEqual(["rgb(10, 11, 12)", "rgb(9, 8, 7)", []]);
     await key("ArrowRight");
     expect(await run(effect)).toEqual(["drift"]);
+  });
+
+  test("样式认得出到了第几步；写了 --enter: none 的块，出来时只放样式里的动画", async () => {
+    const css = `:scope[data-reached="1"] [data-id="card"] { opacity: 0.5 } [data-id="late"] { --enter: none } [data-id="late"]:not(.fz-wait) { animation: drift 9s } @keyframes drift { from { scale: 2 } }`,
+      steps = [card({ id: "late", step: 1 }), card({ id: "last", step: 3 })];
+    const files = { ...FILES, [CSS]: css };
+    await motion("no-preference");
+    await open(asUri(built(deck([page({ web: { css: CSS } }, ...steps), page()], files))));
+    await until("样式挂上", () => run(`!!${HERE}.querySelector('style')`));
+    const reached = () => run(`${HERE}.dataset.reached ?? null`),
+      dim = () => run(`getComputedStyle(${HERE}.querySelector('[data-id=card]')).opacity`),
+      playing = (id: string) =>
+        run(
+          `${HERE}.querySelector('[data-id=${id}]').getAnimations({ subtree: true }).map(a => a.animationName ?? "enter")`,
+        );
+    expect([await reached(), await dim()]).toEqual(["0", "1"]);
+    await key("ArrowRight");
+    expect([await reached(), await dim(), await playing("late")]).toEqual(["1", "0.5", ["drift"]]);
+    await key("ArrowRight");
+    expect([await reached(), await dim(), await playing("last")]).toEqual(["3", "1", ["enter"]]);
+    await key("ArrowRight");
+    expect(await reached()).toBe(null);
+    await key("ArrowLeft");
+    expect(await reached()).toBe("3");
+    await run(`window.DECK.still()`);
+    expect(await run(`document.querySelectorAll('[data-reached]').length`)).toBe(0);
+    await motion("reduce");
   });
 
   test("脚本出错只坏它自己：样式照样有，翻走照样收干净", async () => {
