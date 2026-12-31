@@ -1,6 +1,6 @@
 import type { Json, Raw } from "../deck.ts";
 import { Writer } from "../../deck/topptx.ts";
-import { grown, outward, union, within } from "./box.ts";
+import { grown, meets, outward, SLIDE, union, within } from "./box.ts";
 import { colorIn, hexOf, splitTop } from "./color.ts";
 import { drawable, drawnPart } from "./drawing.ts";
 import {
@@ -15,7 +15,7 @@ import {
 import { cover, IDENTITY, type Matrix, type Pose, times } from "./matrix.ts";
 import { moveOf, posesOf, STILL, swept } from "./moves.ts";
 import { contentOf, type Env, HALF, type Part, placed, poseIn, px, regionOf } from "./parts.ts";
-import type { Laid, Node, Pseudo, Rect, Seen, Style } from "./seen.ts";
+import type { Bit, Laid, Node, Pseudo, Rect, Seen, Style } from "./seen.ts";
 import { tablePart } from "./tables.ts";
 import { type Fit, inside, type Passage, passagesIn, textPart } from "./text.ts";
 
@@ -24,8 +24,7 @@ export type Fate = { way: Way; why: string };
 export type Fates = Map<string, Fate>;
 export type Fits = Map<string, Fit>;
 
-const SLIDE: Rect = [0, 0, 1920, 1080],
-  LIVE: Readonly<Record<string, string>> = {
+const LIVE: Readonly<Record<string, string>> = {
     video: "视频",
     audio: "声音",
     canvas: "脚本画的图",
@@ -155,6 +154,29 @@ export function reachOf(seen: Seen, top: Node, shell = false): Rect {
 const clips = (style: Style) =>
   style["overflow-x"] !== "visible" || style["overflow-y"] !== "visible";
 
+const FAINTEST = 0.004;
+
+export function unseen(node: Node, bit: Bit): boolean {
+  const { m } = bit.pseudo ?? node,
+    style = bit.pseudo?.style ?? bit.holder.laid?.style ?? {},
+    color = colorIn(style["-webkit-text-fill-color"] || style.color || "");
+  if (!m || !px(style["font-size"])) return true;
+  let opacity = bit.pseudo ? Number(bit.pseudo.style.opacity || 1) : 1,
+    left = bit.rects.map(({ rect }) => within(regionOf(m, rect), SLIDE));
+  let inked = (color?.[3] ?? 1) > FAINTEST;
+  for (let up: Node | null = bit.holder; up; up = up.parent) {
+    if (!up.laid) continue;
+    const { laid } = up;
+    opacity *= Number(laid.style.opacity);
+    inked ||= laid.style["background-clip"]!.includes("text");
+    if (clips(laid.style) && up.m) {
+      const frame = regionOf(up.m, laid.rect);
+      left = left.map(rect => within(rect, frame));
+    }
+  }
+  return opacity <= FAINTEST || !inked || left.every(([, , w, h]) => w <= 0 || h <= 0);
+}
+
 export type Read = { parts: Part[]; asks: { node: Node; fate: Fate }[]; passages: Passage[] };
 
 export function nativeOf(
@@ -225,6 +247,7 @@ export function nativeOf(
   const words = (node: Node, pseudo: Pseudo | null, m: Matrix, pose: Pose): void => {
     const own = passages.filter(p => p.node === node && p.pseudo === pseudo && !taken.has(p));
     own.forEach((passage, k) => {
+      if (passage.bits.every(bit => unseen(node, bit))) return;
       if (/vertical|sideways/.test(passage.laid.style["writing-mode"]!))
         return void ask(node, "whole", "竖排的字");
       parts.push(...textPart(env, passage, m, pose, opacityOf, fitKey({ node, pseudo }, k), fits));
@@ -431,7 +454,8 @@ export function nativeOf(
     if (!parts.some(p => p.web && inside(node, p.node)))
       ask(sharedTop(seen, seen.touched), "whole", "页面自己的脚本在动它");
   }
-  return { parts: mergedLists(sorted(parts), fates), asks, passages };
+  const onPage = parts.filter(p => p.web || meets(p.region, SLIDE));
+  return { parts: mergedLists(sorted(onPage), fates), asks, passages };
 }
 
 export function sharedTop(seen: Seen, numbers: readonly number[]): Node {

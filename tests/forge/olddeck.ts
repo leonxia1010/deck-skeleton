@@ -255,6 +255,9 @@ export function movesDeck(): Deck {
      <ul class="steps"><li>先开店</li><li>再铺货</li></ul>
      <div class="card" data-ppt="group"><p>抬起来的卡片</p></div>`,
   );
-  page("03-rest", `<div class="wide"></div><p class="soft">从模糊变清楚</p>`);
+  page(
+    "03-rest",
+    `<div class="wide"></div><p class="soft">从模糊变清楚</p><p style="opacity:0">谁也看不见的一句</p>`,
+  );
   return deck;
 }

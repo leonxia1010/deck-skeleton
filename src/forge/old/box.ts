@@ -1,5 +1,7 @@
 import type { Rect } from "./seen.ts";
 
+export const SLIDE: Rect = [0, 0, 1920, 1080];
+
 export const union = (rects: readonly Rect[]): Rect => {
   const x = Math.min(...rects.map(r => r[0])),
     y = Math.min(...rects.map(r => r[1]));

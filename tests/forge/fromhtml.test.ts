@@ -150,6 +150,7 @@ describe.skipIf(!!OFF.convert)("会动的老稿子", () => {
         expect(share).toBeLessThan(0.01);
     }
     expect(made.pages.map(p => p.web.map(w => w.id))).toEqual([[], [], ["wide"], [], [], ["wide"]]);
+    expect(made.said).toContain("看不见的字「谁也看不见的一句」没搬");
     const words = flat(page(made.dir, "moves")[ZH].blocks).map(wordsIn);
     expect(words).toEqual(expect.arrayContaining(["86%", "落下来", "一个字一个字出来的一句话"]));
   });

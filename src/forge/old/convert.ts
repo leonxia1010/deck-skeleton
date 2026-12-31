@@ -30,6 +30,7 @@ import {
   marked,
   notesOf,
 } from "./carried.ts";
+import { meets, SLIDE } from "./box.ts";
 import { blame, differing, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
 import { AWAY, Eye } from "./eye.ts";
@@ -46,6 +47,7 @@ import {
   reachOf,
   type Read,
   sharedTop,
+  unseen,
   wholeOf,
 } from "./native.ts";
 import { type Env, HALF, inMaster, type Part, regionOf, three } from "./parts.ts";
@@ -234,7 +236,7 @@ class Conversion {
     if (!(await eye.show(given.at, given.lang)))
       throw new DeckError(`老稿子的第 ${given.page + 1} 页打不开`);
     const told = await describe(eye, given.html, this.tokens),
-      instants = instantsOf(told.motions),
+      instants = told.touched.length ? [] : instantsOf(told.motions),
       old = new Map<number, Uint8Array>();
     if (!this.colors) this.lookAt(told);
     let restless: Uint8Array | null = null;
@@ -262,7 +264,10 @@ class Conversion {
     }
     if (triggers.length) await over(eye, null);
     const blind = wanted.length - Object.keys(hovered).length,
-      unwatched = blind ? [`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`] : [];
+      unwatched = [
+        ...(blind ? [`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`] : []),
+        ...(told.touched.length ? ["有脚本在动这一页，动到一半的样子没有比过，打开放一遍"] : []),
+      ];
     const seen = await see(eye, told);
     return {
       ...given,
@@ -947,7 +952,8 @@ class Conversion {
       squeeze = (text: string) => text.replace(/\s+/g, "");
     const all = [now.page, ...now.webs.map(w => w.text)].join("\n"),
       count = (text: string, one: string) => text.split(one).length - 1;
-    const texts = new Map<string, number>();
+    const texts = new Map<string, number>(),
+      hidden = new Set<string>();
     for (const node of sheet.seen.nodes) {
       if (chartAbove(node)) continue;
       for (const bit of [
@@ -961,7 +967,9 @@ class Conversion {
           sheet.read.parts.some(p => p.web && inside(node, p.node))
         )
           continue;
-        if (said && style?.visibility !== "hidden") texts.set(said, (texts.get(said) ?? 0) + 1);
+        if (said && style?.visibility !== "hidden" && unseen(node, bit)) hidden.add(said);
+        else if (said && style?.visibility !== "hidden")
+          texts.set(said, (texts.get(said) ?? 0) + 1);
       }
     }
     const out = [...texts].flatMap(([said, times]) =>
@@ -969,9 +977,14 @@ class Conversion {
         ? [`${where}少了字「${said.slice(0, 30)}」`]
         : [],
     );
+    for (const said of hidden) {
+      const line = `老稿子上看不见的字「${said.slice(0, 30)}」没搬（透明、在画面外或被裁掉）`;
+      if (!all.includes(said) && !sheet.score.notes.includes(line)) sheet.score.notes.push(line);
+    }
     for (const node of sheet.seen.nodes) {
       if (node.tag !== "img" && node.tag !== "video") continue;
       if (node.tag === "img" && !node.natural?.[0]) continue;
+      if (!node.laid || !node.m || !meets(regionOf(node.m, node.laid.rect), SLIDE)) continue;
       if (
         !sheet.read.parts.some(
           p => (p.web && !p.web.shell && inside(node, p.node)) || p.node === node,
