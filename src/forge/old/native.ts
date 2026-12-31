@@ -387,6 +387,7 @@ export function nativeOf(
           size: laid.style["object-fit"]!,
           spot: laid.style["object-position"]!,
           natural: node.natural,
+          written: node.written,
           opacity,
           alt: node.attrs.alt ?? "",
         },
@@ -396,7 +397,7 @@ export function nativeOf(
       );
       if (typeof made === "string") {
         if (made && node.natural?.[0]) ask(node, "whole", made);
-        else if (made) env.say(`${made}：${node.attrs.src ?? ""}`);
+        else if (made) env.say(`${made}：${env.called(node.written ?? node.attrs.src!)}`);
       } else
         parts.push({
           node,

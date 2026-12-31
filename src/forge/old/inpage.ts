@@ -74,6 +74,7 @@ export type Elem = {
   cls: string[];
   attrs: Record<string, string>;
   natural: [number, number] | null;
+  written: string | null;
   chart: ChartLook | null;
 };
 export type ChartLook = {
@@ -1163,6 +1164,7 @@ function forgeOld(): void {
           ...(el instanceof HTMLImageElement ? { src: el.currentSrc || el.src } : {}),
         },
         natural: natural(el),
+        written: el.getAttribute("src"),
         chart: chartOf(el),
       })),
       motions,

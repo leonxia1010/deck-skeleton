@@ -131,6 +131,14 @@ export class Keep {
     });
   }
 
+  called(ref: string): string {
+    if (/^data:/i.test(ref)) return "写在页面里的文件";
+    const to = aimed(this.root, ref.trim());
+    if (!to) return ref;
+    if (!strays(this.root, to.path)) return relative(this.root, to.path);
+    return /^(file:|[\\/])/i.test(ref.trim()) ? basename(to.path) : ref;
+  }
+
   picture(src: string): string | null {
     const data = /^data:([^;,]+)[^,]*?(;base64)?,([\s\S]*)$/.exec(src);
     if (data) {
@@ -160,7 +168,9 @@ export class Keep {
 
   async piece(name: string, { html, css, families }: Cut, lang: string): Promise<string> {
     const moved = (kind: Kind, text: string) =>
-      this.moved(kind, text, this.root, `assets/web/${name}.html`);
+      this.moved(kind, text, this.root, `assets/web/${name}.html`, ref =>
+        this.left(this.called(ref)),
+      );
     const fonts = this.fonts.filter(f => families.includes(f.family)),
       faces = fonts.length ? await fontFaces(this.root, html + css, [...fonts]) : "";
     return this.text(

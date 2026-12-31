@@ -393,6 +393,7 @@ class Conversion {
     return {
       names: this.colors!.named,
       keep: src => this.keep.picture(src),
+      called: ref => this.keep.called(ref),
       keepText: (name, text) =>
         this.keep.text(`${this.source.pages[sheet.page]!.name}-${name}`, text),
       fontOf: fontsOf(sheet.seen, new Set(this.faces.map(f => f.family))),
@@ -1211,7 +1212,7 @@ class Conversion {
       if (!node.laid || !node.m || !meets(regionOf(node.m, node.laid.rect), SLIDE)) continue;
       if (!read.parts.some(p => (p.web && !p.web.shell && holding(p, node)) || p.node === node))
         out.push(
-          `${where}少了${node.tag === "img" ? "图片" : "视频"} ${node.attrs.src?.slice(-60) ?? ""}`,
+          `${where}少了${node.tag === "img" ? "图片" : "视频"} ${this.keep.called(node.written ?? node.attrs.src ?? "")}`,
         );
     }
     for (const { id, part } of sheet.found) {

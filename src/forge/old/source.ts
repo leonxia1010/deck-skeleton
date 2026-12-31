@@ -183,7 +183,7 @@ export function openOld(root: string, stage: string): Source {
     const page = readPage(name, text.replace(HIDDEN, ""), cfg.langs);
     return { ...page, hidden: parsePage(name, text, cfg.langs).hidden };
   });
-  if (!pages.length) throw new DeckError(`${root} 的 pages/ 里没有页面`);
+  if (!pages.length) throw new DeckError("老稿子的 pages/ 里没有页面");
   return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root), outside };
 }
 

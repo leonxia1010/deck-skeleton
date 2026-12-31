@@ -32,6 +32,7 @@ export const stepOf = ({ notes: [note], drawn, node }: Part): number | null =>
 export type Env = {
   names: Names;
   keep: (src: string) => string | null;
+  called: (ref: string) => string;
   keepText: (name: string, text: string) => string;
   fontOf: (node: Node, style: Readonly<Record<string, string>>) => { lt: string; ea: string };
   ascents: Readonly<Record<string, FontLook>>;

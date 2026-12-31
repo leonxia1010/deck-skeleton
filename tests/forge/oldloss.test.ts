@@ -53,6 +53,9 @@ const STEPPER = `(function () {
   document.addEventListener("deck:show", function () { out = 0; draw(); });
 })();`;
 
+const drawn = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="${color}"/></svg>`;
+
 type Page = { title: string; body: string; script?: string };
 
 function deckOf(pages: Page[], css = "", files: Record<string, string> = {}): Deck {
@@ -209,6 +212,44 @@ describe.skipIf(!!OFF.convert)("少了的字瞒不过去", () => {
       const made = converted(old);
       expect(made.told.map(one => one.settled)).toEqual([true, true]);
       expect(made.err).not.toContain("没搬");
+    },
+    MINUTES,
+  );
+});
+
+describe.skipIf(!!OFF.convert)("清单里不写这台电脑上的路径", () => {
+  test(
+    "脚本换上的图：文件夹外面的照稿子里的写法说，文件夹里的写文件名",
+    async () => {
+      await using old = deckOf(
+        [
+          {
+            title: "脚本换的图",
+            body: `<img class="at late" style="top:0" alt=""><img class="at far" style="left:300px;top:0" alt=""><div class="at wall" style="top:200px"></div><img class="at" src="assets/torn.png" style="top:400px" alt="">`,
+            script: `document.addEventListener("deck:show", function () {
+              var on = document.querySelector(".slide.on");
+              if (!on.querySelector(".late")) return;
+              on.querySelector(".late").src = "../outside/up.svg";
+              on.querySelector(".far").src = new URL("../outside/far.svg", document.baseURI).href;
+              on.querySelector(".wall").style.backgroundImage = "url(../outside/wall.svg)";
+            });`,
+          },
+        ],
+        "",
+        {
+          "assets/torn.png": "不是图",
+          "../outside/up.svg": drawn("#a01010"),
+          "../outside/far.svg": drawn("#10a010"),
+          "../outside/wall.svg": drawn("#1010a0"),
+        },
+      );
+      const { dir, out, err } = converted(old),
+        [list] = err.split("稿子建好了：") as [string];
+      for (const ref of ["../outside/up.svg", "far.svg"])
+        expect(list).toContain(`${ref} 在老稿子的文件夹外面，没搬`);
+      expect(list).toContain("图片读不出来：assets/torn.png");
+      for (const text of [list, out])
+        for (const path of ["file:", old.tmp, dirname(dir)]) expect(text).not.toContain(path);
     },
     MINUTES,
   );
