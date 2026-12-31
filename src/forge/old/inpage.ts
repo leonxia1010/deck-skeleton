@@ -15,6 +15,8 @@ export type Timing = {
 export type Motion = {
   q: number;
   pseudo: string | null;
+  step: number;
+  shift: boolean;
   name: string;
   timing: Timing;
   frames: Frame[];
@@ -29,6 +31,10 @@ export type Hover = {
   props: Record<string, string>;
   shifts: Shift[];
 };
+export type Middle = { q: number; step: number; props: Record<string, string>; shifts: Shift[] };
+export type Tally = { q: number; step: number; took: number; said: [at: number, text: string][] };
+export type Pressed = { turned: boolean; slow: boolean };
+export type Begun = { timings: Timing[]; running: boolean };
 export type Asking = { q: number; pseudo: string | null; props: string[] };
 export type Rest = {
   style: Record<string, string>;
@@ -63,6 +69,7 @@ export type Elem = {
   q: number;
   e: string | null;
   up: number;
+  step: number | null;
   tag: string;
   cls: string[];
   attrs: Record<string, string>;
@@ -85,6 +92,9 @@ export type Face = { family: string; weight: string; style: string; src: string 
 export type Described = {
   elems: Elem[];
   motions: Motion[];
+  middles: Middle[];
+  tallies: Tally[];
+  passing: string[];
   hovers: Hover[];
   turned: Turned[];
   drawings: Drawing[];
@@ -98,6 +108,8 @@ export type Described = {
 export type Cutting = {
   roots: { q: number; shell: boolean; at: [number, number, number, number] }[];
   without: string[];
+  hidden: number[];
+  only: number | null;
   scripts: boolean;
 };
 export type Cut = { html: string; css: string; families: string[] };
@@ -126,7 +138,7 @@ function forgeOld(): void {
   };
   const moving = (): Any[] => docs().flatMap(d => d.getAnimations().filter(isMoving));
   const lasts = (a: Any) => Number.isFinite(Number(a.effect.getComputedTiming().endTime));
-  const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const sleep = (ms: number) => new Promise(done => W.oldClock.later(done, ms));
   const drawn = () =>
     Promise.race([
       new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))),
@@ -168,10 +180,36 @@ function forgeOld(): void {
   };
   const numbered = (el: Element) => Number(el.getAttribute("data-q"));
   const byNumber = (q: number) => document.querySelector(`#stage [data-q="${q}"]`) as HTMLElement;
+  type Stand = {
+    seen: boolean;
+    area: boolean;
+    within: boolean;
+    text: string;
+    look: Record<string, string>;
+  };
+  type Run = { el: Element; motion: Omit<Motion, "q"> };
+  type Said = { el: Element; step: number; took: number; said: [at: number, text: string][] };
+  const walk = {
+    hash: "",
+    slide: null as HTMLElement | null,
+    at: 0,
+    left: false,
+    known: new Set<Any>(),
+    fresh: new Map<Any, number>(),
+    stands: [] as Map<Element, Stand>[],
+    marks: [] as Map<Element, string>[],
+    runs: [] as Run[],
+    tallies: [] as Said[],
+  };
   const seek = (time: number) => {
     for (const a of moving()) {
+      if (walk.known.has(a)) continue;
+      if (a.id === "fz-count") {
+        a.finish();
+        continue;
+      }
       a.pause();
-      a.currentTime = time;
+      a.currentTime = time - (walk.fresh.get(a) ?? 0);
     }
   };
 
@@ -183,17 +221,52 @@ function forgeOld(): void {
       }
   }
 
-  async function show(hash: string): Promise<boolean> {
+  async function turnTo(hash: string): Promise<void> {
+    if (location.hash === hash) return;
+    const turned = new Promise(done =>
+      document.addEventListener("deck:show", done, { once: true }),
+    );
+    location.hash = hash;
+    await Promise.race([turned, sleep(2000)]);
+  }
+
+  async function show(hash: string, presses: boolean[]): Promise<boolean> {
     document.body.classList.add("bare");
-    if (location.hash !== hash) {
-      const turned = new Promise(done =>
-        document.addEventListener("deck:show", done, { once: true }),
-      );
-      location.hash = hash;
-      await Promise.race([turned, sleep(2000)]);
+    const there = walk.hash === hash && shown() === walk.slide;
+    if (there && !walk.left && walk.at && walk.at === presses.length) return true;
+    if (walk.hash.split("/")[0] === hash.split("/")[0] && (walk.left || walk.at))
+      await turnTo(hash.replace(/\d+/, n => (n === "1" ? "2" : "1")));
+    await turnTo(hash);
+    if (walk.at) W.DECK?.restep?.();
+    if (!shown()) return false;
+    Object.assign(walk, {
+      hash,
+      slide: shown(),
+      at: 0,
+      left: false,
+      known: new Set(),
+      fresh: new Map(),
+    });
+    await ready();
+    for (const slow of presses) {
+      if ((await press(slow)).turned) {
+        await turnTo(hash);
+        walk.left = false;
+        await ready();
+        break;
+      }
+      await rest();
     }
+    walk.at = presses.length;
+    for (let k = 0; presses.length && k < 100 && !arrived(); k++) {
+      await sleep(30);
+      await rest();
+    }
+    return true;
+  }
+
+  async function ready(): Promise<void> {
     const slide = shown();
-    if (!slide) return false;
     for (let k = 0; k < 100 && frames().some(f => !f.classList.contains("up")); k++)
       await sleep(30);
     await document.fonts.ready;
@@ -217,7 +290,258 @@ function forgeOld(): void {
     );
     calmVideos();
     await drawn();
-    return true;
+  }
+
+  const FORWARD = {
+      key: "ArrowRight",
+      code: "ArrowRight",
+      keyCode: 39,
+      which: 39,
+      bubbles: true,
+      cancelable: true,
+    },
+    QUIET_MS = 120,
+    LONGEST_MS = 5000,
+    AT_ONCE_MS = 60,
+    FRAME_MS = 16;
+
+  function gather(since: number): void {
+    for (const a of moving()) {
+      if (walk.known.has(a) || walk.fresh.has(a)) continue;
+      const own = a.effect.target.ownerDocument === document,
+        late = own ? Number(a.startTime ?? document.timeline.currentTime) - since : 0;
+      walk.fresh.set(a, late > AT_ONCE_MS ? Math.round(late) : 0);
+      a.pause();
+    }
+  }
+
+  async function press(slow: boolean | null): Promise<Pressed> {
+    await drawn();
+    const slide = shown(),
+      began = performance.now(),
+      since = Number(document.timeline.currentTime),
+      changed = new Map<Element, [at: number, text: string][]>();
+    let turned = false,
+      waited = false,
+      last = began;
+    const heard = () => (turned = true),
+      watch = new MutationObserver(all => {
+        last = performance.now();
+        for (const el of new Set(
+          all.flatMap(({ type, target }) =>
+            type === "attributes"
+              ? []
+              : [target.nodeType === 1 ? (target as Element) : target.parentElement!],
+          ),
+        ))
+          (changed.get(el) ?? changed.set(el, []).get(el)!).push([
+            last - began,
+            (el?.textContent ?? "").trim(),
+          ]);
+      });
+    walk.known = new Set(moving());
+    walk.fresh = new Map();
+    document.addEventListener("deck:show", heard);
+    watch.observe(slide, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    for (const type of ["keydown", "keyup"])
+      document.body.dispatchEvent(new KeyboardEvent(type, FORWARD));
+    await drawn();
+    const stays = () => !turned && shown() === slide;
+    if (stays()) {
+      gather(since);
+      await ready();
+      gather(since);
+    }
+    while (
+      stays() &&
+      slow !== false &&
+      performance.now() - began < LONGEST_MS &&
+      (W.oldClock.waits(began) || performance.now() - last < QUIET_MS)
+    ) {
+      waited ||= W.oldClock.waits(began);
+      await sleep(FRAME_MS);
+      gather(since);
+    }
+    watch.disconnect();
+    document.removeEventListener("deck:show", heard);
+    if (!stays()) {
+      walk.left = true;
+      return { turned: true, slow: false };
+    }
+    walk.at++;
+    if (slow === null)
+      for (const [el, said] of changed)
+        if (said.length > 1)
+          walk.tallies.push({ el, step: walk.at, took: Math.round(said.at(-1)![0]), said });
+    return { turned: false, slow: waited || last - began > AT_ONCE_MS };
+  }
+
+  const MIDDLE = [
+      "visibility",
+      "opacity",
+      "transform",
+      "translate",
+      "rotate",
+      "scale",
+      "filter",
+      "clip-path",
+      "box-shadow",
+      "color",
+      "background-color",
+      "border-top-color",
+      "border-right-color",
+      "border-bottom-color",
+      "border-left-color",
+      "fill",
+      "stroke",
+      "stroke-dashoffset",
+      "text-decoration-line",
+      "z-index",
+    ],
+    HANDED = new Set(["visibility", "color", "fill", "stroke"]),
+    CLEAREST = 0.004;
+
+  function shut(cs: CSSStyleDeclaration, w: number, h: number): boolean {
+    if (/^(circle|ellipse)\(0(px|%)?[ )]/.test(cs.clipPath)) return true;
+    const given = /^inset\(([^()]*?)( round .*)?\)$/.exec(cs.clipPath)?.[1]?.split(" ");
+    if (!given) return false;
+    const [t, r = t, b = t, l = r] = given,
+      one = (text: string, whole: number) =>
+        (parseFloat(text) || 0) * (text.endsWith("%") ? whole / 100 : 1);
+    return one(t!, h) + one(b!, h) >= h || one(l!, w) + one(r!, w) >= w;
+  }
+
+  function undrawn(el: Any, cs: CSSStyleDeclaration): boolean {
+    if (cs.strokeDasharray === "none" || cs.fill !== "none" || !el.getTotalLength) return false;
+    const dash = parseFloat(cs.strokeDasharray),
+      whole = el.pathLength?.baseVal || el.getTotalLength();
+    return dash >= whole * 0.99 && Math.abs(parseFloat(cs.strokeDashoffset)) >= whole * 0.99;
+  }
+
+  const ownText = (el: Element): string =>
+    [...el.childNodes].flatMap(n => (n.nodeType === 3 ? [n.textContent!.trim()] : [])).join("");
+
+  function survey(): { all: Map<Element, Stand>; marks: Map<Element, string> } {
+    const all = new Map<Element, Stand>(),
+      marks = new Map<Element, string>();
+    type Frame = { l: number; t: number; r: number; b: number };
+    const go = (el: Element, above: number, frame: Frame, dark: boolean): void => {
+      const cs = getComputedStyle(el),
+        { left, top, right, bottom, width, height } = el.getBoundingClientRect(),
+        opacity = above * Number(cs.opacity),
+        closed = dark || cs.display === "none" || shut(cs, width, height) || undrawn(el, cs);
+      const look = Object.fromEntries(MIDDLE.map(name => [name, cs.getPropertyValue(name)]));
+      if (cs.display === "none") look.visibility = "hidden";
+      all.set(el, {
+        seen: !closed && cs.visibility === "visible" && opacity > CLEAREST,
+        area: width * height > 0,
+        within: right > frame.l && left < frame.r && bottom > frame.t && top < frame.b,
+        text: ownText(el),
+        look,
+      });
+      marks.set(el, el.getAttribute("class") + "|" + el.getAttribute("style"));
+      const inner =
+        cs.overflowX === "visible"
+          ? frame
+          : {
+              l: Math.max(frame.l, left),
+              t: Math.max(frame.t, top),
+              r: Math.min(frame.r, right),
+              b: Math.min(frame.b, bottom),
+            };
+      for (const kid of el.children) go(kid, opacity, inner, closed);
+    };
+    go(shown(), 1, { l: 0, t: 0, r: 1920, b: 1080 }, false);
+    return { all, marks };
+  }
+
+  function stand(): boolean {
+    const { all, marks } = survey(),
+      was = walk.stands.at(-1),
+      changed =
+        !was ||
+        was.size !== all.size ||
+        [...all].some(([el, now]) => JSON.stringify(now) !== JSON.stringify(was.get(el)));
+    walk.stands.push(all);
+    walk.marks.push(marks);
+    return changed;
+  }
+
+  const ends = new Map<HTMLElement, Map<Element, Stand>>();
+
+  function arrived(): boolean {
+    const end = ends.get(shown());
+    if (!end) return true;
+    const { all } = survey();
+    return [...end].every(([el, { seen }]) => all.get(el)?.seen === seen);
+  }
+
+  function upTo(steps: number): void {
+    ends.set(walk.slide!, walk.stands[steps]!);
+    walk.stands.length = walk.marks.length = steps + 1;
+    walk.runs = walk.runs.filter(({ motion }) => motion.step <= steps);
+    walk.tallies = walk.tallies.filter(({ step }) => step <= steps);
+  }
+
+  function out(el: Element, k: number): boolean {
+    const now = walk.stands[k]!.get(el),
+      end = walk.stands.at(-1)!.get(el)!;
+    return !!now && now.seen && (now.area || !end.area) && (now.within || !end.within || !end.area);
+  }
+
+  function stepOf(el: Element): number | null {
+    if (!walk.stands.at(-1)?.get(el)?.seen) return null;
+    const first = walk.stands.findIndex((_, k) => out(el, k));
+    return first > 0 ? first : null;
+  }
+
+  function middlesOf(slide: HTMLElement): Middle[] {
+    const last = walk.stands.length - 1;
+    return [slide, ...slide.querySelectorAll("*")].flatMap(el => {
+      const end = walk.stands[last]?.get(el);
+      if (!last || !end?.seen) return [];
+      return walk.stands.slice(stepOf(el) ?? 0, last).flatMap((stand, k): Middle[] => {
+        const now = stand.get(el),
+          up = el.parentElement!,
+          [was, is] = [stand.get(up), walk.stands[last]!.get(up)],
+          fixed = immovable(el, null),
+          props = MIDDLE.filter(
+            name =>
+              now &&
+              !(fixed && MOVES.has(name)) &&
+              now.look[name] !== end.look[name] &&
+              !(
+                HANDED.has(name) &&
+                was?.look[name] === now.look[name] &&
+                is?.look[name] === end.look[name]
+              ),
+          );
+        return props.length
+          ? [
+              {
+                q: numbered(el),
+                step: k + (stepOf(el) ?? 0),
+                props: Object.fromEntries(props.map(name => [name, now!.look[name]!])),
+                shifts: shiftsOf(el, null),
+              },
+            ]
+          : [];
+      });
+    });
+  }
+
+  function passingIn(slide: HTMLElement): string[] {
+    return [...slide.querySelectorAll("*")]
+      .filter(
+        el => !walk.stands.at(-1)?.get(el)?.seen && walk.stands.some(stand => stand.get(el)?.seen),
+      )
+      .map(ownText)
+      .filter(Boolean);
   }
 
   async function at(time: number): Promise<void> {
@@ -228,7 +552,7 @@ function forgeOld(): void {
   }
 
   async function rest(): Promise<void> {
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 8; k++) {
       const left = moving().filter(a => a.playState !== "finished");
       if (!left.length) break;
       for (const a of left)
@@ -268,7 +592,14 @@ function forgeOld(): void {
     return said;
   }
 
-  function motionOf(a: Any): Motion {
+  const MOVES = new Set(["transform", "translate", "rotate", "scale"]),
+    immovable = (el: Element, pseudo: string | null): boolean =>
+      el instanceof HTMLElement &&
+      !pseudo &&
+      getComputedStyle(el).display === "inline" &&
+      !/^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED|INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+
+  function motionOf(a: Any, step: number): Omit<Motion, "q"> {
     const effect = a.effect,
       timing = effect.getTiming(),
       name = String(a.animationName ?? a.transitionProperty ?? a.id ?? "");
@@ -288,17 +619,28 @@ function forgeOld(): void {
             Object.fromEntries(own.map(p => [p, frame.style.getPropertyValue(p).trim()])),
           );
       }
+    const shift = !!step && !a.animationName,
+      whole = shift && timing.easing !== "linear" ? (timing.easing as string) : null;
+    const stood = a.currentTime,
+      fixed = immovable(effect.target, effect.pseudoElement),
+      measured = (name: string, value: string, offset: number): string => {
+        if (!a.transitionProperty || !value.includes("px")) return value;
+        a.currentTime = timing.delay + offset * Number(timing.duration);
+        return getComputedStyle(effect.target, effect.pseudoElement).getPropertyValue(name);
+      };
     const frames = (effect.getKeyframes() as Any[]).map(
       ({ offset: _, computedOffset, easing, composite: __, ...given }) => {
         const props: Record<string, string> = Object.fromEntries(
-          Object.entries(given).map(([key, value]) => [
-            key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`),
-            String(value),
-          ]),
+          Object.entries(given).flatMap(([key, value]) => {
+            const name = key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
+            return fixed && MOVES.has(name)
+              ? []
+              : [[name, measured(name, String(value), computedOffset)]];
+          }),
         );
         return {
           at: computedOffset as number,
-          easing: easing as string,
+          easing: whole ?? (easing as string),
           props: { ...props, ...extra.get(computedOffset) },
           implied: custom
             ? Object.keys(props).filter(name => !declared.get(computedOffset)?.has(name))
@@ -306,28 +648,31 @@ function forgeOld(): void {
         };
       },
     );
+    if (a.currentTime !== stood) a.currentTime = stood;
     return {
-      q: numbered(effect.target),
       pseudo: effect.pseudoElement ?? null,
+      step,
+      shift,
       name,
       timing: {
-        delay: timing.delay,
+        delay: timing.delay + (walk.fresh.get(a) ?? 0),
         duration: Number(timing.duration) || 0,
         iterations: Number.isFinite(timing.iterations) ? timing.iterations : null,
         direction: timing.direction,
-        fill: timing.fill,
+        fill: shift ? "backwards" : timing.fill,
         easing: timing.easing,
       },
       frames,
       base: {},
-      odd: !a.animationName
-        ? "脚本放的动效"
-        : a.timeline !== document.timeline
-          ? "跟着滚动走的动效"
-          : timing.easing !== "linear" ||
-              (effect.getKeyframes() as Any[]).some(f => /add|accumulate/.test(f.composite))
-            ? "叠加的动效"
-            : "",
+      odd:
+        !a.animationName && !step
+          ? "脚本放的动效"
+          : a.timeline !== document.timeline
+            ? "跟着滚动走的动效"
+            : (timing.easing !== "linear" && (!shift || frames.length > 2)) ||
+                (effect.getKeyframes() as Any[]).some(f => /add|accumulate/.test(f.composite))
+              ? "叠加的动效"
+              : "",
     };
   }
 
@@ -694,6 +1039,14 @@ function forgeOld(): void {
         [...el.childNodes]
           .map(n => (n.nodeType === 3 ? n.textContent!.trim() : n.nodeName))
           .join("|");
+    const dressed = (old: Element, el: Element) =>
+        own(old) !== own(el) || classes(old) !== classes(el),
+      told = new Set(walk.tallies.map(({ el }) => el)),
+      stepped = (el: Element) =>
+        walk.stands.length
+          ? walk.stands.length > 1 &&
+            (stepOf(el) !== null || new Set(walk.marks.map(marks => marks.get(el))).size > 1)
+          : !el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     const heard = W.oldHeard as Set<Element>,
       out: number[] = [];
     for (const el of slide.querySelectorAll("*")) {
@@ -709,7 +1062,7 @@ function forgeOld(): void {
       const key = el.getAttribute("data-e");
       if (key === null) continue;
       const old = was.querySelector(`[data-e="${key}"]`);
-      if (!old || own(old) !== own(el) || classes(old) !== classes(el) || said(old) !== said(el))
+      if (!old || said(old) !== said(el) ? !told.has(el) : dressed(old, el) && !stepped(el))
         out.push(numbered(el));
     }
     return out;
@@ -743,14 +1096,39 @@ function forgeOld(): void {
     };
   }
 
+  const touchedBy = (slide: HTMLElement, source: string): number[] =>
+    /<script\b/i.test(source) || /\son[a-z]+\s*=/i.test(source) || slide.querySelector("canvas")
+      ? touchedIn(slide, source)
+      : [];
+
+  function began(): Timing[] {
+    const all = moving().filter(a => !walk.known.has(a));
+    walk.runs.push(...all.map(a => ({ el: a.effect.target, motion: motionOf(a, walk.at) })));
+    return walk.runs
+      .filter(({ motion }) => motion.step === walk.at)
+      .map(({ motion }) => motion.timing);
+  }
+
+  function begin(source: string): Begun {
+    Object.assign(walk, { stands: [], marks: [], runs: [], tallies: [] });
+    tag();
+    return { timings: began(), running: touchedBy(shown(), source).length > 0 };
+  }
+
   function describe(source: string, asked: { colors: string[]; fonts: string[] }): Described {
     const slide = shown(),
       root = getComputedStyle(slide),
       all = [slide, ...slide.querySelectorAll("*")];
-    const scripted = /<script\b/i.test(source) || /\son[a-z]+\s*=/i.test(source);
-    const motions = basesOf(moving().map(motionOf)),
+    const motions = basesOf(
+        walk.runs
+          .filter(({ el }) => slide.contains(el))
+          .map(({ el, motion }) => ({ q: numbered(el), ...motion })),
+      ),
       hovers = hoversOf(slide),
-      touched = scripted || slide.querySelector("canvas") ? touchedIn(slide, source) : [];
+      touched = touchedBy(slide, source),
+      tallies = walk.tallies.flatMap(({ el, ...tally }) =>
+        slide.contains(el) ? [{ q: numbered(el), ...tally }] : [],
+      );
     const ascents: Record<string, FontLook> = {};
     for (const el of all)
       for (const pseudo of [null, "::before", "::after"]) {
@@ -777,6 +1155,7 @@ function forgeOld(): void {
         q: numbered(el),
         e: el.getAttribute("data-e"),
         up: el === slide ? -1 : numbered(el.parentElement!),
+        step: stepOf(el),
         tag: el.tagName.toLowerCase(),
         cls: [...el.classList],
         attrs: {
@@ -787,6 +1166,9 @@ function forgeOld(): void {
         chart: chartOf(el),
       })),
       motions,
+      middles: middlesOf(slide),
+      tallies,
+      passing: passingIn(slide),
       hovers,
       touched,
       turned: [],
@@ -871,7 +1253,7 @@ function forgeOld(): void {
     );
   };
 
-  function cut({ roots, without, scripts }: Cutting): Cut {
+  function cut({ roots, without, hidden, only, scripts }: Cutting): Cut {
     const slide = shown(),
       root = new Map(roots.map(one => [byNumber(one.q), one] as const)),
       chain = new Set<Element>();
@@ -888,12 +1270,38 @@ function forgeOld(): void {
           el.removeAttribute(name);
       return copy;
     };
+    const above = (el: Element): { filter: string; opacity: number } => {
+      const up = el.parentElement;
+      if (!up || !slide.contains(up)) return { filter: "", opacity: 1 };
+      const cs = getComputedStyle(up),
+        over = above(up),
+        own = cs.filter === "none" ? "" : cs.filter;
+      return {
+        filter: [own, over.filter].filter(Boolean).join(" "),
+        opacity: Number(cs.opacity) * over.opacity,
+      };
+    };
     const place = (el: Element): Node | null => {
       const one = root.get(el as HTMLElement);
       if (one) {
         const copy = el.cloneNode(!one.shell) as HTMLElement;
         kept.push(el, ...(one.shell ? [] : el.querySelectorAll("*")));
         for (const selector of without) copy.querySelectorAll(selector).forEach(n => n.remove());
+        const copied = (q: number): HTMLElement | null =>
+          numbered(el) === q ? copy : copy.querySelector(`[data-q="${q}"]`);
+        if (only !== null) {
+          const kid = byNumber(only);
+          for (const one of [el, ...el.querySelectorAll("*")]) {
+            const sight =
+              kid.contains(one) && getComputedStyle(one).visibility === "visible"
+                ? "visible"
+                : "hidden";
+            copied(numbered(one))?.style.setProperty("visibility", sight, "important");
+          }
+        }
+        for (const q of hidden)
+          for (const el of [byNumber(q), ...byNumber(q).querySelectorAll("*")])
+            copied(numbered(el))?.style.setProperty("visibility", "hidden", "important");
         if (!scripts) copy.querySelectorAll("script").forEach(n => n.remove());
         const [x, y, w, h] = one.at,
           stirred = animatedOn(el, all),
@@ -915,6 +1323,11 @@ function forgeOld(): void {
           for (const name of stirred) copy.style.setProperty(name, now.getPropertyValue(name));
           for (const name of ["animation", "transition"]) set(name, "none");
         }
+        const over = above(el);
+        if (over.filter)
+          set("filter", `${getComputedStyle(el).filter} ${over.filter}`.replace(/^none /, ""));
+        if (over.opacity < 1)
+          set("opacity", String(Number(getComputedStyle(el).opacity) * over.opacity));
         const shape = getComputedStyle(el).display;
         if (shape.startsWith("inline"))
           set("display", shape === "inline" ? "block" : shape.slice(7));
@@ -1123,7 +1536,7 @@ function forgeOld(): void {
       .join("");
   };
 
-  const seenText = (top: Element): string => {
+  const seenText = (top: Element, without: readonly Element[] = []): string => {
     const view = top.ownerDocument.defaultView!,
       walker = top.ownerDocument.createTreeWalker(
         top,
@@ -1134,6 +1547,7 @@ function forgeOld(): void {
       const text = node.nodeType === 3,
         holder = text ? node.parentElement! : (node as Element);
       if (/^(SCRIPT|STYLE|TEMPLATE)$/.test(holder.tagName) || !holder.checkVisibility()) continue;
+      if (without.some(el => el.contains(holder))) continue;
       if (!text) out.push(spokenBy(holder));
       else if (view.getComputedStyle(holder).visibility !== "hidden") out.push(node.textContent!);
     }
@@ -1174,7 +1588,8 @@ function forgeOld(): void {
     return Object.fromEntries(names.map(name => [name, root.getPropertyValue(name).trim()]));
   };
 
-  const textIn = (q: number): string => seenText(byNumber(q));
+  const textIn = (q: number, without: number[] = []): string =>
+    seenText(byNumber(q), without.map(byNumber));
 
   const joined = (all: Element[]): [number, number, number, number] | null => {
     const boxes = all.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
@@ -1219,6 +1634,11 @@ function forgeOld(): void {
     vars,
     textIn,
     show,
+    begin,
+    press,
+    began,
+    stand,
+    upTo,
     at,
     rest,
     tag,
@@ -1234,6 +1654,36 @@ function forgeOldEarly(): void {
   const heard = new Set<EventTarget>(),
     listen = EventTarget.prototype.addEventListener;
   W.oldHeard = heard;
+  const due = new Map<unknown, { made: number; at: number }>(),
+    { setTimeout: later, setInterval: every, clearTimeout: stop, clearInterval: end } = W;
+  const noted = (id: unknown, ms: unknown) => {
+    const made = performance.now();
+    due.set(id, { made, at: made + (Number(ms) || 0) });
+    return id;
+  };
+  W.setTimeout = (job: Any, ms?: number, ...given: Any) => {
+    const id = later.call(
+      W,
+      typeof job === "function"
+        ? (...said: Any) => {
+            due.delete(id);
+            job(...said);
+          }
+        : job,
+      ms,
+      ...given,
+    );
+    return noted(id, ms);
+  };
+  W.setInterval = (job: Any, ms?: number, ...given: Any) =>
+    noted(every.call(W, job, ms, ...given), ms);
+  W.clearTimeout = (id: unknown) => (due.delete(id), stop.call(W, id));
+  W.clearInterval = (id: unknown) => (due.delete(id), end.call(W, id));
+  W.oldClock = {
+    later: later.bind(W),
+    waits: (since: number) =>
+      [...due.values()].some(({ made, at }) => made >= since && at < performance.now() + 3000),
+  };
   EventTarget.prototype.addEventListener = function (...given: Any) {
     if (this instanceof Element) heard.add(this);
     return listen.apply(this, given);

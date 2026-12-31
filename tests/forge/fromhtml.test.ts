@@ -22,9 +22,12 @@ import { FORGE_CLI, type Raw } from "../roundtrip.ts";
 import {
   LOOKS,
   looksDeck,
+  lostDeck,
   movesDeck,
   oldDeck,
   SECRETS,
+  STEPS,
+  stepsDeck,
   strayDeck,
   STRAYS,
   WORDS,
@@ -330,6 +333,238 @@ describe.skipIf(!!OFF.convert)("老稿子引了文件夹外面的图", () => {
     expect(spoken(held)).toBe(STRAYS.words[1]!);
     made.pages.forEach(like);
   });
+});
+
+type Tab = {
+  ask: (expression: string) => Promise<any>;
+  open: (page: number, lang: string) => Promise<void>;
+  press: () => Promise<void>;
+};
+type Seen = { page: number; seen: string[] };
+const PAGES = { open: 1, rest: 2, focus: 3, list: 4, count: 5 },
+  LOOK = `(words => {
+  const slide = [...document.querySelectorAll("#stage > .slide")].find(s => s.getClientRects().length);
+  slide.getAnimations({ subtree: true }).forEach(a => a.finish());
+  const clear = el => {
+    let all = 1;
+    for (let up = el; up; up = up.parentElement) all *= Number(getComputedStyle(up).opacity);
+    return getComputedStyle(el).visibility === "visible" && all > 0.1;
+  };
+  const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT),
+    said = [];
+  while (walker.nextNode()) if (clear(walker.currentNode.parentElement)) said.push(walker.currentNode.textContent.trim());
+  const pictures = [...slide.querySelectorAll('.body img, [data-id="img"]')].filter(clear);
+  return {
+    page: DECK.current().index + 1,
+    seen: [...words.filter(word => said.includes(word)), ...(pictures.length ? ["图"] : [])],
+  };
+})`;
+
+describe.skipIf(!!OFF.convert)("按一下出来一点的老稿子", () => {
+  let old: Deck, made: Made;
+  beforeAll(() => {
+    old = stepsDeck();
+    made = converted(old);
+  }, MINUTES);
+  afterAll(() => old[Symbol.asyncDispose]());
+
+  const shownIn = async (file: string, job: (tab: Tab) => Promise<void>): Promise<void> => {
+    const chrome = Chrome.within(tempDir("from-html-steps-"));
+    try {
+      const tab = await openPage(chrome),
+        ask = (expression: string) => evaluate(chrome, tab, expression) as Promise<any>;
+      await chrome.call(
+        "Emulation.setEmulatedMedia",
+        { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] },
+        tab,
+      );
+      await chrome.call("Page.navigate", { url: asUri(file) }, tab);
+      await until("网页打开", () => ask("!!globalThis.DECK?.current?.()"));
+      await job({
+        ask,
+        open: async (page, lang) => {
+          await ask(`location.hash = "#${page}/${lang}"`);
+          await until("翻到这一页", () =>
+            ask(
+              `DECK.current().index === ${page - 1} && DECK.current().el.lang === "${lang}" && DECK.current().el.getClientRects().length > 0`,
+            ),
+          );
+        },
+        press: async () => {
+          for (const type of ["keyDown", "keyUp"])
+            await chrome.call(
+              "Input.dispatchKeyEvent",
+              { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+              tab,
+            );
+          await ask(
+            "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+          );
+        },
+      });
+    } finally {
+      await chrome.close();
+    }
+  };
+  const walked = async (tab: Tab, page: number, lang: string): Promise<Seen[]> => {
+    const words = JSON.stringify(Object.values(STEPS[lang]!)),
+      out: Seen[] = [];
+    await tab.open(page, lang);
+    for (let n = 0; n < 9; n++) {
+      const look = (await tab.ask(`${LOOK}(${words})`)) as Seen;
+      out.push(look.page === page ? look : { ...look, seen: [] });
+      if (look.page !== page) break;
+      await tab.press();
+    }
+    return out;
+  };
+
+  test("每一页按几下和老稿子一样多，停下来、动到一半、按到一半都和老稿子对得上", () => {
+    for (const told of made.pages) {
+      like(told);
+      expect(told.notes).toEqual([]);
+      for (const share of Object.values(told.pixelsMoving)) expect(share).toBeLessThan(0.001);
+    }
+    for (const lang of LANGS)
+      expect(made.pages.filter(p => p.lang === lang).map(p => p.steps)).toEqual([4, 0, 3, 3, 2]);
+    const focus = made.pages.find(p => p.name === "focus")!;
+    expect(Object.keys(focus.pixelsMoving)).toEqual(
+      expect.arrayContaining(["0+rest", "1+rest", "2+rest", "3+480"]),
+    );
+    expect(made.said).toMatch(/第 1 页：.*分 4 下出来/);
+    expect(made.said).toMatch(/第 2 页：(?!.*下出来)/);
+  });
+
+  test("一步一步出来的字和图都在新稿子里，写着第几下、怎么出来", () => {
+    for (const lang of LANGS) {
+      const of = (name: string) =>
+          (page(made.dir, name)[lang].blocks as Raw[])
+            .filter(b => b.step)
+            .map(b => [b.step, b.enter, b.image ?? flat([b]).map(wordsIn).join("")]),
+        w = STEPS[lang]!;
+      expect(of("open")).toEqual([
+        [1, "fade", w.first],
+        [2, "fade", "assets/mark.svg"],
+        [2, "fade", w.beside],
+        [3, "fade", w.panel],
+        [4, "zoom", w.pop],
+      ]);
+      expect(of("focus").map(([step, , said]) => [step, said])).toEqual([
+        [1, w.near],
+        [2, w.middle],
+        [3, w.far],
+      ]);
+      expect(of("list").map(([step, , said]) => [step, said])).toEqual([
+        [1, w.one],
+        [2, w.two],
+        [3, w.three],
+      ]);
+      const [, held] = page(made.dir, "count")[lang].blocks.filter((b: Raw) => b.html) as Raw[];
+      expect(held).toMatchObject({ step: 2 });
+      expect(spoken(readFileSync(join(made.dir, held!.html as string), "utf8"))).toBe(
+        w.held!.replace(/\s/g, ""),
+      );
+    }
+  });
+
+  test(
+    "放的时候按向右键：每一下出来的东西、出来的先后、按几下才翻页，新旧两版一样",
+    async () => {
+      old.runOk("build");
+      expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
+      const names = ["open", "rest", "focus", "list"] as const,
+        was: Seen[][] = [],
+        now: Seen[][] = [];
+      for (const [file, all] of [
+        [join(old.dir, "index.html"), was],
+        [join(made.dir, "index.html"), now],
+      ] as const)
+        await shownIn(file, async tab => {
+          for (const lang of LANGS)
+            for (const name of names) all.push(await walked(tab, PAGES[name], lang));
+        });
+      expect(now).toEqual(was);
+      const w = STEPS[ZH]!;
+      expect(now[0]!.map(one => one.seen)).toEqual([
+        [],
+        [w.first!],
+        [w.first!, w.beside!, "图"],
+        [w.first!, w.beside!, w.panel!, "图"],
+        [w.first!, w.beside!, w.panel!, w.pop!, "图"],
+        [],
+      ]);
+      expect(now.map(all => all.length)).toEqual([6, 2, 5, 5, 6, 2, 5, 5]);
+    },
+    MINUTES,
+  );
+
+  test(
+    "放的时候：先出来的让暗、正在讲的打亮，按完都恢复；数字真的一路数上去；动画等到那一下才开始",
+    async () => {
+      expect(forge(made.dir, "build")).toMatchObject({ code: 0 });
+      await shownIn(join(made.dir, "index.html"), async ({ ask, open, press }) => {
+        const block = (id: string) => `DECK.current().el.querySelector('[data-id="${id}"]')`,
+          shop = async (id: string) => {
+            await ask(
+              `DECK.current().el.getAnimations({ subtree: true }).forEach(a => a.finish())`,
+            );
+            return (await ask(
+              `(cs => [Number(cs.opacity), cs.boxShadow !== "none"])(getComputedStyle(${block(id)}))`,
+            )) as [number, boolean];
+          };
+        await open(PAGES.focus, ZH);
+        await press();
+        expect(await shop("shop")).toEqual([1, true]);
+        await press();
+        expect(await shop("shop")).toEqual([0.34, false]);
+        expect(await shop("shop-2")).toEqual([1, true]);
+        await press();
+        for (const id of ["shop", "shop-2", "shop-3"]) expect(await shop(id)).toEqual([1, false]);
+
+        await open(PAGES.open, ZH);
+        const growing = () =>
+          ask(
+            `DECK.current().el.getAnimations({ subtree: true }).filter(a => /clip-path/.test(JSON.stringify(a.effect.getKeyframes().map(f => Object.keys(f).map(k => k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())))))).length`,
+          );
+        await press();
+        await press();
+        expect(await growing()).toBe(0);
+        await press();
+        expect(await growing()).toBe(1);
+
+        await open(PAGES.count, ZH);
+        await ask(
+          `window.counted = []; (function note() { const n = ${block("p")}; if (n && !n.closest(".fz-wait")) counted.push(n.textContent.replace(/\\u200b/g, "").trim()); requestAnimationFrame(note); })()`,
+        );
+        await press();
+        const whole = `1,280 ${STEPS[ZH]!.shops}`;
+        await until("数字数到头", () =>
+          ask(`counted.length > 60 && counted.at(-1) === ${JSON.stringify(whole)}`),
+        );
+        const numbers = ((await ask("[...new Set(counted)]")) as string[]).map(said =>
+          Number(said.split(" ")[0]!.replace(",", "")),
+        );
+        expect(numbers.length).toBeGreaterThan(4);
+        expect(numbers.some(n => n > 100 && n < 1200)).toBe(true);
+      });
+    },
+    MINUTES,
+  );
+});
+
+describe.skipIf(!!OFF.convert)("按一下才出来的字没搬成", () => {
+  test(
+    "停下来，说是哪一句，不留半份新稿子",
+    async () => {
+      await using old = lostDeck();
+      const dir = join(tempDir("from-html-"), "新稿子"),
+        { code, err } = forge(old.tmp, "new", dir, "--from", old.dir);
+      expect(code).not.toBe(0);
+      expect(err).toContain("少了字「写在标题标签里的一句」");
+      expect(existsSync(dir)).toBe(false);
+    },
+    MINUTES,
+  );
 });
 
 describe("转不了的老稿子", () => {

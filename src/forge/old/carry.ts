@@ -1,15 +1,26 @@
 import type { Raw } from "../deck.ts";
 import { union } from "./box.ts";
-import { carried, type Decls, type Mover, type Put, spotsOf } from "./carriers.ts";
-import type { Hover, Motion, Rest, Shift, Timing } from "./inpage.ts";
-import { type Herd, isHerd, type Item } from "./lay.ts";
-import { type Fate, type Read, sharedTop } from "./native.ts";
-import { inMaster, type Part, regionOf } from "./parts.ts";
+import {
+  carriable,
+  carried,
+  type Decls,
+  FAMILIES,
+  idle,
+  type Mover,
+  type Put,
+  spotsOf,
+} from "./carriers.ts";
+import type { Hover, Motion, Rest, Shift, Tally, Timing } from "./inpage.ts";
+import { type Entry, type Herd, isHerd, type Item, stepIn } from "./lay.ts";
+import { moveOf } from "./moves.ts";
+import { type Fate, holding, type Read, sharedTop } from "./native.ts";
+import { inMaster, type Part, regionOf, stepOf, three } from "./parts.ts";
 import type { Node, Pseudo, Rect, Seen } from "./seen.ts";
 import { inside } from "./text.ts";
 
 type Frame = { at: number; easing: string; props: Decls };
-type Run = { timing: Timing; easing: string; frames: Frame[] };
+type Run = { timing: Timing; easing: string; frames: Frame[]; gate: Gate | null };
+export type Gate = { step: number; top: Item | null };
 export type Act = {
   item: Item;
   sub: string;
@@ -18,8 +29,10 @@ export type Act = {
   runs: Run[];
   hovers: { trigger: Item; own: boolean; props: Decls }[];
   shifts: Shift[];
+  looks: { step: number; props: Decls }[];
   over: boolean;
 };
+export type Figures = { before: string; after: string; digits: number; comma: string };
 export type Count = {
   item: Item;
   run: number;
@@ -27,12 +40,18 @@ export type Count = {
   to: number;
   easing: string;
   timing: Timing;
+  figures: Figures | null;
 };
-export type Acting = { acts: Act[]; counts: Count[] };
-export type Carried = Acting & { items: Item[]; asks: { node: Node; fate: Fate }[] };
+export type Miss = { node: Node; step: number; middle: boolean; why: string };
+export type Acting = { acts: Act[]; counts: Count[]; entries: ReadonlyMap<Item, Entry> };
+export type Carried = Acting & {
+  items: Item[];
+  asks: { node: Node; fate: Fate }[];
+  misses: Miss[];
+};
 
 type Who = { node: Node; pseudo: Pseudo | null };
-type Flock = Who & { parts: Part[]; depth: number };
+type Flock = Who & { step: number | null; parts: Part[]; depth: number; framed: boolean };
 
 const LIST = /^[uo]l$/,
   BLENDS = /^(transform|translate|rotate|scale|opacity|color|filter|box-shadow|background-color)$/,
@@ -47,28 +66,34 @@ const LIST = /^[uo]l$/,
 
 const deep = (node: Node): number => (node.parent ? deep(node.parent) + 1 : 0);
 
-function has(seen: Seen, part: Part, { node, pseudo }: Who): boolean {
+function has(part: Part, { node, pseudo }: Who): boolean {
   if (pseudo) return part.node === node && part.pseudo === pseudo;
-  return (
-    inside(part.node, node) || (part.drawn !== null && inside(seen.nodes[part.drawn.q]!, node))
-  );
+  return inside(part.node, node) || (part.drawn !== null && inside(part.drawn.node, node));
 }
 
 class Flocks {
   private readonly all: Flock[] = [];
   private readonly found = new Map<Flock, Item>();
 
-  constructor(
-    private readonly seen: Seen,
-    private readonly parts: readonly Part[],
-  ) {}
+  constructor(private readonly parts: readonly Part[]) {}
 
-  want(who: Who): Flock | null {
-    const had = this.all.find(f => f.node === who.node && f.pseudo === who.pseudo);
+  stepsIn(who: Who): (number | null)[] {
+    return [...new Set(this.parts.filter(p => has(p, who)).map(stepOf))];
+  }
+
+  own(who: Who, step: number | null): Part[] {
+    return this.parts.filter(p => has(p, who) && stepOf(p) === step);
+  }
+
+  want(who: Who, step: number | null = who.node.step): Flock | null {
+    const had = this.all.find(
+      f => f.node === who.node && f.pseudo === who.pseudo && f.step === step,
+    );
     if (had) return had;
-    const parts = this.parts.filter(p => has(this.seen, p, who));
+    const parts = this.own(who, step);
     if (!parts.length) return null;
-    const made = { ...who, parts, depth: deep(who.node) + (who.pseudo ? 0.5 : 0) };
+    const depth = deep(who.node) + (who.pseudo ? 0.5 : 0),
+      made = { ...who, step, parts, depth, framed: false };
     this.all.push(made);
     return made;
   }
@@ -80,6 +105,7 @@ class Flocks {
   private alone(flock: Flock): boolean {
     const [only, ...more] = flock.parts;
     return (
+      !(flock.framed && this.boxOf(flock).some((v, k) => Math.abs(v - only!.box[k]!) > 1)) &&
       !more.length &&
       !only!.turn &&
       !this.all.some(f => f.depth > flock.depth && f.parts.length === 1 && f.parts[0] === only)
@@ -128,8 +154,8 @@ class Flocks {
     return items;
   }
 
-  itemOf(who: Who): Item {
-    const flock = this.want(who);
+  itemOf(who: Who, step: number | null = who.node.step): Item {
+    const flock = this.want(who, step);
     return flock ? this.found.get(flock)! : this.wordsOf(who)!.part;
   }
 
@@ -161,26 +187,34 @@ const whoIs = (seen: Seen, q: number, pseudo: string | null): Who | null => {
 
 export function carry(seen: Seen, { parts }: Read): Carried {
   const asks: Carried["asks"] = [],
-    live = (node: Node) => parts.some(p => p.web && !p.web.shell && inside(node, p.node)),
+    misses: Miss[] = [],
+    live = (node: Node) => parts.some(p => p.web && !p.web.shell && holding(p, node)),
+    within = (node: Node) =>
+      parts.some(p => p.web && !p.web.shell && (p.web.only ?? p.node) !== node && holding(p, node)),
     lower = (node: Node, why: string) => asks.push({ node, fate: { way: "whole", why } }),
+    miss = (node: Node, step: number, middle: boolean, why: string) =>
+      misses.push({ node, step, middle, why }),
     restOf = (q: number, pseudo: string | null): Rest => seen.rests[`${q}${pseudo ?? ""}`]!;
-  const flocks = new Flocks(seen, parts);
+  const flocks = new Flocks(parts);
   for (const node of seen.nodes)
-    if (HERDS.has(node.attrs["data-ppt"] ?? "") && node.parent && !live(node)) {
-      const flock = flocks.want({ node, pseudo: null });
-      if (flock && flock.parts.length < 2) flocks.drop(flock);
-    }
-  const motions = seen.motions.filter(({ q }) => seen.nodes[q]!.parent && !live(seen.nodes[q]!)),
+    if (HERDS.has(node.attrs["data-ppt"] ?? "") && node.parent && !live(node))
+      for (const step of flocks.stepsIn({ node, pseudo: null })) {
+        const flock = flocks.want({ node, pseudo: null }, step);
+        if (flock && flock.parts.length < 2) flocks.drop(flock);
+      }
+  const motions = seen.motions.filter(
+      ({ q, step, shift }) => !step || (!shift && seen.nodes[q]!.parent),
+    ),
+    entering = seen.motions.filter(({ step, shift }) => step && shift),
     hovers = seen.hovers.filter(
       ({ trigger, subject }) => !live(seen.nodes[trigger]!) && !live(seen.nodes[subject]!),
     );
-  for (const { q } of seen.motions) if (!seen.nodes[q]!.parent) lower(seen.nodes[q]!, "整页一起动");
   for (const { trigger, subject } of seen.hovers) {
     const [on, off] = [seen.nodes[trigger]!, seen.nodes[subject]!];
     if (live(on) !== live(off)) lower(sharedTop(seen, [trigger, subject]), "鼠标放上去会变");
   }
-  const stands = (who: Who): boolean => {
-    if (flocks.want(who)) return true;
+  const stands = (who: Who, step: number | null = who.node.step): boolean => {
+    if (flocks.want(who, step)) return true;
     const words = flocks.wordsOf(who);
     if (!words) return false;
     if (who.node.tag !== "li" || !LIST.test(words.part.node.tag)) return true;
@@ -188,16 +222,65 @@ export function carry(seen: Seen, { parts }: Read): Carried {
     return false;
   };
   const one = (who: Who) => flocks.wordsOf(who)?.spots.length === 1;
-  const moving: { motion: Motion; who: Who }[] = [],
-    rising: { hover: Hover; who: Who; props: Decls }[] = [];
+  const moving: { motion: Motion; who: Who; step: number | null }[] = [],
+    rising: { hover: Hover; who: Who; props: Decls }[] = [],
+    dimming: { who: Who; step: number | null; middle: Seen["middles"][number] }[] = [];
   for (const motion of motions) {
+    const node = seen.nodes[motion.q]!;
+    if (!node.parent) {
+      lower(node, "整页一起动");
+      continue;
+    }
+    if (live(node) || (!motion.step && node.step && motion.timing.iterations !== null)) continue;
     const who = whoIs(seen, motion.q, motion.pseudo);
-    if (motion.odd || inMaster(seen.nodes[motion.q]!))
-      lower(seen.nodes[motion.q]!, motion.odd || "母版里的动效");
-    else if (who && stands(who)) moving.push({ motion, who });
-    else if (spread(asks, seen.nodes[motion.q]!)) continue;
-    else if (seen.nodes[motion.q]!.laid && shows(motion))
-      lower(seen.nodes[motion.q]!, "闪一下就没的东西");
+    if (motion.odd || inMaster(node)) {
+      lower(node, motion.odd || "母版里的动效");
+      continue;
+    }
+    const all = who ? flocks.stepsIn(who) : [],
+      steps =
+        motion.timing.iterations === null
+          ? all
+          : all.filter(step =>
+              motion.step && node.step !== motion.step
+                ? (step ?? 0) <= motion.step
+                : step === node.step,
+            );
+    if (who && steps.length) {
+      for (const step of steps) {
+        stands(who, step);
+        moving.push({ motion, who, step });
+      }
+    } else if (who && stands(who)) moving.push({ motion, who, step: node.step });
+    else if (spread(asks, node)) continue;
+    else if (node.laid && shows(motion)) lower(node, "闪一下就没的东西");
+  }
+  for (const motion of entering) {
+    const node = seen.nodes[motion.q]!,
+      who = whoIs(seen, motion.q, motion.pseudo);
+    if (node.step !== motion.step || !node.parent) continue;
+    if (within(node)) miss(node, motion.step, false, "它在网页块里面");
+    else if (who && stands(who)) moving.push({ motion, who, step: node.step });
+  }
+  for (const middle of seen.middles) {
+    const node = seen.nodes[middle.q]!,
+      who = { node, pseudo: null };
+    if (!node.parent || inMaster(node) || within(node)) {
+      miss(
+        node,
+        middle.step,
+        true,
+        !node.parent ? "整页的底" : within(node) ? "它在网页块里面" : "它在母版里",
+      );
+      continue;
+    }
+    const steps = flocks.stepsIn(who).filter(step => (step ?? 0) <= middle.step);
+    for (const step of steps.length ? steps : [node.step]) {
+      if (!stands(who, step)) continue;
+      const flock = flocks.want(who, step);
+      if (flock && "box-shadow" in middle.props) flock.framed = true;
+      dimming.push({ who, step, middle });
+    }
   }
   for (const hover of hovers) {
     const { trigger, subject, pseudo } = hover,
@@ -221,19 +304,36 @@ export function carry(seen: Seen, { parts }: Read): Carried {
   const items = flocks.build(),
     acts: Act[] = [],
     counts: Count[] = [];
+  const topOf = (item: Item): Item => items.find(top => holds(top, item)) ?? item;
   const actOn = (item: Item, { sub, still = {}, over }: Put): Act => {
     let act = acts.find(a => a.item === item && a.sub === sub);
     if (!act) {
-      act = { item, sub, still: {}, base: {}, runs: [], hovers: [], shifts: [], over: false };
+      act = {
+        item,
+        sub,
+        still: {},
+        base: {},
+        runs: [],
+        hovers: [],
+        shifts: [],
+        looks: [],
+        over: false,
+      };
       acts.push(act);
     }
     act.still = { ...act.still, ...still };
     act.over ||= over ?? false;
     return act;
   };
-  const moverOf = (who: Who, q: number, pseudo: string | null): Mover => {
-    const item = flocks.itemOf(who),
-      own = parts.filter(p => has(seen, p, who)),
+  const moverOf = (
+    who: Who,
+    step: number | null,
+    q: number,
+    pseudo: string | null,
+    below = false,
+  ): Mover => {
+    const item = flocks.itemOf(who, step),
+      own = flocks.own(who, step),
       words = own.length ? null : flocks.wordsOf(who)!;
     return {
       seen,
@@ -242,18 +342,38 @@ export function carry(seen: Seen, { parts }: Read): Carried {
       within: words?.spots ?? null,
       box: boxOf(item),
       rest: restOf(q, pseudo),
+      below,
     };
   };
-  for (const { motion, who } of moving) {
-    const mover = moverOf(who, motion.q, motion.pseudo),
-      item = flocks.itemOf(who),
-      node = seen.nodes[motion.q]!;
+  const shifting = (act: Act, shifts: readonly Shift[], put: Decls, props: Decls): void => {
+    act.shifts = [...act.shifts, ...shifts.flatMap(shift => shiftedTo(shift, put, props))].filter(
+      (s, k, all) => all.findIndex(o => o.property === s.property) === k,
+    );
+  };
+  for (const { motion, who, step } of moving) {
+    const mover = moverOf(who, step, motion.q, motion.pseudo, motion.shift),
+      item = flocks.itemOf(who, step),
+      node = seen.nodes[motion.q]!,
+      gate: Gate | null = !motion.step
+        ? null
+        : { step: motion.step, top: step === motion.step ? topOf(item) : null },
+      give = (why: string) =>
+        motion.shift ? void miss(node, motion.step, false, why) : void lower(node, why);
+    if (motion.shift) {
+      const names = [...new Set(motion.frames.flatMap(f => Object.keys(f.props)))],
+        strange = names.filter(name => !carriable(name) && !idle(name));
+      if (motion.odd || strange.length) {
+        give(motion.odd || strange.join("、"));
+        continue;
+      }
+      if (names.every(name => idle(name) || name === "visibility")) continue;
+    }
     const tally = countIn(mover, motion);
     if (typeof tally === "string") {
-      lower(node, tally);
+      give(tally);
       continue;
     }
-    if (tally) counts.push({ ...tally, item: tally.item });
+    if (tally) counts.push(tally);
     const plain = (props: Decls): Decls =>
       Object.fromEntries(Object.entries(props).filter(([name]) => !name.startsWith("--")));
     const said = ({ props, implied }: Motion["frames"][number]): Decls =>
@@ -269,7 +389,7 @@ export function carry(seen: Seen, { parts }: Read): Carried {
       base = carried(mover, plain(motion.base)),
       wrong = [...states.map(s => s.puts), base].find(p => typeof p === "string");
     if (wrong !== undefined) {
-      lower(node, `动效搬不成块：${wrong as string}`);
+      give(`动效搬不成块：${wrong as string}`);
       continue;
     }
     const waits = motion.timing.delay > 0 && !["both", "backwards"].includes(motion.timing.fill);
@@ -284,7 +404,7 @@ export function carry(seen: Seen, { parts }: Read): Carried {
         else list.push({ at, easing, props: put.props });
       }
     for (const [act, frames] of rows)
-      act.runs.push({ timing: motion.timing, easing: motion.frames[0]!.easing, frames });
+      act.runs.push({ timing: motion.timing, easing: motion.frames[0]!.easing, frames, gate });
     if (waits)
       for (const put of base as Put[]) {
         const act = actOn(put.part ?? item, put);
@@ -292,7 +412,7 @@ export function carry(seen: Seen, { parts }: Read): Carried {
       }
   }
   for (const { hover, who, props } of rising) {
-    const mover = moverOf(who, hover.subject, hover.pseudo),
+    const mover = moverOf(who, who.node.step, hover.subject, hover.pseudo),
       puts = carried(mover, props),
       trigger = flocks.itemOf({ node: seen.nodes[hover.trigger]!, pseudo: null }),
       item = flocks.itemOf(who),
@@ -304,24 +424,148 @@ export function carry(seen: Seen, { parts }: Read): Carried {
     for (const put of puts) {
       const act = actOn(put.part ?? item, put);
       act.hovers.push({ trigger, own: mover.within !== null && !alone, props: put.props });
-      act.shifts = [
-        ...act.shifts,
-        ...hover.shifts.flatMap(shift => shiftedTo(shift, put.props, props)),
-      ].filter((s, k, all) => all.findIndex(o => o.property === s.property) === k);
+      shifting(act, hover.shifts, put.props, props);
     }
   }
+  for (const { who, step, middle } of dimming) {
+    const mover = moverOf(who, step, middle.q, null, true),
+      item = flocks.itemOf(who, step);
+    for (const family of FAMILIES) {
+      const props = Object.fromEntries(
+        Object.entries(middle.props).filter(([name]) => family.includes(name)),
+      );
+      if (!Object.keys(props).length) continue;
+      const puts = carried(mover, props);
+      if (typeof puts === "string") {
+        miss(who.node, middle.step, true, puts);
+        continue;
+      }
+      for (const put of puts) {
+        const act = actOn(put.part ?? item, put),
+          had = act.looks.find(look => look.step === middle.step);
+        if (had) had.props = { ...had.props, ...put.props };
+        else act.looks.push({ step: middle.step, props: put.props });
+        shifting(act, middle.shifts, put.props, props);
+      }
+    }
+  }
+  for (const tally of seen.tallies) {
+    const node = seen.nodes[tally.q]!,
+      made = within(node) || node.step === null ? null : tallied(parts, node, tally);
+    if (made) counts.push(made);
+    else miss(node, tally.step, false, "脚本一下一下改的字");
+  }
   acts.forEach(tidied);
+  const entries = new Map(
+    items.flatMap(item => {
+      const step = stepIn(item);
+      if (step === null) return [];
+      const own = entering
+          .concat(motions.filter(m => m.step === step))
+          .filter(m => m.step === step && inside(item.node, seen.nodes[m.q]!)),
+        inner = seen.motions.filter(m => m.step === step && inside(seen.nodes[m.q]!, item.node)),
+        enter = enterOf(item, own.length ? own : inner);
+      if (acts.some(a => holds(item, a.item) && a.runs.some(r => r.gate?.top === item)))
+        actOn(item, { part: null, sub: "", props: {}, still: { "--enter": "none" } });
+      return [[item, { step, enter }] as const];
+    }),
+  );
   return {
     items,
     asks,
+    misses,
+    entries,
     acts: acts.filter(
       a =>
         Object.keys(a.still).some(name => name !== "transform-origin") ||
         a.runs.length ||
+        a.looks.length ||
         a.hovers.length,
     ),
     counts,
   };
+}
+
+const ZOOMED = 0.75,
+  FAR = [960, 540] as const;
+
+function enterOf(item: Item, motions: readonly Motion[]): string {
+  const from: Decls = Object.assign({}, ...motions.map(m => m.frames[0]?.props ?? {}));
+  if (!motions.length) return "appear";
+  const cut = /^inset\(([^()]*)\)$/.exec(from["clip-path"] ?? "")?.[1]?.split(" ");
+  if (cut) {
+    const [t, r = t, b = t, l = r] = cut,
+      deepest = Math.max(...[t, r, b, l].map(v => parseFloat(v!)));
+    if (deepest > 0)
+      return `wipe-${
+        (
+          [
+            ["left", r],
+            ["right", l],
+            ["top", b],
+            ["bottom", t],
+          ] as const
+        ).find(([, v]) => parseFloat(v!) === deepest)![0]
+      }`;
+  }
+  const move = moveOf(from, item.box);
+  if (move && Math.max(Math.abs(move.sx), Math.abs(move.sy)) <= ZOOMED) return "zoom";
+  if (move && Math.abs(move.x) >= FAR[0]) return move.x < 0 ? "fly-left" : "fly-right";
+  if (move && Math.abs(move.y) >= FAR[1]) return move.y < 0 ? "fly-top" : "fly-bottom";
+  return "fade";
+}
+
+const FIGURE = /^(\D*?)(-?[\d,]*\.?\d+)(\D*)$/,
+  LEAST_COUNTED = 3,
+  MOST_COUNTED = 24;
+
+function tallied(parts: readonly Part[], node: Node, { said, took }: Tally): Count | null {
+  const read = said.map(([at, text]) => ({ at, figure: FIGURE.exec(text) })),
+    [, before = "", shown = "", after = ""] = read.at(-1)!.figure ?? [],
+    value = (figure: RegExpExecArray | null) => Number(figure?.[2]?.replaceAll(",", "")),
+    from = value(read[0]!.figure),
+    to = value(read.at(-1)!.figure);
+  if (
+    from === to ||
+    new Set(said.map(([, text]) => text)).size < LEAST_COUNTED ||
+    read.some(({ figure }) => figure?.[1] !== before || figure[3] !== after)
+  )
+    return null;
+  for (const part of parts) {
+    if (part.role !== "text") continue;
+    const run = part.notes.findIndex(
+      (note, k) => inside(note.node, node) && textOf(part, k).trim() === before + shown + after,
+    );
+    if (run < 0) continue;
+    const every = Math.ceil(read.length / MOST_COUNTED),
+      kept = read.filter((_, k) => k % every === 0 || k === read.length - 1),
+      points = kept.map(
+        ({ at, figure }) =>
+          `${three((value(figure) - from) / (to - from))} ${three((at / took) * 100)}%`,
+      );
+    return {
+      item: part,
+      run,
+      from,
+      to,
+      easing: `linear(0 0%,${points.join(",")})`,
+      timing: {
+        delay: 0,
+        duration: took,
+        iterations: 1,
+        direction: "normal",
+        fill: "both",
+        easing: "linear",
+      },
+      figures: {
+        before,
+        after,
+        digits: shown.split(".")[1]?.length ?? 0,
+        comma: shown.includes(",") ? "," : "",
+      },
+    };
+  }
+  return null;
 }
 
 const calm = (value: string): string => (value === "matrix(1, 0, 0, 1, 0, 0)" ? "none" : value);
@@ -355,12 +599,13 @@ function tidied(act: Act): void {
       act.base,
       ...act.runs.flatMap(r => r.frames.map(f => f.props)),
       ...act.hovers.map(h => h.props),
+      ...act.looks.map(l => l.props),
     ],
-    idle = FAMILY.filter(name =>
+    same = FAMILY.filter(name =>
       states.every(s => s[name] === undefined || s[name] === SAME[name]),
     ),
     kept = (props: Decls): Decls =>
-      Object.fromEntries(Object.entries(props).filter(([name]) => !idle.includes(name)));
+      Object.fromEntries(Object.entries(props).filter(([name]) => !same.includes(name)));
   act.base = kept(act.base);
   act.runs = act.runs
     .map(r => ({ ...r, frames: r.frames.map(f => ({ ...f, props: kept(f.props) })) }))
@@ -368,8 +613,11 @@ function tidied(act: Act): void {
   act.hovers = act.hovers
     .map(h => ({ ...h, props: kept(h.props) }))
     .filter(h => Object.keys(h.props).length);
-  act.shifts = act.shifts.filter(s => !idle.includes(s.property));
-  if (idle.length === FAMILY.length) {
+  act.looks = act.looks
+    .map(l => ({ ...l, props: kept(l.props) }))
+    .filter(l => Object.keys(l.props).length);
+  act.shifts = act.shifts.filter(s => !same.includes(s.property));
+  if (same.length === FAMILY.length) {
     const { "transform-origin": _, ...still } = act.still;
     act.still = still;
   }
@@ -395,7 +643,15 @@ function countIn(mover: Mover, motion: Motion): Count | string | null {
         textOf(part, k) === String(Math.round(to)),
     );
     if (run >= 0)
-      return { item: part, run, from, to, easing: first!.easing, timing: motion.timing };
+      return {
+        item: part,
+        run,
+        from,
+        to,
+        easing: first!.easing,
+        timing: motion.timing,
+        figures: null,
+      };
   }
   return "自己定的变量在动";
 }

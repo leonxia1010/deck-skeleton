@@ -1,6 +1,6 @@
 import { asUri, Chrome, evaluate, openPage } from "../../deck/chrome.ts";
 import { type Picture, readPng } from "../png.ts";
-import { EARLY, IN_PAGE } from "./inpage.ts";
+import { EARLY, IN_PAGE, type Pressed } from "./inpage.ts";
 
 const WHOLE = { x: 0, y: 0, width: 1920, height: 1080 };
 export const AWAY = [-10, -10] as const;
@@ -33,10 +33,16 @@ export class Eye {
     return evaluate(this.chrome, this.id, expression) as Promise<T>;
   }
 
-  async show(page: number, lang: string): Promise<boolean> {
+  async show(page: number, lang: string, presses: readonly boolean[] = []): Promise<boolean> {
     await this.chrome.call("Page.bringToFront", {}, this.id);
     await this.point(...AWAY);
-    return this.ask(`forgeOld.show(${JSON.stringify(`#${page + 1}/${lang}`)})`);
+    return this.ask(
+      `forgeOld.show(${JSON.stringify(`#${page + 1}/${lang}`)},${JSON.stringify(presses)})`,
+    );
+  }
+
+  press(slow: boolean | null): Promise<Pressed> {
+    return this.ask(`forgeOld.press(${slow})`);
   }
 
   async png(): Promise<Uint8Array> {

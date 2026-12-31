@@ -19,7 +19,7 @@ import { formatForge } from "../format.ts";
 import { readPng } from "../png.ts";
 import { variantIn } from "../variants.ts";
 import { checkWeb } from "../webblock.ts";
-import { type Acting, carry } from "./carry.ts";
+import { type Acting, carry, type Miss } from "./carry.ts";
 import { scriptOf, sealOf, writtenFor } from "./written.ts";
 import {
   carryComments,
@@ -34,14 +34,17 @@ import { meets, SLIDE } from "./box.ts";
 import { blame, differing, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
 import { AWAY, Eye } from "./eye.ts";
-import type { Cut, LineAt, Motion } from "./inpage.ts";
+import type { Begun, Cut, LineAt, Timing } from "./inpage.ts";
 import { Keep, NOWHERE } from "./keep.ts";
 import { IDENTITY } from "./matrix.ts";
-import { blocksOf, Ids, type Item, nameOf, type Where } from "./lay.ts";
+import { blocksOf, Ids, type Item, nameOf, stepIn, type Where } from "./lay.ts";
 import {
   type Fate,
   type Fates,
   type Fits,
+  entryOf,
+  gridOf,
+  holding,
   keyOf,
   nativeOf,
   reachOf,
@@ -50,12 +53,13 @@ import {
   unseen,
   wholeOf,
 } from "./native.ts";
-import { type Env, HALF, inMaster, type Part, regionOf, three } from "./parts.ts";
+import { type Env, HALF, inMaster, type Part, regionOf, stepOf, three } from "./parts.ts";
 import { describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
 import { openOld, outsideLine, type Shown, shownTo, type Source } from "./source.ts";
 import { inside, UNFITTED } from "./text.ts";
 
 type Say = (line: string) => void;
+type Instant = { step: number; at: number };
 type Sheet = {
   page: number;
   lang: string;
@@ -63,8 +67,9 @@ type Sheet = {
   at: number;
   seen: Seen;
   html: string;
-  instants: number[];
-  old: Map<number, Uint8Array>;
+  presses: boolean[];
+  instants: Instant[];
+  old: Map<string, Uint8Array>;
   hovered: Record<string, [number, number]>;
   restless: Uint8Array | null;
   said: string;
@@ -75,14 +80,16 @@ type Sheet = {
   read: Read;
   items: Item[];
   acting: Acting;
+  misses: Miss[];
   found: Where[];
   dirty: boolean;
   score: Score;
 };
 type Score = {
-  pixels: ReadonlyMap<number, number>;
+  pixels: ReadonlyMap<string, number>;
   lines: number;
   clean: boolean;
+  off: ReadonlySet<string>;
   notes: string[];
 };
 export type Told = {
@@ -90,6 +97,7 @@ export type Told = {
   name: string;
   lang: string;
   audience: string;
+  steps: number;
   textOffPx: number;
   pixelsAtRest: number;
   pixelsMoving: Record<string, number>;
@@ -101,7 +109,10 @@ export type Told = {
 };
 export type Done = { pages: number; told: Told[]; notes: string[] };
 
-const REST = Infinity,
+const REST = "rest",
+  STANDING = Infinity,
+  MOST_PRESSES = 200,
+  MOST_IDLE = 5,
   ROUNDS = 14,
   MOST_FITS = 4,
   SHARE = 0.004,
@@ -119,7 +130,11 @@ const REST = Infinity,
   GRID = ["bleed-x", "title-top", "body-top", "body-bottom", "foot-top"];
 
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
-const hoverAt = (q: string): number => -1 - Number(q);
+const hoverAt = (q: string): string => `hover ${q}`;
+const momentOf = ({ step, at }: Instant): string => {
+  const time = at === STANDING ? REST : String(at);
+  return step || at === STANDING ? `${step}+${time}` : time;
+};
 const over = async (eye: Eye, spot: [number, number] | null): Promise<void> => {
   const [x, y] = spot ?? AWAY;
   await eye.point(x, y);
@@ -127,13 +142,13 @@ const over = async (eye: Eye, spot: [number, number] | null): Promise<void> => {
 };
 const bare = (name: string) => name.trim().replace(/^["']|["']$/g, "");
 
-function instantsOf(motions: readonly Motion[]): number[] {
-  const running = motions.filter(m => m.timing.duration > 0),
-    wanted = running.flatMap(({ timing: { delay, duration } }) =>
+function instantsOf(timings: readonly Timing[]): number[] {
+  const running = timings.filter(m => m.duration > 0),
+    wanted = running.flatMap(({ delay, duration }) =>
       [0.2, 0.6].map(part => Math.round(delay + duration * part)),
     ),
     all = [...new Set(wanted.filter(t => t > 0))].toSorted((a, b) => a - b),
-    during = ({ timing: { delay, duration, iterations } }: Motion, at: number) =>
+    during = ({ delay, duration, iterations }: Timing, at: number) =>
       at > delay && (iterations === null || at < delay + duration * iterations);
   const out: number[] = [];
   let unseen = running;
@@ -236,21 +251,53 @@ class Conversion {
   private async readSheet(
     given: Pick<Sheet, "page" | "lang" | "who" | "at" | "html">,
   ): Promise<Sheet> {
-    const eye = this.old;
-    if (!(await eye.show(given.at, given.lang)))
-      throw new DeckError(`老稿子的第 ${given.page + 1} 页打不开`);
-    const told = await describe(eye, given.html, this.tokens),
-      instants = told.touched.length ? [] : instantsOf(told.motions),
-      old = new Map<number, Uint8Array>();
+    const eye = this.old,
+      open = (presses: readonly boolean[]) => eye.show(given.at, given.lang, presses);
+    if (!(await open([]))) throw new DeckError(`老稿子的第 ${given.page + 1} 页打不开`);
+    const old = new Map<string, Uint8Array>(),
+      presses: boolean[] = [],
+      notes: string[] = [];
+    let instants: Instant[] = [],
+      idle = 0;
+    const begun = await eye.ask<Begun>(`forgeOld.begin(${JSON.stringify(given.html)})`);
+    const watch = async (step: number, timings: readonly Timing[]): Promise<boolean> => {
+      const times = begun.running ? [] : instantsOf(timings);
+      for (const at of times) {
+        await eye.ask(`forgeOld.at(${at})`);
+        old.set(momentOf({ step, at }), await eye.png());
+        instants.push({ step, at });
+      }
+      if (begun.running && !step) await sleep(RUNNING_MS);
+      await eye.ask("forgeOld.rest()");
+      const changed = await eye.ask<boolean>("forgeOld.stand()");
+      if (changed) old.set(momentOf({ step, at: STANDING }), await eye.png());
+      return changed;
+    };
+    await watch(0, begun.timings);
+    while (presses.length < MOST_PRESSES && idle < MOST_IDLE) {
+      const { turned, slow } = await eye.press(null);
+      if (turned) break;
+      presses.push(slow);
+      const timings = await eye.ask<Timing[]>("forgeOld.began()"),
+        changed = await watch(presses.length, timings);
+      idle = changed || timings.length ? 0 : idle + 1;
+    }
+    const endless = idle === MOST_IDLE || presses.length === MOST_PRESSES;
+    if (endless) presses.length -= idle;
+    await eye.ask(`forgeOld.upTo(${presses.length})`);
+    if (endless) {
+      instants = instants.filter(({ step }) => step <= presses.length);
+      notes.push(`老稿子这一页按了 ${presses.length + idle} 下还不翻页，新稿子里按完就翻`);
+    }
+    await open(presses);
+    const told = await describe(eye, given.html, this.tokens);
     if (!this.colors) this.lookAt(told);
     let restless: Uint8Array | null = null;
-    for (const at of instants) {
-      await eye.ask(`forgeOld.at(${at})`);
-      old.set(at, await eye.png());
-    }
-    if (told.touched.length) await sleep(RUNNING_MS);
+    if (begun.running || told.touched.length) await sleep(RUNNING_MS);
     await eye.ask("forgeOld.rest()");
     old.set(REST, await eye.png());
+    for (const step of presses.keys())
+      if (old.has(momentOf({ step, at: STANDING }))) instants.push({ step, at: STANDING });
     if (told.touched.length) {
       const first = readPng(old.get(REST)!);
       await sleep(AGAIN_MS);
@@ -267,16 +314,17 @@ class Conversion {
       old.set(hoverAt(q), await eye.png());
     }
     if (triggers.length) await over(eye, null);
-    const blind = wanted.length - Object.keys(hovered).length,
-      unwatched = [
-        ...(blind ? [`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`] : []),
-        ...(told.touched.length ? ["有脚本在动这一页，动到一半的样子没有比过，打开放一遍"] : []),
-      ];
+    const blind = wanted.length - Object.keys(hovered).length;
+    if (blind) notes.push(`${blind} 处鼠标放上去的变化没有比过，打开放上去看一眼`);
+    if (told.touched.length) notes.push("有脚本在动这一页，动到一半的样子没有比过，打开放一遍");
+    for (const words of new Set(told.passing))
+      notes.push(`「${words.slice(0, 30)}」只在按到一半时出现，按完就没了，没搬`);
     const seen = await see(eye, told);
     return {
       ...given,
       seen,
-      instants,
+      presses,
+      instants: instants.toSorted((a, b) => a.step - b.step || a.at - b.at),
       old,
       hovered,
       restless,
@@ -287,10 +335,11 @@ class Conversion {
       tried: new Map(),
       read: { parts: [], asks: [], passages: [] },
       items: [],
-      acting: { acts: [], counts: [] },
+      acting: { acts: [], counts: [], entries: new Map() },
+      misses: [],
       found: [],
       dirty: true,
-      score: { pixels: new Map(), lines: 0, clean: true, notes: unwatched },
+      score: { pixels: new Map(), lines: 0, clean: true, off: new Set(), notes },
     };
   }
 
@@ -349,6 +398,14 @@ class Conversion {
   private settle(sheet: Sheet): void {
     const env = this.envOf(sheet),
       { seen, fates, fits } = sheet;
+    const join = (node: Node, why: string): void => {
+      const was = node.step;
+      env.say(
+        `「${nameOf(node)}」本来按第 ${was} 下才出来，新稿子里和它外面那一块一起出来（${why}）`,
+      );
+      for (const one of seen.nodes)
+        if (one.step === was && inside(one, node)) one.step = node.parent!.step;
+    };
     const take = (asks: Read["asks"]): boolean => {
       const given = new Map<string, Fate["way"]>();
       for (const { node: asking, fate } of asks) {
@@ -359,7 +416,14 @@ class Conversion {
             had = fates.get(key);
           if (given.get(key) === "whole" || given.get(key) === way) break;
           if (had?.way === "whole") {
-            if (!node.parent) break;
+            if (!node.parent) {
+              const apart = apartFrom(asking);
+              if (apart) {
+                join(apart, fate.why);
+                given.set(keyOf(apart), "whole");
+              }
+              break;
+            }
             node = node.parent;
             way = "whole";
             continue;
@@ -377,6 +441,7 @@ class Conversion {
       const done = carry(seen, sheet.read);
       sheet.items = done.items;
       sheet.acting = done;
+      sheet.misses = done.misses;
       const container = crowded(sheet.read.parts);
       if (
         !take([
@@ -398,12 +463,14 @@ class Conversion {
         [x, y, w, h] = node.laid!.rect,
         m = node.parent?.m ?? [1, 0, 0, 1, 0, 0],
         spot = [x + m[4] - box[0], y + m[5] - box[1], w, h],
-        key = `${sheet.lang} ${sheet.page} ${sheet.who} ${node.q} ${web.shell} ${spot.join()}`;
+        hidden = web.apart.map(one => one.q),
+        only = web.only?.q ?? null,
+        key = `${sheet.lang} ${sheet.page} ${sheet.who} ${node.q} ${web.shell} ${spot.join()} ${hidden.join()} ${only}`;
       let cut = this.cuts.get(key);
       if (!cut) {
         if (!shown) {
           await this.openAt(sheet.who);
-          await this.old.show(sheet.at, sheet.lang);
+          await this.old.show(sheet.at, sheet.lang, sheet.presses);
           await this.old.ask("forgeOld.tag()");
           await this.old.ask("forgeOld.rest()");
           shown = true;
@@ -412,7 +479,9 @@ class Conversion {
           `forgeOld.cut(${JSON.stringify({
             roots: [{ q: node.q, shell: web.shell, at: spot }],
             without: node.parent ? [] : [".pgno"],
-            scripts: sheet.seen.touched.some(q => inside(sheet.seen.nodes[q]!, node)),
+            hidden,
+            only,
+            scripts: sheet.seen.touched.some(q => holding(part, sheet.seen.nodes[q]!)),
           })})`,
         );
         this.cuts.set(key, cut);
@@ -429,22 +498,25 @@ class Conversion {
       masters: { page: number; lang: string; who: string; list: Raw[] }[] = [],
       bodies = new Map<string, Raw[]>();
     for (const sheet of this.sheets) sheet.found = [];
-    for (const page of pages.keys())
+    for (const page of pages.keys()) {
+      const entered = new Map<string, string>();
       for (const lang of cfg.langs) {
-        const ids = new Ids();
+        const ids = new Ids(entered);
         for (const who of readers.each) {
           const sheet = this.placed.get(`${page} ${lang} ${who}`);
           if (!sheet) continue;
           const found: Where[] = [],
             taken = new Set<string>(),
             [above, own] = splitMaster(sheet.items);
-          const seal = sealOf(sheet.acting),
-            list = blocksOf(above, whole, taken, seal, found);
+          const { entries } = sheet.acting,
+            seal = sealOf(sheet.acting),
+            list = blocksOf(above, whole, taken, seal, found, entries);
           masters.push({ page, lang, who, list });
-          bodies.set(`${page} ${lang} ${who}`, blocksOf(own, ids, taken, seal, found));
+          bodies.set(`${page} ${lang} ${who}`, blocksOf(own, ids, taken, seal, found, entries));
           sheet.found = found;
         }
       }
+    }
     this.master = new Map(
       cfg.langs.map(lang => [
         lang,
@@ -514,7 +586,7 @@ class Conversion {
             return writtenFor(
               acting,
               item => ids.get(item)!,
-              scoped ? `:scope[lang="${lang}"] ` : "",
+              scoped ? `:scope[lang="${lang}"]` : "",
               scoped ? `${lang}-` : "",
             );
           });
@@ -640,17 +712,28 @@ class Conversion {
 
   private async judge(sheet: Sheet): Promise<void> {
     const eye = this.now,
-      running = sheet.seen.touched.length > 0;
+      running = sheet.seen.touched.length > 0,
+      reveals = [...new Set(sheet.items.flatMap(item => stepIn(item) ?? []))].toSorted(
+        (a, b) => a - b,
+      );
     await eye.show(sheet.at, sheet.lang);
-    const marks = new Map<number, Marked>();
-    const look = async (at: number) => {
-      const old = readPng(sheet.old.get(at)!),
+    const marks = new Map<string, Marked>();
+    const look = async (moment: string) => {
+      const old = readPng(sheet.old.get(moment)!),
         now = await eye.shoot();
-      marks.set(at, unrest(differing(old, now), sheet.restless));
+      marks.set(moment, unrest(differing(old, now), sheet.restless));
     };
-    for (const at of sheet.instants) {
-      await eye.ask(`forgeOld.at(${at})`);
-      await look(at);
+    for (const step of [0, ...reveals]) {
+      if (step) await eye.press(false);
+      const mine = sheet.instants.filter(one => one.step === step);
+      for (const { at } of mine) {
+        if (at === STANDING) {
+          if (running && !step) await sleep(RUNNING_MS);
+          await eye.ask("forgeOld.rest()");
+        } else await eye.ask(`forgeOld.at(${at})`);
+        await look(momentOf({ step, at }));
+      }
+      await eye.ask("forgeOld.rest()");
     }
     if (running) await sleep(RUNNING_MS);
     await eye.ask("forgeOld.rest()");
@@ -667,6 +750,7 @@ class Conversion {
       pixels: new Map([...marks].map(([at, { raw }]) => [at, raw / PIXELS])),
       lines: 0,
       clean: true,
+      off: new Set(),
     };
     const shifted = this.frame(sheet, plots);
     sheet.dirty = this.weigh(sheet, marks, lines) || shifted;
@@ -691,7 +775,7 @@ class Conversion {
     return changed;
   }
 
-  private weigh(sheet: Sheet, marks: Map<number, Marked>, lines: readonly LineAt[]): boolean {
+  private weigh(sheet: Sheet, marks: Map<string, Marked>, lines: readonly LineAt[]): boolean {
     const { seen, fates, tried } = sheet,
       parts = sheet.read.parts,
       fitting = new Set<Part>();
@@ -721,7 +805,8 @@ class Conversion {
     const failing = new Map<Part, number>();
     for (const [at, mark] of marks) {
       if (at !== REST) {
-        if (this.stirs(sheet, at, mark, marks.get(REST)!.bad)) changed = true;
+        if (at.endsWith(REST)) this.stands(sheet, at, mark);
+        else if (this.stirs(sheet, at, mark, marks.get(REST)!.bad)) changed = true;
         continue;
       }
       const { by, loose, spot } = blame(mark, parts);
@@ -758,20 +843,43 @@ class Conversion {
     return changed;
   }
 
+  private stands({ read, score }: Sheet, moment: string, mark: Marked): void {
+    const step = parseInt(moment),
+      { by, loose } = blame(mark, read.parts);
+    if (
+      loose <= LEAST &&
+      [...by].every(([{ region, role }, bad]) => role === "chart" || bad <= allowed(region))
+    )
+      return;
+    score.off = new Set([
+      ...score.off,
+      `${step ? `按完第 ${step} 下停住时` : "刚翻到、还没按时"}的样子和老稿子不完全一样，打开按一遍`,
+    ]);
+  }
+
   private stirs(
     { seen, fates, read, tried, score }: Sheet,
-    at: number,
+    at: string,
     mark: Marked,
     still: number,
   ): boolean {
     const webs = read.parts.filter(p => p.web && !p.web.shell),
-      hovering = at < 0,
+      hovering = at.startsWith("hover"),
+      step = at.includes("+") ? parseInt(at) : 0,
       tops = new Set(
         hovering
           ? seen.hovers
               .filter(h => hoverAt(String(h.trigger)) === at)
               .map(h => sharedTop(seen, [h.trigger, h.subject]))
-          : seen.motions.map(m => wholeOf(seen.nodes[m.q]!)),
+          : seen.motions
+              .filter(m => m.step === step)
+              .toSorted((a, b) => Number(b.shift) - Number(a.shift))
+              .map(m => wholeOf(seen.nodes[m.q]!)),
+      ),
+      glides = new Set(
+        seen.motions
+          .filter(m => step && m.step === step && m.shift)
+          .map(m => wholeOf(seen.nodes[m.q]!)),
       ),
       owners = [...tops]
         .filter(node => node.laid)
@@ -785,14 +893,21 @@ class Conversion {
     if (loose > still + LEAST) score.clean = false;
     for (const [{ node, region }, bad] of by) {
       if (bad <= allowed(region)) continue;
+      if (glides.has(node)) {
+        score.off = new Set([
+          ...score.off,
+          `第 ${step} 下出来的过程和老稿子不完全一样，打开按一遍`,
+        ]);
+        continue;
+      }
       score.clean = false;
-      const web = webs.find(p => inside(node, p.node)),
-        own = web?.node ?? node,
+      const web = webs.find(p => holding(p, node)),
+        own = web?.web!.only ?? web?.node ?? node,
         why = hovering ? "鼠标放上去和老稿子不一样" : "动起来和老稿子不一样";
       if (tried.get(`${keyOf(own)} ${web ? "web" : ""}`)) continue;
       tried.set(`${keyOf(own)} ${web ? "web" : ""}`, 1);
       const up = web ? own.parent : own;
-      if (!up?.laid) continue;
+      if (!up?.laid || up.step !== own.step) continue;
       fates.set(keyOf(up), { way: "whole", why });
       changed = true;
     }
@@ -845,7 +960,10 @@ class Conversion {
 
   private lower(sheet: Sheet, part: Part, why: string): boolean {
     const { fates } = sheet,
-      { node } = part,
+      node =
+        part.role === "text" && part.notes.length && stepOf(part) !== part.node.step
+          ? entryOf(part.notes[0]!.node, part.node)
+          : wholeOf(part.node),
       key = keyOf(node),
       had = fates.get(key);
     const set = (where: Node, fate: Fate): boolean => {
@@ -853,12 +971,15 @@ class Conversion {
       return true;
     };
     if (part.web && !part.web.shell) {
-      if (!node.parent) return false;
+      if (!node.parent || part.web.only) return false;
       let up = node.parent;
       while (!up.laid && up.parent) up = up.parent;
+      if (up.step !== node.step) return false;
       return set(up, { way: "whole", why: part.web.why });
     }
     if (part.role === "chart") return false;
+    const grid = gridOf(node);
+    if (grid) return set(grid, { way: "whole", why });
     if (part.web) return set(node, { way: "whole", why });
     if (part.role === "ground" || part.role === "edge") return set(node, { way: "shell", why });
     if (part.role === "drawing" && !had) return set(node, { way: "picture", why });
@@ -889,7 +1010,9 @@ class Conversion {
       for (const sheet of this.sheets) {
         if (!sheet.dirty) continue;
         if (round === ROUNDS) {
-          sheet.fates.set(keyOf(sheet.seen.nodes[0]!), { way: "whole", why: "试了几遍都对不上" });
+          for (const node of sheet.seen.nodes)
+            if (!node.parent || (node.step !== node.parent.step && wholeOf(node) === node))
+              sheet.fates.set(keyOf(node), { way: "whole", why: "试了几遍都对不上" });
           sheet.fits.clear();
         }
         this.settle(sheet);
@@ -970,7 +1093,7 @@ class Conversion {
           said = squeeze(bit.text);
         if (
           bit.pseudo?.style.content!.includes("counter") &&
-          sheet.read.parts.some(p => p.web && inside(node, p.node))
+          sheet.read.parts.some(p => p.web && holding(p, node))
         )
           continue;
         if (said && style?.visibility !== "hidden" && unseen(node, bit)) hidden.add(said);
@@ -993,9 +1116,7 @@ class Conversion {
       if (node.tag === "img" && (!node.natural?.[0] || node.attrs.src === NOWHERE)) continue;
       if (!node.laid || !node.m || !meets(regionOf(node.m, node.laid.rect), SLIDE)) continue;
       if (
-        !sheet.read.parts.some(
-          p => (p.web && !p.web.shell && inside(node, p.node)) || p.node === node,
-        )
+        !sheet.read.parts.some(p => (p.web && !p.web.shell && holding(p, node)) || p.node === node)
       )
         out.push(
           `${where}少了${node.tag === "img" ? "图片" : "视频"} ${node.attrs.src?.slice(-60) ?? ""}`,
@@ -1013,12 +1134,14 @@ class Conversion {
   private async textOf(sheet: Sheet, part: Part): Promise<string> {
     if (part.web!.shell) return "";
     await this.openAt(sheet.who);
-    await this.old.show(sheet.at, sheet.lang);
+    await this.old.show(sheet.at, sheet.lang, sheet.presses);
     await this.old.ask("forgeOld.tag()");
     if (sheet.seen.touched.length) await sleep(RUNNING_MS);
     await this.old.ask("forgeOld.rest()");
-    const text = await this.old.ask<string>(`forgeOld.textIn(${part.node.q})`);
-    return part.node.parent
+    const text = await this.old.ask<string>(
+      `forgeOld.textIn(${(part.web!.only ?? part.node).q},${JSON.stringify(part.web!.apart.map(one => one.q))})`,
+    );
+    return part.node.parent || part.web!.only
       ? text
       : text.slice(0, text.length - (await this.old.ask<number>(`forgeOld.pageNumber()`)));
   }
@@ -1027,29 +1150,36 @@ class Conversion {
     return `第 ${page + 1} 页${this.source.cfg.langs.length > 1 ? `（${lang}）` : ""}`;
   }
 
-  private told({ page, lang, who, seen, found, score, dirty }: Sheet): Told {
+  private told(sheet: Sheet): Told {
+    const { page, lang, who, seen, found, score, dirty, presses } = sheet;
     const of = (role: Part["role"]) => found.filter(f => f.part?.role === role);
     return {
       page: page + 1,
       name: this.source.pages[page]!.name,
       lang,
       audience: who,
+      steps: presses.length,
       textOffPx: three(score.lines),
       pixelsAtRest: score.pixels.get(REST) ?? 0,
-      pixelsMoving: Object.fromEntries([...score.pixels].filter(([at]) => at !== REST && at > 0)),
+      pixelsMoving: Object.fromEntries(
+        [...score.pixels].filter(([at]) => at !== REST && !at.startsWith("hover")),
+      ),
       pixelsHovering: Object.fromEntries(
         [...score.pixels]
-          .filter(([at]) => at < 0)
-          .map(([at, share]) => [`${nameOf(seen.nodes[-1 - at]!)} ${-1 - at}`, share]),
+          .filter(([at]) => at.startsWith("hover"))
+          .map(([at, share]) => {
+            const q = Number(at.slice(6));
+            return [`${nameOf(seen.nodes[q]!)} ${q}`, share];
+          }),
       ),
       web: of("web").map(({ id, node, part }) => ({
         id,
-        whole: !node.parent,
+        whole: !node.parent && !part!.web!.only,
         why: part!.web!.why,
       })),
       charts: of("chart").map(({ id }) => id),
       settled: !dirty && score.clean,
-      notes: score.notes,
+      notes: [...score.notes, ...score.off, ...changesLeft(sheet)],
     };
   }
 
@@ -1067,12 +1197,13 @@ class Conversion {
             one.web.map(({ id, whole, why }) => [id, whole ? `整页，${why}` : why] as const),
           ),
         ),
+        steps = [...new Set(mine.map(one => one.steps))],
         most = (pick: (one: Told) => number) => Math.max(0, ...mine.map(pick)),
         moving = most(one =>
           Math.max(0, ...Object.values(one.pixelsMoving), ...Object.values(one.pixelsHovering)),
         );
       this.say(
-        `第 ${k + 1} 页：${webs.size ? `${webs.size} 处留作网页块（${[...webs].map(([id, why]) => `${id}：${why}`).join("；")}）` : "全是能直接改的块"}。最多差 ${percent(most(one => one.pixelsAtRest))} 的像素${moving ? `，动的时候 ${percent(moving)}` : ""}，字最多偏 ${most(one => one.textOffPx).toFixed(1)} px`,
+        `第 ${k + 1} 页：${webs.size ? `${webs.size} 处留作网页块（${[...webs].map(([id, why]) => `${id}：${why}`).join("；")}）` : "全是能直接改的块"}。最多差 ${percent(most(one => one.pixelsAtRest))} 的像素${moving ? `，动的时候 ${percent(moving)}` : ""}，字最多偏 ${most(one => one.textOffPx).toFixed(1)} px${most(one => one.steps) ? `。分 ${steps.join(" 或 ")} 下出来` : ""}`,
       );
       const charts = new Set(mine.flatMap(one => one.charts));
       if (charts.size)
@@ -1098,6 +1229,43 @@ const unrest = (mark: Marked, restless: Uint8Array | null): Marked => {
   return mark;
 };
 
+function apartFrom(node: Node): Node | null {
+  let up = node;
+  while (up.parent && up.parent.step === up.step) up = up.parent;
+  return up.parent ? up : null;
+}
+
+const MOST_NAMED = 4;
+
+function changesLeft({ misses, items, presses }: Sheet): string[] {
+  const reveals = new Set(items.map(stepIn)),
+    silent = [...presses.keys()].map(k => k + 1).filter(step => !reveals.has(step)),
+    named = (all: Miss[]) => {
+      const names = [...new Set(all.map(m => nameOf(m.node)))];
+      return `${names.slice(0, MOST_NAMED).join("、")}${names.length > MOST_NAMED ? ` 等 ${names.length} 处` : ""}`;
+    },
+    by = (middle: boolean) => {
+      const out = new Map<string, Miss[]>();
+      for (const one of misses)
+        if (one.middle === middle) out.set(one.why, [...(out.get(one.why) ?? []), one]);
+      return [...out];
+    };
+  return [
+    ...(silent.length
+      ? [
+          `老稿子的第 ${silent.join("、")} 下没有新东西出来，只变了样子或什么都没变，新稿子里没有这一下`,
+        ]
+      : []),
+    ...by(false).map(
+      ([why, all]) => `${named(all)} 出来时的动法搬不过来（${why}），新稿子里换成了相近的出场`,
+    ),
+    ...by(true).map(
+      ([why, all]) =>
+        `${named(all)} 在按到一半时的样子搬不过来（${why}），新稿子里一直是按完以后的样子`,
+    ),
+  ];
+}
+
 const chartAbove = (node: Node): boolean => {
   for (let up: Node | null = node; up; up = up.parent) if (up.chart) return true;
   return false;
@@ -1109,7 +1277,7 @@ function crowded(parts: readonly Part[]): Read["asks"][number] | null {
     for (let up = node.parent; up?.parent; up = up.parent) {
       if (!up.laid || up.cls.includes("master")) continue;
       const held = parts.filter(p => inside(p.node, up));
-      if (held.length > 1 && held.every(p => p.web))
+      if (held.length > 1 && held.every(p => p.web && stepOf(p) === up.step))
         return { node: up, fate: { way: "whole", why: held.find(p => p.web)!.web!.why } };
       if (held.length > 1) break;
     }

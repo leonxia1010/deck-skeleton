@@ -20,11 +20,14 @@ export type Part = {
   scale: number;
   lines: Line[];
   notes: RunNote[];
-  drawn: { q: number; unit: number } | null;
+  drawn: { node: Node; unit: number } | null;
   ramp: { css: string; size: string; radius: number } | null;
   pseudo: Pseudo | null;
-  web: { shell: boolean; why: string } | null;
+  web: { shell: boolean; why: string; apart: Node[]; only: Node | null } | null;
 };
+
+export const stepOf = ({ notes: [note], drawn, node }: Part): number | null =>
+  (note?.node ?? drawn?.node ?? node).step;
 
 export type Env = {
   names: Names;

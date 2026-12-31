@@ -325,3 +325,161 @@ export function strayDeck(): Deck {
   );
   return deck;
 }
+
+export const STEPS: Record<string, Record<string, string>> = {
+  [ZH]: {
+    first: "先看第一句",
+    beside: "图旁边的话",
+    panel: "卡片里的话",
+    pop: "最后弹出来",
+    rest: "这一页不用按",
+    near: "近处的店",
+    middle: "中间的店",
+    far: "远处的店",
+    shops: "家店",
+    glass: "玻璃上一直有的",
+    held: "玻璃上后出来的",
+    one: "先选址",
+    two: "再装修",
+    three: "最后开门",
+  },
+  [EN]: {
+    first: "The first line",
+    beside: "Next to the picture",
+    panel: "Inside the card",
+    pop: "Pops in last",
+    rest: "Nothing to press here",
+    near: "The near shop",
+    middle: "The middle shop",
+    far: "The far shop",
+    shops: "shops",
+    glass: "Always on the glass",
+    held: "Later on the glass",
+    one: "Pick a place",
+    two: "Fit it out",
+    three: "Open the door",
+  },
+};
+
+const UNFOLD = `(function () {
+  if (window.unfolding) return;
+  window.unfolding = true;
+  var out = 0;
+  function page() { return document.querySelector("#stage > .slide.on"); }
+  function parts() { return [].slice.call(page().querySelectorAll("[data-go]")); }
+  function most() { return parts().reduce(function (n, el) { return Math.max(n, +el.dataset.go); }, 0); }
+  function draw() {
+    var lit = page().querySelector("[data-lit]") && out < most();
+    parts().forEach(function (el) {
+      var turn = +el.dataset.go;
+      el.classList.toggle("unseen", turn > out);
+      el.classList.toggle("past", !!lit && turn < out);
+      el.classList.toggle("lead", !!lit && turn === out);
+    });
+  }
+  function count(el) {
+    var end = +el.dataset.upto, from = performance.now();
+    (function tick() {
+      var part = Math.min(1, (performance.now() - from) / 700);
+      el.textContent = Math.round(end * part).toLocaleString("en-US");
+      if (part < 1) requestAnimationFrame(tick);
+    })();
+  }
+  addEventListener("keydown", function (e) {
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].indexOf(e.key) < 0 || out >= most()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    out += 1;
+    draw();
+    parts().forEach(function (el) {
+      if (+el.dataset.go === out) el.querySelectorAll("[data-upto]").forEach(count);
+    });
+  }, true);
+  document.addEventListener("deck:show", function () { out = 0; draw(); });
+})();`;
+
+export function lostDeck(): Deck {
+  const deck = newDeck({ title: "会丢字的一页", langs: ZH });
+  deck.remove("pages");
+  deck.write("theme.css", `${deck.read("theme.css")}\n.unseen{opacity:0}\n`);
+  deck.write(
+    "pages/01-lost.html",
+    `<section class="slide" lang="${ZH}">
+<h2 class="ttl">只有一页</h2>
+<div class="body"><title data-go="1" style="display:block">写在标题标签里的一句</title></div>
+<script>${UNFOLD}</script>
+</section>
+`,
+  );
+  return deck;
+}
+
+export function stepsDeck(): Deck {
+  const deck = newDeck({ title: "一下一下出来", langs: `${ZH},${EN}` });
+  const page = (file: string, body: (words: Record<string, string>) => string, tail = "") =>
+    deck.write(
+      `pages/${file}.html`,
+      [ZH, EN]
+        .map(
+          (lang, k) =>
+            `<section class="slide" lang="${lang}">\n<h2 class="ttl">${file}</h2>\n<div class="body">${body(STEPS[lang]!)}</div>\n${k ? "" : tail}</section>\n`,
+        )
+        .join("\n"),
+    );
+  deck.remove("pages");
+  deck.write(
+    "theme.css",
+    `${deck.read("theme.css")}
+[data-go]{transition:opacity .8s,transform .8s,filter .8s}
+[data-go].unseen{opacity:0;transform:translateY(18px);pointer-events:none}
+.unseen,.unseen *{animation:none!important}
+[data-go].past{opacity:.34}
+.lead{box-shadow:0 0 0 4000px rgba(0,0,0,.6);z-index:3}
+.body p,.body img,.body ul,.panel,.shop,.glass{position:absolute;left:0;top:0;margin:0}
+.panel{left:0;top:320px;width:520px;height:200px;border-radius:16px;background:#dbe6ff}
+.body .panel p{left:30px;top:30px}
+.panel i{position:absolute;left:30px;top:120px;width:300px;height:30px;background:#204080;animation:grow 1s ease-out both}
+.body .pop{left:700px;top:320px;transition-delay:.3s}
+.body .pop.unseen{transform:scale(.6)}
+.shop{top:60px;width:360px;height:220px;border-radius:14px;background:#fff3d6}
+.body .shop p{left:24px;top:24px}
+.glass{left:700px;width:600px;height:260px;background:#e0e4ea;filter:blur(1px)}
+.body .glass p{left:20px;top:20px}
+.body .glass p+p{top:120px}
+@keyframes grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+`,
+  );
+  page(
+    "01-open",
+    w => `<p data-go="1">${w.first}</p>
+    <img data-go="2" src="assets/mark.svg" alt="" style="top:120px;width:120px;height:120px">
+    <p data-go="2" style="left:160px;top:150px">${w.beside}</p>
+    <div class="panel" data-go="3"><p>${w.panel}</p><i></i></div>
+    <p class="pop" data-go="4">${w.pop}</p>`,
+    `<script>${UNFOLD}</script>\n`,
+  );
+  page("02-rest", w => `<p>${w.rest}</p>`);
+  page(
+    "03-focus",
+    w =>
+      `<div data-lit>${[w.near, w.middle, w.far]
+        .map(
+          (name, k) =>
+            `<div class="shop" data-go="${k + 1}" style="left:${k * 400}px"><p>${name}</p></div>`,
+        )
+        .join("")}</div>`,
+  );
+  page(
+    "04-list",
+    w =>
+      `<ul>${[w.one, w.two, w.three]
+        .map((said, k) => `<li data-go="${k + 1}">${said}</li>`)
+        .join("")}</ul>`,
+  );
+  page(
+    "05-count",
+    w => `<p data-go="1"><b data-upto="1280">1,280</b> ${w.shops}</p>
+    <div class="glass"><p>${w.glass}</p><p data-go="2">${w.held}</p></div>`,
+  );
+  return deck;
+}

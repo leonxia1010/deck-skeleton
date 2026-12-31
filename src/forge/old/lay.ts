@@ -1,12 +1,16 @@
 import type { Json, Raw } from "../deck.ts";
-import { HALF, type Part, three } from "./parts.ts";
+import { HALF, type Part, stepOf, three } from "./parts.ts";
 import type { Node, Rect } from "./seen.ts";
 
 export type Herd = { node: Node; box: Rect; items: Item[] };
 export type Item = Part | Herd;
 export type Where = { id: string; item: Item; part: Part | null; node: Node };
 
+export type Entry = { step: number; enter: string };
+
 export const isHerd = (item: Item): item is Herd => "items" in item;
+export const stepIn = (item: Item): number | null =>
+  isHerd(item) ? stepIn(item.items[0]!) : stepOf(item);
 
 const KEPT_LETTERS = 40,
   SUFFIX: Readonly<Record<string, string>> = { ground: "-box", edge: "-edge", text: "-text" };
@@ -26,12 +30,16 @@ export function nameOf(node: Node): string {
 export class Ids {
   private readonly claimed = new Map<string, string>();
 
-  claim(base: string, said: string, taken: Set<string>): string {
+  constructor(private readonly entered: Map<string, string> = new Map()) {}
+
+  claim(base: string, said: string, taken: Set<string>, entry: string): string {
     for (let n = 1; ; n++) {
       const id = n > 1 ? `${base}-${n}` : base,
         had = this.claimed.get(id);
       if (taken.has(id) || (had !== undefined && had !== said)) continue;
+      if ((this.entered.get(id) ?? entry) !== entry) continue;
       this.claimed.set(id, said);
+      this.entered.set(id, entry);
       taken.add(id);
       return id;
     }
@@ -59,6 +67,7 @@ export function blocksOf(
   taken: Set<string>,
   seal: (item: Item) => string,
   found: Where[],
+  entries: ReadonlyMap<Item, Entry> = new Map(),
   origin: readonly number[] = [0, 0],
   crowd: ReadonlyMap<string, number> = crowdIn(items),
 ): Raw[] {
@@ -66,7 +75,7 @@ export function blocksOf(
     const base = nameOf(item.node);
     let body: Raw, name: string;
     if (isHerd(item)) {
-      const group = blocksOf(item.items, ids, taken, seal, found, item.box, crowd);
+      const group = blocksOf(item.items, ids, taken, seal, found, new Map(), item.box, crowd);
       body = { group: group as Json[], bbox: boxed(item.box, origin), local_coord: true };
       name = base;
     } else {
@@ -77,9 +86,15 @@ export function blocksOf(
       };
       name = `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`;
     }
-    const id = ids.claim(name, JSON.stringify(body) + seal(item), taken);
+    const entry = entries.get(item);
+    const id = ids.claim(
+      name,
+      JSON.stringify(body) + seal(item),
+      taken,
+      entry ? `${entry.step} ${entry.enter}` : "",
+    );
     found.push({ id, item, part: isHerd(item) ? null : item, node: item.node });
-    return { id, ...body };
+    return { id, ...body, ...entry };
   });
 }
 

@@ -127,6 +127,7 @@ export async function see({ chrome, id }: Session, said: Described): Promise<See
       ...m,
       props: [...new Set(m.frames.flatMap(f => Object.keys(f.props)))],
     })),
+    ...said.middles.map(m => ({ q: m.q, pseudo: null, props: Object.keys(m.props) })),
     ...said.hovers.map(h => ({ q: h.subject, pseudo: h.pseudo, props: Object.keys(h.props) })),
   ]) {
     const key = `${q}${pseudo ?? ""}`,

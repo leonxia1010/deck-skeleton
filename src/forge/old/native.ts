@@ -15,7 +15,17 @@ import {
 import { NOWHERE } from "./keep.ts";
 import { cover, IDENTITY, type Matrix, type Pose, times } from "./matrix.ts";
 import { moveOf, posesOf, STILL, swept } from "./moves.ts";
-import { contentOf, type Env, HALF, type Part, placed, poseIn, px, regionOf } from "./parts.ts";
+import {
+  contentOf,
+  type Env,
+  HALF,
+  type Part,
+  placed,
+  poseIn,
+  px,
+  regionOf,
+  stepOf,
+} from "./parts.ts";
 import type { Bit, Laid, Node, Pseudo, Rect, Seen, Style } from "./seen.ts";
 import { tablePart } from "./tables.ts";
 import { type Fit, inside, type Passage, passagesIn, textPart } from "./text.ts";
@@ -47,6 +57,23 @@ export const keyOf = (node: Node): string =>
   node.e ?? (node.cls.includes("pgno") ? "pgno" : `q${node.q}`);
 const fitKey = (part: Pick<Part, "node" | "pseudo">, k: number): string =>
   `${keyOf(part.node)}${part.pseudo?.kind ?? ""}/${k}`;
+
+const later = (node: Node, top: Node): boolean => (node.step ?? 0) > (top.step ?? 0);
+const apartIn = (top: Node, from: Node = top): Node[] =>
+  from.kids.flatMap(kid => (later(kid, top) ? [kid] : apartIn(top, kid)));
+export function gridOf(node: Node): Node | null {
+  for (let up = node.parent; up; up = up.parent)
+    if (up.tag === "table") return apartIn(up).length ? up : null;
+  return null;
+}
+export const holding = ({ node: top, web }: Part, node: Node): boolean =>
+  inside(node, web?.only ?? top) && !web?.apart.some(kid => inside(node, kid));
+export function entryOf(node: Node, top: Node): Node {
+  let up = node;
+  while (up !== top && up.parent && up.parent !== top && up.parent.step === node.step)
+    up = up.parent;
+  return up;
+}
 
 const inverse = ([a, b, c, d, e, f]: Matrix): Matrix => {
   const k = a * d - b * c;
@@ -85,6 +112,8 @@ const blurOf = (style: Style | undefined): number => {
           0,
         );
 };
+const hazeOver = (node: Node): number =>
+  node.parent ? blurOf(node.parent.laid?.style) + hazeOver(node.parent) : 0;
 const outOf = (style: Style | undefined): number =>
   blurOf(style) +
   Math.max(
@@ -97,36 +126,38 @@ const outOf = (style: Style | undefined): number =>
       : [0]),
   );
 
-export function reachOf(seen: Seen, top: Node, shell = false): Rect {
+export function reachOf(seen: Seen, top: Node, shell = false, from: Node = top): Rect {
   const frame = top.parent?.m ?? IDENTITY,
     back = inverse(frame),
+    haze = hazeOver(from),
     all: { rect: Rect; node: Node }[] = [];
   const go = (node: Node) => {
     if (node.laid && node.laid.style.visibility !== "hidden") {
       const m = node.m ?? frame,
-        out = outOf(node.laid.style);
+        out = haze + outOf(node.laid.style);
       all.push({ node, rect: cover(times(back, m), grown(node.laid.rect, out)) });
       for (const pseudo of node.pseudos)
         all.push({
           node,
-          rect: cover(times(back, pseudo.m ?? m), grown(pseudo.rect, outOf(pseudo.style))),
+          rect: cover(times(back, pseudo.m ?? m), grown(pseudo.rect, haze + outOf(pseudo.style))),
         });
       if (!shell)
         for (const bit of node.bits)
-          for (const { rect } of bit.rects) all.push({ node, rect: cover(times(back, m), rect) });
+          for (const { rect } of bit.rects)
+            all.push({ node, rect: cover(times(back, m), grown(rect, haze)) });
     }
     if (shell || (node.laid && node !== top && clips(node.laid.style) && !node.pseudos.length))
       return;
     node.kids.forEach(go);
   };
-  go(top);
+  go(from);
   let reach = all.map(one => one.rect);
   for (const poses of [
     ...seen.motions.map(m => ({ q: m.q, props: posesOf([m], []) })),
     ...seen.hovers.map(h => ({ q: h.subject, props: posesOf([], [h]) })),
   ]) {
     const mover = seen.nodes[poses.q]!;
-    if (!inside(mover, top) || !mover.laid) continue;
+    if (!inside(mover, from) || !mover.laid) continue;
     const own = all.filter(one => inside(one.node, mover)).map(one => one.rect);
     if (!own.length) continue;
     for (const props of poses.props) {
@@ -212,7 +243,7 @@ export function nativeOf(
     } else if (made) parts.push(...(Array.isArray(made) ? made : [made]));
   };
 
-  const live = (node: Node, shell: boolean, why: string): void => {
+  const steady = (node: Node): Node => {
     let top = node;
     while (
       top.parent?.parent &&
@@ -222,32 +253,70 @@ export function nativeOf(
       })()
     )
       top = top.parent;
-    if (top !== node) return void ask(top, "whole", why);
+    return top;
+  };
+
+  const live = (node: Node, shell: boolean, why: string): void => {
+    const grid = shell ? null : gridOf(node),
+      top = steady(grid && grid.step !== node.step ? grid : node);
+    if (top === node) piece(node, null, shell, why);
+    else if (top.step === node.step) ask(top, "whole", why);
+    else piece(top, node, false, why);
+  };
+
+  const piece = (node: Node, only: Node | null, shell: boolean, why: string): void => {
     if (!node.laid) return void (node.parent && ask(node.parent, "whole", why));
-    const frame = node.parent?.m ?? IDENTITY,
-      pose = poseIn(frame)!,
-      window = reachOf(seen, node, shell);
+    const above = node.parent?.m ?? IDENTITY,
+      pose = poseIn(above)!,
+      from = only ?? node,
+      window = reachOf(seen, node, shell, from),
+      apart = shell ? [] : apartIn(from);
+    for (const kid of apart) {
+      const svg = wholeOf(kid);
+      if (svg === kid) visit(kid, frame);
+      else piece(steady(svg), kid, false, why);
+    }
+    if (!shell) for (const one of passages) lateWords(one, from, apart);
     if (window[2] <= 0 || window[3] <= 0) return;
     parts.push({
       node,
       role: "web",
-      order: node.laid.order,
+      order: (from.laid ?? node.laid).order,
       block: {},
-      ...placed(frame, pose, window),
-      region: regionOf(frame, window),
+      ...placed(above, pose, window),
+      region: regionOf(above, window),
       scale: 1,
       lines: [],
       notes: [],
-      drawn: null,
+      drawn: only && { node: only, unit: 1 },
       ramp: null,
       pseudo: null,
-      web: { shell, why },
+      web: { shell, why, apart, only },
     });
   };
 
-  const words = (node: Node, pseudo: Pseudo | null, m: Matrix, pose: Pose): void => {
+  const lateWords = (passage: Passage, top: Node, apart: readonly Node[]): void => {
+    const { node, pseudo, bits } = passage,
+      kid = apart.find(one => inside(bits[0]!.holder, one));
+    if (!kid || !inside(node, top) || inside(node, kid)) return;
+    const pose = poseIn((pseudo ?? node).m);
+    if (pose) words(node, pseudo, (pseudo ?? node).m!, pose, passage);
+    else live(kid, false, "倾斜、翻转或拉歪了");
+  };
+
+  const words = (
+    node: Node,
+    pseudo: Pseudo | null,
+    m: Matrix,
+    pose: Pose,
+    only: Passage | null = null,
+  ): void => {
     const own = passages.filter(p => p.node === node && p.pseudo === pseudo && !taken.has(p));
     own.forEach((passage, k) => {
+      if (only && passage !== only) return;
+      const { holder } = passage.bits[0]!;
+      if (holder.step !== node.step && fates.get(keyOf(entryOf(holder, node)))?.way === "whole")
+        return;
       if (passage.bits.every(bit => unseen(node, bit))) return;
       if (/vertical|sideways/.test(passage.laid.style["writing-mode"]!))
         return void ask(node, "whole", "竖排的字");
@@ -365,7 +434,7 @@ export function nativeOf(
     }
     if (node.drawing) {
       drawing(node, m, pose, opacity, fate?.way);
-    } else if (node.tag === "table" && fate?.way !== "cells") {
+    } else if (node.tag === "table" && fate?.way !== "cells" && !apartIn(node).length) {
       const table = tablePart(
         env,
         node,
@@ -413,7 +482,16 @@ export function nativeOf(
     let why = way === "picture" ? "" : drawable(drawn) ? "" : "图形太多或写法特别";
     if (way !== "picture" && !why) {
       const made = drawn.parts.map((part, k) =>
-        drawnPart(env, node, part, m, pose, opacity, node.laid!.order + k / 1000),
+        drawnPart(
+          env,
+          node,
+          seen.nodes[part.q]!,
+          part,
+          m,
+          pose,
+          opacity,
+          node.laid!.order + k / 1000,
+        ),
       );
       why = made.find((one): one is string => typeof one === "string" && !!one) ?? "";
       if (!why)
@@ -422,7 +500,8 @@ export function nativeOf(
     const within = [...seen.motions.map(x => x.q), ...seen.hovers.map(x => x.subject)].some(
       q => q !== node.q && inside(seen.nodes[q]!, node),
     );
-    if (within || !drawn.file) return void ask(node, "whole", why || "动的图形");
+    if (within || !drawn.file || apartIn(node).length)
+      return void ask(node, "whole", why || "动的图形");
     const [x, y, w, h] = contentOf(node.laid!);
     parts.push({
       node,
@@ -453,7 +532,7 @@ export function nativeOf(
     if (part.node === number && part.role === "text") parts[k] = numbered(part);
   for (const q of seen.touched) {
     const node = seen.nodes[q]!;
-    if (!parts.some(p => p.web && inside(node, p.node)))
+    if (!parts.some(p => p.web && holding(p, node)))
       ask(sharedTop(seen, seen.touched), "whole", "页面自己的脚本在动它");
   }
   const onPage = parts.filter(p => p.web || meets(p.region, SLIDE));
@@ -513,7 +592,7 @@ function mergedLists(parts: Part[], fates: Fates): Part[] {
     Array.isArray(part.block.tbox) &&
     !!(part.block.tbox[0] as Raw).list &&
     parts.filter(p => inside(p.node, part.node)).length === 1 &&
-    fates.get(keyOf(part.node.parent!))?.way !== "spread";
+    !["spread", "whole"].includes(fates.get(keyOf(part.node.parent!))?.way ?? "");
   const out: Part[] = [];
   for (const part of parts) {
     const last = out.at(-1);
@@ -522,6 +601,7 @@ function mergedLists(parts: Part[], fates: Fates): Part[] {
       !isItem(part) ||
       last.role !== "text" ||
       last.node !== part.node.parent ||
+      stepOf(last) !== stepOf(part) ||
       Math.abs(last.box[0] - part.box[0]) > 0.6
     ) {
       out.push(

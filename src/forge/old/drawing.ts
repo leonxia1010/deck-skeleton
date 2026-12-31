@@ -262,6 +262,7 @@ function paintOf(
 export function drawnPart(
   env: Env,
   node: Node,
+  shape: Node,
   drawn: Drawn,
   m: Matrix,
   pose: Pose,
@@ -321,7 +322,7 @@ export function drawnPart(
     scale: pose.scale,
     lines: [],
     notes: [],
-    drawn: { q: drawn.q, unit: drawn.unit * u },
+    drawn: { node: shape, unit: drawn.unit * u },
     ramp: null,
     pseudo: null,
     web: null,

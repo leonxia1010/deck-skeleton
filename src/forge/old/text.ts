@@ -74,16 +74,18 @@ export function passagesIn(nodes: readonly Node[]): Passage[] {
     let last = -1,
       parted = false;
     for (const bit of bits) {
+      const apart = last >= 0 && groups.at(-1)!.at(-1)!.holder.step !== bit.holder.step;
       const cut =
-        last >= 0 &&
-        spots.some(
-          ({ node, seq, away }) =>
-            !away &&
-            seq > last &&
-            seq < bit.seq &&
-            node !== holder.node &&
-            inside(node, holder.node),
-        );
+        apart ||
+        (last >= 0 &&
+          spots.some(
+            ({ node, seq, away }) =>
+              !away &&
+              seq > last &&
+              seq < bit.seq &&
+              node !== holder.node &&
+              inside(node, holder.node),
+          ));
       if (cut || last < 0) groups.push([]);
       parted ||= cut;
       groups.at(-1)!.push(bit);

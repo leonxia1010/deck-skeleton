@@ -18,6 +18,7 @@ export type Mover = {
   within: readonly string[] | null;
   box: Rect;
   rest: Rest;
+  below: boolean;
 };
 type Carrier = {
   props: readonly string[];
@@ -33,7 +34,7 @@ const groundIn = ({ node, pseudo, parts }: Mover): Part | undefined =>
   parts.find(p => p.role === "ground" && p.node === node && p.pseudo === pseudo);
 
 const drawnIn = ({ node, parts }: Mover): Part | undefined =>
-  parts.find(p => p.drawn?.q === node.q);
+  parts.find(p => p.drawn?.node === node);
 
 function frameOf({ node, pseudo, rest: { inner } }: Mover): { m: Matrix; box: Rect } | null {
   if (inner) {
@@ -52,7 +53,7 @@ function shifted(mover: Mover, state: Decls): Put[] | string {
   const pose = poseOf(frame.m),
     stands = moveOf(mover.rest.style, frame.box),
     goes = moveOf({ ...mover.rest.style, ...pickedMoves(state) }, frame.box);
-  if (!pose || pose.mirrored || Math.abs(pose.turn) > 0.01) return "倾斜的容器里的动效";
+  if (!pose || pose.mirrored) return "倾斜的容器里的动效";
   if (!stands || !goes) return "倾斜、翻面或立体的变形";
   if (!stands.sx || !stands.sy) return "停下来看不见的东西";
   const by: Move = {
@@ -63,6 +64,13 @@ function shifted(mover: Mover, state: Decls): Put[] | string {
       sy: goes.sy / stands.sy,
     },
     uneven = Math.abs(by.sx - by.sy) > 1e-4;
+  if (Math.abs(pose.turn) > 0.01) {
+    if (by.turn || by.sx !== 1 || by.sy !== 1) return "倾斜的容器里的动效";
+    const turn = (pose.turn * Math.PI) / 180,
+      { x, y } = by;
+    by.x = x * Math.cos(turn) - y * Math.sin(turn);
+    by.y = x * Math.sin(turn) + y * Math.cos(turn);
+  }
   if (mover.within) {
     if (by.turn || by.sx !== 1 || by.sy !== 1) return "一行里几个字的转动或缩放";
     return inline(mover, { translate: `${three(by.x)}px ${three(by.y)}px` }, "inline-block");
@@ -105,8 +113,9 @@ function faded(mover: Mover, { opacity }: Decls): Put[] | string {
   const { rest, parts } = mover;
   const stands = Number(rest.style.opacity ?? 1);
   if (!stands) return "停下来看不见的东西";
-  const whole: Put = { part: null, sub: "", props: { opacity: opacity! } };
-  if (stands > FAINT) return mover.within ? inline(mover, whole.props) : [whole];
+  const whole = { part: null, sub: "", props: { opacity: opacity! } };
+  if (mover.below) whole.props = { opacity: String(three(Number(opacity) / stands)) };
+  if (stands > FAINT || mover.below) return mover.within ? inline(mover, whole.props) : [whole];
   if (mover.within) return "一行里平时半透明的几个字";
   const full = (color: string, ink: string | undefined): string | null => {
     const read = colorIn(color),
@@ -249,6 +258,11 @@ function dashed(mover: Mover, state: Decls): Put[] | string {
   ];
 }
 
+const cornersOf = ({ style }: Laid, k: number): string =>
+  ["top-left", "top-right", "bottom-right", "bottom-left"]
+    .map(corner => `${three(px(style[`border-${corner}-radius`]) * k)}px`)
+    .join(" ");
+
 const sized = (size: string, [, , w, h]: Rect): [number, number] | null => {
   if (size === "auto" || size === "auto auto") return [w, h];
   const [a, b = "auto"] = size.split(" "),
@@ -292,9 +306,7 @@ function slid(mover: Mover, state: Decls): Put[] | string {
           ...(over
             ? {}
             : {
-                "border-radius": ["top-left", "top-right", "bottom-right", "bottom-left"]
-                  .map(corner => `${three(px(laid.style[`border-${corner}-radius`]) * k)}px`)
-                  .join(" "),
+                "border-radius": cornersOf(laid, k),
               }),
         },
       },
@@ -378,6 +390,37 @@ function wiped(mover: Mover, state: Decls): Put[] | string {
     : inset(mover, all as unknown as [number, number, number, number]);
 }
 
+function lit(mover: Mover, state: Decls): Put[] | string {
+  const all = shadowsIn(state["box-shadow"]);
+  if (!mover.below || !all.some(s => s.spread > 0 && !s.inset)) return cast(mover, state);
+  const laid = laidOf(mover);
+  if (mover.within || !laid) return "字上撑大的阴影";
+  const k = mover.box[2] / laid.rect[2];
+  return [
+    {
+      part: null,
+      sub: "",
+      props: {
+        "box-shadow": all
+          .filter(s => s.spread > 0 && !s.inset)
+          .map(
+            s =>
+              `${[s.x, s.y, s.blur, s.spread].map(v => `${three(v * k)}px`).join(" ")} ${s.color}`,
+          )
+          .join(","),
+      },
+      still: { "border-radius": cornersOf(laid, k) },
+    },
+  ];
+}
+
+const hides = (mover: Mover, state: Decls): Put[] | string =>
+  !mover.below
+    ? "visibility"
+    : mover.within
+      ? inline(mover, state)
+      : [{ part: null, sub: "", props: state }];
+
 const raised = (_: Mover, state: Decls): Put[] => [{ part: null, sub: "", props: state }];
 
 const underlined = (mover: Mover, state: Decls): Put[] =>
@@ -393,7 +436,8 @@ export const CARRIERS: readonly Carrier[] = [
   { props: MOVING, carry: shifted },
   { props: ["opacity"], carry: faded },
   { props: ["filter"], carry: filtered },
-  { props: ["box-shadow"], carry: cast },
+  { props: ["box-shadow"], carry: lit },
+  { props: ["visibility"], carry: hides },
   { props: ["color"], carry: inked },
   { props: ["text-decoration-line"], carry: underlined },
   { props: ["background-color"], carry: filled },
@@ -408,6 +452,10 @@ export const CARRIERS: readonly Carrier[] = [
 
 const IDLE =
   /^(cursor|will-change|pointer-events|user-select|outline.*|transition.*|text-decoration-(color|style|thickness)|perspective.*|transform-style|backface-visibility)$/;
+
+export const FAMILIES: readonly (readonly string[])[] = CARRIERS.map(c => c.props);
+export const carriable = (name: string): boolean => FAMILIES.some(all => all.includes(name));
+export const idle = (name: string): boolean => IDLE.test(name);
 
 export function carried(mover: Mover, state: Decls): Put[] | string {
   const out: Put[] = [];
