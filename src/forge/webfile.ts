@@ -66,6 +66,21 @@ const FRAMES = new Set(["iframe", "frame", "embed", "object"]);
 const DRAWN_IN_FRAMES = new Set(["text/html", "image/svg+xml"]);
 const LOADS = new Set(["url", "src", "image-set", "-webkit-image-set"]);
 const HREF = /^(xlink:)?href$/;
+const PAPERED = new Set(["body", "table", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+const PAINTS = new Set([
+  "fill",
+  "stroke",
+  "filter",
+  "mask",
+  "clip-path",
+  "cursor",
+  "marker-start",
+  "marker-mid",
+  "marker-end",
+]);
+const CHANGING = new Set(["set", "animate"]);
+const CHANGED_TO = new Set(["to", "from"]);
+const ENCODED = /^(data:[^,]*);base64,(.*)$/is;
 const GAPS = /[\s,]*/y,
   WORD = /\S+/y,
   SIZE = /(?:\([^)]*\)?|[^,(])*/y;
@@ -220,23 +235,38 @@ function css(text: string, { load, torn, tick }: Met): string {
   return out.join("");
 }
 
+const withoutSemicolons = (uri: string): string =>
+  uri.replace(
+    ENCODED,
+    (_, type: string, body: string) =>
+      `${type.replace(/;.*/s, "")},${Buffer.from(body, "base64").toString("hex").replace(/../g, "%$&")}`,
+  );
+
 function markup(source: string, met: Met, depth = 0): string {
   let style = "";
-  const inlined = (tag: string, name: string, value: string): string => {
+  const inlined = (tag: string, name: string, value: string, changes: string): string => {
     if (name === "srcdoc") {
       if (depth < MOST_NESTED) return markup(value, met, depth + 1);
       met.deep?.();
       return value;
     }
-    if (name === "style") return css(value, met);
+    if (name === "style" || (PAINTS.has(name) && value.includes("("))) return css(value, met);
     if (name === "srcset" || name === "imagesrcset")
       return candidatesIn(value)
         .map(([ref, size]) => `${met.load(ref, false)} ${size}`.trim())
         .join(", ");
+    const changed = CHANGING.has(tag) && HREF.test(changes);
+    if (changed && name === "values")
+      return value
+        .split(";")
+        .map(ref => withoutSemicolons(met.load(ref, false)))
+        .join(";");
     if (HREF.test(name) && CLICKED.has(tag)) met.link?.(value);
     const loads =
       name === "src" ||
       name === "poster" ||
+      (changed && CHANGED_TO.has(name)) ||
+      (name === "background" && PAPERED.has(tag)) ||
       (name === "data" && tag === "object") ||
       (HREF.test(name) && LINKING.has(tag));
     return loads ? met.load(value, FRAMES.has(tag)) : value;
@@ -245,9 +275,10 @@ function markup(source: string, met: Met, depth = 0): string {
     .on("*", {
       element(el) {
         met.tick(ELEMENT);
+        const changes = el.getAttribute("attributeName")?.trim() ?? "";
         for (const [name, raw] of [...el.attributes] as [string, string][]) {
           const value = unescape(raw),
-            now = inlined(el.tagName.toLowerCase(), name, value);
+            now = inlined(el.tagName.toLowerCase(), name, value, changes);
           if (now !== value) el.setAttribute(name, now.replaceAll("&", "&amp;"));
         }
       },

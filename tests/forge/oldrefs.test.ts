@@ -183,6 +183,60 @@ describe("老稿子自己的文件是指到文件夹外面的链接", () => {
   });
 });
 
+describe("各种写法引了文件夹外面的文件，都不搬、都说出来", () => {
+  const OUT = "../outside/up.png";
+
+  test.each([
+    ["表格的 background", `<table background="${OUT}"><tr><td>字</td></tr></table>`, OUT],
+    ["格子的 background", `<table><tr><td background="${OUT}">字</td></tr></table>`, OUT],
+    ...[
+      "fill",
+      "stroke",
+      "filter",
+      "mask",
+      "clip-path",
+      "marker-start",
+      "marker-mid",
+      "marker-end",
+    ].map(name => [
+      `图形的 ${name}`,
+      `<svg><path d="M0 0L9 9" ${name}="url(${OUT}#p)"/></svg>`,
+      `${OUT}#p`,
+    ]),
+    [
+      "用动画换上的图",
+      `<svg><image href="assets/mark.svg"><set attributeName="href" to="${OUT}"/></image></svg>`,
+      OUT,
+    ],
+    [
+      "用动画轮着换的图",
+      `<svg><image><animate attributeName="xlink:href" values="assets/mark.svg;${OUT}"/></image></svg>`,
+      OUT,
+    ],
+  ])("%s", async (_, body, ref) => {
+    await using deck = oldDeck(body);
+    const source = opened(deck);
+    expect(source.outside).toEqual(notCarried(`第 1 页的 ${ref}`));
+    const html = await readAs(source);
+    expect(html).not.toContain(OUT);
+    const left: string[] = [],
+      again = /<div class="body"[^>]*>([\s\S]*)<\/div>/.exec(html)![1]!,
+      { wrong } = await carried(deck, { html: again }, left);
+    expect({ left, wrong }).toEqual({ left: [], wrong: [] });
+  });
+
+  test("只指着页内的图形、没有文件的，一个字都不动", async () => {
+    const body = `<svg fill="none"><path d="M0 0L9 9" fill="url(#p)" clip-path="polygon(0 0, 9px 9px)" marker-end="url('#m')"/><animate attributeName="x" values="1;2" to="3"/></svg>`;
+    await using deck = oldDeck(body);
+    const source = opened(deck);
+    expect(source.outside).toEqual([]);
+    expect((await readAs(source)).replaceAll(/ data-e="\d+"/g, "")).toContain(body);
+    const { html, wrong } = await carried(deck, { html: body });
+    expect(html).toContain(body);
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe("老稿子用到的文件，自己又引了别的文件", () => {
   test("样式文件、网页、SVG 里面再引出去的：搬过去的那份里没有它，清单里说是哪个文件引的", async () => {
     const body = `<iframe src="assets/in/demo.html"></iframe><object data="assets/map.svg"></object><div class="wall"></div>`;
