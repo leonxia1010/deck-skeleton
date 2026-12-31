@@ -949,10 +949,12 @@ class Conversion {
       now = await this.now.ask<{ page: string; webs: { id: string; text: string }[] }>(
         "forgeOld.said()",
       ),
-      squeeze = (text: string) => text.replace(/\s+/g, "");
-    const all = [now.page, ...now.webs.map(w => w.text)].join("\n"),
+      squeeze = (text: string) => text.replace(/\s+/g, ""),
+      folded = (text: string) => squeeze(text).toUpperCase();
+    const all = [now.page, ...now.webs.map(w => w.text)].map(folded).join("\n"),
+      told = folded(sheet.said),
       count = (text: string, one: string) => text.split(one).length - 1;
-    const texts = new Map<string, number>(),
+    const texts = new Map<string, { said: string; times: number }>(),
       hidden = new Set<string>();
     for (const node of sheet.seen.nodes) {
       if (chartAbove(node)) continue;
@@ -969,17 +971,18 @@ class Conversion {
           continue;
         if (said && style?.visibility !== "hidden" && unseen(node, bit)) hidden.add(said);
         else if (said && style?.visibility !== "hidden")
-          texts.set(said, (texts.get(said) ?? 0) + 1);
+          texts.set(folded(said), { said, times: (texts.get(folded(said))?.times ?? 0) + 1 });
       }
     }
-    const out = [...texts].flatMap(([said, times]) =>
-      count(all, said) < Math.min(times, count(sheet.said + said, said))
+    const out = [...texts].flatMap(([key, { said, times }]) =>
+      count(all, key) < Math.min(times, count(told + key, key))
         ? [`${where}少了字「${said.slice(0, 30)}」`]
         : [],
     );
     for (const said of hidden) {
       const line = `老稿子上看不见的字「${said.slice(0, 30)}」没搬（透明、在画面外或被裁掉）`;
-      if (!all.includes(said) && !sheet.score.notes.includes(line)) sheet.score.notes.push(line);
+      if (!all.includes(folded(said)) && !sheet.score.notes.includes(line))
+        sheet.score.notes.push(line);
     }
     for (const node of sheet.seen.nodes) {
       if (node.tag !== "img" && node.tag !== "video") continue;

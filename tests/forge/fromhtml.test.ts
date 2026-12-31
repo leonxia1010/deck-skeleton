@@ -91,7 +91,7 @@ describe.skipIf(!!OFF.convert)("各种画法的老稿子", () => {
   afterAll(() => old[Symbol.asyncDispose]());
 
   test("每一页都和老稿子对得上，老稿子一个字节没动", () => {
-    expect(made.pages.map(p => p.name)).toEqual(["film", "pseudo", "shapes"]);
+    expect(made.pages.map(p => p.name)).toEqual(["film", "pseudo", "shapes", "caps"]);
     made.pages.forEach(like);
     expect(hashes(old.dir)).toEqual(before);
   });
@@ -108,7 +108,7 @@ describe.skipIf(!!OFF.convert)("各种画法的老稿子", () => {
   });
 
   test("只有录像和带滤镜的那一处是网页块，每个网页块里只有它自己", () => {
-    expect(made.pages.map(p => p.web.map(w => w.id))).toEqual([["video"], [], ["soft"]]);
+    expect(made.pages.map(p => p.web.map(w => w.id))).toEqual([["video"], [], ["soft"], ["glass"]]);
     const text = (id: string) => readFileSync(join(made.dir, `assets/web/${id}.html`), "utf8");
     expect(spoken(text("film-video"))).toBe("");
     expect(text("film-video")).toContain('<video src="../film.webm"');
@@ -116,6 +116,14 @@ describe.skipIf(!!OFF.convert)("各种画法的老稿子", () => {
     expect(spoken(text("shapes-soft"))).toBe(LOOKS.shapes[1]!);
     for (const file of webs(made.dir))
       expect(text(file.slice(0, -5))).not.toMatch(/window\.DECK|id="(bar|ov|toast)"/);
+  });
+
+  test("用样式变成大写的字：能改的块里写成看到的样子，网页块里留着原来的字和样式", () => {
+    const words = flat(page(made.dir, "caps")[ZH].blocks).map(wordsIn),
+      glass = readFileSync(join(made.dir, "assets/web/caps-glass.html"), "utf8");
+    expect(words).toEqual(expect.arrayContaining(LOOKS.caps.shown));
+    for (const held of LOOKS.caps.held) expect(spoken(glass)).toContain(held.replace(/\s/g, ""));
+    expect(glass).toContain("text-transform: uppercase");
   });
 
   test("渐变底、渐变字、曲线和切出来的形状都是能改的块，没有变成图片", () => {

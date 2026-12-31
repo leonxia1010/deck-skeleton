@@ -128,6 +128,10 @@ export const LOOKS = {
   film: ["放一段门店的录像", "录像是样片"],
   pseudo: ["合计两步", "选址", "开门"],
   shapes: ["渐变的大字", "滤镜里的一句话", "渐变底上的字", "转过来的字"],
+  caps: {
+    shown: ["OPENING SOON", "2 New Stores"],
+    held: ["behind the glass", "side street"],
+  },
 };
 
 export function looksDeck(): Deck {
@@ -154,6 +158,10 @@ export function looksDeck(): Deck {
 .tag{position:absolute;left:700px;top:300px;width:240px;height:160px;background:#12a594;clip-path:polygon(0 0,80% 0,100% 50%,80% 100%,0 100%)}
 .soft{position:absolute;left:1040px;top:300px;width:300px;height:160px;filter:blur(3px) saturate(.6)}
 .soft p{margin:0;color:#c03060}
+.loud{text-transform:uppercase}
+.proper{text-transform:capitalize}
+.body .loud,.body .proper{position:absolute;left:0;margin:0}
+.glass{position:absolute;left:900px;top:0;width:500px;height:260px;filter:blur(1px)}
 .tilt{position:absolute;left:1440px;top:320px;margin:0;transform:rotate(-8deg);color:#3060c0}
 `,
   );
@@ -177,6 +185,13 @@ export function looksDeck(): Deck {
      <div class="tag"></div>
      <div class="soft"><p>${LOOKS.shapes[1]}</p></div>
      <p class="tilt">${LOOKS.shapes[3]}</p>`,
+  );
+  page(
+    "04-caps",
+    "大写",
+    `<p class="loud" style="top:0">Opening soon</p>
+     <p class="proper" style="top:100px">2 new stores</p>
+     <div class="glass"><p class="loud" style="top:0">${LOOKS.caps.held[0]}</p><p class="proper" style="top:100px">${LOOKS.caps.held[1]}</p></div>`,
   );
   return deck;
 }
