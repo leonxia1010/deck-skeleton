@@ -55,9 +55,9 @@ import {
   wholeOf,
 } from "./native.ts";
 import { type Env, HALF, inMaster, type Part, regionOf, stepOf, three } from "./parts.ts";
-import { describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
+import { type Bit, describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
 import { openOld, outsideLine, type Shown, shownTo, type Source } from "./source.ts";
-import { inside, UNFITTED } from "./text.ts";
+import { inside, linesIn, UNFITTED } from "./text.ts";
 
 type Say = (line: string) => void;
 type Instant = { step: number; at: number };
@@ -76,7 +76,6 @@ type Sheet = {
   old: Map<string, Uint8Array>;
   hovered: Record<string, [number, number]>;
   restless: Uint8Array | null;
-  said: string;
   fates: Fates;
   fits: Fits;
   frames: Map<string, Rect>;
@@ -136,6 +135,7 @@ const REST = "rest",
   FEW_INSTANTS = 4,
   MOST_INSTANTS = 12,
   MOST_HOVERS = 12,
+  MOST_QUOTED = 30,
   PIXELS = 1920 * 1080,
   GRID = ["bleed-x", "title-top", "body-top", "body-bottom", "foot-top"];
 
@@ -314,8 +314,7 @@ class Conversion {
       await sleep(AGAIN_MS);
       restless = differing(first, readPng(await eye.png())).mask;
     }
-    const said = await eye.ask<string>("forgeOld.textIn(0)"),
-      wanted = [...new Set(told.hovers.map(h => h.trigger))],
+    const wanted = [...new Set(told.hovers.map(h => h.trigger))],
       triggers = wanted.slice(0, MOST_HOVERS),
       hovered = triggers.length
         ? await eye.ask<Sheet["hovered"]>(`forgeOld.spots(${JSON.stringify(triggers)})`)
@@ -339,7 +338,6 @@ class Conversion {
       old,
       hovered,
       restless,
-      said,
       fates: new Map(),
       fits: new Map(),
       frames: new Map(),
@@ -1187,77 +1185,58 @@ class Conversion {
 
   private async missing(sheet: Sheet): Promise<string[]> {
     const where = this.where(sheet),
-      now = await this.now.ask<{ page: string; webs: { id: string; text: string }[] }>(
-        "forgeOld.said()",
+      { read, seen } = sheet,
+      now = await this.now.ask<{ page: string[]; webs: Record<string, string> }>("forgeOld.said()"),
+      shows = (bit: Bit) => !unseen(bit.holder, bit),
+      apart = (bit: Bit) => !!chartAbove(bit.holder) || read.parts.some(p => webHolds(p, bit)),
+      lines = read.passages.flatMap(passage =>
+        runsOf(passage.bits, bit => shows(bit) && !apart(bit)).flatMap(bits =>
+          linesIn(passage, bits),
+        ),
       ),
-      squeeze = (text: string) => text.replace(/\s+/g, ""),
-      folded = (text: string) => squeeze(text).toUpperCase();
-    const all = [now.page, ...now.webs.map(w => w.text)].map(folded).join("\n"),
-      told = folded(sheet.said),
-      count = (text: string, one: string) => text.split(one).length - 1;
-    const texts = new Map<string, { said: string; times: number }>(),
-      hidden = new Set<string>();
-    for (const node of sheet.seen.nodes) {
-      if (chartAbove(node)) continue;
-      for (const bit of [
-        ...node.bits,
-        ...node.pseudos.flatMap(p => (p.kind === "marker" ? [] : p.bits)),
-      ]) {
-        const style = bit.pseudo?.style ?? bit.holder.laid?.style,
-          said = squeeze(bit.text);
-        if (
-          bit.pseudo?.style.content!.includes("counter") &&
-          sheet.read.parts.some(p => p.web && holding(p, node))
-        )
-          continue;
-        if (said && style?.visibility !== "hidden" && unseen(node, bit)) hidden.add(said);
-        else if (said && style?.visibility !== "hidden")
-          texts.set(folded(said), { said, times: (texts.get(folded(said))?.times ?? 0) + 1 });
-      }
+      was = counting(lines.map(line => line.join(""))),
+      is = counting(now.page),
+      out: string[] = [];
+    for (const text of new Set(lines.flat()))
+      if (is(text) < was(text)) out.push(`${where}少了字「${short(text)}」`);
+    for (const bit of seen.nodes.flatMap(bitsOf)) {
+      if (!bit.text.trim() || isHidden(bit) || shows(bit) || apart(bit)) continue;
+      if (is(bit.text) > was(bit.text)) continue;
+      const line = `老稿子上看不见的字「${short(bit.text)}」没搬（透明、在画面外或被裁掉）`;
+      if (!sheet.score.notes.includes(line)) sheet.score.notes.push(line);
     }
-    const out = [...texts].flatMap(([key, { said, times }]) =>
-      count(all, key) < Math.min(times, count(told + key, key))
-        ? [`${where}少了字「${said.slice(0, 30)}」`]
-        : [],
-    );
-    for (const said of hidden) {
-      const line = `老稿子上看不见的字「${said.slice(0, 30)}」没搬（透明、在画面外或被裁掉）`;
-      if (!all.includes(folded(said)) && !sheet.score.notes.includes(line))
-        sheet.score.notes.push(line);
-    }
-    for (const node of sheet.seen.nodes) {
+    for (const node of seen.nodes) {
       if (node.tag !== "img" && node.tag !== "video") continue;
       if (node.tag === "img" && (!node.natural?.[0] || node.attrs.src === NOWHERE)) continue;
       if (!node.laid || !node.m || !meets(regionOf(node.m, node.laid.rect), SLIDE)) continue;
-      if (
-        !sheet.read.parts.some(p => (p.web && !p.web.shell && holding(p, node)) || p.node === node)
-      )
+      if (!read.parts.some(p => (p.web && !p.web.shell && holding(p, node)) || p.node === node))
         out.push(
           `${where}少了${node.tag === "img" ? "图片" : "视频"} ${node.attrs.src?.slice(-60) ?? ""}`,
         );
     }
-    for (const { id, text } of now.webs) {
-      const part = sheet.found.find(f => f.id === id)?.part;
+    for (const { id, part } of sheet.found) {
       if (!part?.web) continue;
-      const own = await this.textOf(sheet, part);
-      if (text !== own) out.push(`${where}的网页块 ${id} 里多了或少了字：${text.slice(0, 40)}`);
+      const text = now.webs[id] ?? null;
+      if (text === null) out.push(`${where}少了网页块 ${id}`);
+      else if (text !== (await this.textOf(sheet, part)))
+        out.push(`${where}的网页块 ${id} 里多了或少了字：${text.slice(0, 40)}`);
     }
     return out;
   }
 
   private async textOf(sheet: Sheet, part: Part): Promise<string> {
-    if (part.web!.shell) return "";
     await this.openAt(sheet.who);
     await this.old.show(sheet.at, sheet.lang, sheet.presses);
     await this.old.ask("forgeOld.tag()");
     if (sheet.seen.touched.length) await sleep(RUNNING_MS);
     await this.old.ask("forgeOld.rest()");
-    const text = await this.old.ask<string>(
-      `forgeOld.textIn(${(part.web!.only ?? part.node).q},${JSON.stringify(part.web!.apart.map(one => one.q))})`,
+    const { shell, only, apart } = part.web!,
+      number = pageNumberIn(part);
+    return this.old.ask<string>(
+      shell
+        ? `forgeOld.spokenIn(${part.node.q})`
+        : `forgeOld.textIn(${(only ?? part.node).q},${JSON.stringify([...apart, ...(number ? [number] : [])].map(one => one.q))})`,
     );
-    return part.node.parent || part.web!.only
-      ? text
-      : text.slice(0, text.length - (await this.old.ask<number>(`forgeOld.pageNumber()`)));
   }
 
   private where({ page, lang }: Sheet): string {
@@ -1405,6 +1384,49 @@ function changesLeft({ misses, items, presses }: Sheet): string[] {
         `${named(all)} 在按到一半时的样子搬不过来（${why}），新稿子里一直是按完以后的样子`,
     ),
   ];
+}
+
+const folded = (text: string): string =>
+  text
+    .toUpperCase()
+    .normalize("NFKD")
+    .replace(/[\s\p{M}\p{Cf}]+/gu, "");
+const short = (text: string): string => {
+  const said = text.replace(/\s+/g, " ").trim();
+  return said.length > MOST_QUOTED ? `${said.slice(0, MOST_QUOTED)}…` : said;
+};
+
+function counting(texts: readonly string[]): (one: string) => number {
+  const all = texts.map(folded);
+  return one => {
+    const key = folded(one);
+    return key ? all.reduce((sum, text) => sum + text.split(key).length - 1, 0) : 0;
+  };
+}
+
+const bitsOf = (node: Node): Bit[] => [
+  ...node.bits,
+  ...node.pseudos.flatMap(p => (p.kind === "marker" ? [] : p.bits)),
+];
+const isHidden = (bit: Bit): boolean =>
+  (bit.pseudo?.style ?? bit.holder.laid?.style)?.visibility === "hidden";
+
+function runsOf(bits: readonly Bit[], kept: (bit: Bit) => boolean): Bit[][] {
+  const out: Bit[][] = [[]];
+  for (const bit of bits)
+    if (kept(bit)) out.at(-1)!.push(bit);
+    else out.push([]);
+  return out.filter(run => run.length);
+}
+
+const pageNumberIn = ({ node, web }: Part): Node | null =>
+  (!node.parent && !web!.only && node.kids.find(kid => kid.cls.includes("pgno"))) || null;
+
+function webHolds(part: Part, { holder, pseudo }: Bit): boolean {
+  if (!part.web) return false;
+  if (part.web.shell) return !!pseudo && holder === part.node;
+  const number = pageNumberIn(part);
+  return holding(part, holder) && !(number && inside(holder, number));
 }
 
 const chartAbove = (node: Node): boolean => {

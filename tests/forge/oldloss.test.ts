@@ -162,3 +162,54 @@ describe.skipIf(!!OFF.convert)("表格的标题", () => {
     MINUTES,
   );
 });
+
+describe.skipIf(!!OFF.convert)("少了的字瞒不过去", () => {
+  test(
+    "少掉的一句正好是别的句子里的几个字：停下，说是哪一句，不留半份新稿子",
+    async () => {
+      await using old = deckOf([
+        { title: "各店投入对比", body: `<title style="display:block">各店投入</title>` },
+      ]);
+      const { dir, code, err } = run(old);
+      expect(code).not.toBe(0);
+      expect(err).toContain("第 1 页少了字「各店投入」");
+      expect(existsSync(dir)).toBe(false);
+    },
+    MINUTES,
+  );
+
+  test(
+    "浏览器改过样子的字、样式编的号、套在一起的词、折了行的字，一句没少就不停",
+    async () => {
+      await using old = deckOf(
+        [
+          {
+            title: "Growth &amp; growth",
+            body: `<p class="loud" style="top:0">stra&szlig;e growth</p>
+              <p class="wide" style="top:80px">ab 12</p>
+              <p style="top:160px">店&nbsp;&nbsp;投&#8203;入
+                 多个   空格</p>
+              <p style="top:240px">投入<br>投入对比</p>
+              <p style="top:360px"><b>投</b>入</p>
+              <div class="mixed">这一句没有套在段落里，长得要折成两行才放得下，后面还跟着一块<div>单独的一块</div>再接一句投入</div>
+              <ol class="nums"><li>投入</li><li>1</li></ol>`,
+          },
+          {
+            title: "玻璃里的",
+            body: `<div class="glass"><q>投入</q><p class="loud num" style="top:80px">growth 1</p></div><p style="top:300px">1</p><p style="top:360px">第 1 步</p>`,
+          },
+        ],
+        `.loud{text-transform:uppercase}.wide{text-transform:full-width}
+.mixed{position:absolute;left:900px;top:0;width:420px}
+.nums{position:absolute;left:900px;top:400px;list-style:none;counter-reset:n}
+.nums li{counter-increment:n}.nums li::before,.num::before{content:"第 " counter(n) " 步 "}
+.num{counter-increment:n}
+.glass{position:absolute;left:900px;top:0;width:500px;height:260px;filter:blur(1px)}`,
+      );
+      const made = converted(old);
+      expect(made.told.map(one => one.settled)).toEqual([true, true]);
+      expect(made.err).not.toContain("没搬");
+    },
+    MINUTES,
+  );
+});

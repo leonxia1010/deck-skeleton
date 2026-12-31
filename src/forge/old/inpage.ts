@@ -1554,13 +1554,17 @@ function forgeOld(): void {
     return plain(out.join(""));
   };
 
-  function said(): { page: string; webs: { id: string; text: string }[] } {
+  function said(): { page: string[]; webs: Record<string, string> } {
     return {
-      page: seenText(shown()),
-      webs: [...shown().querySelectorAll<HTMLElement>(".fz-web")].map(host => ({
-        id: (host.closest(".b") as HTMLElement).dataset.id!,
-        text: seenText((host.shadowRoot!.querySelector("iframe") as Any).contentDocument.body),
-      })),
+      page: [...shown().querySelectorAll(".p")].map(p =>
+        seenText(p, [...p.querySelectorAll(".bu")]),
+      ),
+      webs: Object.fromEntries(
+        [...shown().querySelectorAll<HTMLElement>(".fz-web")].map(host => [
+          (host.closest(".b") as HTMLElement).dataset.id!,
+          seenText((host.shadowRoot!.querySelector("iframe") as Any).contentDocument.body),
+        ]),
+      ),
     };
   }
 
@@ -1590,6 +1594,7 @@ function forgeOld(): void {
 
   const textIn = (q: number, without: number[] = []): string =>
     seenText(byNumber(q), without.map(byNumber));
+  const spokenIn = (q: number): string => plain(spokenBy(byNumber(q)));
 
   const joined = (all: Element[]): [number, number, number, number] | null => {
     const boxes = all.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
@@ -1623,11 +1628,9 @@ function forgeOld(): void {
     );
   }
 
-  const pageNumber = (): number => plain(shown().querySelector(".pgno")?.textContent ?? "").length;
-
   W.forgeOld = {
     spots,
-    pageNumber,
+    spokenIn,
     oldPlot,
     plots,
     said,
