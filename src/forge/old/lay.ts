@@ -21,8 +21,9 @@ const plain = (text: string): string =>
     .replace(/^-+|-+$/g, "")
     .slice(0, KEPT_LETTERS);
 
-export function nameOf(node: Node): string {
-  if (!node.parent) return "page";
+export const nameOf = (node: Node): string => (node.parent ? calledBy(node) : "page");
+
+export function calledBy(node: Pick<Node, "tag" | "cls" | "attrs">): string {
   const classes = node.cls.map(plain).filter(Boolean).slice(0, 2).join("-");
   return plain(node.attrs.id ?? "") || plain(node.attrs["data-m"] ?? "") || classes || node.tag;
 }

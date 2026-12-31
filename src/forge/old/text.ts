@@ -139,6 +139,11 @@ function rowsOf(slices: readonly Slice[]): Slice[][] {
   return rows;
 }
 
+export const linesIn = ({ broken }: Passage, bits: readonly Bit[]): string[][] =>
+  broken
+    ? rowsOf(slicesOf(bits)).map(row => row.map(slice => slice.text))
+    : [bits.map(bit => bit.text)];
+
 const lineOf = (row: readonly Slice[], key = ""): Line => {
   const said = row.filter(s => s.text.trim()),
     seen = said.length ? said : row,

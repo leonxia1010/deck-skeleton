@@ -84,6 +84,12 @@ export function without(
   });
 }
 
+export const inPage = (root: string, file: string, css: string): string =>
+  relinked("css", css, given => {
+    const to = aimed(dirname(file), given.trim());
+    return to ? encoded(relative(root, to.path), SPECIAL) + to.tail : given;
+  });
+
 export class Keep {
   private readonly from = new Map<string, string>();
   private readonly made = new Map<string, string>();
@@ -131,6 +137,19 @@ export class Keep {
     });
   }
 
+  called(ref: string): string {
+    if (/^data:/i.test(ref)) return "写在页面里的文件";
+    const own = this.own(ref);
+    if (own !== null) return own;
+    const to = aimed(this.root, ref.trim());
+    return to && /^(file:|[\\/])/i.test(ref.trim()) ? basename(to.path) : ref;
+  }
+
+  own(ref: string): string | null {
+    const to = aimed(this.root, ref.trim());
+    return to && !strays(this.root, to.path) ? relative(this.root, to.path) : null;
+  }
+
   picture(src: string): string | null {
     const data = /^data:([^;,]+)[^,]*?(;base64)?,([\s\S]*)$/.exec(src);
     if (data) {
@@ -160,7 +179,9 @@ export class Keep {
 
   async piece(name: string, { html, css, families }: Cut, lang: string): Promise<string> {
     const moved = (kind: Kind, text: string) =>
-      this.moved(kind, text, this.root, `assets/web/${name}.html`);
+      this.moved(kind, text, this.root, `assets/web/${name}.html`, ref =>
+        this.left(this.called(ref)),
+      );
     const fonts = this.fonts.filter(f => families.includes(f.family)),
       faces = fonts.length ? await fontFaces(this.root, html + css, [...fonts]) : "";
     return this.text(

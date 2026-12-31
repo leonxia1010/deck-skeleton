@@ -145,6 +145,7 @@ export function pictureIn(
     size: string;
     spot: string;
     natural: readonly [number, number] | null;
+    written?: string | null;
     opacity: number;
     alt: string;
   },
@@ -154,7 +155,7 @@ export function pictureIn(
 ): Made | string {
   if (!how.natural || !how.natural[0]) return "图片读不出来";
   const image = env.keep(src);
-  if (!image) return `图片找不到：${src.slice(0, 60)}`;
+  if (!image) return `图片找不到：${env.called(how.written ?? src)}`;
   const [dx, dy, w, h] = pictureBox(how.size, how.spot, [frame[2], frame[3]], how.natural),
     [shown, corners] = clippedTo(frame, radii, clip, m),
     drawn: Rect = [frame[0] + dx, frame[1] + dy, w, h],

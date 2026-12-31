@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { linkedOut, linkLine } from "../../deck/assets.ts";
+import { linkedOut, linkLine, strays } from "../../deck/assets.ts";
 import {
   assemble,
   audiencesIn,
@@ -24,11 +24,11 @@ import { asUri } from "../../deck/chrome.ts";
 import { type Config, readConfig, readRaw } from "../../deck/config.ts";
 import { DeckError } from "../../deck/error.ts";
 import { fontFaces } from "../../deck/fonts.ts";
-import { stamp } from "../../deck/html.ts";
+import { stamp, tree, walk } from "../../deck/html.ts";
 import type { Obj } from "../../deck/json.ts";
 import { CONFIG_FILE, DECK_FILE } from "../deck.ts";
-import { type Kind, kindOf, textOf } from "../webfile.ts";
-import { isFile, within, without } from "./keep.ts";
+import { aimedAt, type Kind, kindOf, textOf } from "../webfile.ts";
+import { inPage, isFile, within, without } from "./keep.ts";
 
 export type Source = {
   root: string;
@@ -38,6 +38,7 @@ export type Source = {
   pages: OldPage[];
   readers: Readers;
   outside: string[];
+  sheets: ReadonlySet<string>;
 };
 export type Readers = { each: readonly string[]; of: (who: string) => readonly string[] };
 export type Shown = {
@@ -101,8 +102,9 @@ const stamped = (text: string): string => text.replace(SECTION, section => stamp
 
 export const outsideLine = (ref: string): string => `${ref} 在老稿子的文件夹外面，没搬`;
 
-function stageOf(root: string, stage: string): string[] {
-  const outside = new Set<string>();
+function stageOf(root: string, stage: string): Pick<Source, "outside" | "sheets"> {
+  const outside = new Set<string>(),
+    sheets = new Set<string>();
   const put = (name: string, text: string) => {
     mkdirSync(dirname(join(stage, name)), { recursive: true });
     writeFileSync(join(stage, name), text);
@@ -125,6 +127,20 @@ function stageOf(root: string, stage: string): string[] {
     });
   const inside = (kind: Kind, text: string, where = "") =>
     cleaned(kind, text, ref => outside.add(outsideLine(`${where}${ref}`)));
+  const styled = (html: string): string => {
+    let out = html;
+    for (const { tag, attrs, start, openEnd } of [...walk(tree(html))].toReversed()) {
+      const { rel, href, media } = Object.fromEntries(attrs);
+      if (tag !== "link" || !href || !/(^|\s)stylesheet(\s|$)/i.test(rel ?? "")) continue;
+      const own = aimedAt("", href.trim()),
+        path = join(root, own);
+      if (strays(root, path) || !isFile(path)) continue;
+      sheets.add(own);
+      const css = without(root, "css", textOf(readFileSync(path)), () => {}, dirname(path));
+      out = `${out.slice(0, start)}<style${media ? ` media="${media.replaceAll('"', "&quot;")}"` : ""}>${inPage(root, path, css).replace(/<\/style/gi, "<\\/style")}</style>${out.slice(openEnd)}`;
+    }
+    return out;
+  };
   for (const name of STYLES)
     if (existsSync(join(root, name))) put(name, inside("css", readText(join(root, name))));
   for (const name of SKELETON) {
@@ -136,14 +152,19 @@ function stageOf(root: string, stage: string): string[] {
   if (existsSync(join(root, "master.html")))
     put(
       "master.html",
-      inside("html", stamped(readText(join(root, "master.html"))), "母版的 ").replaceAll(
-        'data-e="',
-        'data-e="m',
+      styled(
+        inside("html", stamped(readText(join(root, "master.html"))), "母版的 ").replaceAll(
+          'data-e="',
+          'data-e="m',
+        ),
       ),
     );
   for (const [k, [name, text]] of pageFiles(root).entries())
-    put(`pages/${name}`, inside("html", stamped(text.replace(HIDDEN, "")), `第 ${k + 1} 页的 `));
-  return [...outside];
+    put(
+      `pages/${name}`,
+      styled(inside("html", stamped(text.replace(HIDDEN, "")), `第 ${k + 1} 页的 `)),
+    );
+  return { outside: [...outside], sheets };
 }
 
 const fitting = (page: OldPage, who: string): boolean =>
@@ -178,13 +199,13 @@ export function openOld(root: string, stage: string): Source {
   ]);
   const raw = readRaw(root),
     cfg = readConfig(root, raw);
-  const outside = stageOf(root, stage);
+  const staged = stageOf(root, stage);
   const pages = pageFiles(root).map(([name, text]) => {
     const page = readPage(name, text.replace(HIDDEN, ""), cfg.langs);
     return { ...page, hidden: parsePage(name, text, cfg.langs).hidden };
   });
-  if (!pages.length) throw new DeckError(`${root} 的 pages/ 里没有页面`);
-  return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root), outside };
+  if (!pages.length) throw new DeckError("老稿子的 pages/ 里没有页面");
+  return { root, stage, raw, cfg, pages, readers: readersIn(cfg, pages, root), ...staged };
 }
 
 export async function shownTo(source: Source, who: string): Promise<Shown | null> {
