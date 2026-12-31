@@ -68,7 +68,7 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
   [
     "整份稿",
     [
-      ["保存", ["save"]],
+      ["保存", ["save", "web-source-save"]],
       ["撤销", ["undo"]],
       ["重做", ["redo"]],
       ["查找替换", ["find-open"]],

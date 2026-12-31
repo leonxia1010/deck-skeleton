@@ -330,7 +330,9 @@ export function copyComments(): void {
 }
 export function panelField(): HTMLElement | null {
   const at = document.activeElement;
-  return at instanceof HTMLElement && panel.contains(at) && at.matches("input,textarea,select")
+  return at instanceof HTMLElement &&
+    panel.contains(at) &&
+    at.matches("input,textarea,select,[contenteditable]")
     ? at
     : null;
 }

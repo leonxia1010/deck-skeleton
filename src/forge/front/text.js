@@ -22,6 +22,7 @@ import {
   track,
 } from "./doc.js";
 import { keepNote, settleNote } from "./page-notes.ts";
+import { settleWeb } from "./webs.ts";
 import { near, warnEl } from "./pop.js";
 import * as host from "./host.ts";
 import { LINK } from "../web/link.ts";
@@ -375,6 +376,7 @@ function rebreakSeated(unit) {
 }
 export function commit() {
   settleNote();
+  settleWeb();
   var s = cur;
   if (!s) return;
   var r = pend[s.key] || track(s.r),

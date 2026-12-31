@@ -37,6 +37,8 @@ export const CHANGED = {
   "page-section": ["改节", "Changed a section"],
   "for": ["标给谁看", "Set who sees it"],
   "page-for": ["标给谁看", "Set who sees it"],
+  "web-text": ["改了网页块里的字", "Edited text in a web block"],
+  "web-source": ["改了网页块的源码", "Edited a web block’s source"],
   "notes": ["改讲稿", "Edited the notes"],
   "look": ["换风格", "Changed the look"],
   "variant-add": ["加方案", "Added a variant"],

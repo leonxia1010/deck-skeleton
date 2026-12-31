@@ -147,6 +147,6 @@ body.rv-pick #stage,body.rv-pick #stage *{cursor:crosshair !important}
 @media (max-width:640px){
   #rv{left:0;right:0;top:auto;bottom:0;width:auto;height:50%;border-radius:12px 12px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
 }
-@media (hover:none){#rv textarea,#rv input,.fe-cbox textarea,.fe-name{font-size:16px}}
+@media (hover:none){#rv textarea,#rv input,#rv .fe-web-words,.fe-cbox textarea,.fe-name{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.fe-pin,.fe-state>i{animation:none !important}}
 .slide.old{z-index:1}

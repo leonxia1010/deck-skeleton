@@ -90,6 +90,7 @@ const WAY_TO = {
   "align-menu": "near",
   "image-replace-button": "near",
   "web-still-remove": "near",
+  "web-source-edit": "near",
   "table-row-add-typing": "near",
   "table-row-del-typing": "near",
   "show-from-start": ["menu-show"],

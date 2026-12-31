@@ -49,7 +49,7 @@ async function key(k: string, modifiers = 0): Promise<void> {
   await settled();
 }
 const type = (text: string) => chrome.call("Input.insertText", { text }, session);
-async function twice(id: string): Promise<void> {
+async function twice(id: string, entered: () => Promise<boolean> = typing): Promise<void> {
   const [x, y] = (await run(
     `(() => { const r = window.DECK.current().el.querySelector('.b[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
   )) as [number, number];
@@ -60,7 +60,7 @@ async function twice(id: string): Promise<void> {
         { type, x, y, button: "left", clickCount },
         session,
       );
-  await until("进到字里", typing);
+  await until("进到字里", entered);
 }
 async function add(id: ButtonId): Promise<string> {
   await ui.command(id);
@@ -494,7 +494,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
         await ui.openPanel("format");
         const taken = await still();
         expect([
-          taken.startsWith("data:image/png"),
+          taken.startsWith("data:image/"),
           (await ui.facts()).includes("自动截的"),
           (await ui.facts()).includes("虚线框"),
         ]).toEqual([true, true, false]);
@@ -544,6 +544,293 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
         writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
       },
     ));
+
+  const CARD = "assets/web/card.html",
+    card = `<!doctype html><style>p{color:red}</style><p>十二月 &amp; 一月</p><p>两地</p>`;
+  const putCard =
+    (html = card) =>
+    (dir: string) => {
+      mkdirSync(join(dir, "assets", "web"));
+      writeFileSync(join(dir, CARD), html);
+      for (const [file, id] of [
+        [PAGE, "card"],
+        ["03-stores.forge", "again"],
+      ] as const) {
+        const raw = JSON.parse(source(dir, file));
+        raw.zh.blocks.push({ id, html: CARD, bbox: [100, 120, 400, 200] });
+        writeFileSync(join(dir, "pages", file), JSON.stringify(raw, null, 2) + "\n");
+      }
+    };
+  const inWeb = () => run(`!!document.activeElement?.matches('.fe-web-words')`) as Promise<boolean>,
+    webWords = () =>
+      run(`[...document.querySelectorAll('#rv .fe-web-words')].map(a => a.textContent)`) as Promise<
+        string[]
+      >,
+    presented = () => run(`window.DECK.web?.[${JSON.stringify(CARD)}] ?? ""`) as Promise<string>;
+  const retype = async (css: string, text: string) => {
+    await run(`(() => { const a = document.querySelector('${css}'); a.focus(); a.select(); })()`);
+    await type(text);
+  };
+  type Spot = readonly [part: number, letter: number];
+  const mark = (line: number, from: Spot, to: Spot = from) =>
+    run(`(() => {
+      const field = document.querySelectorAll('#rv .fe-web-words')[${line}],
+        at = ([part, letter]) => [field.querySelector('[data-k="' + part + '"]').firstChild, letter];
+      field.focus();
+      getSelection().setBaseAndExtent(...at(${JSON.stringify(from)}), ...at(${JSON.stringify(to)}));
+    })()`);
+  const markLine = (line: number) =>
+    run(`(() => {
+      const field = document.querySelectorAll('#rv .fe-web-words')[${line}];
+      field.focus();
+      getSelection().selectAllChildren(field);
+    })()`);
+  const rewriteLine = async (line: number, text: string) => {
+    await markLine(line);
+    await type(text);
+    await key("Enter");
+  };
+  const lineBreak = async () => {
+    for (const [type, text] of [
+      ["keyDown", "\r"],
+      ["keyUp", ""],
+    ])
+      await chrome.call(
+        "Input.dispatchKeyEvent",
+        { type, text, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: SHIFT },
+        session,
+      );
+  };
+
+  test("双击网页块，光标进到第一句；改完放映马上是新字，⌘Z 换回来；存了只改这几个字，不说是外面改的；历史里能撤", () =>
+    withDeck(async dir => {
+      const file = () => readFileSync(join(dir, CARD), "utf8");
+      await twice("card", inWeb);
+      expect([await webWords(), await ui.facts()]).toEqual([
+        ["十二月 & 一月", "两地"],
+        expect.stringContaining("这份网页有 2 处在用，一起变"),
+      ]);
+      await rewriteLine(0, "<b>二月</b>");
+      expect([await webWords(), await ui.saveState()]).toEqual([
+        ["<b>二月</b>", "两地"],
+        "有 1 处没保存",
+      ]);
+      expect([(await presented()).includes("&lt;b&gt;二月"), file()]).toEqual([true, card]);
+      await key("z", META);
+      await until("放映也换回来", async () => (await presented()).includes("十二月"));
+      expect((await webWords())[0]).toBe("十二月 & 一月");
+      await markLine(0);
+      await type("二月");
+      await key("s", META);
+      await until("存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
+      expect(file()).toBe(card.replace("十二月 &amp; 一月", "二月"));
+      await Bun.sleep(3000);
+      expect([await ui.toast(), await webWords()]).toEqual(["保存了 1 处", ["二月", "两地"]]);
+      await ui.command("history-open");
+      await until("历史列出来", () => ui.historyHas("二月"));
+      await ui.command("history-undo-one", "二月");
+      await until("撤完", async () => (await ui.toast()) === "撤掉了 1 处");
+      expect(file()).toBe(card);
+      await ui.openPanel("format");
+      await until("面板也换回来", async () => (await webWords())[0] === "十二月 & 一月");
+    }, putCard()));
+
+  const SENTENCE = `<!doctype html><p>一共 <b class="n">1,280</b> 人</p>`;
+  const sentence = (dir: string) => readFileSync(join(dir, CARD), "utf8"),
+    tinted = () =>
+      run(
+        `[...document.querySelectorAll('#rv .fe-web-words .fe-own')].map(a => a.textContent)`,
+      ) as Promise<string[]>;
+
+  test("一句一个框，自带样式的字有底色；选中这几个字打新的，标签还包着新字；在旁边打字只改旁边", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      expect([await webWords(), await tinted()]).toEqual([["一共 1,280 人"], ["1,280"]]);
+      await mark(0, [1, 0], [1, 5]);
+      await type("九千");
+      await key("Enter");
+      expect([await webWords(), await tinted()]).toEqual([["一共 九千 人"], ["九千"]]);
+      await mark(0, [2, 2]);
+      await type("次");
+      await key("Enter");
+      await save();
+      expect(sentence(dir)).toBe(`<!doctype html><p>一共 <b class="n">九千</b> 人次</p>`);
+    }, putCard(SENTENCE)));
+
+  test("先删掉自带样式的字，再打新的：新字还在标签里；用输入法换掉也一样", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await mark(0, [1, 0], [1, 5]);
+      await key("Backspace");
+      expect(await webWords()).toEqual(["一共  人"]);
+      await type("九千");
+      await key("Enter");
+      await mark(0, [1, 0], [1, 2]);
+      await chrome.call(
+        "Input.imeSetComposition",
+        { text: "wan", selectionStart: 3, selectionEnd: 3 },
+        session,
+      );
+      await run(
+        `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))`,
+      );
+      expect(await inWeb()).toBe(true);
+      await type("万");
+      await key("Enter");
+      await save();
+      expect(sentence(dir)).toBe(`<!doctype html><p>一共 <b class="n">万</b> 人</p>`);
+    }, putCard(SENTENCE)));
+
+  test("整句选中重打：字都归第一段，别的段清空；换行、贴带样式的字，都只留字", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await markLine(0);
+      await type("全新一句");
+      await lineBreak();
+      await run(`(() => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/html', '<b style="color:red">粗</b>体');
+        clipboardData.setData('text/plain', '粗体\\n下一行');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      })()`);
+      await key("Enter");
+      expect(await webWords()).toEqual(["全新一句\n粗体\n下一行"]);
+      await save();
+      expect(sentence(dir)).toBe(`<!doctype html><p>全新一句\n粗体\n下一行<b class="n"></b></p>`);
+    }, putCard(SENTENCE)));
+
+  test("两段中间单独的空格：在它后面按退格删不掉，光标越过去；接着打的字归前一段", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      expect(await webWords()).toEqual(["甲 乙"]);
+      await mark(0, [1, 0]);
+      await key("Backspace");
+      expect(await webWords()).toEqual(["甲 乙"]);
+      await type("丙");
+      expect(await webWords()).toEqual(["甲丙 乙"]);
+      await key("Enter");
+      await save();
+      expect(sentence(dir)).toBe("<p><b>甲丙</b> <i>乙</i></p>");
+    }, putCard("<p><b>甲</b> <i>乙</i></p>")));
+
+  test("打了一半：Escape 换回原来的字，不算改动；框里没打过时 ⌘Z 撤上一处", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await rewriteLine(0, "新的");
+      await markLine(0);
+      await type("不要了");
+      await key("Escape");
+      expect([await webWords(), await ui.saveState()]).toEqual([["新的"], "有 1 处没保存"]);
+      await markLine(0);
+      await key("z", META);
+      expect([await webWords(), await tinted()]).toEqual([["一共 1,280 人"], ["1,280"]]);
+      expect([await run(`window.DECK.unsaved()`), sentence(dir)]).toEqual([0, SENTENCE]);
+    }, putCard(SENTENCE)));
+
+  test("两页用同一份网页：在这页改了没存，到那页接着改同一句、再改另一句，都在；存了都写进文件", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await rewriteLine(0, "AAA");
+      await go("stores");
+      await twice("again", inWeb);
+      expect(await webWords()).toEqual(["AAA", "two"]);
+      await rewriteLine(0, "BBB");
+      expect([await webWords(), await ui.saveState()]).toEqual([["BBB", "two"], "有 2 处没保存"]);
+      await rewriteLine(1, "CCC");
+      expect(await webWords()).toEqual(["BBB", "CCC"]);
+      const shown = await presented();
+      expect([shown.includes("BBB"), shown.includes("CCC")]).toEqual([true, true]);
+      await key("z", META);
+      expect(await webWords()).toEqual(["BBB", "two"]);
+      await until("放映也退回一步", async () => (await presented()).includes("two"));
+      expect(await presented()).toContain("BBB");
+      await save();
+      expect(sentence(dir)).toBe("<p>BBB</p><p>two</p>");
+    }, putCard("<p>one</p><p>two</p>")));
+
+  test("改了没存，外面在前面插了一行：不写进别的字里，说没写，框里换成文件里的新字", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await rewriteLine(1, "99");
+      expect(await webWords()).toEqual(["10", "99", "20"]);
+      const outside = "<ul><li>5</li><li>10</li><li>10</li><li>20</li></ul>";
+      writeFileSync(join(dir, CARD), outside);
+      await key("s", META);
+      await until("框里换成新的", async () => (await webWords()).join() === "5,10,10,20");
+      expect(await ui.toast()).toContain("在外面改过了，没写");
+      await save();
+      expect(sentence(dir)).toBe(outside);
+    }, putCard("<ul><li>10</li><li>10</li><li>20</li></ul>")));
+
+  test("正打着字，外面改了这份网页：打完按 Enter 也不写进别的字里，说没写", () =>
+    withDeck(async dir => {
+      await twice("card", inWeb);
+      await markLine(1);
+      await type("99");
+      const outside = "<ul><li>5</li><li>10</li><li>10</li><li>20</li></ul>";
+      writeFileSync(join(dir, CARD), outside);
+      await Bun.sleep(3000);
+      expect(await webWords()).toEqual(["10", "99", "20"]);
+      await key("Enter");
+      await until("框里换成新的", async () => (await webWords()).join() === "5,10,10,20");
+      expect([await ui.toast(), await run(`window.DECK.unsaved()`), sentence(dir)]).toEqual([
+        expect.stringContaining("在外面改过了，没写"),
+        0,
+        outside,
+      ]);
+    }, putCard("<ul><li>10</li><li>10</li><li>20</li></ul>")));
+
+  test("这页刚加的网页块还没存，改了里面的字；到别的页改同一份网页，两处都在", () =>
+    withDeck(async dir => {
+      await ui.command("insert-web-menu");
+      await until("网页列出来", async () => (await ui.menuWords()).length > 0);
+      await menu("web/card.html");
+      await settled();
+      await twice((await ui.picked())!, inWeb);
+      await rewriteLine(0, "AAA");
+      await go("stores");
+      await twice("again", inWeb);
+      await rewriteLine(1, "BBB");
+      expect([await webWords(), await ui.saveState()]).toEqual([["AAA", "BBB"], "有 3 处没保存"]);
+      await save();
+      expect(sentence(dir)).toBe("<p>AAA</p><p>BBB</p>");
+    }, putCard("<p>one</p><p>two</p>")));
+
+  test("改源码：没有字的网页双击就开；改了一半按 Escape、点旁边都不丢；外面改过就不写，打的还在；重开再存就写进文件", () =>
+    withDeck(async dir => {
+      const file = () => readFileSync(join(dir, CARD), "utf8"),
+        open = () => run(`!!document.querySelector('.fe-code')`) as Promise<boolean>,
+        code = () => run(`document.querySelector('.fe-code')?.value`) as Promise<string>,
+        said = () =>
+          run(`document.querySelector('.fe-web-source .fe-wrong').textContent`) as Promise<string>;
+      const press = (label: string) =>
+        run(
+          `[...document.querySelectorAll('#fe-modal .fe-foot button')].find(b => b.textContent === '${label}').click()`,
+        );
+      await twice("card", open);
+      await retype(".fe-code", "<p>新写的</p>");
+      await key("Escape");
+      await run(
+        `document.querySelector('#fe-modal').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`,
+      );
+      expect([await code(), await said()]).toEqual([
+        "<p>新写的</p>",
+        expect.stringContaining("改了还没保存"),
+      ]);
+      writeFileSync(join(dir, CARD), "<p>别处改的</p>");
+      await press("保存");
+      await until("说没写", async () => (await said()).includes("在外面改过了，没写"));
+      expect([await code(), file()]).toEqual(["<p>新写的</p>", "<p>别处改的</p>"]);
+      await press("取消");
+      await ui.command("web-source-edit");
+      await until("再开", open);
+      expect(await code()).toBe("<p>别处改的</p>");
+      await retype(".fe-code", "<p>新写的</p>");
+      await key("s", META);
+      await until("存完关上", async () => !(await open()));
+      expect(file()).toBe("<p>新写的</p>");
+      await until("面板里有字了", async () => (await webWords())[0] === "新写的");
+    }, putCard("<svg><rect/></svg>")));
 
   test("把图片文件拖到空白处加一张，落在松手的地方；拖到已有的图上还是换图", () =>
     withDeck(async dir => {

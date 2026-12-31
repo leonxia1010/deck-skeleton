@@ -1,4 +1,4 @@
-import { el, get, NAME, norm, post, same, t, who } from "./dom.js";
+import { el, get, NAME, norm, once, post, same, t, who } from "./dom.js";
 import { isLayer, numberOf } from "./address.js";
 import { nameAt, takeAt } from "./variants.ts";
 import { redrawSide } from "./comments.js";
@@ -29,6 +29,7 @@ import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
 import { go, inMaster, keep, remembered, showAt } from "./ui.ts";
 import { saidIn, whyShut } from "./shut.ts";
+import { keepWeb } from "./webs.ts";
 import * as host from "./host.ts";
 
 var PER_PAGE = 200,
@@ -79,13 +80,15 @@ function undoing(what, then) {
         return;
       }
       then(res.body);
-      return Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(
-        function () {
-          layPages();
-          say(undoneWords(res.body));
-          redrawSide();
-        },
-      );
+      return Promise.all(
+        once((res.body.files || [res.body.file]).concat(keepWeb(res.body.web)))
+          .filter(known)
+          .map(reload),
+      ).then(function () {
+        layPages();
+        say(undoneWords(res.body));
+        redrawSide();
+      });
     },
     function () {
       hold(false);

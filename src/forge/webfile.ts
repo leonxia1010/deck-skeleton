@@ -5,6 +5,7 @@ import { extname, posix, resolve } from "node:path";
 import { assetsIn, inAssets, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { unescape } from "../deck/html.ts";
+import { sha1 } from "../deck/serve.ts";
 import mimeTypes from "../deck/mime.json";
 import { MOST_REFERRED, tangled } from "./limits.ts";
 import { Recent } from "./recent.ts";
@@ -124,6 +125,9 @@ export function swappedOn(shelf: Shelf, swaps: Swaps): Shelf {
     strays: path => ask(path, () => false, false, shelf.strays),
   };
 }
+
+export const withPage = (shelf: Shelf, path: string, html: string): Shelf =>
+  swappedOn(shelf, new Map([[folded(path), { id: sha1(html), bytes: Buffer.from(html) }]]));
 
 export function wrongFile(
   shelf: Shelf,

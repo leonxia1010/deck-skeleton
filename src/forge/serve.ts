@@ -86,8 +86,9 @@ import {
   waiting,
 } from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
-import { webSource } from "./webblock.ts";
+import { webSource, webSourceOf } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
+import { htmlAt, webState } from "./webtext.ts";
 
 type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
@@ -785,7 +786,7 @@ export class ForgeService {
       });
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, body => {
-        const { given, pages, spare, ...seen } = preview(this.root, body, this.shown);
+        const { given, pages, spare, webs, ...seen } = preview(this.root, body, this.shown);
         const drawn = seen.failed
           ? {}
           : fileHtml(
@@ -795,7 +796,10 @@ export class ForgeService {
               pages.map(f => basename(f)),
               spare,
             );
-        return { ...drawn, ...seen, raws: Object.fromEntries(given) };
+        const web = Object.fromEntries(
+          [...webs].map(([path, html]) => [path, webSourceOf(this.root, path, html)]),
+        );
+        return { ...drawn, ...seen, raws: Object.fromEntries(given), web };
       });
     if (req.method === "POST" && path === "/api/asset")
       return this.changeSource(req, body => {
@@ -877,9 +881,12 @@ export class ForgeService {
       const files = htmlIn(this.root),
         file = url.searchParams.get("file");
       if (file === null) return json(200, { files });
-      return files.includes(file)
-        ? json(200, { source: webSource(this.root, file) })
-        : json(404, { error: `找不到 ${file}` });
+      if (!files.includes(file)) return json(404, { error: `找不到 ${file}` });
+      return this.told(() => {
+        if (!url.searchParams.has("raw")) return { source: webSource(this.root, file) };
+        const html = htmlAt(this.root, file);
+        return { ...webState(file, html), html };
+      });
     }
     if (path === "/api/export") return json(200, this.exporter.now() as Obj);
     if (path === "/api/export/changes")
