@@ -5,7 +5,7 @@ import { fileMark } from "./web/paint.ts";
 import { effectFaults, effectFiles, effectsOf } from "./effects.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { faultsIn, webBlocks } from "./uses.ts";
-import { readyStills, stillOf } from "./stills.ts";
+import { readyStills, stillLost, stillOf } from "./stills.ts";
 import { onDisk, pack, type Shelf, withPage } from "./webfile.ts";
 
 const GAP: Raw = {
@@ -39,9 +39,10 @@ const fileName = (path: Raw[string] | undefined) =>
   String(path).slice(String(path).lastIndexOf("/") + 1);
 const shownStill = (deck: Deck, block: Raw, editing: boolean): Raw => {
   const image = typeof block.poster === "string" ? block.poster : stillOf(deck, block, editing);
-  return image === null
-    ? { ...GAP, rect: `缺静止图：${block.desc || fileName(block.html)}` }
-    : { image };
+  if (image !== null) return { image };
+  return !stillLost(deck, block)
+    ? { rect: "" }
+    : { ...GAP, rect: `缺静止图：${block.desc || fileName(block.html)}` };
 };
 
 export function asPicture(deck: Deck, block: Raw, editing: boolean): Raw {
@@ -82,8 +83,8 @@ export function checkWeb(deck: Deck): string[] {
   ];
 }
 
-export async function readyWeb(deck: Deck): Promise<string[]> {
-  return [...checkWeb(deck), ...(await readyStills(deck))];
+export async function readyWeb(deck: Deck, most = Infinity): Promise<string[]> {
+  return [...checkWeb(deck), ...(await readyStills(deck, most))];
 }
 
 const shadowsOpen = (html: string) =>

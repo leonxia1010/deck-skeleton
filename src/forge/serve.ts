@@ -86,7 +86,8 @@ import {
   waiting,
 } from "./take.ts";
 import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
-import { webSource, webSourceOf } from "./webblock.ts";
+import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
+import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
 import { htmlAt, webState } from "./webtext.ts";
 
@@ -94,6 +95,8 @@ type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
+const STILLS_A_ROUND = 16;
+const withSomeStills = (deck: Deck) => readyWeb(deck, STILLS_A_ROUND);
 const refusal = (e: DeckError) => ({
   error: e.message,
   ...(e instanceof UnreadableArchive && { git: e.git }),
@@ -238,6 +241,7 @@ export class ForgeService {
   private paused: Promise<unknown> = Promise.resolve();
   private made = 0;
   private looking = false;
+  private filling = false;
   private readonly lent: Lent;
   private readonly exporter = new Exporter();
   private readonly sending: Past;
@@ -305,7 +309,12 @@ export class ForgeService {
           .map(p => relative(this.root, p))
           .filter(f => f.endsWith(".forge")),
         revs = revsOf(this.root, files);
-      const { deck, info, written } = await build(this.root, quiet, keptAt);
+      const { deck, info, written } = await build(
+        this.root,
+        quiet,
+        keptAt,
+        this.filling ? checkWeb : withSomeStills,
+      );
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
@@ -329,6 +338,7 @@ export class ForgeService {
         path => this.contents.of(path, before.get(join(this.root, path))),
         beside,
       );
+      if (!this.filling && stillsWaiting(deck)) void this.fill();
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -337,6 +347,22 @@ export class ForgeService {
     }
     this.seen = before;
     return failed;
+  }
+
+  private async fill(): Promise<void> {
+    this.filling = true;
+    try {
+      for (let deck = loadDeck(this.root); stillsWaiting(deck); deck = loadDeck(this.root)) {
+        const had = stillsHeld(deck);
+        await readyStills(deck, STILLS_A_ROUND);
+        if (stillsHeld(deck) !== had || !stillsWaiting(deck))
+          await this.serial(() => this.rebuildNow(KEPT_AT_PAGE_SAVE));
+      }
+    } catch (e) {
+      if (!(e instanceof DeckError)) console.error(e);
+    } finally {
+      this.filling = false;
+    }
   }
 
   async start(): Promise<void> {
@@ -662,9 +688,17 @@ export class ForgeService {
       isObj(body as Json) && isObj((body as Obj)[key])
         ? ((body as Obj)[key] as Record<string, string>)
         : {};
-    const seen: Seen = { revs: given("revs"), files: given("files"), web: given("web") },
+    const seen: Seen = {
+        revs: given("revs"),
+        files: given("files"),
+        web: given("web"),
+        stills: given("stills"),
+      },
       files = this.drawing.changedSince(seen, pageName);
-    const texts = files.map(file => ({ file, ...pageState(this.root, file, this.shown) })),
+    const texts = files.map(changed => ({
+        ...changed,
+        ...pageState(this.root, changed.file, this.shown),
+      })),
       draw = files.length ? drawer(loadDeck(this.root)) : null;
     const drawn = ({ file }: { file: string }) => {
       if (!variantIn(file)) return [draw!(file)];
