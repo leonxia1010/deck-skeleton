@@ -129,6 +129,28 @@ describe.skipIf(!!OFF.convert)("两个版本都有的内容，新稿子里只有
     MINUTES,
   );
 
+  test.each([
+    ["带阴影", "text-shadow:3px 3px 0 #c00", "页码的字带阴影没搬"],
+    ["带描边", "-webkit-text-stroke:3px #c00", "页码字画出来和老稿子不一样"],
+  ])(
+    "两版的页码不一样，页码又%s、原生画不出来：页码还是会自己编号的一块，不写死成网页块，清单里写着",
+    async (_, look, told) => {
+      await using old = deckOf(
+        [{ body: SAY }, { body: SAY, only: "internal" }, { body: SAY }],
+        `.slide .pgno{left:1700px;right:auto;width:auto;font:40px/50px Georgia;${look}}`,
+        { pageNumber: true },
+      );
+      const { pages, master, said } = converted(old),
+        all = [master, ...pages].flatMap(flat);
+      expect(all.filter(block => block.html || block.for)).toEqual([]);
+      expect(
+        all.filter(block => runsIn(block).some(run => run.field === "page")).length,
+      ).toBeGreaterThan(0);
+      expect(said).toContain(`${told}：页码要跟着页数变，不留作网页块`);
+    },
+    MINUTES,
+  );
+
   test(
     "多出来的说明会盖住照对外版放的字：这一页还是一版一套，清单里写着为什么",
     async () => {
