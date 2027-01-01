@@ -170,6 +170,7 @@ import {
   zoomStep,
   zoomTo,
 } from "./ui.ts";
+import { stepTake, takesShown } from "./variants.ts";
 import { editSource, saveSource, sourceOpen } from "./webs.ts";
 
 export type Scope =
@@ -916,6 +917,13 @@ const COMMANDS = {
     scope: "any",
     when: () => ui.view.at !== "over" && mine(),
     run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1),
+  },
+  "take-step": {
+    name: ["上一个、下一个方案", "Previous, next variant"],
+    keys: ["⌥ArrowLeft", "⌥ArrowRight"],
+    scope: "edit",
+    when: takesShown,
+    run: ({ key }) => stepTake(key === "ArrowLeft" ? -1 : 1),
   },
   "page-new-dialog": {
     name: ["添加幻灯片", "Add slide"],
