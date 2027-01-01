@@ -62,6 +62,7 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
       ["挪整节", "拖节名"],
       ["删掉", ["page-delete"]],
       ["第一页、最后一页", ["page-first-last"]],
+      ["上一个、下一个方案", ["take-step"]],
       ["母版里上一张、下一张", ["master-pick"]],
     ],
   ],

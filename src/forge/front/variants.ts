@@ -4,11 +4,12 @@ import { nameIn, reload } from "./doc.js";
 import { el, who } from "./dom.js";
 import { sendNow } from "./handoff.ts";
 import * as host from "./host.ts";
+import { icon } from "./icons.ts";
 import { lendWeb } from "./insert.ts";
 import type { Item } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { openTakes } from "./overview.ts";
-import { buildThumbs } from "./pages.js";
+import { buildThumbs, paint } from "./pages.js";
 import { commit } from "./text.js";
 import { editing, inMaster, onPages, showAt, ui } from "./ui.ts";
 
@@ -177,41 +178,109 @@ export function takesItems(files: readonly string[]): Item[] {
   ];
 }
 
+const THUMB = 81;
+const strip = el("div"),
+  sides = el("div", "fe-sides"),
+  fetching = new Set<string>(),
+  troubles = new Map<string, string>();
+strip.id = "fe-strip";
+strip.append(sides);
+let stripped: string | null = null;
+
 function button(text: string, tip: string, run: () => void): HTMLButtonElement {
   const node = el("button", "fe-b", text) as HTMLButtonElement;
   node.type = "button";
   node.title = tip;
   node.onmousedown = e => e.preventDefault();
-  node.onclick = run;
+  node.onclick = e => {
+    e.stopPropagation();
+    run();
+  };
   return node;
 }
-export function takesBar({ use, all }: Group): HTMLElement[] {
-  const here = fileOf(host.current().el),
-    page = pageFile(here),
-    now = numberOf(here),
-    sides = el("span", "fe-sides");
-  sides.append(
-    ...all.map(({ n, file }) => {
-      const side = button(
-        `方案 ${n}`,
-        n === use ? "放映和导出用的是这个" : "看这个方案，能在上面改",
-        () => void lookAt(file),
-      );
-      side.classList.toggle("on", n === now);
-      side.classList.toggle("fe-used", n === use);
-      return side;
+function marked(kind: string, mark: "plus" | "close", tip: string, run: () => void) {
+  const node = button("", tip, run);
+  node.classList.add(kind);
+  node.append(icon(mark));
+  return node;
+}
+function load(file: string): void {
+  if (fetching.has(file)) return;
+  fetching.add(file);
+  void lookAt(file, false).then(said => {
+    fetching.delete(file);
+    if (said) troubles.set(file, said);
+    drawBanner();
+  });
+}
+function side(page: string, { n, file }: Variant, use: number, now: number | undefined) {
+  const card = Object.assign(el("div", "fe-side"), {
+      _s: slide({ file }, host.current().lang),
+      _take: true,
     }),
+    picture = el("button", "fe-fr") as HTMLButtonElement,
+    foot = el("span", "fe-side-foot"),
+    said = troubles.get(file);
+  foot.append(el("span", "fe-side-name", `方案 ${n}`));
+  card.classList.toggle("on", n === now);
+  card.onmousedown = (e: MouseEvent) => e.preventDefault();
+  card.onclick = () => void lookAt(file);
+  picture.type = "button";
+  picture.title = n === use ? "放映和导出用的是这个" : "看这个方案，能在上面改";
+  picture.style.aspectRatio = host.deck.size.join("/");
+  if (n === use) foot.append(el("span", "fe-using", "正在用"));
+  else if (n === now)
+    foot.append(button("用这个", "放映和导出都用这个方案", () => void useTake(page, n)));
+  card.append(picture, foot);
+  if (n !== use)
+    card.append(
+      marked("fe-side-drop", "close", "删掉这个方案，点错了能撤销", () => void dropTake(page, n)),
+    );
+  if (said) picture.append(el("span", "fe-trouble", said));
+  else if (readied(file)) paint(card);
+  else load(file);
+  return card;
+}
+export function drawTakes(on: boolean): void {
+  const group = on ? groupHere() : undefined;
+  document.body.classList.toggle("fe-has-takes", group !== undefined);
+  if (!group) {
+    stripped = null;
+    return sides.replaceChildren();
+  }
+  const { el: shown, lang } = host.current(),
+    here = fileOf(shown),
+    page = pageFile(here),
+    key = JSON.stringify([
+      here,
+      lang,
+      group,
+      group.all.map(v => [readied(v.file), troubles.get(v.file)]),
+    ]);
+  if (key === stripped) return;
+  stripped = key;
+  strip.style.setProperty("--k", `${THUMB / host.deck.size[1]}`);
+  sides.replaceChildren(
+    ...group.all.map(v => side(page, v, group.use, numberOf(here))),
+    marked("fe-side-add", "plus", "照正在用的这个再加一个方案", () => void addTake(page)),
+    button("并排看", "把这一页的方案放在一起比", () => openTakes(page)),
   );
-  const chosen =
-    now === use
-      ? el("span", "fe-using", "正在用")
-      : button("用这个", "放映和导出都用这个方案", () => void useTake(page, now!));
-  return [sides, chosen, button("并排看", "把这一页的方案放在一起比", () => openTakes(page))];
+  const at: HTMLElement | null = sides.querySelector(".on");
+  if (at) strip.scrollLeft = at.offsetLeft - (strip.clientWidth - at.offsetWidth) / 2;
+}
+export const takesShown = (): boolean => document.body.classList.contains("fe-has-takes");
+export function stepTake(by: number): void {
+  const { all } = groupHere()!,
+    at = all.findIndex(v => v.file === fileOf(host.current().el));
+  void lookAt(all[(at + by + all.length) % all.length]!.file);
 }
 
 export function mountTakes(): void {
+  document.getElementById("fe")!.append(strip);
   document.addEventListener("deck:show", () => {
     putBack([pageFileOf(host.current().el)]);
+    stripped = null;
+    troubles.clear();
     drawBanner();
   });
   document.addEventListener("deck:takes", () =>

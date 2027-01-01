@@ -5,7 +5,7 @@ import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { followers, layerTitle } from "./pages.js";
 import { editing, inMaster, ui } from "./ui.ts";
-import { groupHere, takesBar } from "./variants.ts";
+import { drawTakes } from "./variants.ts";
 
 export type Way = readonly [label: string, run: () => void];
 type Standing = { readonly text: string; readonly way: Way; readonly bad: boolean };
@@ -66,6 +66,7 @@ export function belowBanner(): number {
 }
 
 export function drawBanner(): void {
+  drawTakes(ui.view.at === "edit" && !canFlip());
   if (standing) {
     const { text, way, bad } = standing();
     banner.classList.add("open");
@@ -79,19 +80,13 @@ export function drawBanner(): void {
       : (unkept ?? (shut === null ? null : { text: shut, way: undefined }));
   const comparing = said === null && canFlip(),
     waiting = said === null && !comparing && editing() ? outside : null;
-  const takes =
-    said === null && !comparing && waiting === null && view.at === "edit" ? groupHere() : undefined;
-  banner.classList.toggle(
-    "open",
-    said !== null || comparing || waiting !== null || takes !== undefined || inMaster(),
-  );
+  banner.classList.toggle("open", said !== null || comparing || waiting !== null || inMaster());
   banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
   if (said) return kept(said.text, said.way, drawWarning);
   if (waiting) return kept(waiting.text, waiting.way, drawOutside);
   drawn = null;
   if (comparing) return banner.replaceChildren(...compareBar());
-  if (takes) return banner.replaceChildren(...takesBar(takes));
   if (view.at !== "master") return banner.replaceChildren();
   const { el: layer } = host.current(),
     count = followers(layer);

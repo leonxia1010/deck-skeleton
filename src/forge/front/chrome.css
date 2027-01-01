@@ -1,9 +1,10 @@
 :root{--fe-blue:#407bd9;--fe-deep:#2b56a6;--fe-tint:#dee8f8;--fe-bg:#ececec;--fe-ink:#191919;--fe-dim:#6b6b6b;--fe-faint:#9b9b9b;--fe-line:#e5e5e5;--fe-ctl:#f3f3f3;--fe-on:#d4d4d4;--fe-red:#a12b2b;
   --fe-ease:cubic-bezier(.2,.7,.3,1);--fe-lift:0 0 0 1px rgba(0,0,0,.1),0 2px 10px rgba(0,0,0,.09);--fe-float:0 0 0 1px rgba(0,0,0,.09),0 6px 24px rgba(0,0,0,.16);
-  --fe-font:14px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--fe-rail:212px;--fe-side:0px;--fe-wide:386px;--fe-foot:53px;--fe-no:52px}
+  --fe-font:14px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--fe-rail:212px;--fe-side:0px;--fe-wide:386px;--fe-foot:53px;--fe-takes:0px;--fe-no:52px}
 body.sh{background:var(--fe-bg)}
 body.sh.rv-open{--fe-side:var(--fe-wide)}
 body.sh.nt-open{--fe-foot:181px}
+body.sh.fe-has-takes{--fe-takes:122px}
 @media (max-width:1180px){
   body.sh{--fe-rail:204px;--fe-no:44px;--fe-wide:324px}
 }
@@ -19,8 +20,8 @@ body.sh #stage .slide:is(.on,.old){border-radius:12px}
 @media print{.b[data-off]{display:none}}
 
 #fe{display:none;position:fixed;inset:0;z-index:20;pointer-events:none;color:var(--fe-ink);-webkit-user-select:none;user-select:none;
-  grid-template:49px 48px minmax(0,1fr) var(--fe-foot)/var(--fe-rail) minmax(0,1fr) var(--fe-side);
-  grid-template-areas:"top top top" "row row row" "rail room side" "rail foot side"}
+  grid-template:49px 48px minmax(0,1fr) var(--fe-takes) var(--fe-foot)/var(--fe-rail) minmax(0,1fr) var(--fe-side);
+  grid-template-areas:"top top top" "row row row" "rail room side" "rail takes side" "rail foot side"}
 body.sh #fe{display:grid}
 #fe>*{pointer-events:auto;min-width:0;min-height:0}
 #fe [hidden],#fe-banner [hidden]{display:none !important}

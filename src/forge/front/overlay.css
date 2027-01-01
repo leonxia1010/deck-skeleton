@@ -28,6 +28,8 @@ body.sh #fe-banner.open{display:flex}
 
 body.sh #toast{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side))/2);bottom:70px;z-index:75;max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 32px);padding:9px 15px;border-radius:11px;background:var(--fe-ink);color:#fff;font:var(--fe-font);-webkit-font-smoothing:antialiased;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 body.sh.nt-open #toast{bottom:194px}
+body.sh.fe-has-takes #toast{bottom:192px}
+body.sh.fe-has-takes.nt-open #toast{bottom:316px}
 #toast .fe-way{all:unset;margin-left:14px;font-weight:600;color:#a9c6f5;cursor:pointer}
 
 #fe-modal{display:none;position:fixed;inset:0;z-index:70;align-items:center;justify-content:center;background:rgba(0,0,0,.25);-webkit-user-select:none;user-select:none}
