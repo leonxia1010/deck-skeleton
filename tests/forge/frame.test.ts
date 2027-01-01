@@ -17,7 +17,8 @@ const KEYS: Record<string, [string, number]> = {
   ArrowRight: ["ArrowRight", 39],
 };
 const SHIFT = 8,
-  META = 4;
+  META = 4,
+  CTRL = 2;
 const MESSAGE_ONLY = ["state-master-unavailable"],
   ONLY_IN_A_COPY = ["export-changes"];
 const PAGE_MENU = [
@@ -309,6 +310,39 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await key(")", SHIFT);
       await key("0", META);
       expect(await ui.pageWidth()).toBe(fit);
+    }));
+
+  test("触摸板捏合、张开，或按住 Ctrl 滚滚轮：页面跟着缩放，指着的那一点不动，缩到最小就停", () =>
+    withDeck(async () => {
+      await key(")", SHIFT);
+      const at = [640, 360] as const;
+      const box = async () =>
+          JSON.parse(
+            (await run(
+              `(r => JSON.stringify([r.left, r.top, r.width]))(window.DECK.current().el.getBoundingClientRect())`,
+            )) as string,
+          ) as [number, number, number],
+        pinch = (deltaY: number) =>
+          chrome.call(
+            "Input.dispatchMouseEvent",
+            { type: "mouseWheel", x: at[0], y: at[1], deltaX: 0, deltaY, modifiers: CTRL },
+            session,
+          );
+      const [left, top, width] = await box(),
+        under = [(at[0] - left) / width, (at[1] - top) / width] as const;
+      await pinch(-20);
+      const [l, t, w] = await until("张开就放大", async () => {
+        const now = await box();
+        return now[2] > width + 1 && now;
+      });
+      expect(w / width).toBeCloseTo(Math.exp(0.2), 2);
+      expect(Math.abs(l + under[0] * w - at[0])).toBeLessThan(1);
+      expect(Math.abs(t + under[1] * w - at[1])).toBeLessThan(1);
+      expect(await ui.faceOf("menu-zoom")).toBe(`${Math.round(w / 19.2)}%`);
+      for (let k = 0; k < 14; k++) await pinch(30);
+      await until("捏合缩到最小", async () => Math.round((await box())[2]) === 192);
+      await pinch(30);
+      expect(Math.round((await box())[2])).toBe(192);
     }));
 
   test("语言和给谁看：按钮上写着现在的，点开列出全部；按 L、V 一个个换；不在第一个版本时顶上有牌子，点它回去", () =>
