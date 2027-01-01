@@ -315,9 +315,8 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     60_000,
   );
 
-  const aside = async (label: string) => {
-    const found = `[...document.querySelectorAll('#fe-banner .fe-b')].find(b => b.textContent === ${JSON.stringify(label)})`;
-    await until(`有「${label}」`, () => hands.run(`!!${found}`));
+  const onStrip = async (found: string, what: string) => {
+    await until(`有${what}`, () => hands.run(`!!${found}`));
     await hands.run(`${found}.click()`);
   };
 
@@ -325,10 +324,20 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
     hands.withDeck(
       async (dir, _base, restart, stop) => {
         await hands.go("stores");
-        await aside("方案 2");
+        await onStrip(
+          `document.querySelector('#fe-strip .fe-side[data-n="2"] .fe-fr')`,
+          "方案 2 的小图",
+        );
         await until("看着方案 2", async () => (await hands.words("title")) === "第二版");
         await heldRead();
-        await aside("用这个");
+        await onStrip(
+          `document.querySelector('#fe-strip .fe-side[data-n="2"] .fe-side-more')`,
+          "省略号",
+        );
+        await onStrip(
+          `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(b => b.querySelector('.fe-ml').textContent === '用这个方案')`,
+          "「用这个方案」",
+        );
         await until("换完了，正在读那一页", () => hands.run(`!!window.go`));
         await stop();
         await hands.run(`window.go()`);

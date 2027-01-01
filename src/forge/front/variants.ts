@@ -8,7 +8,7 @@ import { when } from "./history.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { lendWeb } from "./insert.ts";
-import type { Item } from "./menu.ts";
+import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { openTakes } from "./overview.ts";
 import { buildThumbs, paint } from "./pages.js";
@@ -164,11 +164,11 @@ function change(
     },
   );
 }
-export const addTake = (page: string): Promise<void> =>
+export const addTake = (page: string, from?: number): Promise<void> =>
   change(
     "variant-add",
     page,
-    undefined,
+    from,
     n => `给第 ${pageNumber(page)} 页加了方案 ${n}`,
     n => {
       const made = groupAt(page)?.all.find(v => v.n === n);
@@ -245,7 +245,7 @@ function button(text: string, tip: string, run: () => void): HTMLButtonElement {
   };
   return node;
 }
-function marked(kind: string, mark: "plus" | "close", tip: string, run: () => void) {
+function marked(kind: string, mark: "plus" | "more", tip: string, run: () => void) {
   const node = button("", tip, run);
   node.classList.add(kind);
   node.append(icon(mark));
@@ -321,14 +321,50 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
   picture.type = "button";
   picture.title = n === use ? "放映和导出用的是这个" : "看这个方案，能在上面改";
   picture.style.aspectRatio = host.deck.size.join("/");
-  if (n === use) foot.append(el("span", "fe-using", "正在用"));
-  else if (n === now)
-    foot.append(button("用这个", "放映和导出都用这个方案", () => void useTake(page, n)));
-  card.append(picture, foot, noteLine(page, n, about));
-  if (n !== use)
-    card.append(
-      marked("fe-side-drop", "close", "删掉这个方案，点错了能撤销", () => void dropTake(page, n)),
+  card.dataset.n = `${n}`;
+  const items = (): Item[] => [
+      n === use
+        ? { label: "正在用这个方案", ticked: true, off: true }
+        : {
+            label: "用这个方案",
+            tip: "放映和导出都用这个方案",
+            run: () => void useTake(page, n),
+          },
+      {
+        label: about?.note ? "改说明" : "写说明",
+        run: () => {
+          const live = sides.querySelector(
+            `.fe-side[data-n="${n}"] .fe-side-note`,
+          ) as HTMLElement | null;
+          if (live) writeNote(live, page, n, about?.note ?? "");
+        },
+      },
+      { label: "照这个再加一个", run: () => void addTake(page, n) },
+      { label: "并排看方案", run: () => openTakes(page) },
+      "-",
+      n === use
+        ? { label: "删除方案", off: true, tip: "正在用的方案不能删，先用别的方案" }
+        : {
+            label: "删除方案",
+            danger: true,
+            tip: "点错了能撤销",
+            run: () => void dropTake(page, n),
+          },
+    ],
+    more = marked("fe-side-more", "more", "用这个方案、写说明、删除", () =>
+      openMenu(more, items()),
     );
+  card.oncontextmenu = (e: MouseEvent) => {
+    e.preventDefault();
+    openMenu({ x: e.clientX, y: e.clientY }, items());
+  };
+  card.append(picture, foot, noteLine(page, n, about), more);
+  if (n === use) {
+    const used = el("span", "fe-using");
+    used.title = "正在用：放映和导出用的是这个方案";
+    used.append(icon("tick"));
+    card.append(used);
+  }
   if (said) picture.append(el("span", "fe-trouble", said));
   else if (readied(file)) paint(card);
   else load(file);
