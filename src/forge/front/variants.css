@@ -3,7 +3,10 @@
 .fe-takes:focus-visible{outline:2px solid var(--fe-blue)}
 #fe-strip{grid-area:takes;display:none;overflow:auto hidden;padding:0 24px;background:var(--fe-bg);scrollbar-width:none}
 body.fe-has-takes #fe-strip{display:flex}
-#fe-strip .fe-sides{display:flex;align-items:flex-start;gap:14px;margin:0 auto;padding-top:6px}
+#fe-strip .fe-sides{position:relative;display:flex;align-items:flex-start;gap:14px;margin:0 auto;padding-top:6px}
+.fe-side.fe-moving{opacity:.45}
+.fe-side-line{position:absolute;top:6px;width:3px;height:81px;border-radius:2px;background:var(--fe-blue);pointer-events:none}
+.fe-side-line[hidden]{display:none}
 .fe-side{position:relative;flex:none;cursor:pointer}
 .fe-side>.fe-fr{all:unset;position:relative;display:block;height:81px;overflow:hidden;border-radius:7px;background:#fff;box-shadow:0 0 0 1px #d6d6d6;cursor:pointer}
 .fe-side:hover>.fe-fr{box-shadow:0 0 0 2px #b5b5b5}

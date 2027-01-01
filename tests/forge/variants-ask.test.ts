@@ -182,6 +182,36 @@ describe("撤销 AI 的一整次改动，方案回到交给它之前", () => {
   );
 
   test(
+    "AI 干活的时候用户挪了方案的顺序，AI 自己也用命令挪了一次：撤销 AI 的改动以后，方案一个不少，文件都回到之前，顺序留着；再撤销、重做也对",
+    () =>
+      Service.use(async deck => {
+        const order = async () =>
+          (await deck.call("GET", "/api/edit")).body.variants[STORES].all.map(
+            (v: { n: number }) => v.n,
+          );
+        await two(deck);
+        await act(deck, "variant-add");
+        const before = inside(deck),
+          ask = await taken(deck);
+        say(deck, STORES, "AI 改的标题");
+        forge(deck, "variant", "move", "stores", "3", "1", "--by", "AI", deck.dir);
+        await ok(
+          deck.post("/api/edit", { file: STORES, op: "variant-order", n: 1, to: 3, by: "小王" }),
+        );
+        reply(deck, ask);
+        expect(await order()).toEqual([3, 2, 1]);
+        const after = inside(deck);
+        await undoAsk(deck, ask);
+        expect([inside(deck), await order()]).toEqual([before, [3, 2, 1]]);
+        await ok(deck.post("/api/undo"));
+        expect(inside(deck)).toEqual(after);
+        await ok(deck.post("/api/redo"));
+        expect([inside(deck), await order()]).toEqual([before, [3, 2, 1]]);
+      }),
+    LONG,
+  );
+
+  test(
     "AI 删了有方案的页：回话说删了页和方案，撤销以后页、别的方案、正在用哪个都回来",
     () =>
       Service.use(async deck => {

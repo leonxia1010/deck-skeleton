@@ -67,6 +67,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   variant use <页> <方案几>          换成用这个方案
   variant delete <页> <方案几>       删掉一个没在用的方案
   variant note <页> <方案几> <一句话>  改这个方案的说明；去掉说明写 ""
+  variant move <页> <方案几> <第几个>  把这个方案挪到第几个，只改网页上排的顺序，方案的号不变
   name <名字>                       给现在的样子起个名字，在网页的改动历史里找得到
   name -- <名字>                    名字以 - 开头时这样写
   name --list                       列出起了名的存档：时间、名字、id
@@ -407,22 +408,22 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       by: { type: "string" },
       note: { type: "string" },
     });
-    const [verb, ...given] = ["add", "use", "delete", "note"].includes(positionals[0] ?? "")
+    const [verb, ...given] = ["add", "use", "delete", "note", "move"].includes(positionals[0] ?? "")
         ? positionals
         : ["list", ...positionals],
-      takes = verb === "note" ? 3 : verb === "use" || verb === "delete" ? 2 : 1;
+      takes = verb === "note" || verb === "move" ? 3 : verb === "use" || verb === "delete" ? 2 : 1;
     if (given.length < takes)
       throw new UsageError(
-        `${USAGE}\nvariant ${verb === "list" ? "" : `${verb} `}要写${takes === 3 ? '哪一页、方案几和那句说明，如 variant note 3 2 "标题改成问句"；去掉说明写 ""' : takes === 2 ? "哪一页和方案几，如 variant " + verb + " 3 2" : "哪一页，如 variant 3 或 variant add 3"}`,
+        `${USAGE}\nvariant ${verb === "list" ? "" : `${verb} `}要写${verb === "move" ? "哪一页、方案几、挪到第几个，如 variant move 3 2 1" : takes === 3 ? '哪一页、方案几和那句说明，如 variant note 3 2 "标题改成问句"；去掉说明写 ""' : takes === 2 ? "哪一页和方案几，如 variant " + verb + " 3 2" : "哪一页，如 variant 3 或 variant add 3"}`,
       );
     variant(
       deckRoot(given.slice(takes)),
-      verb as "list" | "add" | "use" | "delete" | "note",
+      verb as "list" | "add" | "use" | "delete" | "note" | "move",
       given[0]!,
       verb === "add" ? values.from : given[1],
       values.by ?? "",
       print,
-      verb === "note" ? given[2] : values.note,
+      verb === "move" ? { to: given[2] } : { note: verb === "note" ? given[2] : values.note },
     );
   } else if (command === "name") await name(rest);
   else if (command === "fmt") fmt(rest);

@@ -1,3 +1,4 @@
+import { inOrder } from "./lineup.ts";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -180,12 +181,18 @@ export function groupOf(
   return { use, all: [{ n: use, file }, ...others].sort((a, b) => a.n - b.n) };
 }
 
-export function groupsNow(root: string, pages: readonly string[]): Record<string, Group> {
+export function groupsNow(
+  root: string,
+  pages: readonly string[],
+  order: Readonly<Record<string, readonly number[]>> = {},
+): Record<string, Group> {
   const files = variantFiles(root);
   return Object.fromEntries(
     pages.flatMap(file => {
       const mine = files.filter(f => variantIn(f)!.page === pageName(file));
-      return mine.length ? [[file, groupOf(root, file, mine)] as const] : [];
+      if (!mine.length) return [];
+      const { use, all } = groupOf(root, file, mine);
+      return [[file, { use, all: inOrder(all, order[pageName(file)]) }] as const];
     }),
   );
 }

@@ -212,8 +212,15 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         );
         expect(await room()).toEqual([true, true]);
         expect([await offered(1), await offered(2)]).toEqual([
-          ["正在用这个方案（灰）", "写说明", "照这个再加一个", "并排看方案", "删除方案（灰）"],
-          ["用这个方案", "写说明", "照这个再加一个", "并排看方案", "删除方案"],
+          [
+            "正在用这个方案（灰）",
+            "写说明",
+            "照这个再加一个",
+            "移动",
+            "并排看方案",
+            "删除方案（灰）",
+          ],
+          ["用这个方案", "写说明", "照这个再加一个", "移动", "并排看方案", "删除方案"],
         ]);
         await hands.key("ArrowRight", ALT);
         await sees("方案 1", "title", old);
@@ -325,6 +332,86 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
           ["标题改成问句，图放左边", "小王 刚刚"],
           [null, "小李 刚刚"],
         ]);
+      }),
+    60_000,
+  );
+
+  test(
+    "拖小图换方案的顺序：拖的时候出一条插入线，放下以后顺序换了、方案的号不变、看着的还是原来那个；省略号里也能往前往后挪；按键换方案、左边的「几/几」、并排看都跟着新顺序；能撤销",
+    () =>
+      hands.withDeck(async () => {
+        await hands.go("stores");
+        const origin = await hands.run("location.origin");
+        for (const _ of [2, 3])
+          expect(
+            (
+              await fetch(`${origin}/api/edit`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ file: `pages/${PAGE}.forge`, op: "variant-add" }),
+              })
+            ).status,
+          ).toBe(200);
+        const order = async (want: string) => {
+            let seen = "";
+            await until(
+              `顺序是 ${want}`,
+              async () => (seen = (await sides()).join()) === want,
+            ).catch(() => expect(seen).toBe(want));
+          },
+          card = (n: number, fx = 0.5) => hands.on(`#fe-strip .fe-side[data-n="${n}"] .fe-fr`, fx);
+        await order("方案 1,方案 2,方案 3");
+        const from = await card(3),
+          to = await card(2, 0.2);
+        await hands.mouse("mousePressed", from);
+        await hands.mouse("mouseMoved", [(from[0] + to[0]) / 2, from[1] + 4]);
+        await hands.mouse("mouseMoved", to);
+        expect(
+          await hands.run(
+            `[!!document.querySelector('#fe-strip .fe-side-line:not([hidden])'), document.querySelector('#fe-strip .fe-side[data-n="3"]').classList.contains('fe-moving')]`,
+          ),
+        ).toEqual([true, true]);
+        await hands.mouse("mouseReleased", to);
+        await told("方案 3 挪到了第 2 个");
+        await order("方案 1,方案 3,方案 2");
+        expect([await looking(), await inUse(), await marks()]).toEqual([
+          "方案 1",
+          "方案 1",
+          ["1/3"],
+        ]);
+        expect(await hands.run(`!!document.querySelector('#fe-strip .fe-side-line')`)).toBe(false);
+        await hands.key("ArrowRight", ALT);
+        await until("按键走到方案 3", async () => (await looking()) === "方案 3");
+        await click("#fe-strip .fe-sides > .fe-b", "并排看");
+        await until(
+          "并排也是新顺序",
+          async () => (await tiles()).map(([name]) => name).join() === "方案 1,方案 3,方案 2",
+        );
+        await hands.key("Escape");
+        await order("方案 1,方案 3,方案 2");
+        await click(`#fe-strip .fe-side[data-n="3"] .fe-side-more`);
+        await hands.run(
+          `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(n => n.querySelector('.fe-ml').textContent === '移动').onpointerenter()`,
+        );
+        await hands.run(
+          `[...document.querySelectorAll('#fe-sub.open .fe-mi')].find(n => n.querySelector('.fe-ml').textContent === '往前一格').click()`,
+        );
+        await told("方案 3 挪到了第 1 个");
+        await order("方案 3,方案 1,方案 2");
+        await until("左边写着第 2 个在用", async () => (await marks()).join() === "2/3");
+        await click("#toast .fe-way", "撤销");
+        await order("方案 1,方案 3,方案 2");
+        await until("左边跟着退回", async () => (await marks()).join() === "1/3");
+        await hands.ui.openPanel("history");
+        await until("历史里有挪方案那一条", () =>
+          hands.run(
+            `[...document.querySelectorAll('#rv .fe-change')].some(n => n.textContent.includes('方案 3 挪到第 2 个'))`,
+          ),
+        );
+        await hands.run(
+          `[...[...document.querySelectorAll('#rv .fe-change')].find(n => n.textContent.includes('方案 3 挪到第 2 个')).querySelectorAll('button')].find(b => b.textContent === '撤掉').click()`,
+        );
+        await order("方案 1,方案 2,方案 3");
       }),
     60_000,
   );

@@ -142,6 +142,55 @@ describe("加方案、换方案、删方案", () => {
   );
 
   test(
+    "挪方案的顺序：只改排的顺序，方案的号和文件都不动；记一条改动，能撤销重做；后加的方案排在最后，删掉的不再占位置；列表和网页拿到的都是新顺序",
+    () =>
+      Service.use(async deck => {
+        const { dir } = deck,
+          run = (...given: string[]) => forge(dir, "variant", ...given).out,
+          told = async () =>
+            (await deck.call("GET", "/api/edit")).body.variants[STORES].all.map(
+              (v: { n: number }) => v.n,
+            ),
+          listed = () => [...run("3").matchAll(/^ {2}方案 (\d+) /gm)].map(m => Number(m[1]));
+        run("add", "3");
+        run("add", "3");
+        const before = inside(dir);
+        expect(run("move", "3", "3", "1")).toContain(
+          "方案 3 挪到了第 1 个，现在的顺序：方案 3、方案 1、方案 2",
+        );
+        expect(run("move", "3", "3", "1")).toContain("没有改");
+        expect(inside(dir)).toEqual(before);
+        expect([await told(), listed()]).toEqual([
+          [3, 1, 2],
+          [3, 1, 2],
+        ]);
+        await ok(
+          deck.post("/api/edit", { file: STORES, op: "variant-order", n: 1, to: 9, by: "小王" }),
+        );
+        expect(await told()).toEqual([3, 2, 1]);
+        expect((await changes(deck)).slice(-2).map(c => [c.op, c.label, c.variant, c.by])).toEqual([
+          ["variant-order", "方案 3 挪到第 1 个", 3, ""],
+          ["variant-order", "方案 1 挪到第 3 个", 1, "小王"],
+        ]);
+        await undo(deck);
+        expect(await told()).toEqual([3, 1, 2]);
+        await redo(deck);
+        expect([await told(), inside(dir)]).toEqual([[3, 2, 1], before]);
+        run("add", "3");
+        expect(listed()).toEqual([3, 2, 1, 4]);
+        run("delete", "3", "2");
+        expect(listed()).toEqual([3, 1, 4]);
+        expect(run("move", "3", "4", "2")).toContain("现在的顺序：方案 3、方案 4、方案 1");
+        const reply = await deck.post("/api/edit", { file: STORES, op: "variant-order", n: 3 });
+        expect([reply.status, reply.body.error]).toEqual([
+          400,
+          "请求里的内容不对：挪方案要写 to：挪到第几个，从 1 数",
+        ]);
+      }),
+    60_000,
+  );
+
+  test(
     "加、换、删各记一条改动，撤销一步步退回，重做一步步走回",
     () =>
       Service.use(async deck => {

@@ -44,6 +44,8 @@ import {
   findAll,
   HISTORY,
   listing,
+  groupsShown,
+  takesTold,
   pageState,
   preview,
   readHistory,
@@ -72,7 +74,6 @@ import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
-import { pagesNow } from "./pages.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { sentFrom } from "./sent.ts";
@@ -85,7 +86,7 @@ import {
   treeSent,
   waiting,
 } from "./take.ts";
-import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
+import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -147,7 +148,7 @@ function sources(root: string): Stamp {
 }
 
 function besideNow(root: string): Beside {
-  const groups = groupsNow(root, pagesNow(root)),
+  const groups = groupsShown(root),
     files = variantFiles(root);
   return {
     groups,
@@ -528,7 +529,7 @@ export class ForgeService {
       ...(done.file === undefined ? [] : [done.file]),
       ...Object.entries(done.moves ?? {}).flat(),
     ]);
-    return Object.assign(done, { variants: groupsNow(this.root, pagesNow(this.root)) });
+    return Object.assign(done, { variants: groupsShown(this.root) });
   }
 
   private async rewound<T extends Done | Undone>(
@@ -933,6 +934,7 @@ export class ForgeService {
         : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes")
       return this.changeSource(req, () => ({ ...listing(this.root), local: near }));
+    if (path === "/api/takes") return this.changeSource(req, () => takesTold(this.root));
     if (ARCHIVED.includes(path)) return near ? this.archived(url) : json(403, NOT_NEAR);
     if (RECEIVED.includes(path)) return near ? this.received(url) : json(403, NOT_NEAR);
     if (path === "/api/page")
