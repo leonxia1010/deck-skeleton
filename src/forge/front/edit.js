@@ -85,14 +85,14 @@ export function mount() {
   if (host.deck.review) {
     host.hush("edit", false);
     mountReturn();
-    return;
+    return undefined;
   }
   var asking = /^http/.test(location.protocol) && !query.has("show"),
     watching = function () {
       host.hush("edit", false);
     };
   host.hush("edit", asking);
-  get("api/edit").then(
+  return get("api/edit").then(
     function (res) {
       if (res.code !== 200) {
         watching();

@@ -282,7 +282,13 @@ export function textPart(
       ...(color ? { color } : {}),
       spacing: px(style["letter-spacing"]) * u + (fit?.spacing ?? 0),
       href: link && LINK.test(link) ? link : null,
-      note: { node: bit.holder, pseudo: bit.pseudo, color: style.color!, ramp },
+      note: {
+        node: bit.holder,
+        pseudo: bit.pseudo,
+        from: [{ node: bit.holder, pseudo: bit.pseudo }],
+        color: style.color!,
+        ramp,
+      },
     };
   };
 
@@ -307,6 +313,8 @@ export function textPart(
       { text: before, ...was } = last ?? { text: "" };
     if (last && JSON.stringify(now) === JSON.stringify(was) && same(look.note, notes.at(-1)!)) {
       last.text = `${before as string}${text}`;
+      const first = notes.pop()!;
+      notes.push({ ...first, from: [...first.from, ...look.note.from] });
       return;
     }
     runs.push(run);

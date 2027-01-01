@@ -222,10 +222,12 @@ export function nativeOf(
 ): Read {
   const parts: Part[] = [],
     asks: Read["asks"] = [],
-    passages = passagesIn(seen.nodes);
+    passages = passagesIn(seen.nodes),
+    [slide] = seen.nodes,
+    number = slide!.kids.find(kid => kid.cls.includes("pgno"));
   const ask = (node: Node, way: Way, why: string) => {
     const top = wholeOf(node);
-    asks.push({ node: top, fate: { way: top === node ? way : "whole", why } });
+    if (top !== number) asks.push({ node: top, fate: { way: top === node ? way : "whole", why } });
   };
   for (const node of seen.nodes)
     if (node.natural && node.attrs.src) knowSize(env, node.attrs.src, node.natural);
@@ -347,14 +349,15 @@ export function nativeOf(
       for (const p of node.pseudos) if (p.kind !== "marker") pseudoOf(node, p, clip);
       return node.kids.forEach(kid => visit(kid, clip));
     }
-    const fate = fates.get(keyOf(node)),
+    const fate = node === number ? undefined : fates.get(keyOf(node)),
       hidden = laid.style.visibility === "hidden",
       pose = poseIn(node.m);
     if (fate?.way === "whole") return live(node, false, fate.why);
     if (opacityOf(node) <= 0.004) return;
     if (!pose) return void ask(node, "whole", "倾斜、翻转或拉歪了");
     const odd = oddIn(node, laid);
-    if (odd) return void ask(node, "whole", odd);
+    if (odd && node === number) env.say(`页码的${odd}没搬：页码要跟着页数变，不留作网页块`);
+    else if (odd) return void ask(node, "whole", odd);
     if (LIVE[node.tag] && !hidden) return void ask(node, "whole", LIVE[node.tag]!);
     const m = node.m!,
       opacity = opacityOf(node);
@@ -508,9 +511,7 @@ export function nativeOf(
     });
   };
 
-  const frame: Clip = { rect: SLIDE, radii: [0, 0, 0, 0], m: IDENTITY },
-    [slide] = seen.nodes,
-    number = slide!.kids.find(kid => kid.cls.includes("pgno"));
+  const frame: Clip = { rect: SLIDE, radii: [0, 0, 0, 0], m: IDENTITY };
   visit(slide!, frame);
   if (number && fates.get(keyOf(slide!))?.way === "whole") visit(number, frame);
   for (const [k, part] of parts.entries())

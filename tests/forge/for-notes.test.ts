@@ -116,6 +116,27 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
     cleanUp();
   });
 
+  test("一页上带标的块多：页角只标一次，不一块一个。除了页码全都只给同一版写「对内单独一套」，只是其中一部分就写有几块", () =>
+    withDeck(
+      async dir => {
+        const others = read(dir, SUMMARY).zh.blocks.length - 1;
+        await go("summary");
+        await settled();
+        expect(others).toBeGreaterThan(1);
+        expect(await ui.readerTags()).toEqual(["对内单独一套"]);
+        await pick("c1-body");
+        await ui.setReaders("都能看");
+        await settled();
+        expect(await ui.readerTags()).toEqual([`${others} 块只给对内`]);
+      },
+      dir => {
+        const page = read(dir, SUMMARY);
+        for (const lang of ["zh", "en"])
+          for (const block of page[lang].blocks) block.for = ["internal"];
+        write(dir, SUMMARY, page);
+      },
+    ));
+
   test("选中一样东西标给谁看：按钮写当前值，页面上出小标签，切到别的版本就没有它；存进两种语言，能撤能重做", () =>
     withDeck(async dir => {
       await go("summary");

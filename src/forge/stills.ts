@@ -147,7 +147,15 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
     const chrome = Chrome.within(work.path);
     try {
       let s: string | null = null;
-      for (const shot of shots) {
+      for (const [k, shot] of shots.entries()) {
+        if (Date.now() >= end) {
+          losing(
+            shots.slice(k).filter(({ out }) => !existsSync(out)),
+            new DeckError("前面的网页一直截不成，这一块没再试"),
+            false,
+          );
+          break;
+        }
         chrome.until = end;
         s ??= await studio(chrome);
         chrome.until = Math.min(end, Date.now() + PAGE_SECONDS * 1000);
@@ -159,6 +167,7 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
           s = null;
           continue;
         }
+        end = Date.now() + WHOLE_SECONDS * 1000;
         if (!lighting) continue;
         const from = Date.now();
         chrome.until = from + LIGHT_SECONDS * 1000;
@@ -207,10 +216,9 @@ function tidy(): void {
   }
 }
 
-async function ready(deck: Deck): Promise<string[]> {
-  const folder = folderOf(deck.root),
-    shelf = onDisk(deck.root);
-  const shots = webBlocks(deck).map(({ block }) => {
+function shotsOf(deck: Deck, folder: string): (Shot & { bare: boolean })[] {
+  const shelf = onDisk(deck.root);
+  return webBlocks(deck).map(({ block }) => {
     const page = block.html as string,
       { text: html, sha } = pack(shelf, page),
       size = sizeOf(block)!;
@@ -222,6 +230,45 @@ async function ready(deck: Deck): Promise<string[]> {
       bare: block.poster === undefined,
     };
   });
+}
+
+export const stillsHeld = (deck: Deck): number => shelvesOf(deck).length;
+
+export function stillsWaiting(deck: Deck): number {
+  const folder = folderOf(deck.root),
+    taken = new Set(shelvesOf(deck).map(still => basename(still))),
+    before = lostBefore.get(folder);
+  return new Set(
+    shotsOf(deck, folder)
+      .filter(({ bare, out }) => bare && !taken.has(basename(out)) && !before?.has(out))
+      .map(({ out }) => out),
+  ).size;
+}
+
+export function stillLost(deck: Deck, block: Raw): boolean {
+  const size = sizeOf(block),
+    shelf = onDisk(deck.root),
+    folder = folderOf(deck.root);
+  if (!size || typeof block.html !== "string" || !shelf.has(block.html)) return true;
+  return !!lostBefore.get(folder)?.has(join(folder, nameOf(pack(shelf, block.html).sha, size)));
+}
+
+export function stillsTaken(deck: Deck): (html: string) => string {
+  const shelf = onDisk(deck.root),
+    taken = shelvesOf(deck).map(still => basename(still));
+  return html => {
+    if (!shelf.has(html)) return "";
+    const { sha } = pack(shelf, html);
+    return taken
+      .filter(name => name.startsWith(`${sha}-`))
+      .sort()
+      .join(" ");
+  };
+}
+
+async function ready(deck: Deck, most: number): Promise<string[]> {
+  const folder = folderOf(deck.root),
+    shots = shotsOf(deck, folder);
   const kept = new Set(shots.flatMap(({ out }) => [out, lightOf(out)]));
   for (const name of inside(folder))
     if (name !== OWNER && !kept.has(join(folder, name)))
@@ -234,7 +281,7 @@ async function ready(deck: Deck): Promise<string[]> {
     dim = unlit.get(folder) ?? new Set<string>(),
     heavy = bare.filter(({ out }) => has(out) && !has(lightOf(out)) && !dim.has(out)),
     before = lostBefore.get(folder) ?? new Map<string, string>();
-  const untried = [...missing.filter(({ out }) => !before.has(out)), ...heavy],
+  const untried = [...missing.filter(({ out }) => !before.has(out)), ...heavy].slice(0, most),
     now = untried.length ? await shootAll(untried) : new Map<string, string>();
   const tried = new Set([...dim, ...untried.map(({ out }) => out)]),
     stillDim = new Set(
@@ -259,8 +306,8 @@ async function ready(deck: Deck): Promise<string[]> {
   ];
 }
 
-export function readyStills(deck: Deck): Promise<string[]> {
-  const turn = (turns.get(deck.root) ?? Promise.resolve()).then(() => ready(deck));
+export function readyStills(deck: Deck, most = Infinity): Promise<string[]> {
+  const turn = (turns.get(deck.root) ?? Promise.resolve()).then(() => ready(deck, most));
   const settled: Promise<unknown> = turn
     .catch(() => {})
     .then(() => turns.get(deck.root) === settled && turns.delete(deck.root));

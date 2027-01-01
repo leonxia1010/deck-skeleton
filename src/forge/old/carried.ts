@@ -76,6 +76,11 @@ const FORGE_VERSIONS: Readonly<Record<string, Version>> = {
   external: DEFAULT_VERSIONS.external,
 };
 const called = ({ name }: Version, id: string): string => String(name.zh ?? name.en ?? id);
+export function versionFor({ cfg }: Pick<Source, "cfg">, who: string): string {
+  const mine = [...cfg.versions].filter(([, { audience }]) => audience === who),
+    [id, version] = mine.find(([, { notes }]) => notes === false) ?? mine[0] ?? [who];
+  return version ? called(version, id) : who;
+}
 const alike = (a: Version, b: Version | undefined): boolean =>
   !!b &&
   a.audience === b.audience &&

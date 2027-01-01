@@ -52,7 +52,9 @@ const FRAME = `deck-forge-frame:${location.pathname}`;
 const STOPS = [
     0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4,
   ] as const,
-  NEAR = 0.005;
+  NEAR = 0.005,
+  PINCH_RATE = 0.01,
+  PINCH_MOST = 30;
 const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
@@ -407,11 +409,38 @@ function reframe(): void {
   placeBox();
   followPage();
 }
+type Spot = { readonly clientX: number; readonly clientY: number };
+function zoomAt(next: number, { clientX, clientY }: Spot): void {
+  const { el } = host.current(),
+    was = el.getBoundingClientRect(),
+    to = Math.max(STOPS[0], Math.min(STOPS.at(-1)!, next)),
+    grown = to / (was.width / el.offsetWidth);
+  pan = {
+    x: pan.x + (clientX - was.left - was.width / 2) * (1 - grown),
+    y: pan.y + (clientY - was.top - was.height / 2) * (1 - grown),
+  };
+  zoom = to;
+  frameChanged();
+}
 function onWheel(e: WheelEvent): void {
-  if (!working() || !onDesk(e.target) || (zoom === null && !spread())) return;
+  if (!working() || !onDesk(e.target)) return;
+  if (e.ctrlKey) {
+    e.preventDefault();
+    const pinched = Math.max(-PINCH_MOST, Math.min(PINCH_MOST, e.deltaY));
+    return zoomAt(zoomNow() * Math.exp(-pinched * PINCH_RATE), e);
+  }
+  if (zoom === null && !spread()) return;
   e.preventDefault();
   pan = { x: pan.x - e.deltaX, y: pan.y - e.deltaY };
   reframe();
+}
+type Gesture = Event & Spot & { readonly scale: number };
+let pinchedFrom = 1;
+function onGesture(e: Event): void {
+  if (!working() || !onDesk(e.target)) return;
+  e.preventDefault();
+  if (e.type === "gesturestart") pinchedFrom = zoomNow();
+  else zoomAt(pinchedFrom * (e as Gesture).scale, e as Gesture);
 }
 
 type Reach = readonly [left: number, top: number, right: number, bottom: number];
@@ -458,6 +487,8 @@ export function mountUi(): void {
   host.hang({ viewport });
   document.body.classList.toggle("fe-norail", !rail);
   document.addEventListener("wheel", onWheel, { passive: false });
+  for (const kind of ["gesturestart", "gesturechange"])
+    document.addEventListener(kind, onGesture, { passive: false });
   new ResizeObserver(() => working() && reframe()).observe(room);
   document.addEventListener("fullscreenchange", onScreenChange);
   document.addEventListener("deck:show", () => {

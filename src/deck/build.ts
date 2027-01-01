@@ -735,6 +735,7 @@ export async function assemble(
   const parts: [string, string][] = [
     ["{{LANG}}", langs[0]!],
     ["{{FAVICON}}", favicon],
+    ["{{HEAD}}", ""],
     ["{{TITLE}}", escape(cfg.title.get(langs[0]!)!)],
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : devStyle.map(file).join("\n") + audienceCss(versions)],

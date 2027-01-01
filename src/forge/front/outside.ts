@@ -37,6 +37,7 @@ type Page = {
   readonly raw: Raw;
   readonly secs: readonly string[];
   readonly notes: host.PageNotes;
+  readonly quiet?: boolean;
 };
 type Answer = {
   readonly drawn: Drawn;
@@ -66,7 +67,7 @@ let behind = false,
   asking = false,
   kept = false,
   reopening = false,
-  painted: Pick<Seen, "files" | "web"> | null = null,
+  painted: Pick<Seen, "files" | "web" | "stills"> | null = null,
   asked: Promise<void> = Promise.resolve(),
   comeBack = () => {};
 const clashes = new Map<string, Clash>();
@@ -113,8 +114,10 @@ async function ask(reopen: () => void, hurried: boolean): Promise<void> {
   const at = nextPaint();
   asking = true;
   try {
-    const { files, web } = painted ?? host.drawn(),
-      got = await post("api/since", { revs: seen(), files, web } satisfies Seen).catch(() => null);
+    const { files, web, stills } = painted ?? host.drawn(),
+      got = await post("api/since", { revs: seen(), files, web, stills } satisfies Seen).catch(
+        () => null,
+      );
     if (got?.code === 200) await take(got.body as Answer, at, reopen, hurried);
   } finally {
     asking = false;
@@ -159,15 +162,16 @@ async function take(
   const later =
     torn.length > 0 && states.some(([{ file }, act]) => file === DECK_FILE && act === "swap");
   Object.entries(web).forEach(([path, source]) => host.lendWeb(path, source));
-  if (!later) painted = { files: drawn.files, web: drawn.web };
+  if (!later) painted = { files: drawn.files, web: drawn.web, stills: drawn.stills };
   const swapped = swapIn(
     states
       .filter(([{ file }, act]) => act === "swap" && !(later && file === DECK_FILE))
       .map(([page]) => page),
     at,
   ) as Page[];
-  for (const { file } of swapped) {
+  for (const { file, quiet } of swapped) {
     const page = pageFile(file);
+    if (quiet) continue;
     if (file === DECK_FILE) tale.deck = true;
     else if (page !== file) written.has(file) && tale.takes.add(nameIn(page));
     else if (tale.used.has(nameIn(page))) continue;
@@ -178,8 +182,8 @@ async function take(
   tellTale();
 }
 export function ownWeb({ path, sha }: { readonly path: string; readonly sha: string }): void {
-  const { files, web } = painted ?? host.drawn();
-  painted = { files: { ...files, [path]: sha }, web };
+  const { files, web, stills } = painted ?? host.drawn();
+  painted = { files: { ...files, [path]: sha }, web, stills };
 }
 export function hear({ made, used, gone, lost }: Takes): void {
   made.forEach(page => tale.takes.add(nameIn(page)));
