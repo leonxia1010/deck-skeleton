@@ -485,6 +485,7 @@ class Conversion {
     const take = (asks: Read["asks"]): boolean => {
       const given = new Map<string, Fate["way"]>();
       for (const { node: asking, fate } of asks) {
+        if (isNumber(wholeOf(asking))) continue;
         let node = wholeOf(asking),
           way = fate.way;
         while (true) {
@@ -1072,11 +1073,12 @@ class Conversion {
         changed = true;
       }
       if (off > LINE_OFF) {
+        const stuck = times > MOST_FITS || !part.lines[0]!.key;
         sheet.score.clean = false;
         tried.set(key, times);
-        if (times > MOST_FITS || !part.lines[0]!.key) this.lower(sheet, part, "字排得不一样");
+        if (stuck) this.lower(sheet, part, "字排得不一样");
         fitting.add(part);
-        changed = true;
+        if (!stuck || !isNumber(part.node)) changed = true;
       }
     }
     const failing = new Map<Part, number>();
@@ -1317,6 +1319,11 @@ class Conversion {
   }
 
   private lower(sheet: Sheet, part: Part, why: string): boolean {
+    if (isNumber(part.node)) {
+      const line = `页码${why}：页码要跟着页数变，不留作网页块`;
+      if (!sheet.score.notes.includes(line)) sheet.score.notes.push(line);
+      return false;
+    }
     const { fates } = sheet,
       node =
         part.role === "text" && part.notes.length && stepOf(part) !== part.node.step
