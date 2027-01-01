@@ -389,7 +389,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
     }));
 
-  test("加网页块：菜单里列着 assets/ 里的网页，点一个就放在页面中间、选中；还没存时框里写着缺静止图，面板里说清 PPTX 和 PDF 里会怎样；存完有自动截的图，放映就活，撤掉文件和之前一样", () =>
+  test("加网页块：菜单里列着 assets/ 里的网页，点一个就放在页面中间、选中；还没存时是个空框、不写字，面板里说清 PPTX 和 PDF 里会怎样；存完有自动截的图，放映就活，撤掉文件和之前一样", () =>
     withDeck(
       async dir => {
         const before = source(dir),
@@ -410,10 +410,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
         await menu("web/demo.html");
         await settled();
         const id = (await ui.picked())!;
-        expect([await drawn(id), await ui.saveState()]).toEqual([
-          "缺静止图：demo.html",
-          "有 1 处没保存",
-        ]);
+        expect([await drawn(id), await ui.saveState()]).toEqual(["", "有 1 处没保存"]);
         await ui.openPanel("format");
         const inSight = () => run(`document.querySelector('#rv .fe-facts').innerText`);
         expect([await ui.sections(), await inSight()]).toEqual([
