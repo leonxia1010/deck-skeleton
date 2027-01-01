@@ -377,7 +377,7 @@ describe.skipIf(!!OFF.convert)("少了的字瞒不过去", () => {
       );
       const made = converted(old);
       expect(made.told.map(one => one.settled)).toEqual([true, true]);
-      expect(made.err).not.toContain("没搬");
+      expect(made.told.flatMap(one => one.notes).join("\n")).not.toContain("没搬");
     },
     MINUTES,
   );

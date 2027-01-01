@@ -19,6 +19,7 @@ import { formatForge } from "../format.ts";
 import { readPng } from "../png.ts";
 import { variantIn } from "../variants.ts";
 import { checkWeb } from "../webblock.ts";
+import { CLIENT } from "../audience.ts";
 import { type Acting, carry, entryKey, lookKey, type Miss } from "./carry.ts";
 import { scriptOf, sealOf, writtenFor } from "./written.ts";
 import {
@@ -28,16 +29,37 @@ import {
   leftInDeck,
   leftOnPage,
   marked,
+  versionFor,
   notesOf,
 } from "./carried.ts";
 import { grown, meets, SLIDE, within } from "./box.ts";
-import { blame, differing, type Marked } from "./compare.ts";
+import { blame, differing, expected, type Marked } from "./compare.ts";
 import { colorIn, hexOf } from "./color.ts";
 import { AWAY, Eye } from "./eye.ts";
 import type { Begun, Cut, LineAt, Timing } from "./inpage.ts";
 import { Keep, NOWHERE } from "./keep.ts";
+import {
+  apiece,
+  type Cast,
+  type Followed,
+  isNumber,
+  join as joinVersions,
+  type Joined,
+  NOISE,
+} from "./joined.ts";
 import { IDENTITY } from "./matrix.ts";
-import { blocksOf, calledBy, Ids, type Item, nameOf, stepIn, type Where } from "./lay.ts";
+import {
+  blocksOf,
+  calledBy,
+  Ids,
+  isHerd,
+  type Item,
+  type Laid,
+  nameOf,
+  type Seat,
+  stepIn,
+  type Where,
+} from "./lay.ts";
 import {
   type Fate,
   type Fates,
@@ -55,7 +77,16 @@ import {
   unseen,
   wholeOf,
 } from "./native.ts";
-import { type Env, HALF, inMaster, type Part, regionOf, stepOf, three } from "./parts.ts";
+import {
+  type Env,
+  HALF,
+  inMaster,
+  type Line,
+  type Part,
+  regionOf,
+  stepOf,
+  three,
+} from "./parts.ts";
 import { type Bit, describe, type Node, type Rect, see, type Seen, type Style } from "./seen.ts";
 import { openOld, outsideLine, type Shown, shownTo, type Source } from "./source.ts";
 import { inside, linesIn, UNFITTED } from "./text.ts";
@@ -89,9 +120,14 @@ type Sheet = {
   cleared: Set<string>;
   trials: Trial[];
   found: Where[];
+  shown: Laid[];
   dirty: boolean;
   score: Score;
 };
+type Player = Cast & { sheet: Sheet };
+type Group = { who: readonly string[]; seats: readonly Seat[]; acting: Acting };
+type Plan = { above: Group[]; own: Group[] };
+type Follower = Followed & { base: Sheet; numbers: Part[] };
 type Score = {
   pixels: ReadonlyMap<string, number>;
   lines: number;
@@ -104,6 +140,8 @@ export type Told = {
   name: string;
   lang: string;
   audience: string;
+  layoutOf: string;
+  movedPx: number;
   steps: number;
   textOffPx: number;
   pixelsAtRest: number;
@@ -205,6 +243,11 @@ class Conversion {
   private master: Map<string, Map<string, Raw[]>> = new Map();
   private keep: Keep;
   private left = ROUNDS;
+  private plans = new Map<string, Plan>();
+  private readonly replaced = new Map<Item, Item>();
+  private named = new Map<Item, string>();
+  private readonly followers = new Map<Sheet, Follower>();
+  private readonly spoken = new Map<Part, string>();
 
   constructor(
     private readonly source: Source,
@@ -369,6 +412,7 @@ class Conversion {
       cleared: new Set(),
       trials: [],
       found: [],
+      shown: [],
       dirty: true,
       score: { pixels: new Map(), lines: 0, clean: true, off: new Set(), notes },
     };
@@ -486,10 +530,10 @@ class Conversion {
     }
   }
 
-  private async pieces(sheet: Sheet): Promise<void> {
+  private async pieces(sheet: Sheet, parts: readonly Part[] = sheet.read.parts): Promise<void> {
     const page = this.source.pages[sheet.page]!.name;
     let shown = false;
-    for (const part of sheet.read.parts) {
+    for (const part of parts) {
       if (!part.web) continue;
       const { node, box, web } = part,
         [x, y, w, h] = node.laid!.rect,
@@ -524,31 +568,174 @@ class Conversion {
     }
   }
 
+  private playersOn(page: number, lang: string): Player[] {
+    const all = this.source.readers.each.flatMap(who => {
+        const sheet = this.placed.get(`${page} ${lang} ${who}`);
+        return sheet ? [{ who, sheet }] : [];
+      }),
+      by = Map.groupBy(all, one => one.sheet);
+    return [...by].map(([sheet, whos]) => ({
+      sheet,
+      who: whos.map(one => one.who),
+      items: sheet.items,
+      seen: sheet.seen,
+      acting: sheet.acting,
+    }));
+  }
+
+  private apart(page: number, lang: string): Plan {
+    const sides = this.playersOn(page, lang).map(player => {
+      const [above, own] = splitMaster(player.items),
+        group = (items: readonly Item[]) => ({
+          who: player.who,
+          ...apiece({ ...player, items }),
+        });
+      return { above: group(above), own: group(own) };
+    });
+    return { above: sides.map(one => one.above), own: sides.map(one => one.own) };
+  }
+
+  private joinPages(): void {
+    const { cfg, pages } = this.source;
+    for (const page of pages.keys()) {
+      const made = cfg.langs.flatMap(lang => {
+          const players = this.playersOn(page, lang).toSorted(
+            (a, b) => leads(a.who) - leads(b.who),
+          );
+          this.plans.set(`${page} ${lang}`, this.apart(page, lang));
+          if (players.length < 2) return [];
+          const side = (k: 0 | 1) => {
+            const casts = players.map(one => ({ ...one, items: splitMaster(one.items)[k]! }));
+            return joinVersions(casts);
+          };
+          return [{ lang, players, above: side(0), own: side(1) }];
+        }),
+        failed = made.find(one => "why" in one.own);
+      if (failed && "why" in failed.own) {
+        const { cast, why } = failed.own;
+        for (const { players } of made)
+          this.tell(
+            players.map(one => one.sheet),
+            `这一页还是每个版本各有一套块，一样的字要每套都改。「${this.versionOf(cast.who)}」版${why}`,
+          );
+      }
+      for (const { lang, players, above, own } of made) {
+        const plan = this.plans.get(`${page} ${lang}`)!,
+          who = players.flatMap(one => one.who);
+        if (!("why" in above)) plan.above = [this.together(above, who)];
+        if (!failed && !("why" in own)) {
+          plan.own = [this.together(own, who)];
+          this.follow(players, own);
+        }
+      }
+      this.tellMoved(page);
+    }
+  }
+
+  private together({ seats, acting, stands }: Joined, who: readonly string[]): Group {
+    for (const [item, stand] of stands) this.replaced.set(item, stand);
+    return { who, seats, acting };
+  }
+
+  private follow([base, ...others]: readonly Player[], { followed }: Joined): void {
+    const sheets = new Map(others.map(one => [one.sheet.seen, one.sheet]));
+    for (const [{ seen }, one] of followed) {
+      const sheet = sheets.get(seen)!;
+      this.followers.set(sheet, {
+        ...one,
+        base: base!.sheet,
+        numbers: sheet.read.parts.filter(part => isNumber(part.node)),
+      });
+    }
+  }
+
+  private tellMoved(page: number): void {
+    const mine = [...this.followers].filter(([sheet]) => sheet.page === page);
+    for (const [, all] of Map.groupBy(mine, ([sheet]) => sheet.who)) {
+      const moved = Math.max(...all.map(([, one]) => one.moved)),
+        [sheet, { base }] = all[0]!;
+      if (moved > NOISE)
+        this.tell(
+          all.map(([one]) => one),
+          `这一页照「${this.versionOf([base.who])}」版的位置放。两版都有的内容，和「${this.versionOf([sheet.who])}」版原来的位置最多差 ${moved.toFixed(1)} px`,
+        );
+    }
+  }
+
+  private tell(sheets: readonly Sheet[], line: string): void {
+    for (const { score } of sheets) if (!score.notes.includes(line)) score.notes.push(line);
+  }
+
+  private versionOf([who]: readonly string[]): string {
+    return versionFor(this.source, who!);
+  }
+
   private async lay(): Promise<Raw[]> {
     const { cfg, pages, readers } = this.source,
       whole = new Ids(),
-      masters: { page: number; lang: string; who: string; list: Raw[] }[] = [],
-      bodies = new Map<string, Raw[]>();
-    for (const sheet of this.sheets) sheet.found = [];
+      sides = new Map<string, { above: Raw[]; own: Raw[]; who: readonly string[] }>();
+    this.named = new Map();
+    const order = (who: readonly string[]) => readers.each.filter(one => who.includes(one));
     for (const page of pages.keys()) {
       const entered = new Map<string, string>();
       for (const lang of cfg.langs) {
-        const ids = new Ids(entered);
-        for (const who of readers.each) {
-          const sheet = this.placed.get(`${page} ${lang} ${who}`);
-          if (!sheet) continue;
-          const found: Where[] = [],
-            taken = new Set<string>(),
-            [above, own] = splitMaster(sheet.items);
-          const { entries } = sheet.acting,
-            seal = sealOf(sheet.acting),
-            list = blocksOf(above, whole, taken, seal, found, entries);
-          masters.push({ page, lang, who, list });
-          bodies.set(`${page} ${lang} ${who}`, blocksOf(own, ids, taken, seal, found, entries));
-          sheet.found = found;
-        }
+        const ids = new Ids(entered),
+          players = this.playersOn(page, lang),
+          plan = this.plans.get(`${page} ${lang}`) ?? this.apart(page, lang),
+          taken = new Map(players.flatMap(one => one.who).map(who => [who, new Set<string>()])),
+          laid = new Map([...taken.keys()].map(who => [who, [] as Laid[]]));
+        const drawn = (groups: readonly Group[], from: Ids): Raw[] => {
+          const lists = new Map<string, Raw[]>();
+          for (const { who, seats, acting } of groups) {
+            const used = new Set(who.flatMap(one => [...taken.get(one)!])),
+              found: Laid[] = [],
+              dress = {
+                seal: sealOf(acting),
+                entries: acting.entries,
+                readers: (own: readonly string[]) => order(own).flatMap(readers.of),
+              },
+              list = blocksOf(seats, who, from, used, dress, found);
+            for (const one of who) {
+              lists.set(one, list);
+              used.forEach(id => taken.get(one)!.add(id));
+              laid.get(one)!.push(...found.filter(spot => spot.who.includes(one)));
+            }
+            for (const { item, id } of found) this.named.set(item, id);
+          }
+          return groups.length === 1
+            ? [...lists.values()][0]!
+            : marked(new Map(order([...lists.keys()]).map(who => [who, lists.get(who)!])), readers);
+        };
+        sides.set(`${page} ${lang}`, {
+          above: drawn(plan.above, whole),
+          own: drawn(plan.own, ids),
+          who: [...taken.keys()],
+        });
+        for (const { sheet, who } of players) sheet.shown = laid.get(who[0]!)!;
       }
     }
+    for (const [item, stand] of this.replaced) this.named.set(item, this.named.get(stand)!);
+    for (const sheet of this.sheets)
+      sheet.found = splitMaster(sheet.items)
+        .flat()
+        .flatMap(inward)
+        .map(item => ({
+          id: this.named.get(item)!,
+          item,
+          part: isHerd(item) ? null : item,
+          node: item.node,
+        }));
+    const masters = [...sides].flatMap(([key, { above, who }]) => {
+        const [page, lang] = key.split(" ") as [string, string];
+        return who.map(one => ({
+          page: Number(page),
+          lang,
+          who: one,
+          everyone: who.length === this.views.size,
+          list: seenBy(above, readers.of(one)),
+        }));
+      }),
+      common = masters.filter(one => one.everyone);
     this.master = new Map(
       cfg.langs.map(lang => [
         lang,
@@ -556,7 +743,9 @@ class Conversion {
           readers.each.map(who => [
             who,
             commonest(
-              masters.filter(one => one.lang === lang && one.who === who).map(one => one.list),
+              (common.length ? common : masters)
+                .filter(one => one.lang === lang && one.who === who)
+                .map(one => one.list),
             ),
           ]),
         ),
@@ -577,16 +766,9 @@ class Conversion {
         ...(web ? { web } : {}),
         ...Object.fromEntries(
           cfg.langs.map(lang => {
-            const lists = new Map(
-                mine
-                  .filter(one => one.lang === lang)
-                  .map(one => {
-                    const own = bodies.get(`${k} ${lang} ${one.who}`)!;
-                    return [one.who, apart ? [...one.list, ...own] : own] as const;
-                  }),
-              ),
+            const { above, own, who } = sides.get(`${k} ${lang}`)!,
               titles = new Set(
-                [...lists.keys()].map(who => titleOf(this.placed.get(`${k} ${lang} ${who}`)!.seen)),
+                who.map(one => titleOf(this.placed.get(`${k} ${lang} ${one}`)!.seen)),
               ),
               [title] = titles,
               said = notesOf(page, lang, readers);
@@ -594,7 +776,7 @@ class Conversion {
               lang,
               {
                 ...(titles.size === 1 && title ? { title } : {}),
-                blocks: marked(lists, readers),
+                blocks: apart ? [...above, ...own] : own,
                 ...(said.length ? { notes: said } : {}),
               },
             ];
@@ -605,23 +787,25 @@ class Conversion {
   }
 
   private effects(page: number): Raw | null {
-    const mine = this.sheets.filter(
-        s => s.page === page && s.acting.acts.length + s.acting.counts.length,
-      ),
-      { langs } = this.source.cfg;
+    const { langs } = this.source.cfg,
+      actings = new Map(
+        langs.map(lang => {
+          const plan = this.plans.get(`${page} ${lang}`) ?? this.apart(page, lang);
+          return [lang, plan.own.map(one => one.acting)];
+        }),
+      );
     const read = (scoped: boolean) =>
       langs.map(lang => {
-        const all = mine
-          .filter(s => s.lang === lang)
-          .map(({ acting, found }) => {
-            const ids = new Map(found.map(f => [f.item, f.id]));
-            return writtenFor(
+        const all = actings
+          .get(lang)!
+          .map(acting =>
+            writtenFor(
               acting,
-              item => ids.get(item)!,
+              item => this.named.get(item)!,
               scoped ? `:scope[lang="${lang}"]` : "",
               scoped ? `${lang}-` : "",
-            );
-          });
+            ),
+          );
         return {
           lang,
           css: [...new Set(all.flatMap(one => one.rules))].join("\n"),
@@ -650,6 +834,7 @@ class Conversion {
     const found = new Set(
       this.sheets
         .filter(s => s.page === page)
+        .toSorted((a, b) => Number(this.followers.has(a)) - Number(this.followers.has(b)))
         .map(({ seen }) => colorIn(seen.nodes[0]!.laid!.style["background-color"]!)!)
         .filter(color => color[3] > 0)
         .map(hexOf),
@@ -791,9 +976,66 @@ class Conversion {
     sheet.dirty = this.weigh(sheet, marks, lines) || shifted;
   }
 
+  private async judgeFollower(sheet: Sheet, follower: Follower): Promise<void> {
+    const eye = this.now,
+      { base, own, same, numbers } = follower,
+      running = [sheet, base].some(one => one.seen.touched.length > 0),
+      { clean } = sheet.score;
+    await eye.show(sheet.at, sheet.lang);
+    for (const _ of new Set(sheet.shown.flatMap(({ item }) => stepIn(item) ?? []))) {
+      await eye.press(false);
+      await eye.ask("forgeOld.rest()");
+    }
+    if (running) await sleep(RUNNING_MS);
+    await eye.ask("forgeOld.rest()");
+    const now = readPng(await eye.png()),
+      parts = sheet.shown.flatMap(({ part }) => part ?? []),
+      shared = new Set(same.flatMap(one => one.theirs)),
+      solid = ({ role, web }: Part) => role !== "ground" && role !== "edge" && !web?.shell,
+      regions = (all: Iterable<Part>) => [...all].map(({ region }) => grown(region, 2)),
+      picture = expected(readPng(base.old.get(REST)!), readPng(sheet.old.get(REST)!), now, {
+        own: regions([...own, ...numbers, ...base.read.parts.filter(part => isNumber(part.node))]),
+        moved: regions(
+          same
+            .filter(one => one.moved > 0)
+            .flatMap(one => [...one.mine, ...one.theirs])
+            .filter(solid),
+        ),
+        left: regions(base.read.parts.filter(part => !shared.has(part) && !isNumber(part.node))),
+      }),
+      mark = unrest(unrest(differing(picture, now), sheet.restless), base.restless),
+      { by, loose } = blame(mark, parts),
+      lines = await eye.ask<LineAt[]>("forgeOld.lines()"),
+      off = Math.max(
+        0,
+        ...sheet.shown.map(({ id, part }) => {
+          const was = part && isNumber(part.node) ? (numbers[0] ?? part) : part;
+          return was?.lines.length
+            ? drift(
+                was.lines,
+                lines.filter(l => l.id === id),
+              )
+            : 0;
+        }),
+      );
+    sheet.score = {
+      ...sheet.score,
+      pixels: new Map([...sheet.score.pixels, [REST, mark.raw / PIXELS]]),
+      lines: off,
+      clean:
+        clean &&
+        off <= LINE_OFF &&
+        loose <= LEAST &&
+        [...by].every(
+          ([{ region, role }, bad]) =>
+            role === "chart" || bad <= allowed(region, role === "text" ? WORDS_SHARE : SHARE),
+        ),
+    };
+  }
+
   private frame(sheet: Sheet, plots: Readonly<Record<string, Rect>>): boolean {
     let changed = false;
-    for (const { id, part } of sheet.found) {
+    for (const { id, part } of sheet.shown) {
       const want = part?.node.chart?.plot,
         got = plots[id],
         key = part ? keyOf(part.node) : "",
@@ -815,7 +1057,7 @@ class Conversion {
       parts = sheet.read.parts,
       fitting = new Set<Part>();
     let changed = false;
-    for (const { id, part } of sheet.found) {
+    for (const { id, part } of sheet.shown) {
       if (!part?.lines.length) continue;
       const off = this.fit(
         sheet,
@@ -1045,12 +1287,8 @@ class Conversion {
   }
 
   private fit(sheet: Sheet, part: Part, now: readonly LineAt[]): number {
-    const squeeze = (text: string) => text.replace(/\s+/g, ""),
-      was = part.lines;
-    if (
-      was.length !== now.length ||
-      was.some((l, k) => squeeze(l.text) !== squeeze(now[k]!.text))
-    ) {
+    const was = part.lines;
+    if (!sameLines(was, now)) {
       const key = was[0]!.key,
         had = sheet.fits.get(key) ?? UNFITTED;
       if (!had.breaks && key) sheet.fits.set(key, { ...had, breaks: true });
@@ -1060,18 +1298,8 @@ class Conversion {
     const keys = new Set(was.map(l => l.key));
     for (const key of keys) {
       const at = was.flatMap((l, k) => (l.key === key ? [k] : [])),
-        gaps = at.map(k => {
-          const [a, b] = [was[k]!, now[k]!];
-          return {
-            dx: a.x - b.x,
-            dy: a.y + a.h / 2 - b.y - b.h / 2,
-            dw: a.w - b.w,
-            n: [...squeeze(a.text)].length,
-          };
-        }),
-        worst = Math.max(
-          ...gaps.map(g => Math.max(Math.abs(g.dx), Math.abs(g.dy), Math.abs(g.dw + g.dx))),
-        );
+        gaps = at.map(k => gapOf(was[k]!, now[k]!)),
+        worst = worstOf(gaps);
       off = Math.max(off, worst);
       if (worst <= LINE_NEAR || !key) continue;
       const had = sheet.fits.get(key) ?? UNFITTED,
@@ -1163,16 +1391,27 @@ class Conversion {
   private async finish(): Promise<void> {
     this.left = 0;
     this.keep.again();
-    for (const sheet of this.sheets) {
-      this.settle(sheet);
-      await this.pieces(sheet);
-    }
+    for (const sheet of this.sheets) this.settle(sheet);
+    this.joinPages();
+    const used = new Set(
+      [...this.plans.values()].flatMap(({ above, own }) =>
+        [...above, ...own].flatMap(one => one.seats.flatMap(partsIn)),
+      ),
+    );
+    for (const sheet of this.sheets.toSorted(
+      (a, b) => Number(this.followers.has(a)) - Number(this.followers.has(b)),
+    ))
+      await this.pieces(
+        sheet,
+        sheet.read.parts.filter(part => used.has(part)),
+      );
     const files = await this.build(true),
       lost: string[] = [];
     for (const [who, file] of files) {
       await this.now.go(file);
       for (const sheet of this.sheets.filter(s => s.who === who)) {
-        await this.judge(sheet);
+        const follower = this.followers.get(sheet);
+        await (follower ? this.judgeFollower(sheet, follower) : this.judge(sheet));
         lost.push(...(await this.missing(sheet)));
       }
     }
@@ -1215,7 +1454,9 @@ class Conversion {
         ),
       ),
       was = counting(lines.map(line => line.join(""))),
-      is = counting(now.page),
+      is = counting(
+        this.followers.has(sheet) ? [now.page.join(""), ...Object.values(now.webs)] : now.page,
+      ),
       passing = new Set(seen.passing.words.map(folded)),
       left: string[] = [],
       out: string[] = [];
@@ -1242,7 +1483,7 @@ class Conversion {
           `${where}少了${node.tag === "img" ? "图片" : "视频"} ${this.keep.called(node.written ?? node.attrs.src ?? "")}`,
         );
     }
-    for (const { id, part } of sheet.found) {
+    for (const { id, part } of sheet.shown) {
       if (!part?.web) continue;
       const text = now.webs[id] ?? null;
       if (text === null) out.push(`${where}少了网页块 ${id}`);
@@ -1252,7 +1493,10 @@ class Conversion {
     return out;
   }
 
-  private async textOf(sheet: Sheet, part: Part): Promise<string> {
+  private async textOf(shownOn: Sheet, part: Part): Promise<string> {
+    const known = this.spoken.get(part);
+    if (known !== undefined) return known;
+    const sheet = this.sheets.find(one => one.seen.nodes[part.node.q] === part.node) ?? shownOn;
     await this.openAt(sheet.who);
     await this.old.show(sheet.at, sheet.lang, sheet.presses);
     await this.old.ask("forgeOld.tag()");
@@ -1260,11 +1504,13 @@ class Conversion {
     await this.old.ask("forgeOld.rest()");
     const { shell, only, apart } = part.web!,
       number = pageNumberIn(part);
-    return this.old.ask<string>(
+    const text = await this.old.ask<string>(
       shell
         ? `forgeOld.spokenIn(${part.node.q})`
         : `forgeOld.textIn(${(only ?? part.node).q},${JSON.stringify([...apart, ...(number ? [number] : [])].map(one => one.q))})`,
     );
+    this.spoken.set(part, text);
+    return text;
   }
 
   private where({ page, lang }: Sheet): string {
@@ -1272,13 +1518,16 @@ class Conversion {
   }
 
   private told(sheet: Sheet): Told {
-    const { page, lang, who, seen, found, score, dirty, presses } = sheet;
-    const of = (role: Part["role"]) => found.filter(f => f.part?.role === role);
+    const { page, lang, who, seen, shown, score, dirty, presses } = sheet,
+      follower = this.followers.get(sheet);
+    const of = (role: Part["role"]) => shown.filter(f => f.part?.role === role);
     return {
       page: page + 1,
       name: this.source.pages[page]!.name,
       lang,
       audience: who,
+      layoutOf: follower?.base.who ?? who,
+      movedPx: three(follower?.moved ?? 0),
       steps: presses.length,
       textOffPx: three(score.lines),
       pixelsAtRest: score.pixels.get(REST) ?? 0,
@@ -1358,6 +1607,31 @@ const unlike = ({ role, block, web }: Part): string =>
     : `${KIND[role === "ground" && block.fill === "none" ? "edge" : role]}画出来和老稿子不一样`;
 
 const percent = (share: number): string => `${(share * 100).toFixed(2)}%`;
+
+const leads = (who: readonly string[]): number =>
+  Math.min(...who.map(one => (one === CLIENT ? 0 : one === "internal" ? 2 : 1)));
+
+const inward = (item: Item): Item[] => [...(isHerd(item) ? item.items.flatMap(inward) : []), item];
+const partsIn = ({ item, inner }: Seat): Part[] => (isHerd(item) ? inner.flatMap(partsIn) : [item]);
+
+const seenBy = (blocks: readonly Raw[], who: readonly string[]): Raw[] =>
+  blocks.flatMap(({ for: given, ...block }) =>
+    !given || (given as string[]).some(one => who.includes(one)) ? [block] : [],
+  );
+
+const squeeze = (text: string): string => text.replace(/\s+/g, "");
+const sameLines = (was: readonly Line[], now: readonly LineAt[]): boolean =>
+  was.length === now.length && was.every((l, k) => squeeze(l.text) === squeeze(now[k]!.text));
+const gapOf = (a: Line, b: LineAt) => ({
+  dx: a.x - b.x,
+  dy: a.y + a.h / 2 - b.y - b.h / 2,
+  dw: a.w - b.w,
+  n: [...squeeze(a.text)].length,
+});
+const worstOf = (gaps: readonly ReturnType<typeof gapOf>[]): number =>
+  Math.max(...gaps.map(g => Math.max(Math.abs(g.dx), Math.abs(g.dy), Math.abs(g.dw + g.dx))));
+const drift = (was: readonly Line[], now: readonly LineAt[]): number =>
+  sameLines(was, now) ? worstOf(was.map((l, k) => gapOf(l, now[k]!))) : LINE_OFF * 2;
 
 const allowed = ([, , w, h]: Rect, share = SHARE): number => Math.max(LEAST, w * h * share);
 
