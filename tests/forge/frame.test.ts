@@ -267,28 +267,28 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       ]);
     }));
 
-  test("打开时先是编辑器的空框，稿子内容和编辑器一起出来，不会先露出没带编辑器的内容", () =>
+  test("打开时先是编辑器的空框：页面还没读完，稿子内容就已经藏着，等编辑器装好一起出来", () =>
     withDeck(async () => {
-      const look = `[getComputedStyle(document.getElementById('stage')).visibility, !!document.getElementById('fe-top')].join()`;
       const { identifier } = await chrome.call(
         "Page.addScriptToEvaluateOnNewDocument",
         {
-          source: `window.seen = []; document.addEventListener('DOMContentLoaded', () => window.seen.push(${look})); (function frame() { if (document.getElementById('stage')) window.seen.push(${look}); if (window.seen.length < 2000) requestAnimationFrame(frame); })();`,
+          source: `window.seen = []; new MutationObserver((_, watch) => { const stage = document.getElementById('stage'); if (!stage) return; const look = [getComputedStyle(stage).visibility, !!document.getElementById('fe-top')].join(); if (window.seen.at(-1) !== look) window.seen.push(look); if (look === 'visible,true') watch.disconnect(); }).observe(document, { childList: true, subtree: true });`,
         },
         session,
       );
       try {
         await run(`window.oldPage = true`);
         await chrome.call("Page.reload", {}, session);
-        await until("页面开好", () =>
-          run(
-            `!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`,
-          ).catch(midReload),
-        );
-        const seen = JSON.parse(
-          (await run(`JSON.stringify([...new Set([...window.seen, ${look}])])`)) as string,
-        ) as string[];
-        expect(seen).toEqual(["hidden,false", "visible,true"]);
+        const seen = (await until("编辑器出来", async () => {
+          const now = (await run(`JSON.stringify(window.seen ?? [])`).catch(midReload)) as string;
+          return !!now && now.includes("visible,true") && (JSON.parse(now) as string[]);
+        })) as string[];
+        expect([seen[0], seen.at(-1), seen.includes("visible,false")]).toEqual([
+          "hidden,false",
+          "visible,true",
+          false,
+        ]);
+        await until("页面开好", () => run(`!window.oldPage && ${editing}`));
       } finally {
         await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
       }

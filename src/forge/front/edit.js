@@ -85,19 +85,14 @@ export function mount() {
   if (host.deck.review) {
     host.hush("edit", false);
     mountReturn();
-    return;
+    return undefined;
   }
   var asking = /^http/.test(location.protocol) && !query.has("show"),
     watching = function () {
       host.hush("edit", false);
     };
   host.hush("edit", asking);
-  document.body.classList.toggle("fe-opening", asking);
-  var asked = get("api/edit"),
-    opened = function () {
-      document.body.classList.remove("fe-opening");
-    };
-  asked.then(
+  return get("api/edit").then(
     function (res) {
       if (res.code !== 200) {
         watching();
@@ -161,5 +156,4 @@ export function mount() {
       );
     },
   );
-  asked.then(opened, opened);
 }

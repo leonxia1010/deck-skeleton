@@ -161,4 +161,6 @@ export function whenReady(run: () => void): void {
   else run();
 }
 
+export const opened = () => document.documentElement.classList.remove("fe-opening");
+
 export const hang = (handles: Partial<Handles>) => void Object.assign(D, handles);
