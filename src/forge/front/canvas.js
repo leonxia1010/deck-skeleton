@@ -988,15 +988,33 @@ function drawMarks(nodes, fs) {
     put(marksEl.appendChild(el("i")), onScreen(f));
   });
 }
+function ownSet(page, marked) {
+  var who = marked.length > 1 && marked[0].getAttribute("data-for");
+  return (
+    !!who &&
+    [].every.call(page.querySelectorAll(".b"), function (n) {
+      return (
+        !visible(n) ||
+        n.parentElement.closest(".b") ||
+        n.hasAttribute("data-master") ||
+        n.querySelector('[data-field="page"]') ||
+        n.getAttribute("data-for") === who
+      );
+    })
+  );
+}
 function drawReaders() {
   if (ui.view.at !== "edit") return;
-  [].filter.call(pageSeen().querySelectorAll(".b[data-for]"), visible).forEach(function (n) {
+  var page = pageSeen(),
+    marked = [].filter.call(page.querySelectorAll(".b[data-for]"), visible),
+    whole = ownSet(page, marked);
+  (whole ? [page] : marked).forEach(function (n) {
     var r = n.getBoundingClientRect(),
-      tag = el(
-        "span",
-        "fe-readers",
-        readerNames(host.versions(), n.getAttribute("data-for").split(" ")),
-      );
+      names = readerNames(
+        host.versions(),
+        (whole ? marked[0] : n).getAttribute("data-for").split(" "),
+      ),
+      tag = el("span", "fe-readers", whole ? names + "单独一套" : names);
     tag.style.left = r.right + "px";
     tag.style.top = r.top + "px";
     marksEl.appendChild(tag);
