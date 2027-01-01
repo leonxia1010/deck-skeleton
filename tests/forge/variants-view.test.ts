@@ -87,6 +87,20 @@ const menu = async (label: string) => {
     `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(n => n.querySelector('.fe-ml').textContent === ${JSON.stringify(label)}).click()`,
   );
 };
+const onCard = async (n: number, label: string) => {
+  await click(`#fe-strip .fe-side[data-n="${n}"] .fe-side-more`);
+  await hands.run(
+    `[...document.querySelectorAll('#fe-pop.open .fe-mi')].find(n => n.querySelector('.fe-ml').textContent === ${JSON.stringify(label)}).click()`,
+  );
+};
+const offered = async (n: number): Promise<string[]> => {
+  await click(`#fe-strip .fe-side[data-n="${n}"] .fe-side-more`);
+  const rows = (await hands.run(
+    `[...document.querySelectorAll('#fe-pop.open .fe-mi')].map(n => n.querySelector('.fe-ml').textContent + (n.disabled ? '（灰）' : ''))`,
+  )) as string[];
+  await click(`#fe-strip .fe-side[data-n="${n}"] .fe-side-more`);
+  return rows;
+};
 const tiles = () =>
   hands.run(
     `[...document.querySelectorAll('#fe-over .fe-take')].map(n => [n.querySelector('.fe-tile-name').textContent, n.querySelector('.b[data-id="title"]')?.textContent.replace(/[\\u200b\\n]/g, "") ?? null, [...n.querySelectorAll('.fe-b, .fe-using')].map(b => b.textContent).join()])`,
@@ -143,7 +157,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await hands.key("s", META);
         await hands.saved();
         expect([words(dir, SECOND), file(dir, PAGE)]).toEqual(["第二版的标题", before]);
-        await click("#fe-strip .fe-b", "用这个");
+        await onCard(2, "用这个方案");
         await told("第 3 页换成了方案 2");
         expect([words(dir, PAGE), words(dir, FIRST), await looking(), await marks()]).toEqual([
           "第二版的标题",
@@ -157,7 +171,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         );
         await click("#fe-strip .fe-side-name", "方案 1");
         await sees("方案 1", "title", old);
-        await click("#fe-strip .fe-b", "用这个");
+        await onCard(1, "用这个方案");
         await until("换回原来的", async () => file(dir, PAGE) === before);
         await told("第 3 页换成了方案 1");
         await click("#toast .fe-way", "撤销");
@@ -173,13 +187,13 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
   );
 
   test(
-    "页面下方的方案带：一个方案一张小图，画的是它自己；点小图、按 Option 加左右键换着看；叉删掉没在用的，加号再加一个；没有方案的页和母版里没有这一条，页面不被它盖住",
+    "页面下方的方案带：一个方案一张小图，画的是它自己，正在用的那张右下角打着钩；点小图、按 Option 加左右键换着看；每张小图有省略号，点开能用这个方案、照这个再加一个、删除，正在用的不能删；加号再加一个；没有方案的页和母版里没有这一条，页面不被它盖住",
     () =>
       hands.withDeck(async dir => {
         const old = words(dir, PAGE),
           cards = () =>
             hands.run(
-              `[...document.querySelectorAll('#fe-strip .fe-side')].map(n => [n.querySelector('.fe-side-name').textContent, n.querySelector('.fe-fr .b[data-id="title"]')?.textContent.replace(/[\\u200b\\n]/g, '') ?? null, [...n.querySelectorAll('.fe-side-foot > :not(.fe-side-name), .fe-side-drop')].map(b => b.textContent || '叉').join()].join('|'))`,
+              `[...document.querySelectorAll('#fe-strip .fe-side')].map(n => [n.querySelector('.fe-side-name').textContent, n.querySelector('.fe-fr .b[data-id="title"]')?.textContent.replace(/[\\u200b\\n]/g, '') ?? null, n.querySelector('.fe-using .fe-i') ? '钩' : '没钩'].join('|'))`,
             ) as Promise<string[]>,
           room = () =>
             hands.run(
@@ -194,28 +208,45 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await hands.saved();
         await until(
           "小图跟着改",
-          async () =>
-            (await cards()).join("；") === `方案 1|${old}|正在用；方案 2|第二版|用这个,叉`,
+          async () => (await cards()).join("；") === `方案 1|${old}|钩；方案 2|第二版|没钩`,
         );
         expect(await room()).toEqual([true, true]);
+        expect([await offered(1), await offered(2)]).toEqual([
+          ["正在用这个方案（灰）", "写说明", "照这个再加一个", "并排看方案", "删除方案（灰）"],
+          ["用这个方案", "写说明", "照这个再加一个", "并排看方案", "删除方案"],
+        ]);
         await hands.key("ArrowRight", ALT);
         await sees("方案 1", "title", old);
-        expect(await cards()).toEqual([`方案 1|${old}|正在用`, "方案 2|第二版|叉"]);
+        expect(await cards()).toEqual([`方案 1|${old}|钩`, "方案 2|第二版|没钩"]);
         await hands.key("ArrowLeft", ALT);
         await sees("方案 2", "title", "第二版");
         await click("#fe-strip .fe-side-add");
         await sees("方案 3", "title", old);
-        await click("#fe-strip .fe-side:nth-child(2) .fe-side-drop");
+        await onCard(2, "照这个再加一个");
+        await sees("方案 4", "title", "第二版");
+        await onCard(2, "删除方案");
         await told("删掉了第 3 页的方案 2");
         await until(
           "带子上少了它",
           async () =>
-            (await cards()).join("；") === `方案 1|${old}|正在用；方案 3|${old}|用这个,叉`,
+            (await cards()).join("；") ===
+            `方案 1|${old}|钩；方案 3|${old}|没钩；方案 4|第二版|没钩`,
         );
+        await onCard(3, "用这个方案");
+        await told("第 3 页换成了方案 3");
+        await until(
+          "钩跟着换",
+          async () =>
+            (await cards()).join("；") ===
+            `方案 1|${old}|没钩；方案 3|${old}|钩；方案 4|第二版|没钩`,
+        );
+        await onCard(4, "删除方案");
+        await told("删掉了第 3 页的方案 4");
         await hands.go("summary");
         expect([await room(), await sides()]).toEqual([[false, true], []]);
         await hands.go("stores");
         await until("回来还在", async () => (await sides()).join() === "方案 1,方案 3");
+        expect(await inUse()).toBe("方案 3");
         await hands.key("m");
         await until("母版里没有", async () => !(await room())[0]);
       }),
@@ -414,7 +445,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
           await hands.key("Backspace");
           await until("两处没保存", async () => (await hands.unsaved()) === 2);
           await hands.settled();
-          await click("#fe-strip .fe-b", "用这个");
+          await onCard(2, "用这个方案");
           await told("先保存或放弃没保存的改动");
           expect(file(dir, PAGE)).toBe(page);
           await click("#toast .fe-way", "保存");
