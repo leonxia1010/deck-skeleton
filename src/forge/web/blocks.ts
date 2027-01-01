@@ -169,8 +169,15 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
 }
 
 function stillMissing(block: Block): Part | null {
-  const bbox = resolveBbox(block);
-  return bbox === null ? null : placeholder(bbox, str(block.rect!));
+  const bbox = resolveBbox(block),
+    label = str(block.rect!);
+  if (bbox === null) return null;
+  return label
+    ? placeholder(bbox, label)
+    : {
+        rect: bbox,
+        inner: `<div class="ph" style="position:absolute;inset:0;background:rgba(127,127,127,.08);border-radius:4px"></div>`,
+      };
 }
 
 function webHost(block: Block, still: Part | null): Part | null {

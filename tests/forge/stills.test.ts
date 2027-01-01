@@ -417,6 +417,49 @@ describe("开着本地服务", () => {
     expect(deck.browsers).toHaveLength(2);
   });
 
+  test("网页块多过一轮能截的：服务先开起来，没轮到的是空框不写字；剩下的在后面截完，页面来问就换上，不算别人改了稿子；真截不成的才写字", async () => {
+    const many = Array.from({ length: 20 }, (_, k) =>
+      demo({ id: `w${k}`, html: `assets/web/w${k}.html`, bbox: [10 + k * 40, 20, 30, 30] }),
+    );
+    await using deck = Stills.with(...many);
+    many.forEach((_, k) =>
+      deck.write(`assets/web/w${k}.html`, `<!doctype html><p>${k === 16 ? NEVER : k}</p>`),
+    );
+    const server = await deck.serve();
+    const page = async () => (await server.get(`/api/page?file=${PAGE}`)).body.secs[0] as string,
+      stills = (html: string) => html.split(SHOT).length - 1,
+      since = async (seen: object) => (await server.post("/api/since", seen)).body;
+    const early = await page(),
+      { drawn: before } = await since({ revs: {}, files: {}, web: {}, stills: {} });
+    expect([stills(early), early.includes("缺静止图"), deck.built.includes("缺静止图")]).toEqual([
+      16,
+      false,
+      false,
+    ]);
+    const late = await until(
+      "剩下的截完",
+      async () => {
+        const html = await page();
+        return stills(html) === 19 && html.includes("缺静止图") && html;
+      },
+      30,
+    );
+    expect(late.split("缺静止图").length - 1).toBe(1);
+    await until("整页文件也跟上", async () => deck.built.includes("缺静止图"));
+    expect(deck.browsers).toHaveLength(2);
+    const { drawn, changed } = await since(before);
+    expect(
+      changed.map(({ file, quiet }: { file: string; quiet: boolean }) => [file, quiet]),
+    ).toEqual([[PAGE, true]]);
+    expect(stills(changed[0].secs[0])).toBe(19);
+    expect((await since(drawn)).changed).toEqual([]);
+    expect(
+      (await since({ ...before, revs: { ...before.revs, [PAGE]: "old" } })).changed.map(
+        ({ quiet }: { quiet: boolean }) => quiet,
+      ),
+    ).toEqual([false]);
+  });
+
   test("存完没有人再看，过一会儿也会拼好、截好", async () => {
     await using deck = Stills.with(demo());
     const server = await deck.serve();

@@ -5,6 +5,7 @@ import { sha1, stamps } from "../deck/serve.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { revOf } from "./edit.ts";
+import { stillsTaken } from "./stills.ts";
 import { filesUsed } from "./uses.ts";
 import { type Group, usesNow } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
@@ -13,7 +14,9 @@ export type Seen = {
   readonly revs: Readonly<Record<string, string>>;
   readonly files: Readonly<Record<string, string>>;
   readonly web: Readonly<Record<string, string>>;
+  readonly stills: Readonly<Record<string, string>>;
 };
+export type Changed = { readonly file: string; readonly quiet: boolean };
 export type Drawn = Seen & {
   readonly pages: readonly string[];
   readonly variants: Readonly<Record<string, Group>>;
@@ -49,7 +52,7 @@ export class Contents {
 
 export class Drawing {
   static readonly none = new Drawing(
-    { revs: {}, files: {}, web: {}, pages: [], variants: {}, frame: "" },
+    { revs: {}, files: {}, web: {}, stills: {}, pages: [], variants: {}, frame: "" },
     new Map(),
     {},
   );
@@ -75,13 +78,15 @@ export class Drawing {
       ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)] as const),
     ]);
     const files = Object.fromEntries(
-      [...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]),
-    );
+        [...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]),
+      ),
+      taken = stillsTaken(deck);
     return new Drawing(
       {
         revs,
         files,
         web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])),
+        stills: Object.fromEntries(Object.keys(web).map(path => [path, taken(path)])),
         pages,
         variants: groups,
         frame,
@@ -91,16 +96,19 @@ export class Drawing {
     );
   }
 
-  changedSince(seen: Seen, nameOf: (file: string) => string): string[] {
-    const { revs, files } = this.drawn,
+  changedSince(seen: Seen, nameOf: (file: string) => string): Changed[] {
+    const { revs, files, stills } = this.drawn,
       known = new Map(Object.entries(seen.revs).map(([file, rev]) => [nameOf(file), rev]));
     const repainted = (path: string) =>
-      seen.files[path] !== undefined && seen.files[path] !== files[path];
-    return Object.keys(revs).filter(
-      file =>
+        seen.files[path] !== undefined && seen.files[path] !== files[path],
+      shot = (path: string) =>
+        seen.stills[path] !== undefined && seen.stills[path] !== stills[path];
+    return Object.keys(revs).flatMap(file => {
+      const loud =
         (seen.revs[file] ?? known.get(nameOf(file))) !== revs[file] ||
-        this.uses.get(file)?.some(repainted),
-    );
+        !!this.uses.get(file)?.some(repainted);
+      return loud || this.uses.get(file)?.some(shot) ? [{ file, quiet: !loud }] : [];
+    });
   }
 
   webSince(seen: Seen): Record<string, string> {
