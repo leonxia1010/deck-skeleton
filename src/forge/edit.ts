@@ -219,6 +219,7 @@ const OPS = [
   "variant-add",
   "variant-use",
   "variant-del",
+  "variant-note",
   "web-text",
   "web-source",
 ] as const;
@@ -299,7 +300,7 @@ export const JOINABLE: readonly Recorded[] = [
 const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
-const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del"];
+const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del", "variant-note"];
 const WEBBED: readonly Recorded[] = ["web-text", "web-source"];
 const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
 const ON_PAGE: readonly Recorded[] = [
@@ -466,17 +467,19 @@ export const CHANGE = rule(
               ? object({ layout: text, sheet: SHEET }).fault(c)
               : c.op === "variant-use"
                 ? object({ variants: object({ n: number, from: number }) }).fault(c)
-                : VARIED.includes(c.op)
-                  ? object({ variants: object({ n: number, body: source }) }).fault(c)
-                  : c.op === "page-order"
-                    ? object({ pages: object({ moved: list(text) }) }).fault(c)
-                    : c.op === "page-copy"
-                      ? object({ pages: object({ body: text, of: text }) }).fault(c)
-                      : LISTS.includes(c.op)
-                        ? object({ pages: object({ body: text }) }).fault(c)
-                        : WEBBED.includes(c.op)
-                          ? object({ web: WEB }).fault(c)
-                          : null;
+                : c.op === "variant-note"
+                  ? object({ variants: object({ n: number, note: text }) }).fault(c)
+                  : VARIED.includes(c.op)
+                    ? object({ variants: object({ n: number, body: source }) }).fault(c)
+                    : c.op === "page-order"
+                      ? object({ pages: object({ moved: list(text) }) }).fault(c)
+                      : c.op === "page-copy"
+                        ? object({ pages: object({ body: text, of: text }) }).fault(c)
+                        : LISTS.includes(c.op)
+                          ? object({ pages: object({ body: text }) }).fault(c)
+                          : WEBBED.includes(c.op)
+                            ? object({ web: WEB }).fault(c)
+                            : null;
   },
 );
 
@@ -1542,6 +1545,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "variant-add":
     case "variant-use":
     case "variant-del":
+    case "variant-note":
     case "web-text":
     case "web-source":
       throw new BadRequest("加块、版式、风格、方案、网页和整页不按现有的块改");
@@ -2467,13 +2471,23 @@ function parseEdit(body: Json): Edit {
   for (const [k, ops] of [
     ["batch", ["text", "notes"]],
     ["what", ["text", "notes", "paste"]],
-    ["note", ["variant-add"]],
   ] as const)
     if (
       body[k] !== undefined &&
       !(ops.some(op => op === body.op) && typeof body[k] === "string" && body[k])
     )
       throw new BadRequest(`${k} 要写成文字，只在 op 是 ${ops.join("、")} 时写`);
+  if (
+    body.note === undefined
+      ? body.op === "variant-note"
+      : !(
+          typeof body.note === "string" &&
+          (body.op === "variant-note" || (body.op === "variant-add" && body.note))
+        )
+  )
+    throw new BadRequest(
+      "note 要写成文字，只在 op 是 variant-add、variant-note 时写；variant-note 一定要写，清掉说明就写空的",
+    );
   const cell = body.cell;
   if (
     cell !== undefined &&
@@ -2585,12 +2599,19 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
 
 const bothWays = (history: History) => [...history.applied, ...history.undone];
 
-export function addedTo(root: string, file: string): Map<number, { by: string; note: string }> {
-  return new Map(
-    readHistory(root)
-      .applied.filter(c => c.op === "variant-add" && pageName(c.file) === pageName(file))
-      .map(c => [c.variants!.n, { by: c.by, note: c.variants!.note ?? "" }]),
-  );
+export type Said = { by: string; ts: string; note: string };
+export function saidIn(applied: readonly Change[]): Record<string, Record<number, Said>> {
+  const all: Record<string, Record<number, Said>> = {};
+  for (const c of applied) {
+    if (c.op !== "variant-add" && c.op !== "variant-note") continue;
+    const { n, note = "" } = c.variants!,
+      page = (all[pageName(c.file)] ??= {});
+    page[n] =
+      c.op === "variant-add"
+        ? { by: c.by, ts: c.ts, note }
+        : { ...(page[n] ?? { by: "", ts: "" }), note };
+  }
+  return all;
 }
 
 export function readHistory(root: string): History {
@@ -3205,13 +3226,17 @@ function variantEdit(
   ];
   const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n!,
     source = seatIn(group, page, e.op === "variant-add" ? from : n);
-  if (e.op !== "variant-add" && n === group.use) {
+  const noted = e.op === "variant-note",
+    note = e.note?.replace(/\s+/g, " ").trim() ?? "";
+  if (noted && (saidIn(history.applied)[page]?.[n]?.note ?? "") === note)
+    return done(e.file, "", null, history);
+  if (!noted && e.op !== "variant-add" && n === group.use) {
     if (e.op === "variant-use") return done(e.file, "", null, history);
     throw new Conflict(`方案 ${n} 正在用，不能删。先用别的方案，再删它`);
   }
-  const note = e.note?.replace(/\s+/g, " ").trim();
-  const variants =
-    e.op === "variant-use"
+  const variants = noted
+    ? { n, note }
+    : e.op === "variant-use"
       ? { n, from }
       : {
           n,
@@ -3249,6 +3274,7 @@ function turnVariant(
   const group = groupOf(root, c.file),
     there = (k: number) => group.all.some(v => v.n === k),
     doc = load(root, { file: c.file }, shown);
+  if (c.op === "variant-note") return { rev: doc.rev, files: [] };
   if (c.op === "variant-use") {
     const [was, now] = forward ? [from!, n] : [n, from!];
     if (group.use !== was)
@@ -4421,12 +4447,14 @@ export type Listed = Where & {
 };
 
 function variantLabel({ op, variants }: Change): string {
-  const { n, from } = variants!;
+  const { n, from, note } = variants!;
   return op === "variant-use"
     ? recorded(LABELS.variantUsed, { from: from!, n })
-    : op === "variant-add"
-      ? recorded(LABELS.variantAdded, { n, from: from! })
-      : recorded(LABELS.variantDeleted, { n });
+    : op === "variant-note"
+      ? recorded(note ? LABELS.variantNoted : LABELS.variantUnnoted, { n, note: note ?? "" })
+      : op === "variant-add"
+        ? recorded(LABELS.variantAdded, { n, from: from! })
+        : recorded(LABELS.variantDeleted, { n });
 }
 
 function tookIn({ item, how, side, by, number, title, deck }: NonNullable<Change["take"]>): string {
@@ -4664,9 +4692,11 @@ function stuckVariant(root: string, c: Change, here: readonly string[]): boolean
     there = (k: number) => group.all.some(v => v.n === k);
   return c.op === "variant-use"
     ? group.use !== n || !there(from!)
-    : c.op === "variant-add"
-      ? group.use === n || !there(n)
-      : there(n);
+    : c.op === "variant-note"
+      ? !there(n)
+      : c.op === "variant-add"
+        ? group.use === n || !there(n)
+        : there(n);
 }
 
 function finished(root: string): string[] {
@@ -4805,7 +4835,12 @@ function changesMd(root: string, history: History): string {
   return out.join("\n").replace(/\n+$/, "") + "\n";
 }
 
-export function listing(root: string): { changes: Listed[]; done: string[]; gone: string[] } {
+export function listing(root: string): {
+  changes: Listed[];
+  said: Record<string, Record<number, Said>>;
+  done: string[];
+  gone: string[];
+} {
   const history = readHistory(root),
     langs = langsOf(root);
   if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES))
@@ -4815,6 +4850,7 @@ export function listing(root: string): { changes: Listed[]; done: string[]; gone
     applied = all.map(x => ({ ...x.change, file: seats.of(x.change) }));
   return {
     changes: applied.map(c => listed(c, langs, applied)),
+    said: saidIn(applied),
     done: finished(root),
     gone: [...lostIds(root, all, langs)],
   };

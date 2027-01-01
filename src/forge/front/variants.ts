@@ -1,4 +1,4 @@
-import type { Listed } from "../edit.ts";
+import type { Said as Kept } from "../edit.ts";
 import type { Group } from "../variants.ts";
 import { bench, pageFile, pageFileOf, pageSecs, slide, variants } from "./address.js";
 import { nameIn, reload } from "./doc.js";
@@ -131,26 +131,35 @@ export async function lookAt(file: string, show = true): Promise<string | undefi
 const pageNumber = (page: string) => host.pages().indexOf(nameIn(page)) + 1;
 const boarding = () => ui.view.at === "over";
 function change(
-  op: "variant-add" | "variant-use" | "variant-del",
+  op: "variant-add" | "variant-use" | "variant-del" | "variant-note",
   page: string,
   n: number | undefined,
   words: (n: number) => string,
   then: (n: number) => void = () => {},
+  note?: string,
 ): Promise<void> {
   return sendNow(
     "api/edit",
-    { file: page, op, by: who(), ...(n === undefined ? {} : { n }) },
+    {
+      file: page,
+      op,
+      by: who(),
+      ...(n === undefined ? {} : { n }),
+      ...(note === undefined ? {} : { note }),
+    },
     "没改成",
     (body, unread) => {
       const { change: made } = body as Done;
       if (!made) return;
       then(made.variants.n);
+      void learn();
       say(words(made.variants.n) + unread, [
         "撤销",
         () =>
-          void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", (_, still) =>
-            say(`撤掉了${still}`),
-          ),
+          void sendNow("api/undo", { id: made.id, by: who() }, "没撤掉", (_, still) => {
+            void learn();
+            say(`撤掉了${still}`);
+          }),
       ]);
     },
   );
@@ -180,6 +189,15 @@ export function dropTake(page: string, n: number): Promise<void> {
     },
   );
 }
+const noteTake = (page: string, n: number, note: string): Promise<void> =>
+  change(
+    "variant-note",
+    page,
+    n,
+    () => (note ? `方案 ${n} 的说明改了` : `方案 ${n} 的说明去掉了`),
+    () => {},
+    note,
+  );
 
 export function takesItems(files: readonly string[]): Item[] {
   const [page] = files;
@@ -191,23 +209,20 @@ export function takesItems(files: readonly string[]): Item[] {
 }
 
 type Said = { readonly note: string; readonly made: string };
-let added: ReadonlyMap<string, Pick<Listed, "by" | "ts" | "note">> | null = null;
+let said: Readonly<Record<string, Readonly<Record<number, Kept>>>> | null = null;
 async function learn(): Promise<void> {
   const { code, body } = (await get("api/changes").catch(() => ({ code: 0 }))) as {
     code: number;
-    body?: { changes: Listed[] };
+    body?: { said: Record<string, Record<number, Kept>> };
   };
   if (code !== 200) return;
-  added = new Map(
-    body!.changes.filter(c => c.op === "variant-add").map(c => [`${c.file}~${c.variant}`, c]),
-  );
+  said = body!.said;
   drawBanner();
 }
 export function saidOf(page: string, n: number): Said | null {
-  const made = added?.get(`${page}~${n}`);
-  return made
-    ? { note: made.note, made: [made.by, when(made.ts)].filter(Boolean).join(" ") }
-    : null;
+  const kept = said?.[nameIn(page)]?.[n],
+    made = kept ? [kept.by, kept.ts && when(kept.ts)].filter(Boolean).join(" ") : "";
+  return kept && (kept.note || made) ? { note: kept.note, made } : null;
 }
 
 const THUMB = 81;
@@ -235,6 +250,51 @@ function marked(kind: string, mark: "plus" | "close", tip: string, run: () => vo
   node.classList.add(kind);
   node.append(icon(mark));
   return node;
+}
+const WRITE = "写一句说明";
+function noteLine(page: string, n: number, about: Said | null): HTMLButtonElement {
+  const line = el(
+    "button",
+    "fe-side-note",
+    about?.note || about?.made || WRITE,
+  ) as HTMLButtonElement;
+  line.type = "button";
+  line.classList.toggle("fe-empty", !about);
+  line.title = [about?.note, about?.made, "点一下，写这个方案和别的差在哪"]
+    .filter(Boolean)
+    .join("\n");
+  line.onclick = e => {
+    e.stopPropagation();
+    writeNote(line, page, n, about?.note ?? "");
+  };
+  return line;
+}
+function writeNote(line: HTMLElement, page: string, n: number, was: string): void {
+  const box = Object.assign(el("input", "fe-side-note-in") as HTMLInputElement, {
+    value: was,
+    maxLength: 60,
+    placeholder: WRITE,
+  });
+  let over = false;
+  const end = (keep: boolean) => {
+    if (over) return;
+    over = true;
+    const note = box.value.replace(/\s+/g, " ").trim();
+    box.replaceWith(line);
+    if (keep && note !== was) void noteTake(page, n, note);
+  };
+  box.onmousedown = e => e.stopPropagation();
+  box.onclick = e => e.stopPropagation();
+  box.onkeydown = e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    e.stopPropagation();
+    if (e.key === "Enter") end(true);
+    else if (e.key === "Escape") end(false);
+  };
+  box.onblur = () => end(true);
+  line.replaceWith(box);
+  box.focus();
+  box.select();
 }
 function load(file: string): void {
   if (fetching.has(file)) return;
@@ -264,13 +324,7 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
   if (n === use) foot.append(el("span", "fe-using", "正在用"));
   else if (n === now)
     foot.append(button("用这个", "放映和导出都用这个方案", () => void useTake(page, n)));
-  card.append(picture, foot);
-  if (about)
-    card.append(
-      Object.assign(el("span", "fe-side-note", about.note || about.made), {
-        title: [about.note, about.made].filter(Boolean).join("\n"),
-      }),
-    );
+  card.append(picture, foot, noteLine(page, n, about));
   if (n !== use)
     card.append(
       marked("fe-side-drop", "close", "删掉这个方案，点错了能撤销", () => void dropTake(page, n)),
@@ -284,12 +338,12 @@ export function drawTakes(on: boolean): void {
   const group = on ? groupHere() : undefined;
   document.body.classList.toggle("fe-has-takes", group !== undefined);
   if (!group) {
-    document.body.classList.remove("fe-takes-said");
     stripped = null;
     return sides.replaceChildren();
   }
-  if (!added) {
-    added = new Map();
+  if (sides.querySelector(".fe-side-note-in")) return;
+  if (!said) {
+    said = {};
     void learn();
   }
   const { el: shown, lang } = host.current(),
@@ -301,10 +355,6 @@ export function drawTakes(on: boolean): void {
       group,
       group.all.map(v => [readied(v.file), troubles.get(v.file), saidOf(page, v.n)]),
     ]);
-  document.body.classList.toggle(
-    "fe-takes-said",
-    group.all.some(v => saidOf(page, v.n)),
-  );
   if (key === stripped) return;
   stripped = key;
   strip.style.setProperty("--k", `${THUMB / host.deck.size[1]}`);
@@ -338,4 +388,7 @@ export function mountTakes(): void {
       void learn();
     }),
   );
+  addEventListener("focus", () => {
+    if (takesShown()) void learn();
+  });
 }
