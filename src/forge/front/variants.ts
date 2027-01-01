@@ -166,8 +166,18 @@ export const addTake = (page: string): Promise<void> =>
   );
 export const useTake = (page: string, n: number): Promise<void> =>
   change("variant-use", page, n, () => `第 ${pageNumber(page)} 页换成了方案 ${n}`);
-export const dropTake = (page: string, n: number): Promise<void> =>
-  change("variant-del", page, n, () => `删掉了第 ${pageNumber(page)} 页的方案 ${n}`);
+export function dropTake(page: string, n: number): Promise<void> {
+  const seen = fileOf(host.current().el);
+  return change(
+    "variant-del",
+    page,
+    n,
+    () => `删掉了第 ${pageNumber(page)} 页的方案 ${n}`,
+    () => {
+      if (!boarding() && groupAt(page)?.all.some(v => v.file === seen)) void lookAt(seen);
+    },
+  );
+}
 
 export function takesItems(files: readonly string[]): Item[] {
   const [page] = files;

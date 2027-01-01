@@ -25,6 +25,10 @@ const marks = () => texts("#fe-ths .fe-takes");
 const sides = () => texts("#fe-strip .fe-side-name");
 const looking = (): Promise<string | null> =>
   hands.run(`document.querySelector('#fe-strip .fe-side.on .fe-side-name')?.textContent ?? null`);
+const inUse = (): Promise<string | null> =>
+  hands.run(
+    `document.querySelector('#fe-strip .fe-side:has(.fe-using) .fe-side-name')?.textContent ?? null`,
+  );
 const sees = (name: string, id: string, text: string) =>
   until(`看到${name}`, async () => (await looking()) === name && (await hands.words(id)) === text);
 const railWords = (page: string, id: string): Promise<string> =>
@@ -194,7 +198,6 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
             (await cards()).join("；") === `方案 1|${old}|正在用；方案 2|第二版|用这个,叉`,
         );
         expect(await room()).toEqual([true, true]);
-        await hands.key("Escape");
         await hands.key("ArrowRight", ALT);
         await sees("方案 1", "title", old);
         expect(await cards()).toEqual([`方案 1|${old}|正在用`, "方案 2|第二版|叉"]);
@@ -397,7 +400,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
   );
 
   test(
-    "在方案 1 上字还没打完，外面换成了没看过的方案 2：存下来的字在方案 1 里，方案 2 不动；停手以后页面换成方案 2",
+    "在方案 1 上字还没打完，外面换成了方案 2：存下来的字在方案 1 里，方案 2 不动；停手以后还留在方案 1 上，下面的带子写着方案 2 正在用，点一下就过去",
     () =>
       hands.withDeck(
         async dir => {
@@ -416,10 +419,11 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
             0,
           ]);
           await hands.key("Escape");
-          await sees("方案 2", "title", "第二版");
           await told("外面换了第 3 页用的方案");
-          await click("#fe-strip .fe-side-name", "方案 1");
           await sees("方案 1", "title", "在方案一上打的字");
+          expect(await inUse()).toBe("方案 2");
+          await click("#fe-strip .fe-side-name", "方案 2");
+          await sees("方案 2", "title", "第二版");
         },
         beside(titled("第二版")),
       ),
