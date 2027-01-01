@@ -80,8 +80,8 @@ bun skeleton/cli.js slim-template
 bun skeleton/cli.js kit
 bun skeleton/cli.js kit columns > pages/06-plan.forge
 
-# 给一页加一个方案：照正在用的那个抄一份，打印新文件的路径。看有几个用 variant 3，换用 variant use 3 2，删用 variant delete 3 2。页写页名或第几页
-bun skeleton/cli.js variant add 3
+# 给一页加一个方案：照正在用的那个抄一份，打印新文件的路径。--note 写一句它和原来的差在哪，网页上显示在这个方案下面。看有几个用 variant 3，换用 variant use 3 2，删用 variant delete 3 2。页写页名或第几页
+bun skeleton/cli.js variant add 3 --by 你的名字 --note "标题改成问句，图放左边"
 
 # 整理 forge 文件的排法，补上缺的块 id
 bun skeleton/cli.js fmt
@@ -119,7 +119,7 @@ HTML 版的稿子，文件夹里有 `deck.json`、`skeleton/VERSION`，`pages/` 
 ## 做稿子的规矩
 
 - 页面写在 `pages/`，一页一个 `.forge` 文件。全稿共用的尺寸、语言、主题色、样式名、参考线、母版、版式写在 `deck.forge`。标题、版本、导出名、客户模板写在 `deck.json`。图片放 `assets/`。
-- **用户说「这页再出两版」「多给我几个做法」时，加方案，不改原来那一页**：每要一版跑一次 `variant add <页> --by 你的名字`，改它打印出来的那个文件（像 `pages/stores~2.forge`）。原来的页面文件不动，也不另外新建页。写完告诉用户到网页上那一页，上面有「方案 1、方案 2」换着看，「并排看」放在一起比，看中哪个点「用这个」。用哪个由用户挑，他没说就不要跑 `variant use`。没在用的方案不进放映、导出和 `check`。规矩见 `references/forge-conventions.md` 的「一页几个方案」。
+- **用户说「这页再出两版」「多给我几个做法」时，加方案，不改原来那一页**：每要一版跑一次 `variant add <页> --by 你的名字 --note "这一版和原来差在哪"`，改它打印出来的那个文件（像 `pages/stores~2.forge`）。`--note` 每次都写，一句话，十来个字，写用户一眼能分清几版的那一点（「标题改成问句，图放左边」），不写「方案 2」「新版」这种看不出差别的话。这句话加的时候就定了，之后改不了，先想好这一版要做成什么样再加。原来的页面文件不动，也不另外新建页。写完告诉用户到网页上那一页，页面下面每个方案一张小图，小图下面是那句说明，点小图换着看，「并排看」放在一起比，看中哪个点「用这个」。用哪个由用户挑，他没说就不要跑 `variant use`。没在用的方案不进放映、导出和 `check`。规矩见 `references/forge-conventions.md` 的「一页几个方案」。
 - 要放动画、能点能拖的图、视频，用网页块：HTML 放 `assets/web/`，页面里写 `"html"`。放映时能动，PPTX 和 PDF 里是一张静止图，不用自己配，程序在后台截。写法见 `references/forge-conventions.md` 的「网页块」。
 - 要让标题、数字、卡片这些普通块在放映时动起来（鼠标放上去、数字滚动、循环动画），在页面上写 `"web"`，挂这一页自己的 CSS 和 JS。块在 PPT 里照样能改，画的是静止的样子。写法见同一份约定的「普通块上的网页效果」。
 - 新稿子自带几页示范页。看懂写法后，写自己的页面前把示范页、`assets/logo.svg` 和 `assets/web/` 换掉，改掉 `deck.forge` 的主题色和母版。

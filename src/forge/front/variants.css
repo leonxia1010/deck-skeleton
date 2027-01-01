@@ -10,6 +10,10 @@ body.fe-has-takes #fe-strip{display:flex}
 .fe-side.on>.fe-fr,.fe-side>.fe-fr:focus-visible{box-shadow:0 0 0 2px var(--fe-bg),0 0 0 4px var(--fe-blue)}
 .fe-side-foot{display:flex;align-items:center;gap:6px;height:26px;margin-top:5px;font:var(--fe-font);font-size:12px;color:var(--fe-dim);white-space:nowrap}
 .fe-side-name{margin-right:auto}
+.fe-side-note{display:block;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--fe-font);font-size:11px;line-height:16px;color:var(--fe-dim)}
+.fe-tile-note,.fe-tile-made{display:block;overflow-wrap:anywhere}
+.fe-tile-note{margin-top:2px}
+.fe-tile-made{margin-top:2px;font-size:12px;color:var(--fe-dim)}
 .fe-side.on .fe-side-name{color:var(--fe-ink);font-weight:600}
 .fe-side .fe-using{display:flex;align-items:center;gap:5px;padding:0}
 .fe-side .fe-using::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--fe-blue)}

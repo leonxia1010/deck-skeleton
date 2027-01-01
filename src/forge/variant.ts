@@ -1,7 +1,7 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
-import { edit, Shown } from "./edit.ts";
+import { addedTo, edit, Shown } from "./edit.ts";
 import { readPages } from "./pages.ts";
 import { type Group, groupOf } from "./variants.ts";
 
@@ -20,6 +20,10 @@ export function pageAt(root: string, wanted: string): { file: string; at: number
   return { file, at };
 }
 
+function told({ by, note }: { by: string; note: string } = { by: "", note: "" }): string {
+  return by || note ? `  ${[by && `${by} 加的`, note].filter(Boolean).join("：")}` : "";
+}
+
 const numbers = (group: Group) => group.all.map(v => v.n).join("、");
 
 function countOf(wanted: string, group: Group): number {
@@ -36,20 +40,28 @@ export function variant(
   which: string | undefined,
   by: string,
   say: (line: string) => void,
+  note?: string,
 ): void {
   const { file, at } = pageAt(root, wanted),
     page = `第 ${at + 1} 页「${pageName(file)}」`,
     before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}只有一个方案` : `${page}有 ${before.all.length} 个方案`);
+    const added = addedTo(root, file);
     for (const { n, file: held } of before.all)
-      say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}`);
+      say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}${told(added.get(n))}`);
     return;
   }
   const n = which === undefined ? undefined : countOf(which, before),
     { change } = edit(
       root,
-      { op: OPS[verb], file, by: by || (workerNow(root) ?? ""), ...(n === undefined ? {} : { n }) },
+      {
+        op: OPS[verb],
+        file,
+        by: by || (workerNow(root) ?? ""),
+        ...(n === undefined ? {} : { n }),
+        ...(verb === "add" && note ? { note } : {}),
+      },
       new Shown(root),
     );
   if (!change) return say(`${page}本来就在用方案 ${n}，没有改`);

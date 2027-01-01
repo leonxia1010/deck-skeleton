@@ -1,8 +1,10 @@
+import type { Listed } from "../edit.ts";
 import type { Group } from "../variants.ts";
 import { bench, pageFile, pageFileOf, pageSecs, slide, variants } from "./address.js";
 import { nameIn, reload } from "./doc.js";
-import { el, who } from "./dom.js";
+import { el, get, who } from "./dom.js";
 import { sendNow } from "./handoff.ts";
+import { when } from "./history.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { lendWeb } from "./insert.ts";
@@ -188,6 +190,26 @@ export function takesItems(files: readonly string[]): Item[] {
   ];
 }
 
+type Said = { readonly note: string; readonly made: string };
+let added: ReadonlyMap<string, Pick<Listed, "by" | "ts" | "note">> | null = null;
+async function learn(): Promise<void> {
+  const { code, body } = (await get("api/changes").catch(() => ({ code: 0 }))) as {
+    code: number;
+    body?: { changes: Listed[] };
+  };
+  if (code !== 200) return;
+  added = new Map(
+    body!.changes.filter(c => c.op === "variant-add").map(c => [`${c.file}~${c.variant}`, c]),
+  );
+  drawBanner();
+}
+export function saidOf(page: string, n: number): Said | null {
+  const made = added?.get(`${page}~${n}`);
+  return made
+    ? { note: made.note, made: [made.by, when(made.ts)].filter(Boolean).join(" ") }
+    : null;
+}
+
 const THUMB = 81;
 const strip = el("div"),
   sides = el("div", "fe-sides"),
@@ -230,7 +252,8 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
     }),
     picture = el("button", "fe-fr") as HTMLButtonElement,
     foot = el("span", "fe-side-foot"),
-    said = troubles.get(file);
+    said = troubles.get(file),
+    about = saidOf(page, n);
   foot.append(el("span", "fe-side-name", `方案 ${n}`));
   card.classList.toggle("on", n === now);
   card.onmousedown = (e: MouseEvent) => e.preventDefault();
@@ -242,6 +265,12 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
   else if (n === now)
     foot.append(button("用这个", "放映和导出都用这个方案", () => void useTake(page, n)));
   card.append(picture, foot);
+  if (about)
+    card.append(
+      Object.assign(el("span", "fe-side-note", about.note || about.made), {
+        title: [about.note, about.made].filter(Boolean).join("\n"),
+      }),
+    );
   if (n !== use)
     card.append(
       marked("fe-side-drop", "close", "删掉这个方案，点错了能撤销", () => void dropTake(page, n)),
@@ -255,8 +284,13 @@ export function drawTakes(on: boolean): void {
   const group = on ? groupHere() : undefined;
   document.body.classList.toggle("fe-has-takes", group !== undefined);
   if (!group) {
+    document.body.classList.remove("fe-takes-said");
     stripped = null;
     return sides.replaceChildren();
+  }
+  if (!added) {
+    added = new Map();
+    void learn();
   }
   const { el: shown, lang } = host.current(),
     here = fileOf(shown),
@@ -265,8 +299,12 @@ export function drawTakes(on: boolean): void {
       here,
       lang,
       group,
-      group.all.map(v => [readied(v.file), troubles.get(v.file)]),
+      group.all.map(v => [readied(v.file), troubles.get(v.file), saidOf(page, v.n)]),
     ]);
+  document.body.classList.toggle(
+    "fe-takes-said",
+    group.all.some(v => saidOf(page, v.n)),
+  );
   if (key === stripped) return;
   stripped = key;
   strip.style.setProperty("--k", `${THUMB / host.deck.size[1]}`);
@@ -297,6 +335,7 @@ export function mountTakes(): void {
     queueMicrotask(() => {
       if (editing() && !inMaster()) buildThumbs();
       drawBanner();
+      void learn();
     }),
   );
 }

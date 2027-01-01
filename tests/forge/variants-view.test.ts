@@ -223,6 +223,60 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
   );
 
   test(
+    "每个方案下面写着它是什么：有说明写说明，没有就写谁、几时加的，原来那个不写；鼠标放上去两样都有；并排看里都写全；在网页上点加号加的也记下几时；这一行在带子里，页面不被盖住",
+    () =>
+      hands.withDeck(async () => {
+        const lines = () =>
+            hands.run(
+              `[...document.querySelectorAll('#fe-strip .fe-side')].map(n => { const line = n.querySelector('.fe-side-note'); return line ? line.textContent + '|' + line.title.replace('\\n', '/') : ''; })`,
+            ) as Promise<string[]>,
+          fits = () =>
+            hands.run(
+              `(() => { const strip = document.querySelector('#fe-strip').getBoundingClientRect(), page = window.DECK.current().el.getBoundingClientRect(); return page.bottom <= strip.top + 1 && [...document.querySelectorAll('#fe-strip .fe-side-note')].every(n => n.getBoundingClientRect().bottom <= strip.bottom + 1); })()`,
+            ) as Promise<boolean>;
+        await hands.go("stores");
+        const origin = await hands.run("location.origin"),
+          add = (by: string, note?: string) =>
+            fetch(`${origin}/api/edit`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                file: `pages/${PAGE}.forge`,
+                op: "variant-add",
+                by,
+                ...(note ? { note } : {}),
+              }),
+            });
+        expect((await add("小王", "标题改成问句，图放左边")).status).toBe(200);
+        expect((await add("小李")).status).toBe(200);
+        let seen: string[] = [];
+        await until(
+          "带子上写着说明",
+          async () =>
+            (seen = await lines()).join("；") ===
+            "；标题改成问句，图放左边|标题改成问句，图放左边/小王 刚刚；小李 刚刚|小李 刚刚",
+        ).catch(() => expect(seen).toEqual([]));
+        expect(await fits()).toBe(true);
+        await click("#fe-strip .fe-side-add");
+        await until("新加的写着几时", async () => /刚刚\|/.test((await lines())[3] ?? ""));
+        await click("#fe-strip .fe-sides > .fe-b", "并排看");
+        const told = (await until("并排画好", async () => {
+          const rows = (await hands.run(
+            `[...document.querySelectorAll('#fe-over .fe-take')].map(n => [n.querySelector('.fe-tile-note')?.textContent ?? null, n.querySelector('.fe-tile-made')?.textContent ?? null])`,
+          )) as (string | null)[][];
+          return rows.length === 4 && rows;
+        })) as (string | null)[][];
+        expect(told.slice(0, 3)).toEqual([
+          [null, null],
+          ["标题改成问句，图放左边", "小王 刚刚"],
+          [null, "小李 刚刚"],
+        ]);
+        expect(told[3]![1]).toMatch(/刚刚$/);
+      }),
+    60_000,
+  );
+
+  test(
     "并排看：每个方案都画出来，点图进去看，用这个、删掉都在图下面；点缩略图上的记号也能打开",
     () =>
       hands.withDeck(
