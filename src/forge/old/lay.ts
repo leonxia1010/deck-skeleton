@@ -4,13 +4,17 @@ import type { Node, Rect } from "./seen.ts";
 
 export type Herd = { node: Node; box: Rect; items: Item[] };
 export type Item = Part | Herd;
+export type Seat = { item: Item; who: readonly string[]; inner: readonly Seat[] };
 export type Where = { id: string; item: Item; part: Part | null; node: Node };
+export type Laid = Where & { who: readonly string[] };
 
 export type Entry = { step: number; enter: string };
 
 export const isHerd = (item: Item): item is Herd => "items" in item;
 export const stepIn = (item: Item): number | null =>
   isHerd(item) ? stepIn(item.items[0]!) : stepOf(item);
+export const leavesIn = (item: Item): Part[] =>
+  isHerd(item) ? item.items.flatMap(leavesIn) : [item];
 
 const KEPT_LETTERS = 40,
   SUFFIX: Readonly<Record<string, string>> = { ground: "-box", edge: "-edge", text: "-text" };
@@ -47,6 +51,12 @@ export class Ids {
   }
 }
 
+export type Dress = {
+  seal: (item: Item) => string;
+  entries: ReadonlyMap<Item, Entry>;
+  readers: (who: readonly string[]) => string[];
+};
+
 const boxed = ([x, y, w, h]: Rect, [ox, oy]: readonly number[]): number[] =>
   [x - ox!, y - oy!, w, h].map(v => three(v * HALF));
 
@@ -63,54 +73,60 @@ function shifted(block: Raw, box: number[]): Raw {
 }
 
 export function blocksOf(
-  items: readonly Item[],
+  seats: readonly Seat[],
+  who: readonly string[],
   ids: Ids,
   taken: Set<string>,
-  seal: (item: Item) => string,
-  found: Where[],
-  entries: ReadonlyMap<Item, Entry> = new Map(),
-  origin: readonly number[] = [0, 0],
-  crowd: ReadonlyMap<string, number> = crowdIn(items),
+  { seal, entries, readers }: Dress,
+  found: Laid[],
 ): Raw[] {
-  return items.map((item): Raw => {
-    const base = nameOf(item.node);
-    let body: Raw, name: string;
-    if (isHerd(item)) {
-      const group = blocksOf(item.items, ids, taken, seal, found, new Map(), item.box, crowd);
-      body = { group: group as Json[], bbox: boxed(item.box, origin), local_coord: true };
-      name = base;
-    } else {
-      const many = (crowd.get(spotOf(item)) ?? 0) > 1;
-      body = {
-        ...shifted(item.block, boxed(item.box, origin)),
-        ...(item.turn ? { rot: three(item.turn) } : {}),
+  const crowd = crowdIn(seats);
+  const go = (
+    list: readonly Seat[],
+    outer: readonly string[],
+    origin: readonly number[],
+    top: boolean,
+  ): Raw[] =>
+    list.map(({ item, who: own, inner }): Raw => {
+      const base = nameOf(item.node);
+      let body: Raw, name: string;
+      if (isHerd(item)) {
+        const group = go(inner, own, item.box, false);
+        body = { group: group as Json[], bbox: boxed(item.box, origin), local_coord: true };
+        name = base;
+      } else {
+        const many = (crowd.get(item.pseudo ?? item.node) ?? 0) > 1;
+        body = {
+          ...shifted(item.block, boxed(item.box, origin)),
+          ...(item.turn ? { rot: three(item.turn) } : {}),
+        };
+        name = `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`;
+      }
+      const entry = top ? entries.get(item) : undefined;
+      const id = ids.claim(
+        name,
+        JSON.stringify(body) + seal(item),
+        taken,
+        entry ? `${entry.step} ${entry.enter}` : "",
+      );
+      found.push({ id, item, part: isHerd(item) ? null : item, node: item.node, who: own });
+      return {
+        id,
+        ...body,
+        ...entry,
+        ...(own.length < outer.length ? { for: readers(own) } : {}),
       };
-      name = `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`;
-    }
-    const entry = entries.get(item);
-    const id = ids.claim(
-      name,
-      JSON.stringify(body) + seal(item),
-      taken,
-      entry ? `${entry.step} ${entry.enter}` : "",
-    );
-    found.push({ id, item, part: isHerd(item) ? null : item, node: item.node });
-    return { id, ...body, ...entry };
-  });
+    });
+  return go(seats, who, [0, 0], true);
 }
 
-const spotOf = ({ node, pseudo }: Part): string => `${node.q}${pseudo?.kind ?? ""}`;
-
-function crowdIn(items: readonly Item[]): Map<string, number> {
-  const out = new Map<string, number>();
-  const go = (item: Item): void => {
-    if (isHerd(item)) {
-      const own = `${item.node.q}`;
-      out.set(own, (out.get(own) ?? 0) + 1);
-      return item.items.forEach(go);
-    }
-    out.set(spotOf(item), (out.get(spotOf(item)) ?? 0) + 1);
+function crowdIn(seats: readonly Seat[]): Map<object, number> {
+  const out = new Map<object, number>();
+  const go = ({ item, inner }: Seat): void => {
+    const own = isHerd(item) ? item.node : (item.pseudo ?? item.node);
+    out.set(own, (out.get(own) ?? 0) + 1);
+    inner.forEach(go);
   };
-  items.forEach(go);
+  seats.forEach(go);
   return out;
 }

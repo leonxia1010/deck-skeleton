@@ -2,6 +2,8 @@ import type { Picture } from "../png.ts";
 import type { Rect } from "./seen.ts";
 
 export const TOLERANCE = 16;
+const OWN = 1,
+  EITHER = 2;
 export type Marked = { mask: Uint8Array; raw: number; bad: number };
 
 const near = (a: Uint8Array, i: number, b: Uint8Array, j: number): boolean =>
@@ -47,6 +49,29 @@ export function differing(old: Picture, now: Picture): Marked {
     bad++;
   }
   return { mask, raw, bad };
+}
+
+export type Zones = Record<"own" | "moved" | "left", readonly Rect[]>;
+
+export function expected(shared: Picture, own: Picture, now: Picture, zones: Zones): Picture {
+  const { width, height } = shared,
+    zone = new Uint8Array(width * height),
+    paint = (rects: readonly Rect[], turn: (was: number) => number) => {
+      for (const [x, y, w, h] of rects)
+        for (let v = Math.max(0, Math.floor(y)); v < Math.min(height, y + h); v++)
+          for (let u = Math.max(0, Math.floor(x)); u < Math.min(width, x + w); u++)
+            zone[v * width + u] = turn(zone[v * width + u]!);
+    };
+  paint(zones.left, () => EITHER);
+  paint(zones.own, () => OWN);
+  paint(zones.moved, was => (was === OWN ? EITHER : was));
+  const rgb = Uint8Array.from(shared.rgb);
+  for (let k = 0; k < zone.length; k++) {
+    const at = k * 3;
+    if (zone[k] === OWN || (zone[k] === EITHER && !near(shared.rgb, at, now.rgb, at)))
+      for (let c = 0; c < 3; c++) rgb[at + c] = own.rgb[at + c]!;
+  }
+  return { ...shared, rgb };
 }
 
 export type Owner = { region: Rect };
