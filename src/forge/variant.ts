@@ -1,12 +1,17 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
-import { addedTo, edit, Shown } from "./edit.ts";
+import { edit, readHistory, type Said, saidIn, Shown } from "./edit.ts";
 import { readPages } from "./pages.ts";
 import { type Group, groupOf } from "./variants.ts";
 
-type Verb = "list" | "add" | "use" | "delete";
-const OPS = { add: "variant-add", use: "variant-use", delete: "variant-del" } as const;
+type Verb = "list" | "add" | "use" | "delete" | "note";
+const OPS = {
+  add: "variant-add",
+  use: "variant-use",
+  delete: "variant-del",
+  note: "variant-note",
+} as const;
 
 export function pageAt(root: string, wanted: string): { file: string; at: number } {
   const pages = readPages(root),
@@ -20,7 +25,7 @@ export function pageAt(root: string, wanted: string): { file: string; at: number
   return { file, at };
 }
 
-function told({ by, note }: { by: string; note: string } = { by: "", note: "" }): string {
+function told({ by, note }: Pick<Said, "by" | "note"> = { by: "", note: "" }): string {
   return by || note ? `  ${[by && `${by} 加的`, note].filter(Boolean).join("：")}` : "";
 }
 
@@ -47,9 +52,9 @@ export function variant(
     before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}只有一个方案` : `${page}有 ${before.all.length} 个方案`);
-    const added = addedTo(root, file);
+    const said = saidIn(readHistory(root).applied)[pageName(file)] ?? {};
     for (const { n, file: held } of before.all)
-      say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}${told(added.get(n))}`);
+      say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}${told(said[n])}`);
     return;
   }
   const n = which === undefined ? undefined : countOf(which, before),
@@ -60,15 +65,26 @@ export function variant(
         file,
         by: by || (workerNow(root) ?? ""),
         ...(n === undefined ? {} : { n }),
-        ...(verb === "add" && note ? { note } : {}),
+        ...(verb === "note" ? { note: note ?? "" } : verb === "add" && note ? { note } : {}),
       },
       new Shown(root),
     );
-  if (!change) return say(`${page}本来就在用方案 ${n}，没有改`);
+  if (!change)
+    return say(
+      verb === "note"
+        ? `${page}方案 ${n} 的说明本来就是这句，没有改`
+        : `${page}本来就在用方案 ${n}，没有改`,
+    );
   const made = change.variants!,
     held = groupOf(root, file).all.find(v => v.n === made.n)?.file;
   if (verb === "add")
     return say(`${page}加了方案 ${made.n}，照方案 ${made.from} 写的，改这个文件：${held}`);
   if (verb === "use") return say(`${page}换成用方案 ${made.n} 了，方案 ${made.from} 还留着`);
+  if (verb === "note")
+    return say(
+      made.note
+        ? `${page}方案 ${made.n} 的说明改成了：${made.note}`
+        : `${page}方案 ${made.n} 的说明去掉了`,
+    );
   say(`${page}的方案 ${made.n} 删掉了`);
 }

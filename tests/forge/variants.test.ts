@@ -90,33 +90,53 @@ describe("加方案、换方案、删方案", () => {
   }, 120_000);
 
   test(
-    "加方案时写一句说明：说明记在改动记录里，新方案的文件和照着抄的那个一个字节都不差；列表里看得到谁加的、说了什么；别的操作不收说明",
+    "方案的说明：加的时候能写，之后能改、能去掉，原来那个方案也能写；都记在改动记录里，方案的文件一个字节都不动；撤销退回上一句；列表里看得到",
     () =>
       Service.use(async deck => {
         const { dir } = deck,
           text = (file: string) => readFileSync(join(dir, file), "utf8"),
-          page = text(STORES);
-        const add = (...more: string[]) => forge(dir, "variant", "add", "3", ...more).code;
-        expect(add("--by", "小王", "--note", "标题改成问句，\n图放左边")).toBe(0);
-        expect(add("--from", "2", "--by", "小李")).toBe(0);
+          page = text(STORES),
+          said = async () => (await deck.call("GET", "/api/changes")).body.said.stores;
+        const run = (...given: string[]) => forge(dir, "variant", ...given).out;
+        run("add", "3", "--by", "小王", "--note", "标题改成问句，\n图放左边");
+        run("add", "3", "--from", "2", "--by", "小李");
+        expect(run("note", "3", "3", "只留三座城市", "--by", "小李")).toContain(
+          "方案 3 的说明改成了：只留三座城市",
+        );
+        expect(run("note", "3", "1", "原来的表格版")).toContain("方案 1 的说明改成了");
+        expect(run("note", "3", "2", "")).toContain("方案 2 的说明去掉了");
+        expect(run("note", "3", "2", "")).toContain("没有改");
         expect([text(SECOND), text(THIRD), text(STORES)]).toEqual([page, page, page]);
-        expect((await changes(deck)).map(c => [c.op, c.variant, c.by, c.note])).toEqual([
-          ["variant-add", 2, "小王", "标题改成问句， 图放左边"],
-          ["variant-add", 3, "小李", ""],
+        expect((await changes(deck)).map(c => [c.op, c.label, c.variant, c.by, c.note])).toEqual([
+          ["variant-add", "方案 2，照方案 1 加的", 2, "小王", "标题改成问句， 图放左边"],
+          ["variant-add", "方案 3，照方案 2 加的", 3, "小李", ""],
+          ["variant-note", "方案 3：只留三座城市", 3, "小李", "只留三座城市"],
+          ["variant-note", "方案 1：原来的表格版", 1, "", "原来的表格版"],
+          ["variant-note", "方案 2 的说明去掉了", 2, "", ""],
         ]);
-        const listed = forge(dir, "variant", "3").out;
-        expect(listed).toMatch(/方案 2 +\S+ +小王 加的：标题改成问句， 图放左边\n/);
-        expect(listed).toMatch(/方案 3 +\S+ +小李 加的\n/);
-        const { status, body } = await deck.post("/api/edit", {
-          file: STORES,
-          op: "variant-use",
-          n: 2,
-          note: "不该收",
+        expect(await said()).toEqual({
+          1: { by: "", ts: "", note: "原来的表格版" },
+          2: { by: "小王", ts: expect.any(String), note: "" },
+          3: { by: "小李", ts: expect.any(String), note: "只留三座城市" },
         });
-        expect([status, body.error]).toEqual([
-          400,
-          "请求里的内容不对：note 要写成文字，只在 op 是 variant-add 时写",
-        ]);
+        await undo(deck);
+        expect((await said())[2].note).toBe("标题改成问句， 图放左边");
+        await redo(deck);
+        expect((await said())[2].note).toBe("");
+        const listed = run("3");
+        expect(listed).toMatch(/方案 1 +\S+ +正在用 +原来的表格版\n/);
+        expect(listed).toMatch(/方案 2 +\S+ +小王 加的\n/);
+        expect(listed).toMatch(/方案 3 +\S+ +小李 加的：只留三座城市\n/);
+        const wrong =
+          "请求里的内容不对：note 要写成文字，只在 op 是 variant-add、variant-note 时写；variant-note 一定要写，清掉说明就写空的";
+        for (const body of [
+          { op: "variant-use", n: 2, note: "不该收" },
+          { op: "variant-note", n: 2 },
+          { op: "variant-add", note: "" },
+        ]) {
+          const reply = await deck.post("/api/edit", { file: STORES, ...body });
+          expect([reply.status, reply.body.error]).toEqual([400, wrong]);
+        }
       }),
     60_000,
   );

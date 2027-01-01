@@ -223,17 +223,34 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
   );
 
   test(
-    "每个方案下面写着它是什么：有说明写说明，没有就写谁、几时加的，原来那个不写；鼠标放上去两样都有；并排看里都写全；在网页上点加号加的也记下几时；这一行在带子里，页面不被盖住",
+    "每个方案下面写着它是什么：有说明写说明，没有就写谁、几时加的，都没有的留一个「写一句说明」的位置；点这一行直接写，回车存、能撤销，Esc 不存；并排看里都写全；这一行在带子里，页面不被盖住",
     () =>
       hands.withDeck(async () => {
         const lines = () =>
             hands.run(
-              `[...document.querySelectorAll('#fe-strip .fe-side')].map(n => { const line = n.querySelector('.fe-side-note'); return line ? line.textContent + '|' + line.title.replace('\\n', '/') : ''; })`,
+              `[...document.querySelectorAll('#fe-strip .fe-side')].map(n => { const line = n.querySelector('.fe-side-note'); return line.classList.contains('fe-empty') ? '' : line.textContent + '|' + line.title.split('\\n').slice(0, -1).join('/'); })`,
             ) as Promise<string[]>,
           fits = () =>
             hands.run(
               `(() => { const strip = document.querySelector('#fe-strip').getBoundingClientRect(), page = window.DECK.current().el.getBoundingClientRect(); return page.bottom <= strip.top + 1 && [...document.querySelectorAll('#fe-strip .fe-side-note')].every(n => n.getBoundingClientRect().bottom <= strip.bottom + 1); })()`,
-            ) as Promise<boolean>;
+            ) as Promise<boolean>,
+          shows = async (what: string, want: string[]) => {
+            let seen: string[] = [];
+            await until(
+              what,
+              async () => (seen = await lines()).join("；") === want.join("；"),
+            ).catch(() => expect(seen).toEqual(want));
+          },
+          write = async (card: number, words: string, key: string) => {
+            await click(`#fe-strip .fe-side:nth-child(${card}) .fe-side-note`);
+            await until("出输入框", () =>
+              hands.run(`document.activeElement.classList.contains('fe-side-note-in')`),
+            );
+            await hands.run(
+              `(document.activeElement.select(), document.execCommand('insertText', false, ${JSON.stringify(words)}))`,
+            );
+            await hands.key(key);
+          };
         await hands.go("stores");
         const origin = await hands.run("location.origin"),
           add = (by: string, note?: string) =>
@@ -249,29 +266,34 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
             });
         expect((await add("小王", "标题改成问句，图放左边")).status).toBe(200);
         expect((await add("小李")).status).toBe(200);
-        let seen: string[] = [];
-        await until(
-          "带子上写着说明",
-          async () =>
-            (seen = await lines()).join("；") ===
-            "；标题改成问句，图放左边|标题改成问句，图放左边/小王 刚刚；小李 刚刚|小李 刚刚",
-        ).catch(() => expect(seen).toEqual([]));
+        const noted = "标题改成问句，图放左边|标题改成问句，图放左边/小王 刚刚";
+        await shows("带子上写着说明", ["", noted, "小李 刚刚|小李 刚刚"]);
         expect(await fits()).toBe(true);
-        await click("#fe-strip .fe-side-add");
-        await until("新加的写着几时", async () => /刚刚\|/.test((await lines())[3] ?? ""));
+        await write(3, "只留三座城市", "Enter");
+        await told("方案 3 的说明改了");
+        await shows("改的说明写上了", ["", noted, "只留三座城市|只留三座城市/小李 刚刚"]);
+        await click("#toast .fe-way", "撤销");
+        await shows("撤销退回去", ["", noted, "小李 刚刚|小李 刚刚"]);
+        await write(1, "不想存的", "Escape");
+        await write(1, "原来的表格版", "Enter");
+        await shows("原来那个也能写", ["原来的表格版|原来的表格版", noted, "小李 刚刚|小李 刚刚"]);
+        expect(
+          await hands.run(
+            `[document.body.classList.contains('fe-overview'), !!document.querySelector('.fe-side-note-in')]`,
+          ),
+        ).toEqual([false, false]);
         await click("#fe-strip .fe-sides > .fe-b", "并排看");
-        const told = (await until("并排画好", async () => {
+        const shown = (await until("并排画好", async () => {
           const rows = (await hands.run(
             `[...document.querySelectorAll('#fe-over .fe-take')].map(n => [n.querySelector('.fe-tile-note')?.textContent ?? null, n.querySelector('.fe-tile-made')?.textContent ?? null])`,
           )) as (string | null)[][];
-          return rows.length === 4 && rows;
+          return rows.length === 3 && rows;
         })) as (string | null)[][];
-        expect(told.slice(0, 3)).toEqual([
-          [null, null],
+        expect(shown).toEqual([
+          ["原来的表格版", null],
           ["标题改成问句，图放左边", "小王 刚刚"],
           [null, "小李 刚刚"],
         ]);
-        expect(told[3]![1]).toMatch(/刚刚$/);
       }),
     60_000,
   );
