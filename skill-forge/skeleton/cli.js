@@ -40881,7 +40881,12 @@ var SHEET2 = object2({
   first: maybe(oneOf([true])),
   cut: CUT
 });
-var VARIANT = object2({ n: number4, from: maybe(number4), body: maybe(source) });
+var VARIANT = object2({
+  n: number4,
+  from: maybe(number4),
+  body: maybe(source),
+  note: maybe(text3)
+});
 var COPIED = object2({ value: PASTED, ids: list4(text3) });
 var RENAMED = object2({ was: text3, from: maybe(json2) });
 var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
@@ -42379,7 +42384,8 @@ function parseEdit(body) {
     throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
   for (const [k, ops] of [
     ["batch", ["text", "notes"]],
-    ["what", ["text", "notes", "paste"]]
+    ["what", ["text", "notes", "paste"]],
+    ["note", ["variant-add"]]
   ])
     if (body[k] !== undefined && !(ops.some((op) => op === body.op) && typeof body[k] === "string" && body[k]))
       throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F ${ops.join("\u3001")} \u65F6\u5199`);
@@ -42474,6 +42480,9 @@ function seenDoc(doc, edit, shown) {
   return seen;
 }
 var bothWays = (history) => [...history.applied, ...history.undone];
+function addedTo(root, file) {
+  return new Map(readHistory(root).applied.filter((c) => c.op === "variant-add" && pageName(c.file) === pageName(file)).map((c) => [c.variants.n, { by: c.by, note: c.variants.note ?? "" }]));
+}
 function readHistory(root) {
   const path = join25(root, HISTORY);
   return atHome(pagesNow(root), historyIn(existsSync26(path) ? textAt(path) : undefined));
@@ -42896,9 +42905,10 @@ function variantEdit(root, e, was, history, shown) {
       return done(e.file, "", null, history);
     throw new Conflict(`\u65B9\u6848 ${n} \u6B63\u5728\u7528\uFF0C\u4E0D\u80FD\u5220\u3002\u5148\u7528\u522B\u7684\u65B9\u6848\uFF0C\u518D\u5220\u5B83`);
   }
+  const note = e.note?.replace(/\s+/g, " ").trim();
   const variants = e.op === "variant-use" ? { n, from } : {
     n,
-    ...e.op === "variant-add" ? { from } : {},
+    ...e.op === "variant-add" ? { from, ...note ? { note } : {} } : {},
     body: load4(root, { file: source }, shown).text
   };
   const change = {
@@ -43764,7 +43774,9 @@ function listed7(c, langs, applied) {
     old: cell ? cell.old : textual ? plain5(step?.old) : "",
     new: cell ? cell.new : textual ? plain5(step?.new) : "",
     sync: textual || spoken || c.op === "chart" && !same5(step.old.data, step.new.data) ? langs.filter((l) => !touched.has(l)) : [],
-    ask: c.ask?.id ?? null
+    ask: c.ask?.id ?? null,
+    variant: c.variants?.n ?? null,
+    note: c.variants?.note ?? ""
   };
 }
 function lostIds(root, all, langs) {
@@ -59622,6 +59634,9 @@ function pageAt2(root, wanted) {
     throw new DeckError(`\u6CA1\u6709\u300C${wanted}\u300D\u8FD9\u4E00\u9875\u3002\u5199\u9875\u540D\u6216\u7B2C\u51E0\u9875\uFF0C\u8FD9\u4EFD\u7A3F\u5B50\u6709 ${pages.length} \u9875\uFF1A${pages.map(pageName).join("\u3001")}`);
   return { file, at };
 }
+function told3({ by, note } = { by: "", note: "" }) {
+  return by || note ? `  ${[by && `${by} \u52A0\u7684`, note].filter(Boolean).join("\uFF1A")}` : "";
+}
 var numbers2 = (group) => group.all.map((v) => v.n).join("\u3001");
 function countOf(wanted, group) {
   const n = Number(wanted.replace(/^\u65B9\u6848\s*/, ""));
@@ -59629,15 +59644,22 @@ function countOf(wanted, group) {
     throw new DeckError(`\u6CA1\u6709\u65B9\u6848\u300C${wanted}\u300D\uFF0C\u8FD9\u4E00\u9875\u6709\u7684\u662F\u65B9\u6848 ${numbers2(group)}`);
   return n;
 }
-function variant(root, verb, wanted, which, by, say) {
+function variant(root, verb, wanted, which, by, say, note) {
   const { file, at } = pageAt2(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}\u53EA\u6709\u4E00\u4E2A\u65B9\u6848` : `${page}\u6709 ${before.all.length} \u4E2A\u65B9\u6848`);
+    const added = addedTo(root, file);
     for (const { n, file: held } of before.all)
-      say(`  \u65B9\u6848 ${n}  ${held}${n === before.use ? "  \u6B63\u5728\u7528" : ""}`);
+      say(`  \u65B9\u6848 ${n}  ${held}${n === before.use ? "  \u6B63\u5728\u7528" : ""}${told3(added.get(n))}`);
     return;
   }
-  const n = which === undefined ? undefined : countOf(which, before), { change } = edit(root, { op: OPS2[verb], file, by: by || (workerNow(root) ?? ""), ...n === undefined ? {} : { n } }, new Shown(root));
+  const n = which === undefined ? undefined : countOf(which, before), { change } = edit(root, {
+    op: OPS2[verb],
+    file,
+    by: by || (workerNow(root) ?? ""),
+    ...n === undefined ? {} : { n },
+    ...verb === "add" && note ? { note } : {}
+  }, new Shown(root));
   if (!change)
     return say(`${page}\u672C\u6765\u5C31\u5728\u7528\u65B9\u6848 ${n}\uFF0C\u6CA1\u6709\u6539`);
   const made = change.variants, held = groupOf(root, file).all.find((v) => v.n === made.n)?.file;
@@ -59724,7 +59746,7 @@ function leftOpen(file, { rows, whole }, landed, say) {
   if (left.length)
     say(`\u8FD8\u6709 ${left.length} ${whole ? "\u9875\u6CA1\u62FF" : "\u6837\u6CA1\u5B9A"}\uFF1A${left.join("\u3001")}\u3002\u770B\u6E05\u5355\uFF1Atake ${quoted3(file)}`);
 }
-function told3(root, { file, take: taken }, comments = 0) {
+function told4(root, { file, take: taken }, comments = 0) {
   const { how, side, number, title = null } = taken, item = taken.item, word = nameOf3({ item, title });
   if (!isPageItem(item))
     return `${side === "mine" ? "\u6CA1\u6536" : "\u6536\u4E86"} ${word}`;
@@ -59830,7 +59852,7 @@ async function answered(root, file, what, wanted, { received, back }, packed, un
       throw new DeckError(stopLine(took));
     const unkept = landed && wanted.side !== "mine" ? keptAfter(root) : [];
     const lines = took ? [
-      ...whole ? [] : took.changes.map((one) => told3(root, one, took.comments[one.take.item])),
+      ...whole ? [] : took.changes.map((one) => told4(root, one, took.comments[one.take.item])),
       ...took.told
     ] : [whole ? `${titled2(received)}\u91CC\u6CA1\u6709\u80FD\u76F4\u63A5\u62FF\u7684\u9875` : `${by}\u6539\u7684\u548C\u52A0\u7684\u9875\u91CC\uFF0C\u6CA1\u6709\u80FD\u76F4\u63A5\u6536\u7684`];
     for (const line of [
@@ -60138,7 +60160,7 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   slim-template [--replace]         \u53BB\u6389\u7A3F\u5B50\u91CC\u90A3\u4EFD\u6A21\u677F\u6587\u4EF6\u4E2D\u8F6C PPTX \u7528\u4E0D\u5230\u7684\u4E1C\u897F\uFF1A\u5148\u8BF4\u80FD\u7701\u591A\u5C11\uFF0C\u52A0 --replace \u624D\u53BB\u6389
   kit [\u540D\u5B57]                        \u73B0\u6210\u7684\u6837\u9875\u3001\u7EC4\u4EF6\u3001\u98CE\u683C\uFF1A\u4E0D\u5199\u540D\u5B57\u5217\u51FA\u5168\u90E8\uFF0C\u5199\u540D\u5B57\u6253\u5370\u90A3\u4E00\u4E2A\u600E\u4E48\u5199
   variant <\u9875>                      \u770B\u8FD9\u4E00\u9875\u6709\u51E0\u4E2A\u65B9\u6848\uFF0C\u6B63\u5728\u7528\u54EA\u4E2A\uFF1B\u9875\u5199\u9875\u540D\u6216\u7B2C\u51E0\u9875
-  variant add <\u9875> [--from \u65B9\u6848\u51E0]   \u7167\u6B63\u5728\u7528\u7684\uFF08\u6216\u5199\u660E\u7684\u90A3\u4E00\u4E2A\uFF09\u52A0\u4E00\u4E2A\u65B9\u6848\uFF0C\u6253\u5370\u65B0\u6587\u4EF6\u7684\u8DEF\u5F84
+  variant add <\u9875> [--from \u65B9\u6848\u51E0] [--note \u4E00\u53E5\u8BDD]   \u7167\u6B63\u5728\u7528\u7684\uFF08\u6216\u5199\u660E\u7684\u90A3\u4E00\u4E2A\uFF09\u52A0\u4E00\u4E2A\u65B9\u6848\uFF0C\u6253\u5370\u65B0\u6587\u4EF6\u7684\u8DEF\u5F84\uFF1B--note \u5199\u5B83\u548C\u539F\u6765\u7684\u5DEE\u5728\u54EA\uFF0C\u7F51\u9875\u4E0A\u663E\u793A\u5728\u8FD9\u4E2A\u65B9\u6848\u4E0B\u9762
   variant use <\u9875> <\u65B9\u6848\u51E0>          \u6362\u6210\u7528\u8FD9\u4E2A\u65B9\u6848
   variant delete <\u9875> <\u65B9\u6848\u51E0>       \u5220\u6389\u4E00\u4E2A\u6CA1\u5728\u7528\u7684\u65B9\u6848
   name <\u540D\u5B57>                       \u7ED9\u73B0\u5728\u7684\u6837\u5B50\u8D77\u4E2A\u540D\u5B57\uFF0C\u5728\u7F51\u9875\u7684\u6539\u52A8\u5386\u53F2\u91CC\u627E\u5F97\u5230
@@ -60421,13 +60443,14 @@ import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template
   else if (command === "variant") {
     const { values, positionals } = args(rest, {
       from: { type: "string" },
-      by: { type: "string" }
+      by: { type: "string" },
+      note: { type: "string" }
     });
     const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "use" || verb === "delete" ? 2 : 1;
     if (given.length < takes)
       throw new UsageError(`${USAGE}
 variant ${verb === "list" ? "" : `${verb} `}\u8981\u5199${takes === 2 ? "\u54EA\u4E00\u9875\u548C\u65B9\u6848\u51E0\uFF0C\u5982 variant " + verb + " 3 2" : "\u54EA\u4E00\u9875\uFF0C\u5982 variant 3 \u6216 variant add 3"}`);
-    variant(deckRoot(given.slice(takes)), verb, given[0], verb === "add" ? values.from : given[1], values.by ?? "", print);
+    variant(deckRoot(given.slice(takes)), verb, given[0], verb === "add" ? values.from : given[1], values.by ?? "", print, values.note);
   } else if (command === "name")
     await name(rest);
   else if (command === "fmt")
