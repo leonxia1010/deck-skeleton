@@ -242,6 +242,7 @@ function turnVariant(
   forward: boolean,
   alone?: Book,
 ): void {
+  if (op === "variant-note") return;
   const page = pageName(file),
     { n, from, body } = variants!;
   if (op !== "variant-use") {
@@ -734,9 +735,10 @@ function lending(
 
 function reaches(c: Change): Effect["over"] {
   const touched = touchesIn(c),
-    seats = c.variants
-      ? [c.variants.n, c.variants.from ?? c.variants.n].map(n => keyOf(pageOf(c.file), n))
-      : [];
+    seats =
+      c.variants && c.op !== "variant-note"
+        ? [c.variants.n, c.variants.from ?? c.variants.n].map(n => keyOf(pageOf(c.file), n))
+        : [];
   return lent =>
     touched.some(t => near(lent, t)) ||
     (isDoc(lent) ? seats.includes(lent.key) : c.op === "layout-del" && lent.layout === c.layout);
