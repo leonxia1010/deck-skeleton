@@ -30,6 +30,8 @@ body.sh #toast{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side
 body.sh.nt-open #toast{bottom:194px}
 body.sh.fe-has-takes #toast{bottom:192px}
 body.sh.fe-has-takes.nt-open #toast{bottom:316px}
+body.sh.fe-takes-said #toast{bottom:210px}
+body.sh.fe-takes-said.nt-open #toast{bottom:334px}
 #toast .fe-way{all:unset;margin-left:14px;font-weight:600;color:#a9c6f5;cursor:pointer}
 
 #fe-modal{display:none;position:fixed;inset:0;z-index:70;align-items:center;justify-content:center;background:rgba(0,0,0,.25);-webkit-user-select:none;user-select:none}

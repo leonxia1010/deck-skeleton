@@ -63,7 +63,7 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
   variant <页>                      看这一页有几个方案，正在用哪个；页写页名或第几页
-  variant add <页> [--from 方案几]   照正在用的（或写明的那一个）加一个方案，打印新文件的路径
+  variant add <页> [--from 方案几] [--note 一句话]   照正在用的（或写明的那一个）加一个方案，打印新文件的路径；--note 写它和原来的差在哪，网页上显示在这个方案下面
   variant use <页> <方案几>          换成用这个方案
   variant delete <页> <方案几>       删掉一个没在用的方案
   name <名字>                       给现在的样子起个名字，在网页的改动历史里找得到
@@ -404,6 +404,7 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     const { values, positionals } = args(rest, {
       from: { type: "string" },
       by: { type: "string" },
+      note: { type: "string" },
     });
     const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "")
         ? positionals
@@ -420,6 +421,7 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
       verb === "add" ? values.from : given[1],
       values.by ?? "",
       print,
+      values.note,
     );
   } else if (command === "name") await name(rest);
   else if (command === "fmt") fmt(rest);

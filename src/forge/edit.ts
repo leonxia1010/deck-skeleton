@@ -266,6 +266,7 @@ type Edit = Where & {
   moved?: string[];
   under?: string;
   n?: number;
+  note?: string;
   added?: string;
   html?: string;
   was?: string;
@@ -363,7 +364,12 @@ const SHEET = object({
   first: maybe(oneOf([true])),
   cut: CUT,
 });
-const VARIANT = object({ n: number, from: maybe(number), body: maybe(source) });
+const VARIANT = object({
+  n: number,
+  from: maybe(number),
+  body: maybe(source),
+  note: maybe(text),
+});
 const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
@@ -2461,6 +2467,7 @@ function parseEdit(body: Json): Edit {
   for (const [k, ops] of [
     ["batch", ["text", "notes"]],
     ["what", ["text", "notes", "paste"]],
+    ["note", ["variant-add"]],
   ] as const)
     if (
       body[k] !== undefined &&
@@ -2577,6 +2584,14 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
 }
 
 const bothWays = (history: History) => [...history.applied, ...history.undone];
+
+export function addedTo(root: string, file: string): Map<number, { by: string; note: string }> {
+  return new Map(
+    readHistory(root)
+      .applied.filter(c => c.op === "variant-add" && pageName(c.file) === pageName(file))
+      .map(c => [c.variants!.n, { by: c.by, note: c.variants!.note ?? "" }]),
+  );
+}
 
 export function readHistory(root: string): History {
   const path = join(root, HISTORY);
@@ -3194,12 +3209,13 @@ function variantEdit(
     if (e.op === "variant-use") return done(e.file, "", null, history);
     throw new Conflict(`方案 ${n} 正在用，不能删。先用别的方案，再删它`);
   }
+  const note = e.note?.replace(/\s+/g, " ").trim();
   const variants =
     e.op === "variant-use"
       ? { n, from }
       : {
           n,
-          ...(e.op === "variant-add" ? { from } : {}),
+          ...(e.op === "variant-add" ? { from, ...(note ? { note } : {}) } : {}),
           body: load(root, { file: source }, shown).text,
         };
   const change: Change = {
@@ -4400,6 +4416,8 @@ export type Listed = Where & {
   new: string;
   sync: string[];
   ask: string | null;
+  variant: number | null;
+  note: string;
 };
 
 function variantLabel({ op, variants }: Change): string {
@@ -4532,6 +4550,8 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
         ? langs.filter(l => !touched.has(l))
         : [],
     ask: c.ask?.id ?? null,
+    variant: c.variants?.n ?? null,
+    note: c.variants?.note ?? "",
   };
 }
 

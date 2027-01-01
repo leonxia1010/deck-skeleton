@@ -8,6 +8,7 @@ body.sh{background:var(--fe-bg)}
 body.sh.rv-open{--fe-side:var(--fe-wide)}
 body.sh.nt-open{--fe-foot:181px}
 body.sh.fe-has-takes{--fe-takes:122px}
+body.sh.fe-has-takes.fe-takes-said{--fe-takes:140px}
 @media (max-width:1180px){
   body.sh{--fe-rail:204px;--fe-no:44px;--fe-wide:324px}
 }

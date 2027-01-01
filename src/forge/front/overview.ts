@@ -8,7 +8,16 @@ import { pageMarks, paint, rowMenu, rowOf } from "./pages.js";
 import { partsNow } from "./sections.ts";
 import { count } from "./threads.js";
 import { closeOverview, editing, go, ui } from "./ui.ts";
-import { addTake, dropTake, groupAt, lookAt, readied, useTake, type Variant } from "./variants.ts";
+import {
+  addTake,
+  dropTake,
+  groupAt,
+  lookAt,
+  readied,
+  saidOf,
+  useTake,
+  type Variant,
+} from "./variants.ts";
 
 const board = el("div");
 board.id = "fe-over";
@@ -88,7 +97,8 @@ function take(page: string, { n, file }: Variant, use: number): HTMLElement {
       _take: true,
     }),
     picture = el("button", "fe-fr") as HTMLButtonElement,
-    foot = el("span", "fe-tile-foot");
+    foot = el("span", "fe-tile-foot"),
+    about = saidOf(page, n);
   tile.dataset.n = `${n}`;
   tile.classList.toggle("cur", n === use);
   picture.type = "button";
@@ -99,6 +109,8 @@ function take(page: string, { n, file }: Variant, use: number): HTMLElement {
     void lookAt(file);
   };
   tile.append(picture, foot);
+  if (about?.note) tile.append(el("span", "fe-tile-note", about.note));
+  if (about?.made) tile.append(el("span", "fe-tile-made", about.made));
   foot.append(
     el("span", "fe-tile-name", `方案 ${n}`),
     ...(n === use
