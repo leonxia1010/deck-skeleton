@@ -267,6 +267,33 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       ]);
     }));
 
+  test("打开时先是编辑器的空框，稿子内容和编辑器一起出来，不会先露出没带编辑器的内容", () =>
+    withDeck(async () => {
+      const look = `[getComputedStyle(document.getElementById('stage')).visibility, !!document.getElementById('fe-top')].join()`;
+      const { identifier } = await chrome.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        {
+          source: `window.seen = []; document.addEventListener('DOMContentLoaded', () => window.seen.push(${look})); (function frame() { if (document.getElementById('stage')) window.seen.push(${look}); if (window.seen.length < 2000) requestAnimationFrame(frame); })();`,
+        },
+        session,
+      );
+      try {
+        await run(`window.oldPage = true`);
+        await chrome.call("Page.reload", {}, session);
+        await until("页面开好", () =>
+          run(
+            `!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`,
+          ).catch(midReload),
+        );
+        const seen = JSON.parse(
+          (await run(`JSON.stringify([...new Set([...window.seen, ${look}])])`)) as string,
+        ) as string[];
+        expect(seen).toEqual(["hidden,false", "visible,true"]);
+      } finally {
+        await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
+      }
+    }));
+
   test("缩放：加减号一次到下一个整数档、菜单、⇧0 和 ⌘0；放大以后滚轮能挪页面，挪不出边；点中的还是眼前那一块", () =>
     withDeck(async () => {
       const fit = await ui.pageWidth();

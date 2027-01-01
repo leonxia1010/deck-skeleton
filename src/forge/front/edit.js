@@ -92,7 +92,12 @@ export function mount() {
       host.hush("edit", false);
     };
   host.hush("edit", asking);
-  get("api/edit").then(
+  document.body.classList.toggle("fe-opening", asking);
+  var asked = get("api/edit"),
+    opened = function () {
+      document.body.classList.remove("fe-opening");
+    };
+  asked.then(
     function (res) {
       if (res.code !== 200) {
         watching();
@@ -156,4 +161,5 @@ export function mount() {
       );
     },
   );
+  asked.then(opened, opened);
 }
