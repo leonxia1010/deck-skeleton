@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { leftInDeck, leftOnPage } from "../../src/forge/old/carried.ts";
+import { configFor, leftInDeck, leftOnPage } from "../../src/forge/old/carried.ts";
 import { Keep, NOWHERE } from "../../src/forge/old/keep.ts";
 import { openOld, shownTo, type Source } from "../../src/forge/old/source.ts";
 import { onDisk, packNow } from "../../src/forge/webfile.ts";
@@ -382,5 +382,68 @@ describe("没搬的链接，每种语言和母版里的都说", () => {
         ),
       );
     expect(lines).toEqual(expect.arrayContaining([`母版里 ${SKIPPED}`, `母版里 ${LINE}`]));
+  });
+});
+
+describe("老稿子的版本", () => {
+  const PRESENTER = {
+      name: { zh: "讲者", en: "Presenter" },
+      audience: "external",
+      notes: "internal",
+    },
+    EXTERNAL = { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
+    INTERNAL = { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
+    dropped = (name: string) =>
+      `版本「${name}」没搬：forge 里带讲稿不另算一种版本。要页面和「对外」一样、带讲稿的，导出「对外」时勾「带讲稿」`;
+
+  function converted(versions?: object): { config: Record<string, unknown>; said: string[] } {
+    const deck = newDeck();
+    if (versions)
+      deck.write(
+        "deck.json",
+        JSON.stringify({ ...(JSON.parse(deck.read("deck.json")) as object), versions }),
+      );
+    const said: string[] = [],
+      config = configFor(
+        opened(deck),
+        undefined,
+        new Keep(
+          deck.dir,
+          tempDir("new-deck-"),
+          [],
+          () => "",
+          () => {},
+        ),
+        line => said.push(line),
+      );
+    return { config, said };
+  }
+
+  test("老稿子没写版本：新稿子也不写，和新建的 forge 稿子一样只有对内、对外；讲者版说明没搬", () => {
+    const { config, said } = converted();
+    expect(config).not.toHaveProperty("versions");
+    expect(said).toEqual([dropped("讲者")]);
+  });
+
+  test("带讲稿的那种写在不带讲稿的前面，留下的还是不带讲稿的", () => {
+    const { config, said } = converted({
+      presenter: PRESENTER,
+      external: EXTERNAL,
+      internal: INTERNAL,
+    });
+    expect(config).not.toHaveProperty("versions");
+    expect(said).toEqual([dropped("讲者")]);
+  });
+
+  test("老稿子自己加的版本照搬，带讲稿的那种还是不搬", () => {
+    const board = { name: { zh: "董事会", en: "Board" }, audience: "board", notes: false };
+    const { config, said } = converted({
+      internal: INTERNAL,
+      external: EXTERNAL,
+      presenter: PRESENTER,
+      board,
+    });
+    expect(config.versions).toEqual({ internal: INTERNAL, external: EXTERNAL, board });
+    expect(said).toEqual([dropped("讲者")]);
   });
 });

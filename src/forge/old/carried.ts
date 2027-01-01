@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { loadMaster, onlyFor, type Page as OldPage, readText } from "../../deck/build.ts";
-import { DEFAULT_VERSIONS } from "../../deck/config.ts";
+import { DEFAULT_VERSIONS, type Version } from "../../deck/config.ts";
 import { strays } from "../../deck/assets.ts";
 import { resolveMarks, reviewFile } from "../../deck/edit.ts";
 import { BrokenFile } from "../../deck/error.ts";
@@ -71,6 +71,40 @@ export function notesOf(page: OldPage, lang: string, readers: Readers): Raw[] {
   return marked(new Map(readers.each.map(who => [who, heard(who)])), readers);
 }
 
+const FORGE_VERSIONS: Readonly<Record<string, Version>> = {
+  internal: DEFAULT_VERSIONS.internal,
+  external: DEFAULT_VERSIONS.external,
+};
+const called = ({ name }: Version, id: string): string => String(name.zh ?? name.en ?? id);
+const alike = (a: Version, b: Version | undefined): boolean =>
+  !!b &&
+  a.audience === b.audience &&
+  a.notes === b.notes &&
+  a.name.zh === b.name.zh &&
+  a.name.en === b.name.en;
+
+function versionsFor({ raw, cfg }: Pick<Source, "raw" | "cfg">, say: Say): Obj | null {
+  const chosen = new Map<string, string>();
+  for (const [id, { audience, notes }] of cfg.versions) {
+    const had = chosen.get(audience);
+    if (had === undefined || (notes === false && cfg.versions.get(had)!.notes !== false))
+      chosen.set(audience, id);
+  }
+  const kept = [...cfg.versions].filter(([id, { audience }]) => chosen.get(audience) === id);
+  for (const [id, version] of cfg.versions) {
+    const twin = chosen.get(version.audience)!;
+    if (twin === id) continue;
+    const base = called(cfg.versions.get(twin)!, twin);
+    say(
+      `版本「${called(version, id)}」没搬：forge 里带讲稿不另算一种版本。要页面和「${base}」一样、带讲稿的，导出「${base}」时勾「带讲稿」`,
+    );
+  }
+  if (kept.length === 2 && kept.every(([id, version]) => alike(version, FORGE_VERSIONS[id])))
+    return null;
+  const written = truthy(raw.versions) ? (raw.versions as Obj) : (DEFAULT_VERSIONS as Obj);
+  return Object.fromEntries(kept.map(([id]) => [id, written[id]!]));
+}
+
 export function configFor(
   { root, raw, cfg }: Source,
   title: string | undefined,
@@ -88,13 +122,14 @@ export function configFor(
     if (!favicon) say(`浏览器标签上的小图标找不到，没搬：${cfg.favicon}`);
   }
   if (cfg.compare) say(`deck.json 的 compare（和 ${cfg.compare} 比）没搬：它指的是老稿子的历史`);
-  const { template, layout, layouts } = cfg.pptx;
+  const { template, layout, layouts } = cfg.pptx,
+    versions = versionsFor({ raw, cfg }, say);
   return {
     title: title ?? (truthy(raw.title) ? raw.title! : basename(root)),
     ...(favicon ? { favicon } : {}),
     ...(fonts.length ? { fonts } : {}),
     ...(cfg.output ? { output: cfg.output } : {}),
-    versions: truthy(raw.versions) ? raw.versions! : (DEFAULT_VERSIONS as Obj),
+    ...(versions ? { versions } : {}),
     ...(cfg.keepCJK.length ? { keepCJK: cfg.keepCJK } : {}),
     ...(template && (layout || layouts.size)
       ? {
