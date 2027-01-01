@@ -20919,6 +20919,7 @@ async function assemble(root, cfg, how = {}) {
   const parts = [
     ["{{LANG}}", langs[0]],
     ["{{FAVICON}}", favicon],
+    ["{{HEAD}}", ""],
     ["{{TITLE}}", escape2(cfg.title.get(langs[0]))],
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : devStyle.map(file).join(`
