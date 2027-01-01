@@ -134,6 +134,54 @@ const two = async (deck: Service, use = 1) => {
 
 describe("撤销 AI 的一整次改动，方案回到交给它之前", () => {
   test(
+    "AI 干活的时候用户给方案写了说明，AI 自己也用命令改了说明：撤销 AI 的改动以后，方案一个不少，文件都回到之前，用户写的那句还在；再撤销、重做也对；AI 改的那句留着，在改动历史里单独撤掉它就回到原来那句",
+    () =>
+      Service.use(async deck => {
+        const listed = async () => (await deck.call("GET", "/api/changes")).body,
+          said = async () =>
+            Object.fromEntries(
+              Object.entries(
+                (await listed()).said.stores as Record<string, { note: string }>,
+              ).flatMap(([n, { note }]) => (note ? [[n, note]] : [])),
+            );
+        await two(deck);
+        await act(deck, "variant-add");
+        forge(deck, "variant", "note", "stores", "3", "原来的说明", deck.dir);
+        const before = inside(deck),
+          ask = await taken(deck);
+        say(deck, STORES, "AI 改的标题");
+        forge(deck, "variant", "note", "stores", "3", "AI 写的说明", "--by", "AI", deck.dir);
+        await ok(
+          deck.post("/api/edit", {
+            file: STORES,
+            op: "variant-note",
+            n: 2,
+            note: "我写的说明",
+            by: "小王",
+          }),
+        );
+        reply(deck, ask);
+        const written = { 2: "我写的说明", 3: "AI 写的说明" };
+        expect(await said()).toEqual(written);
+        const after = inside(deck);
+        await undoAsk(deck, ask);
+        expect(inside(deck)).toEqual(before);
+        expect(await said()).toEqual(written);
+        await ok(deck.post("/api/undo"));
+        expect(inside(deck)).toEqual(after);
+        await ok(deck.post("/api/redo"));
+        expect(inside(deck)).toEqual(before);
+        const { id } = ((await listed()).changes as { id: string; op: string; by: string }[]).find(
+          c => c.op === "variant-note" && c.by === "AI",
+        )!;
+        await ok(deck.post("/api/undo", { id }));
+        expect(inside(deck)).toEqual(before);
+        expect(await said()).toEqual({ 2: "我写的说明", 3: "原来的说明" });
+      }),
+    LONG,
+  );
+
+  test(
     "AI 删了有方案的页：回话说删了页和方案，撤销以后页、别的方案、正在用哪个都回来",
     () =>
       Service.use(async deck => {
