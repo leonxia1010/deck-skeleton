@@ -57427,6 +57427,8 @@ function addPage(book, file, text, variants) {
 }
 var wordsIn4 = (doc) => patchForge(doc.text, doc.raw);
 function turnVariant2(book, { op, file, variants }, forward, alone) {
+  if (op === "variant-note")
+    return;
   const page = pageName(file), { n, from, body } = variants;
   if (op !== "variant-use") {
     const making = op === "variant-add" === forward;
@@ -57750,7 +57752,7 @@ function lending(c, shown, typed, trails) {
   };
 }
 function reaches(c) {
-  const touched = touchesIn(c), seats = c.variants ? [c.variants.n, c.variants.from ?? c.variants.n].map((n) => keyOf(pageOf(c.file), n)) : [];
+  const touched = touchesIn(c), seats = c.variants && c.op !== "variant-note" ? [c.variants.n, c.variants.from ?? c.variants.n].map((n) => keyOf(pageOf(c.file), n)) : [];
   return (lent) => touched.some((t) => near2(lent, t)) || (isDoc(lent) ? seats.includes(lent.key) : c.op === "layout-del" && lent.layout === c.layout);
 }
 function byUser(root, was, now, since, at, theirs, snapshotOf, then) {
