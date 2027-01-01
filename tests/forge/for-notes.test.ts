@@ -116,7 +116,7 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
     cleanUp();
   });
 
-  test("一页上除了页码每一块都只给同一版：页角只标一次「对内单独一套」，不一块一个；有一块改成都能看，就回到一块一个", () =>
+  test("一页上带标的块多：页角只标一次，不一块一个。除了页码全都只给同一版写「对内单独一套」，只是其中一部分就写有几块", () =>
     withDeck(
       async dir => {
         const others = read(dir, SUMMARY).zh.blocks.length - 1;
@@ -127,7 +127,7 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
         await pick("c1-body");
         await ui.setReaders("都能看");
         await settled();
-        expect(await ui.readerTags()).toEqual(Array(others).fill("对内"));
+        expect(await ui.readerTags()).toEqual([`${others} 块只给对内`]);
       },
       dir => {
         const page = read(dir, SUMMARY);

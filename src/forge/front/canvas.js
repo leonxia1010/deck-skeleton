@@ -988,6 +988,7 @@ function drawMarks(nodes, fs) {
     put(marksEl.appendChild(el("i")), onScreen(f));
   });
 }
+var MOST_TAGS = 3;
 function ownSet(page, marked) {
   var who = marked.length > 1 && marked[0].getAttribute("data-for");
   return (
@@ -1007,18 +1008,30 @@ function drawReaders() {
   if (ui.view.at !== "edit") return;
   var page = pageSeen(),
     marked = [].filter.call(page.querySelectorAll(".b[data-for]"), visible),
-    whole = ownSet(page, marked);
-  (whole ? [page] : marked).forEach(function (n) {
+    own = ownSet(page, marked),
+    summed = [];
+  var tag = function (n, words) {
     var r = n.getBoundingClientRect(),
-      names = readerNames(
-        host.versions(),
-        (whole ? marked[0] : n).getAttribute("data-for").split(" "),
-      ),
-      tag = el("span", "fe-readers", whole ? names + "单独一套" : names);
-    tag.style.left = r.right + "px";
-    tag.style.top = r.top + "px";
-    marksEl.appendChild(tag);
+      made = marksEl.appendChild(el("span", "fe-readers", words));
+    made.style.left = r.right + "px";
+    made.style.top = r.top + "px";
+  };
+  var groups = {};
+  marked.forEach(function (n) {
+    var who = n.getAttribute("data-for");
+    (groups[who] = groups[who] || []).push(n);
   });
+  Object.keys(groups).forEach(function (who) {
+    var all = groups[who],
+      names = readerNames(host.versions(), who.split(" "));
+    if (own) summed.push(names + "单独一套");
+    else if (all.length > MOST_TAGS) summed.push(all.length + " 块只给" + names);
+    else
+      all.forEach(function (n) {
+        tag(n, names);
+      });
+  });
+  if (summed.length) tag(page, summed.join("，"));
 }
 function drawFrame(n, words, fs, ends) {
   frameEl.innerHTML = "";
