@@ -1,6 +1,7 @@
 import type { Said as Kept } from "../edit.ts";
 import type { Group } from "../variants.ts";
 import { bench, pageFile, pageFileOf, pageSecs, slide, variants } from "./address.js";
+import { follow } from "./canvas.js";
 import { nameIn, reload } from "./doc.js";
 import { el, get, who } from "./dom.js";
 import { sendNow } from "./handoff.ts";
@@ -131,22 +132,16 @@ export async function lookAt(file: string, show = true): Promise<string | undefi
 const pageNumber = (page: string) => host.pages().indexOf(nameIn(page)) + 1;
 const boarding = () => ui.view.at === "over";
 function change(
-  op: "variant-add" | "variant-use" | "variant-del" | "variant-note",
+  op: "variant-add" | "variant-use" | "variant-del" | "variant-note" | "variant-order",
   page: string,
   n: number | undefined,
   words: (n: number) => string,
   then: (n: number) => void = () => {},
-  note?: string,
+  more: { note?: string; to?: number } = {},
 ): Promise<void> {
   return sendNow(
     "api/edit",
-    {
-      file: page,
-      op,
-      by: who(),
-      ...(n === undefined ? {} : { n }),
-      ...(note === undefined ? {} : { note }),
-    },
+    { file: page, op, by: who(), ...(n === undefined ? {} : { n }), ...more },
     "没改成",
     (body, unread) => {
       const { change: made } = body as Done;
@@ -196,7 +191,16 @@ const noteTake = (page: string, n: number, note: string): Promise<void> =>
     n,
     () => (note ? `方案 ${n} 的说明改了` : `方案 ${n} 的说明去掉了`),
     () => {},
-    note,
+    { note },
+  );
+const moveTake = (page: string, n: number, to: number): Promise<void> =>
+  change(
+    "variant-order",
+    page,
+    n,
+    () => `方案 ${n} 挪到了第 ${to} 个`,
+    () => {},
+    { to },
   );
 
 export function takesItems(files: readonly string[]): Item[] {
@@ -211,7 +215,7 @@ export function takesItems(files: readonly string[]): Item[] {
 type Said = { readonly note: string; readonly made: string };
 let said: Readonly<Record<string, Readonly<Record<number, Kept>>>> | null = null;
 async function learn(): Promise<void> {
-  const { code, body } = (await get("api/changes").catch(() => ({ code: 0 }))) as {
+  const { code, body } = (await get("api/takes").catch(() => ({ code: 0 }))) as {
     code: number;
     body?: { said: Record<string, Record<number, Kept>> };
   };
@@ -305,7 +309,48 @@ function load(file: string): void {
     drawBanner();
   });
 }
-function side(page: string, { n, file }: Variant, use: number, now: number | undefined) {
+let dragged = false;
+const dropLine = el("i", "fe-side-line");
+function dragTake(page: string, n: number): { move: (e: MouseEvent) => void; end: () => void } {
+  const cards = [...sides.querySelectorAll(".fe-side")] as HTMLElement[],
+    from = cards.findIndex(card => card.dataset.n === `${n}`),
+    moving = cards[from]!;
+  let to = from;
+  dragged = true;
+  document.body.classList.add("sh-paging");
+  moving.classList.add("fe-moving");
+  sides.append(dropLine);
+  return {
+    move: e => {
+      const box = sides.getBoundingClientRect(),
+        k = cards.filter(card => {
+          const { left, width } = card.getBoundingClientRect();
+          return e.clientX >= left + width / 2;
+        }).length,
+        edge =
+          k < cards.length
+            ? cards[k]!.getBoundingClientRect().left - 7
+            : cards.at(-1)!.getBoundingClientRect().right + 7;
+      to = k > from ? k - 1 : k;
+      dropLine.style.left = `${edge - box.left - 1.5}px`;
+      dropLine.hidden = to === from;
+    },
+    end: () => {
+      document.body.classList.remove("sh-paging");
+      moving.classList.remove("fe-moving");
+      dropLine.remove();
+      if (to !== from) void moveTake(page, n, to + 1);
+    },
+  };
+}
+function side(
+  page: string,
+  { n, file }: Variant,
+  use: number,
+  now: number | undefined,
+  at: number,
+  last: number,
+) {
   const card = Object.assign(el("div", "fe-side"), {
       _s: slide({ file }, host.current().lang),
       _take: true,
@@ -316,8 +361,15 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
     about = saidOf(page, n);
   foot.append(el("span", "fe-side-name", `方案 ${n}`));
   card.classList.toggle("on", n === now);
-  card.onmousedown = (e: MouseEvent) => e.preventDefault();
-  card.onclick = () => void lookAt(file);
+  card.onmousedown = (e: MouseEvent) => {
+    e.preventDefault();
+    dragged = false;
+    if (!e.button && !(e.target as Element).closest(".fe-b, .fe-side-note, .fe-side-note-in"))
+      follow(e, () => dragTake(page, n));
+  };
+  card.onclick = () => {
+    if (!dragged) void lookAt(file);
+  };
   picture.type = "button";
   picture.title = n === use ? "放映和导出用的是这个" : "看这个方案，能在上面改";
   picture.style.aspectRatio = host.deck.size.join("/");
@@ -340,6 +392,13 @@ function side(page: string, { n, file }: Variant, use: number, now: number | und
         },
       },
       { label: "照这个再加一个", run: () => void addTake(page, n) },
+      {
+        label: "移动",
+        sub: [
+          { label: "往前一格", off: at === 0, run: () => void moveTake(page, n, at) },
+          { label: "往后一格", off: at === last, run: () => void moveTake(page, n, at + 2) },
+        ],
+      },
       { label: "并排看方案", run: () => openTakes(page) },
       "-",
       n === use
@@ -395,7 +454,7 @@ export function drawTakes(on: boolean): void {
   stripped = key;
   strip.style.setProperty("--k", `${THUMB / host.deck.size[1]}`);
   sides.replaceChildren(
-    ...group.all.map(v => side(page, v, group.use, numberOf(here))),
+    ...group.all.map((v, at) => side(page, v, group.use, numberOf(here), at, group.all.length - 1)),
     marked("fe-side-add", "plus", "照正在用的这个再加一个方案", () => void addTake(page)),
     button("并排看", "把这一页的方案放在一起比", () => openTakes(page)),
   );

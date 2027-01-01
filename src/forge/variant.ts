@@ -1,16 +1,18 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
-import { edit, readHistory, type Said, saidIn, Shown } from "./edit.ts";
+import { edit, orderIn, readHistory, type Said, saidIn, Shown } from "./edit.ts";
+import { inOrder } from "./lineup.ts";
 import { readPages } from "./pages.ts";
 import { type Group, groupOf } from "./variants.ts";
 
-type Verb = "list" | "add" | "use" | "delete" | "note";
+type Verb = "list" | "add" | "use" | "delete" | "note" | "move";
 const OPS = {
   add: "variant-add",
   use: "variant-use",
   delete: "variant-del",
   note: "variant-note",
+  move: "variant-order",
 } as const;
 
 export function pageAt(root: string, wanted: string): { file: string; at: number } {
@@ -45,15 +47,16 @@ export function variant(
   which: string | undefined,
   by: string,
   say: (line: string) => void,
-  note?: string,
+  { note, to }: { note?: string | undefined; to?: string | undefined } = {},
 ): void {
   const { file, at } = pageAt(root, wanted),
     page = `第 ${at + 1} 页「${pageName(file)}」`,
     before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}只有一个方案` : `${page}有 ${before.all.length} 个方案`);
-    const said = saidIn(readHistory(root).applied)[pageName(file)] ?? {};
-    for (const { n, file: held } of before.all)
+    const { applied } = readHistory(root),
+      said = saidIn(applied)[pageName(file)] ?? {};
+    for (const { n, file: held } of inOrder(before.all, orderIn(applied)[pageName(file)]))
       say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}${told(said[n])}`);
     return;
   }
@@ -66,6 +69,7 @@ export function variant(
         by: by || (workerNow(root) ?? ""),
         ...(n === undefined ? {} : { n }),
         ...(verb === "note" ? { note: note ?? "" } : verb === "add" && note ? { note } : {}),
+        ...(verb === "move" ? { to: placeOf(to) } : {}),
       },
       new Shown(root),
     );
@@ -73,7 +77,9 @@ export function variant(
     return say(
       verb === "note"
         ? `${page}方案 ${n} 的说明本来就是这句，没有改`
-        : `${page}本来就在用方案 ${n}，没有改`,
+        : verb === "move"
+          ? `${page}方案 ${n} 本来就排在那里，没有改`
+          : `${page}本来就在用方案 ${n}，没有改`,
     );
   const made = change.variants!,
     held = groupOf(root, file).all.find(v => v.n === made.n)?.file;
@@ -86,5 +92,16 @@ export function variant(
         ? `${page}方案 ${made.n} 的说明改成了：${made.note}`
         : `${page}方案 ${made.n} 的说明去掉了`,
     );
+  if (verb === "move")
+    return say(
+      `${page}方案 ${made.n} 挪到了第 ${made.order!.indexOf(made.n) + 1} 个，现在的顺序：${made.order!.map(k => `方案 ${k}`).join("、")}`,
+    );
   say(`${page}的方案 ${made.n} 删掉了`);
+}
+
+function placeOf(to: string | undefined): number {
+  const place = Number(to);
+  if (!Number.isInteger(place) || place < 1)
+    throw new DeckError(`挪到第几个要写 1、2、3 这样的数，写的是「${to ?? ""}」`);
+  return place;
 }

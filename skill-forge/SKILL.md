@@ -80,7 +80,7 @@ bun skeleton/cli.js slim-template
 bun skeleton/cli.js kit
 bun skeleton/cli.js kit columns > pages/06-plan.forge
 
-# 给一页加一个方案：照正在用的那个抄一份，打印新文件的路径。--note 写一句它和原来的差在哪，网页上显示在这个方案下面，之后要改用 variant note 3 2 "新的一句"。看有几个用 variant 3，换用 variant use 3 2，删用 variant delete 3 2。页写页名或第几页
+# 给一页加一个方案：照正在用的那个抄一份，打印新文件的路径。--note 写一句它和原来的差在哪，网页上显示在这个方案下面，之后要改用 variant note 3 2 "新的一句"。看有几个用 variant 3，换用 variant use 3 2，删用 variant delete 3 2，换排的顺序用 variant move 3 2 1（方案 2 挪到第一个，号不变）。页写页名或第几页
 bun skeleton/cli.js variant add 3 --by 你的名字 --note "标题改成问句，图放左边"
 
 # 整理 forge 文件的排法，补上缺的块 id

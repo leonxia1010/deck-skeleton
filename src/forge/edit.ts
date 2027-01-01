@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { fileless, inOrder, placed } from "./lineup.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { keepIn, linkedOut, strays } from "../deck/assets.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
@@ -220,6 +221,7 @@ const OPS = [
   "variant-use",
   "variant-del",
   "variant-note",
+  "variant-order",
   "web-text",
   "web-source",
 ] as const;
@@ -300,7 +302,13 @@ export const JOINABLE: readonly Recorded[] = [
 const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
-const VARIED: readonly Recorded[] = ["variant-add", "variant-use", "variant-del", "variant-note"];
+const VARIED: readonly Recorded[] = [
+  "variant-add",
+  "variant-use",
+  "variant-del",
+  "variant-note",
+  "variant-order",
+];
 const WEBBED: readonly Recorded[] = ["web-text", "web-source"];
 const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
 const ON_PAGE: readonly Recorded[] = [
@@ -370,6 +378,7 @@ const VARIANT = object({
   from: maybe(number),
   body: maybe(source),
   note: maybe(text),
+  order: maybe(list(number)),
 });
 const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
@@ -469,17 +478,19 @@ export const CHANGE = rule(
                 ? object({ variants: object({ n: number, from: number }) }).fault(c)
                 : c.op === "variant-note"
                   ? object({ variants: object({ n: number, note: text }) }).fault(c)
-                  : VARIED.includes(c.op)
-                    ? object({ variants: object({ n: number, body: source }) }).fault(c)
-                    : c.op === "page-order"
-                      ? object({ pages: object({ moved: list(text) }) }).fault(c)
-                      : c.op === "page-copy"
-                        ? object({ pages: object({ body: text, of: text }) }).fault(c)
-                        : LISTS.includes(c.op)
-                          ? object({ pages: object({ body: text }) }).fault(c)
-                          : WEBBED.includes(c.op)
-                            ? object({ web: WEB }).fault(c)
-                            : null;
+                  : c.op === "variant-order"
+                    ? object({ variants: object({ n: number, order: list(number) }) }).fault(c)
+                    : VARIED.includes(c.op)
+                      ? object({ variants: object({ n: number, body: source }) }).fault(c)
+                      : c.op === "page-order"
+                        ? object({ pages: object({ moved: list(text) }) }).fault(c)
+                        : c.op === "page-copy"
+                          ? object({ pages: object({ body: text, of: text }) }).fault(c)
+                          : LISTS.includes(c.op)
+                            ? object({ pages: object({ body: text }) }).fault(c)
+                            : WEBBED.includes(c.op)
+                              ? object({ web: WEB }).fault(c)
+                              : null;
   },
 );
 
@@ -1546,6 +1557,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "variant-use":
     case "variant-del":
     case "variant-note":
+    case "variant-order":
     case "web-text":
     case "web-source":
       throw new BadRequest("加块、版式、风格、方案、网页和整页不按现有的块改");
@@ -2488,6 +2500,8 @@ function parseEdit(body: Json): Edit {
     throw new BadRequest(
       "note 要写成文字，只在 op 是 variant-add、variant-note 时写；variant-note 一定要写，清掉说明就写空的",
     );
+  if (body.op === "variant-order" && !isCount(body.to))
+    throw new BadRequest("挪方案要写 to：挪到第几个，从 1 数");
   const cell = body.cell;
   if (
     cell !== undefined &&
@@ -2599,6 +2613,12 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
 
 const bothWays = (history: History) => [...history.applied, ...history.undone];
 
+export function orderIn(applied: readonly Change[]): Record<string, number[]> {
+  const all: Record<string, number[]> = {};
+  for (const c of applied) if (c.op === "variant-order") all[pageName(c.file)] = c.variants!.order!;
+  return all;
+}
+
 export type Said = { by: string; ts: string; note: string };
 export function saidIn(applied: readonly Change[]): Record<string, Record<number, Said>> {
   const all: Record<string, Record<number, Said>> = {};
@@ -2613,6 +2633,21 @@ export function saidIn(applied: readonly Change[]): Record<string, Record<number
   }
   return all;
 }
+
+export const takesTold = (root: string): Pick<ReturnType<typeof listing>, "said"> => ({
+  said: saidIn(readHistory(root).applied),
+});
+
+function orderNow(root: string): Record<string, number[]> {
+  try {
+    return orderIn(readHistory(root).applied);
+  } catch (e) {
+    if (e instanceof BrokenFile) return {};
+    throw e;
+  }
+}
+export const groupsShown = (root: string, order = orderNow(root)): Record<string, Group> =>
+  groupsNow(root, pagesNow(root), order);
 
 export function readHistory(root: string): History {
   const path = join(root, HISTORY);
@@ -2808,7 +2843,7 @@ export function editState(
     revs,
     raws,
     pages: pagesNow(root),
-    variants: groupsNow(root, pagesNow(root)),
+    variants: groupsShown(root, orderIn(history.applied)),
     taken: namesUsed(root, [...history.applied, ...history.undone]),
     undo: history.applied.at(-1) ?? null,
     redo: history.undone.at(-1) ?? null,
@@ -3227,22 +3262,28 @@ function variantEdit(
   const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n!,
     source = seatIn(group, page, e.op === "variant-add" ? from : n);
   const noted = e.op === "variant-note",
+    moved = e.op === "variant-order",
     note = e.note?.replace(/\s+/g, " ").trim() ?? "";
   if (noted && (saidIn(history.applied)[page]?.[n]?.note ?? "") === note)
     return done(e.file, "", null, history);
-  if (!noted && e.op !== "variant-add" && n === group.use) {
+  const seats = inOrder(group.all, orderIn(history.applied)[page]).map(v => v.n),
+    order = placed(seats, n, e.to ?? 1);
+  if (moved && isDeepStrictEqual(order, seats)) return done(e.file, "", null, history);
+  if (!fileless(e.op) && e.op !== "variant-add" && n === group.use) {
     if (e.op === "variant-use") return done(e.file, "", null, history);
     throw new Conflict(`方案 ${n} 正在用，不能删。先用别的方案，再删它`);
   }
   const variants = noted
     ? { n, note }
-    : e.op === "variant-use"
-      ? { n, from }
-      : {
-          n,
-          ...(e.op === "variant-add" ? { from, ...(note ? { note } : {}) } : {}),
-          body: load(root, { file: source }, shown).text,
-        };
+    : moved
+      ? { n, order }
+      : e.op === "variant-use"
+        ? { n, from }
+        : {
+            n,
+            ...(e.op === "variant-add" ? { from, ...(note ? { note } : {}) } : {}),
+            body: load(root, { file: source }, shown).text,
+          };
   const change: Change = {
     id: changeId(),
     ts: stamp(),
@@ -3274,7 +3315,7 @@ function turnVariant(
   const group = groupOf(root, c.file),
     there = (k: number) => group.all.some(v => v.n === k),
     doc = load(root, { file: c.file }, shown);
-  if (c.op === "variant-note") return { rev: doc.rev, files: [] };
+  if (fileless(c.op)) return { rev: doc.rev, files: [] };
   if (c.op === "variant-use") {
     const [was, now] = forward ? [from!, n] : [n, from!];
     if (group.use !== was)
@@ -4447,14 +4488,16 @@ export type Listed = Where & {
 };
 
 function variantLabel({ op, variants }: Change): string {
-  const { n, from, note } = variants!;
+  const { n, from, note, order } = variants!;
   return op === "variant-use"
     ? recorded(LABELS.variantUsed, { from: from!, n })
     : op === "variant-note"
       ? recorded(note ? LABELS.variantNoted : LABELS.variantUnnoted, { n, note: note ?? "" })
-      : op === "variant-add"
-        ? recorded(LABELS.variantAdded, { n, from: from! })
-        : recorded(LABELS.variantDeleted, { n });
+      : op === "variant-order"
+        ? recorded(LABELS.variantMoved, { n, at: order!.indexOf(n) + 1 })
+        : op === "variant-add"
+          ? recorded(LABELS.variantAdded, { n, from: from! })
+          : recorded(LABELS.variantDeleted, { n });
 }
 
 function tookIn({ item, how, side, by, number, title, deck }: NonNullable<Change["take"]>): string {
@@ -4692,7 +4735,7 @@ function stuckVariant(root: string, c: Change, here: readonly string[]): boolean
     there = (k: number) => group.all.some(v => v.n === k);
   return c.op === "variant-use"
     ? group.use !== n || !there(from!)
-    : c.op === "variant-note"
+    : fileless(c.op)
       ? !there(n)
       : c.op === "variant-add"
         ? group.use === n || !there(n)

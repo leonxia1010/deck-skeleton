@@ -1,3 +1,4 @@
+import { fileless } from "./lineup.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -242,7 +243,7 @@ function turnVariant(
   forward: boolean,
   alone?: Book,
 ): void {
-  if (op === "variant-note") return;
+  if (fileless(op)) return;
   const page = pageName(file),
     { n, from, body } = variants!;
   if (op !== "variant-use") {
@@ -736,7 +737,7 @@ function lending(
 function reaches(c: Change): Effect["over"] {
   const touched = touchesIn(c),
     seats =
-      c.variants && c.op !== "variant-note"
+      c.variants && !fileless(c.op)
         ? [c.variants.n, c.variants.from ?? c.variants.n].map(n => keyOf(pageOf(c.file), n))
         : [];
   return lent =>
