@@ -2,6 +2,9 @@
   --fe-ease:cubic-bezier(.2,.7,.3,1);--fe-lift:0 0 0 1px rgba(0,0,0,.1),0 2px 10px rgba(0,0,0,.09);--fe-float:0 0 0 1px rgba(0,0,0,.09),0 6px 24px rgba(0,0,0,.16);
   --fe-font:14px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--fe-rail:212px;--fe-side:0px;--fe-wide:386px;--fe-foot:53px;--fe-no:52px}
 body.sh{background:var(--fe-bg)}
+.fe-opening body{background:var(--fe-bg)}
+.fe-opening body>*{visibility:hidden}
+.fe-opening body::before{content:"";position:fixed;inset:0 0 auto;height:49px;background:#fff;border-bottom:1px solid #e0e0e0}
 body.sh.rv-open{--fe-side:var(--fe-wide)}
 body.sh.nt-open{--fe-foot:181px}
 @media (max-width:1180px){

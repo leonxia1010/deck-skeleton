@@ -198,6 +198,7 @@ function assetUrl(root: string, light = true): (path: string) => string {
 
 const withFiles = (root: string, html: string): string =>
   inlineAssets(root, html, null, DRAWN_FILES);
+const OPENING = `<script>if(/^http/.test(location.protocol)&&!/[?&]show(=|&|$)/.test(location.search)&&!/^deck-pv:/.test(name))document.documentElement.className="fe-opening"</script>`;
 const iconTag = (root: string, icon: string): string =>
   icon
     ? `<link rel="icon" href="${escapeHtml(inAssets(icon) ? inlineAssets(root, icon, null, WHOLE) : icon)}">\n`
@@ -464,6 +465,7 @@ export async function assemble(
     filled(front("shell.html"), {
       LANG: deck.langs[0]!,
       FAVICON: iconTag(root, cfg.favicon),
+      HEAD: final ? "" : OPENING,
       TITLE: escape(cfg.title.get(deck.langs[0]!)!),
       FONTS: fonts,
       STYLE: front("deck.css"),
