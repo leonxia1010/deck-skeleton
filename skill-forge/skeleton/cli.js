@@ -21737,6 +21737,7 @@ var CHANGED = {
   "variant-add": ["\u52A0\u65B9\u6848", "Added a variant"],
   "variant-use": ["\u6362\u65B9\u6848", "Switched the variant"],
   "variant-del": ["\u5220\u65B9\u6848", "Deleted a variant"],
+  "variant-note": ["\u6539\u65B9\u6848\u7684\u8BF4\u660E", "Changed a variant\u2019s note"],
   "ai-undo": ["\u64A4\u9500 AI \u7684\u6539\u52A8", "Undid the AI\u2019s changes"],
   restore: ["\u9000\u56DE", "Restored"],
   take: ["\u6536\u7A3F", "Took in"]
@@ -21831,6 +21832,8 @@ var LABELS = {
   variantUsed: ["\u65B9\u6848 {from} \u2192 \u65B9\u6848 {n}", "variant {from} \u2192 variant {n}"],
   variantAdded: ["\u65B9\u6848 {n}\uFF0C\u7167\u65B9\u6848 {from} \u52A0\u7684", "variant {n}, from variant {from}"],
   variantDeleted: ["\u65B9\u6848 {n}", "variant {n}"],
+  variantNoted: ["\u65B9\u6848 {n}\uFF1A{note}", "variant {n}: {note}"],
+  variantUnnoted: ["\u65B9\u6848 {n} \u7684\u8BF4\u660E\u53BB\u6389\u4E86", "variant {n}, note removed"],
   pageDeleted: ["\u5220\u6389\u8FD9\u4E00\u9875", "this slide"],
   pageCopied: ["\u7167 {name} \u590D\u5236", "from {name}"],
   sectionMoved: ["\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86\u300C{name}\u300D\u8FD9\u4E00\u8282", "moved the section \u201C{name}\u201D"],
@@ -40803,6 +40806,7 @@ var OPS = [
   "variant-add",
   "variant-use",
   "variant-del",
+  "variant-note",
   "web-text",
   "web-source"
 ];
@@ -40823,7 +40827,7 @@ var JOINABLE = [
 var SHEETS = ["layout-add", "layout-copy", "layout-del"];
 var LISTS3 = ["page-add", "page-copy", "page-del", "page-order"];
 var HIDES = ["page-hide", "page-show"];
-var VARIED2 = ["variant-add", "variant-use", "variant-del"];
+var VARIED2 = ["variant-add", "variant-use", "variant-del", "variant-note"];
 var WEBBED = ["web-text", "web-source"];
 var SHARING = [...HIDES, "page-section", "page-for", "transition"];
 var ON_PAGE = [
@@ -40959,7 +40963,7 @@ var CHANGE = rule2(object2({
   const extra = ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take", "web"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
   if (extra)
     return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
-  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : c.op === "take" ? object2({ take: TAKEN2 }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS3.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : WEBBED.includes(c.op) ? object2({ web: WEB2 }).fault(c) : null;
+  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : c.op === "take" ? object2({ take: TAKEN2 }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET2 }).fault(c) : c.op === "variant-use" ? object2({ variants: object2({ n: number4, from: number4 }) }).fault(c) : c.op === "variant-note" ? object2({ variants: object2({ n: number4, note: text3 }) }).fault(c) : VARIED2.includes(c.op) ? object2({ variants: object2({ n: number4, body: source }) }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS3.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : WEBBED.includes(c.op) ? object2({ web: WEB2 }).fault(c) : null;
 });
 var patchIn2 = (c) => (c.ask ?? c.restore ?? c.take)?.patch;
 var whole2 = (c) => c.op === "look" || c.restore !== undefined && c.restore.page === undefined || c.take !== undefined && c.file === DECK_FILE;
@@ -41760,6 +41764,7 @@ function stepsOf(root, doc, edit, block, deck) {
     case "variant-add":
     case "variant-use":
     case "variant-del":
+    case "variant-note":
     case "web-text":
     case "web-source":
       throw new BadRequest("\u52A0\u5757\u3001\u7248\u5F0F\u3001\u98CE\u683C\u3001\u65B9\u6848\u3001\u7F51\u9875\u548C\u6574\u9875\u4E0D\u6309\u73B0\u6709\u7684\u5757\u6539");
@@ -42384,11 +42389,12 @@ function parseEdit(body) {
     throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
   for (const [k, ops] of [
     ["batch", ["text", "notes"]],
-    ["what", ["text", "notes", "paste"]],
-    ["note", ["variant-add"]]
+    ["what", ["text", "notes", "paste"]]
   ])
     if (body[k] !== undefined && !(ops.some((op) => op === body.op) && typeof body[k] === "string" && body[k]))
       throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F ${ops.join("\u3001")} \u65F6\u5199`);
+  if (body.note === undefined ? body.op === "variant-note" : !(typeof body.note === "string" && (body.op === "variant-note" || body.op === "variant-add" && body.note)))
+    throw new BadRequest("note \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F variant-add\u3001variant-note \u65F6\u5199\uFF1Bvariant-note \u4E00\u5B9A\u8981\u5199\uFF0C\u6E05\u6389\u8BF4\u660E\u5C31\u5199\u7A7A\u7684");
   const cell = body.cell;
   if (cell !== undefined && body.op !== "chart" && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
     throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
@@ -42480,8 +42486,15 @@ function seenDoc(doc, edit, shown) {
   return seen;
 }
 var bothWays = (history) => [...history.applied, ...history.undone];
-function addedTo(root, file) {
-  return new Map(readHistory(root).applied.filter((c) => c.op === "variant-add" && pageName(c.file) === pageName(file)).map((c) => [c.variants.n, { by: c.by, note: c.variants.note ?? "" }]));
+function saidIn(applied) {
+  const all = {};
+  for (const c of applied) {
+    if (c.op !== "variant-add" && c.op !== "variant-note")
+      continue;
+    const { n, note = "" } = c.variants, page = all[pageName(c.file)] ??= {};
+    page[n] = c.op === "variant-add" ? { by: c.by, ts: c.ts, note } : { ...page[n] ?? { by: "", ts: "" }, note };
+  }
+  return all;
 }
 function readHistory(root) {
   const path = join25(root, HISTORY);
@@ -42900,13 +42913,15 @@ function variantEdit(root, e, was, history, shown) {
     ...history.applied.flatMap((c) => seatsAt((c.take ?? c.restore)?.numbers ?? [], page)).map((seat) => seat.n)
   ];
   const n = e.op === "variant-add" ? Math.max(...used) + 1 : e.n, source = seatIn(group, page, e.op === "variant-add" ? from : n);
-  if (e.op !== "variant-add" && n === group.use) {
+  const noted = e.op === "variant-note", note = e.note?.replace(/\s+/g, " ").trim() ?? "";
+  if (noted && (saidIn(history.applied)[page]?.[n]?.note ?? "") === note)
+    return done(e.file, "", null, history);
+  if (!noted && e.op !== "variant-add" && n === group.use) {
     if (e.op === "variant-use")
       return done(e.file, "", null, history);
     throw new Conflict(`\u65B9\u6848 ${n} \u6B63\u5728\u7528\uFF0C\u4E0D\u80FD\u5220\u3002\u5148\u7528\u522B\u7684\u65B9\u6848\uFF0C\u518D\u5220\u5B83`);
   }
-  const note = e.note?.replace(/\s+/g, " ").trim();
-  const variants = e.op === "variant-use" ? { n, from } : {
+  const variants = noted ? { n, note } : e.op === "variant-use" ? { n, from } : {
     n,
     ...e.op === "variant-add" ? { from, ...note ? { note } : {} } : {},
     body: load4(root, { file: source }, shown).text
@@ -42932,6 +42947,8 @@ function turnVariant(root, shown, c, forward, verb, known) {
     throw new Conflict(`${page} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
   keepIn(root, ["pages"]);
   const group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k), doc = load4(root, { file: c.file }, shown);
+  if (c.op === "variant-note")
+    return { rev: doc.rev, files: [] };
   if (c.op === "variant-use") {
     const [was, now] = forward ? [from, n] : [n, from];
     if (group.use !== was)
@@ -43721,8 +43738,8 @@ function cellChange(old, now) {
   return { at: "", old: "", new: "" };
 }
 function variantLabel({ op, variants }) {
-  const { n, from } = variants;
-  return op === "variant-use" ? recorded(LABELS.variantUsed, { from, n }) : op === "variant-add" ? recorded(LABELS.variantAdded, { n, from }) : recorded(LABELS.variantDeleted, { n });
+  const { n, from, note } = variants;
+  return op === "variant-use" ? recorded(LABELS.variantUsed, { from, n }) : op === "variant-note" ? recorded(note ? LABELS.variantNoted : LABELS.variantUnnoted, { n, note: note ?? "" }) : op === "variant-add" ? recorded(LABELS.variantAdded, { n, from }) : recorded(LABELS.variantDeleted, { n });
 }
 function tookIn({ item, how, side, by, number, title, deck }) {
   const who = by || recorded(SOMEONE), [kind, name = ""] = /^([^/]*)(?:\/(.*))?$/s.exec(item).slice(1);
@@ -43876,7 +43893,7 @@ function stuckVariant(root, c, here) {
   if (!here.includes(c.file))
     return true;
   const { n, from } = c.variants, group = groupOf(root, c.file), there = (k) => group.all.some((v) => v.n === k);
-  return c.op === "variant-use" ? group.use !== n || !there(from) : c.op === "variant-add" ? group.use === n || !there(n) : there(n);
+  return c.op === "variant-use" ? group.use !== n || !there(from) : c.op === "variant-note" ? !there(n) : c.op === "variant-add" ? group.use === n || !there(n) : there(n);
 }
 function finished(root) {
   try {
@@ -43982,6 +43999,7 @@ function listing2(root) {
   const all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) }));
   return {
     changes: applied.map((c) => listed7(c, langs, applied)),
+    said: saidIn(applied),
     done: finished(root),
     gone: [...lostIds(root, all, langs)]
   };
@@ -59626,7 +59644,12 @@ async function serve(root, port, lan) {
 import { existsSync as existsSync43, readFileSync as readFileSync33, realpathSync as realpathSync12, statSync as statSync24 } from "fs";
 
 // src/forge/variant.ts
-var OPS2 = { add: "variant-add", use: "variant-use", delete: "variant-del" };
+var OPS2 = {
+  add: "variant-add",
+  use: "variant-use",
+  delete: "variant-del",
+  note: "variant-note"
+};
 function pageAt2(root, wanted) {
   const pages = readPages2(root), named = pages.findIndex((f) => pageName(f) === wanted || f === wanted || f === `pages/${wanted}`);
   const at = named >= 0 ? named : /^\d+$/.test(wanted) ? Number(wanted) - 1 : -1, file = pages[at];
@@ -59648,9 +59671,9 @@ function variant(root, verb, wanted, which, by, say, note) {
   const { file, at } = pageAt2(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}\u53EA\u6709\u4E00\u4E2A\u65B9\u6848` : `${page}\u6709 ${before.all.length} \u4E2A\u65B9\u6848`);
-    const added = addedTo(root, file);
+    const said = saidIn(readHistory(root).applied)[pageName(file)] ?? {};
     for (const { n, file: held } of before.all)
-      say(`  \u65B9\u6848 ${n}  ${held}${n === before.use ? "  \u6B63\u5728\u7528" : ""}${told3(added.get(n))}`);
+      say(`  \u65B9\u6848 ${n}  ${held}${n === before.use ? "  \u6B63\u5728\u7528" : ""}${told3(said[n])}`);
     return;
   }
   const n = which === undefined ? undefined : countOf(which, before), { change } = edit(root, {
@@ -59658,15 +59681,17 @@ function variant(root, verb, wanted, which, by, say, note) {
     file,
     by: by || (workerNow(root) ?? ""),
     ...n === undefined ? {} : { n },
-    ...verb === "add" && note ? { note } : {}
+    ...verb === "note" ? { note: note ?? "" } : verb === "add" && note ? { note } : {}
   }, new Shown(root));
   if (!change)
-    return say(`${page}\u672C\u6765\u5C31\u5728\u7528\u65B9\u6848 ${n}\uFF0C\u6CA1\u6709\u6539`);
+    return say(verb === "note" ? `${page}\u65B9\u6848 ${n} \u7684\u8BF4\u660E\u672C\u6765\u5C31\u662F\u8FD9\u53E5\uFF0C\u6CA1\u6709\u6539` : `${page}\u672C\u6765\u5C31\u5728\u7528\u65B9\u6848 ${n}\uFF0C\u6CA1\u6709\u6539`);
   const made = change.variants, held = groupOf(root, file).all.find((v) => v.n === made.n)?.file;
   if (verb === "add")
     return say(`${page}\u52A0\u4E86\u65B9\u6848 ${made.n}\uFF0C\u7167\u65B9\u6848 ${made.from} \u5199\u7684\uFF0C\u6539\u8FD9\u4E2A\u6587\u4EF6\uFF1A${held}`);
   if (verb === "use")
     return say(`${page}\u6362\u6210\u7528\u65B9\u6848 ${made.n} \u4E86\uFF0C\u65B9\u6848 ${made.from} \u8FD8\u7559\u7740`);
+  if (verb === "note")
+    return say(made.note ? `${page}\u65B9\u6848 ${made.n} \u7684\u8BF4\u660E\u6539\u6210\u4E86\uFF1A${made.note}` : `${page}\u65B9\u6848 ${made.n} \u7684\u8BF4\u660E\u53BB\u6389\u4E86`);
   say(`${page}\u7684\u65B9\u6848 ${made.n} \u5220\u6389\u4E86`);
 }
 
@@ -60163,6 +60188,7 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   variant add <\u9875> [--from \u65B9\u6848\u51E0] [--note \u4E00\u53E5\u8BDD]   \u7167\u6B63\u5728\u7528\u7684\uFF08\u6216\u5199\u660E\u7684\u90A3\u4E00\u4E2A\uFF09\u52A0\u4E00\u4E2A\u65B9\u6848\uFF0C\u6253\u5370\u65B0\u6587\u4EF6\u7684\u8DEF\u5F84\uFF1B--note \u5199\u5B83\u548C\u539F\u6765\u7684\u5DEE\u5728\u54EA\uFF0C\u7F51\u9875\u4E0A\u663E\u793A\u5728\u8FD9\u4E2A\u65B9\u6848\u4E0B\u9762
   variant use <\u9875> <\u65B9\u6848\u51E0>          \u6362\u6210\u7528\u8FD9\u4E2A\u65B9\u6848
   variant delete <\u9875> <\u65B9\u6848\u51E0>       \u5220\u6389\u4E00\u4E2A\u6CA1\u5728\u7528\u7684\u65B9\u6848
+  variant note <\u9875> <\u65B9\u6848\u51E0> <\u4E00\u53E5\u8BDD>  \u6539\u8FD9\u4E2A\u65B9\u6848\u7684\u8BF4\u660E\uFF1B\u53BB\u6389\u8BF4\u660E\u5199 ""
   name <\u540D\u5B57>                       \u7ED9\u73B0\u5728\u7684\u6837\u5B50\u8D77\u4E2A\u540D\u5B57\uFF0C\u5728\u7F51\u9875\u7684\u6539\u52A8\u5386\u53F2\u91CC\u627E\u5F97\u5230
   name -- <\u540D\u5B57>                    \u540D\u5B57\u4EE5 - \u5F00\u5934\u65F6\u8FD9\u6837\u5199
   name --list                       \u5217\u51FA\u8D77\u4E86\u540D\u7684\u5B58\u6863\uFF1A\u65F6\u95F4\u3001\u540D\u5B57\u3001id
@@ -60446,11 +60472,11 @@ import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template
       by: { type: "string" },
       note: { type: "string" }
     });
-    const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "use" || verb === "delete" ? 2 : 1;
+    const [verb, ...given] = ["add", "use", "delete", "note"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "note" ? 3 : verb === "use" || verb === "delete" ? 2 : 1;
     if (given.length < takes)
       throw new UsageError(`${USAGE}
-variant ${verb === "list" ? "" : `${verb} `}\u8981\u5199${takes === 2 ? "\u54EA\u4E00\u9875\u548C\u65B9\u6848\u51E0\uFF0C\u5982 variant " + verb + " 3 2" : "\u54EA\u4E00\u9875\uFF0C\u5982 variant 3 \u6216 variant add 3"}`);
-    variant(deckRoot(given.slice(takes)), verb, given[0], verb === "add" ? values.from : given[1], values.by ?? "", print, values.note);
+variant ${verb === "list" ? "" : `${verb} `}\u8981\u5199${takes === 3 ? '\u54EA\u4E00\u9875\u3001\u65B9\u6848\u51E0\u548C\u90A3\u53E5\u8BF4\u660E\uFF0C\u5982 variant note 3 2 "\u6807\u9898\u6539\u6210\u95EE\u53E5"\uFF1B\u53BB\u6389\u8BF4\u660E\u5199 ""' : takes === 2 ? "\u54EA\u4E00\u9875\u548C\u65B9\u6848\u51E0\uFF0C\u5982 variant " + verb + " 3 2" : "\u54EA\u4E00\u9875\uFF0C\u5982 variant 3 \u6216 variant add 3"}`);
+    variant(deckRoot(given.slice(takes)), verb, given[0], verb === "add" ? values.from : given[1], values.by ?? "", print, verb === "note" ? given[2] : values.note);
   } else if (command === "name")
     await name(rest);
   else if (command === "fmt")
