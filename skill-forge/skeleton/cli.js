@@ -51505,10 +51505,11 @@ function unseen3(node, bit) {
   return opacity <= FAINTEST || !inked || left.every(([, , w, h]) => w <= 0 || h <= 0);
 }
 function nativeOf(env, seen, fates, fits, frames = new Map) {
-  const parts = [], asks = [], passages = passagesIn(seen.nodes);
+  const parts = [], asks = [], passages = passagesIn(seen.nodes), [slide] = seen.nodes, number = slide.kids.find((kid) => kid.cls.includes("pgno"));
   const ask = (node, way, why) => {
     const top = wholeOf2(node);
-    asks.push({ node: top, fate: { way: top === node ? way : "whole", why } });
+    if (top !== number)
+      asks.push({ node: top, fate: { way: top === node ? way : "whole", why } });
   };
   for (const node of seen.nodes)
     if (node.natural && node.attrs.src)
@@ -51618,7 +51619,7 @@ function nativeOf(env, seen, fates, fits, frames = new Map) {
           pseudoOf(node, p, clip);
       return node.kids.forEach((kid) => visit(kid, clip));
     }
-    const fate = fates.get(keyOf3(node)), hidden = laid.style.visibility === "hidden", pose = poseIn(node.m);
+    const fate = node === number ? undefined : fates.get(keyOf3(node)), hidden = laid.style.visibility === "hidden", pose = poseIn(node.m);
     if (fate?.way === "whole")
       return live(node, false, fate.why);
     if (opacityOf(node) <= 0.004)
@@ -51626,7 +51627,9 @@ function nativeOf(env, seen, fates, fits, frames = new Map) {
     if (!pose)
       return void ask(node, "whole", "\u503E\u659C\u3001\u7FFB\u8F6C\u6216\u62C9\u6B6A\u4E86");
     const odd = oddIn(node, laid);
-    if (odd)
+    if (odd && node === number)
+      env.say(`\u9875\u7801\u7684${odd}\u6CA1\u642C\uFF1A\u9875\u7801\u8981\u8DDF\u7740\u9875\u6570\u53D8\uFF0C\u4E0D\u7559\u4F5C\u7F51\u9875\u5757`);
+    else if (odd)
       return void ask(node, "whole", odd);
     if (LIVE[node.tag] && !hidden)
       return void ask(node, "whole", LIVE[node.tag]);
@@ -51750,7 +51753,7 @@ function nativeOf(env, seen, fates, fits, frames = new Map) {
       web: null
     });
   };
-  const frame = { rect: SLIDE, radii: [0, 0, 0, 0], m: IDENTITY }, [slide] = seen.nodes, number = slide.kids.find((kid) => kid.cls.includes("pgno"));
+  const frame = { rect: SLIDE, radii: [0, 0, 0, 0], m: IDENTITY };
   visit(slide, frame);
   if (number && fates.get(keyOf3(slide))?.way === "whole")
     visit(number, frame);
@@ -55323,6 +55326,8 @@ class Conversion {
     const take = (asks) => {
       const given = new Map;
       for (const { node: asking, fate } of asks) {
+        if (isNumber3(wholeOf2(asking)))
+          continue;
         let node = wholeOf2(asking), way = fate.way;
         while (true) {
           const key = keyOf3(node), had = fates.get(key);
@@ -55742,12 +55747,14 @@ class Conversion {
         changed = true;
       }
       if (off > LINE_OFF) {
+        const stuck = times > MOST_FITS || !part.lines[0].key;
         sheet.score.clean = false;
         tried.set(key, times);
-        if (times > MOST_FITS || !part.lines[0].key)
+        if (stuck)
           this.lower(sheet, part, "\u5B57\u6392\u5F97\u4E0D\u4E00\u6837");
         fitting.add(part);
-        changed = true;
+        if (!stuck || !isNumber3(part.node))
+          changed = true;
       }
     }
     const failing = new Map;
@@ -55901,6 +55908,12 @@ class Conversion {
     return off;
   }
   lower(sheet, part, why) {
+    if (isNumber3(part.node)) {
+      const line = `\u9875\u7801${why}\uFF1A\u9875\u7801\u8981\u8DDF\u7740\u9875\u6570\u53D8\uFF0C\u4E0D\u7559\u4F5C\u7F51\u9875\u5757`;
+      if (!sheet.score.notes.includes(line))
+        sheet.score.notes.push(line);
+      return false;
+    }
     const { fates } = sheet, node = part.role === "text" && part.notes.length && stepOf(part) !== part.node.step ? entryOf(part.notes[0].node, part.node) : wholeOf2(part.node), key = keyOf3(node), had = fates.get(key);
     const set = (where, fate) => {
       fates.set(keyOf3(where), fate);
