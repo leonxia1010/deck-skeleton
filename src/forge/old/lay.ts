@@ -72,6 +72,8 @@ function shifted(block: Raw, box: number[]): Raw {
   };
 }
 
+type Draft = { seat: Seat; name: string; body: Raw; inner: Draft[] };
+
 export function blocksOf(
   seats: readonly Seat[],
   who: readonly string[],
@@ -81,43 +83,52 @@ export function blocksOf(
   found: Laid[],
 ): Raw[] {
   const crowd = crowdIn(seats);
-  const go = (
-    list: readonly Seat[],
+  const draft = (seat: Seat, origin: readonly number[]): Draft => {
+    const { item } = seat,
+      base = nameOf(item.node),
+      bbox = boxed(item.box, origin);
+    if (isHerd(item)) {
+      const inner = seat.inner.map(one => draft(one, item.box)),
+        group: Json[] = inner.map(one => one.body);
+      return { seat, name: base, body: { group, bbox, local_coord: true }, inner };
+    }
+    const many = (crowd.get(item.pseudo ?? item.node) ?? 0) > 1;
+    return {
+      seat,
+      name: `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`,
+      body: { ...shifted(item.block, bbox), ...(item.turn ? { rot: three(item.turn) } : {}) },
+      inner: [],
+    };
+  };
+  const sealed = ({ seat, body, inner }: Draft): string =>
+    [JSON.stringify(body) + seal(seat.item), ...inner.map(sealed)].join("\n");
+  const named = (
+    one: Draft,
     outer: readonly string[],
-    origin: readonly number[],
-    top: boolean,
-  ): Raw[] =>
-    list.map(({ item, who: own, inner }): Raw => {
-      const base = nameOf(item.node);
-      let body: Raw, name: string;
-      if (isHerd(item)) {
-        const group = go(inner, own, item.box, false);
-        body = { group: group as Json[], bbox: boxed(item.box, origin), local_coord: true };
-        name = base;
-      } else {
-        const many = (crowd.get(item.pseudo ?? item.node) ?? 0) > 1;
-        body = {
-          ...shifted(item.block, boxed(item.box, origin)),
-          ...(item.turn ? { rot: three(item.turn) } : {}),
-        };
-        name = `${base}${item.pseudo ? `-${item.pseudo.kind}` : ""}${many ? (SUFFIX[item.role] ?? "") : ""}`;
-      }
-      const entry = top ? entries.get(item) : undefined;
-      const id = ids.claim(
-        name,
-        JSON.stringify(body) + seal(item),
+    within: string,
+    entry: Entry | undefined,
+  ): Raw => {
+    const { item, who: own } = one.seat,
+      group: Json[] = one.inner.map(kid => named(kid, own, within, undefined)),
+      id = ids.claim(
+        one.name,
+        `${sealed(one)}\n${within}`,
         taken,
         entry ? `${entry.step} ${entry.enter}` : "",
       );
-      found.push({ id, item, part: isHerd(item) ? null : item, node: item.node, who: own });
-      return {
-        id,
-        ...body,
-        ...entry,
-        ...(own.length < outer.length ? { for: readers(own) } : {}),
-      };
-    });
-  return go(seats, who, [0, 0], true);
+    found.push({ id, item, part: isHerd(item) ? null : item, node: item.node, who: own });
+    return {
+      id,
+      ...one.body,
+      ...(isHerd(item) ? { group } : {}),
+      ...entry,
+      ...(own.length < outer.length ? { for: readers(own) } : {}),
+    };
+  };
+  return seats.map(seat => {
+    const top = draft(seat, [0, 0]);
+    return named(top, who, sealed(top), entries.get(seat.item));
+  });
 }
 
 function crowdIn(seats: readonly Seat[]): Map<object, number> {

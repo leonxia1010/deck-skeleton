@@ -154,7 +154,7 @@ describe.skipIf(!!OFF.convert)("两个版本都有的内容，新稿子里只有
       await using old = deckOf(
         [
           {
-            body: `${SAY}<p>报价<b class="x-note" data-for="internal">三百</b><b data-for="external">四百</b></p>`,
+            body: `${SAY}<p>报价<b class="x-note" data-for="internal">三百</b><b data-for="external">四百</b></p><p>投入四百二十万<span data-for="internal">，内部算三百九十万</span></p>`,
           },
         ],
         lower(LOWER),
@@ -162,6 +162,8 @@ describe.skipIf(!!OFF.convert)("两个版本都有的内容，新稿子里只有
       const [blocks] = converted(old).pages as [Raw[]];
       expect(saying(blocks, "报价三百").map(block => block.for)).toEqual([OURS]);
       expect(saying(blocks, "报价四百").map(block => block.for)).toEqual([THEIRS]);
+      expect(saying(blocks, "投入四百二十万，内部算三百九十万").map(b => b.for)).toEqual([OURS]);
+      expect(saying(blocks, "投入四百二十万").map(block => block.for)).toEqual([THEIRS]);
       expect(saying(blocks, "两版都有的一句").map(block => block.for)).toEqual([undefined]);
     },
     MINUTES,
@@ -188,6 +190,22 @@ describe.skipIf(!!OFF.convert)("两个版本都有的内容，新稿子里只有
       expect(saying(blocks, "只给自己人的说明").map(block => block.for)).toEqual([OURS]);
       expect(pointed.length).toBeGreaterThan(0);
       for (const id of pointed) expect(ids).toContain(id);
+    },
+    MINUTES,
+  );
+
+  test(
+    "对外版里整张卡是网页块、对内版里不是：卡还是一块，多出来的说明放在它上面",
+    async () => {
+      await using old = deckOf(
+        [{ body: `<div class="card"><p>卡里的一句</p>${NOTE}</div>` }],
+        `.slide:not(:has(.x-note)) .card{filter:blur(1px)}\n.card{position:relative;width:800px;height:400px;background:#e8ecf0}.card .x-note{position:absolute;left:40px;bottom:60px}`,
+      );
+      const [blocks] = converted(old).pages as [Raw[]];
+      expect(blocks.filter(block => block.html).map(block => block.for)).toEqual([undefined]);
+      expect(flat(blocks).filter(block => block.for)).toEqual(saying(blocks, "只给自己人的说明"));
+      expect(blocks.at(-1)).toMatchObject({ for: OURS });
+      expect(saying(blocks, "卡里的一句")).toEqual([]);
     },
     MINUTES,
   );

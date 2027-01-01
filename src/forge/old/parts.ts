@@ -6,7 +6,8 @@ import { cover, poseOf } from "./matrix.ts";
 import type { Node, Pseudo, Rect } from "./seen.ts";
 
 export type Role = "ground" | "edge" | "text" | "picture" | "drawing" | "table" | "chart" | "web";
-export type RunNote = { node: Node; pseudo: Pseudo | null; color: string; ramp: RunRamp | null };
+type Spoken = { node: Node; pseudo: Pseudo | null };
+export type RunNote = Spoken & { from: Spoken[]; color: string; ramp: RunRamp | null };
 export type RunRamp = { node: Node; css: string; size: string };
 export type Line = { x: number; y: number; w: number; h: number; text: string; key: string };
 export type Part = {

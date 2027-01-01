@@ -118,7 +118,10 @@ function saidBy({ node, pseudo, role, notes, drawn, web }: Part): Said {
   if (role === "chart") return { paints: [], says: [chartOf(node)] };
   if (role === "picture") return { paints: [], says: [pictureOf(node)] };
   if (role === "text")
-    return { paints: [], says: notes.flatMap(note => wordsOf(note.node, note.pseudo)) };
+    return {
+      paints: [],
+      says: notes.flatMap(n => n.from.flatMap(one => wordsOf(one.node, one.pseudo))),
+    };
   return drawn ? { paints: [shapeOf(drawn.node)], says: [] } : boxOf(node, pseudo);
 }
 
@@ -210,7 +213,7 @@ const rectsOf = (part: Part): Rect[] =>
     : [part.role === "text" ? part.region : solidOf(part)];
 const touching = (a: Part, b: Part): boolean =>
   rectsOf(a).some(one => rectsOf(b).some(other => meets(one, other, NOISE)));
-const isGround = ({ role, web }: Part): boolean => role !== "text" && (!web || web.shell);
+const isGround = ({ role }: Part): boolean => role !== "text";
 function holdsIn(ground: Part, part: Part): boolean {
   const [x, y, w, h] = solidOf(ground),
     [a, b, c, d] = union(rectsOf(part));
