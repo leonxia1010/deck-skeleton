@@ -1,5 +1,5 @@
 import { MORPH_MS, morphClasses } from "../../pptx/morph.ts";
-import { num } from "../../pptx/preset-geometry.ts";
+import { num } from "../../num.ts";
 import type { Live } from "./live.ts";
 import { forgeMorph } from "./morph.ts";
 import { px } from "./paint.ts";

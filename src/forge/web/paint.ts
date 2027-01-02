@@ -6,7 +6,7 @@ import {
   type Paint,
   rgbOf,
 } from "../../pptx/color.ts";
-import { num } from "../../pptx/preset-geometry.ts";
+import { num } from "../../num.ts";
 import { mod } from "../../python.ts";
 import type { SchemeRgb } from "../../pptx/theme.ts";
 

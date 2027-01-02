@@ -23,7 +23,7 @@ import {
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
-import { num } from "../../pptx/preset-geometry.ts";
+import { num } from "../../num.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
 import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
 import { formatNumber } from "../number-format.ts";

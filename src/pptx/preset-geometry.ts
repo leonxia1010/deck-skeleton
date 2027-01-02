@@ -1,4 +1,5 @@
 import table from "./preset-geometry.json";
+import { num } from "../num.ts";
 
 export type Shade = "norm" | "darken" | "darkenLess" | "lighten" | "lightenLess";
 export type Layer = Readonly<{ d: string; fill: Shade | null; stroke: boolean }>;
@@ -34,10 +35,6 @@ const CONSTANTS: Readonly<Record<string, number>> = {
   "5cd8": 13500000,
   "7cd8": 18900000,
 };
-
-export function num(value: number): string {
-  return String(Math.round(value * 1000) / 1000);
-}
 
 const radians = (angle: number) => ((angle / DEGREE) * Math.PI) / 180;
 const angleOf = (y: number, x: number) => ((Math.atan2(y, x) * 180) / Math.PI) * DEGREE;

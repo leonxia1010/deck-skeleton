@@ -5,7 +5,7 @@ import { parseSvgPath, type Point, type Segment } from "../../pptx/blocks/geomet
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
 import { opacityOf } from "../../pptx/blocks/shapes.ts";
 import { isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
-import { num } from "../../pptx/preset-geometry.ts";
+import { num } from "../../num.ts";
 import {
   type BBox,
   type Context,
