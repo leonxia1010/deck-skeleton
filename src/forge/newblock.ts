@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { imageBytes } from "../pptx/blocks/image.ts";
 import { PRESETS } from "../pptx/blocks/presets.ts";
 import { identify } from "../pptx/image-file.ts";
+import { SHAPES } from "../pptx/shape-kinds.ts";
 import { OSError, ValueError } from "../python.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { type Frame, isFrame } from "./frame.ts";
@@ -9,24 +10,7 @@ import { ADDED, recorded } from "./recorded.ts";
 import { leaf, maybe, object, oneOf, rule, type Shaped, text } from "./shape.ts";
 import { RADIUS } from "./style.ts";
 
-const KINDS = [
-  "tbox",
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset",
-  "line",
-  "table",
-  "image",
-  "html",
-] as const;
+const KINDS = ["tbox", ...SHAPES, "preset", "line", "table", "image", "html"] as const;
 type Kind = (typeof KINDS)[number];
 type Size = [width: number, height: number];
 

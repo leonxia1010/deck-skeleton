@@ -5,6 +5,7 @@ import type { PartName } from "../package.ts";
 import type { Presentation } from "../presentation.ts";
 import { KeyError, OSError, PythonTypeError, repr, str, truthy, ValueError } from "../../python.ts";
 import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
+import { SHAPES } from "../shape-kinds.ts";
 import { renderChart } from "./chart.ts";
 import { renderGroup } from "./group.ts";
 import { renderImage } from "./image.ts";
@@ -21,20 +22,6 @@ export type ShapeTree = Readonly<{
 }>;
 export type Renderer = (shapes: ShapeTree, block: Block, ctx: Context) => void;
 
-const AUTO_SHAPES = [
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset",
-] as const;
-
 export const RENDERERS: Readonly<Record<string, Renderer>> = {
   tbox: (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, "tbox", ctx),
   table: renderTable,
@@ -46,7 +33,7 @@ export const RENDERERS: Readonly<Record<string, Renderer>> = {
   group: renderGroup,
   keep: renderKeep,
   ...Object.fromEntries(
-    AUTO_SHAPES.map(kind => [
+    [...SHAPES, "preset"].map(kind => [
       kind,
       (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, kind, ctx),
     ]),

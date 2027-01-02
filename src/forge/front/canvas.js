@@ -1,15 +1,5 @@
 import { el, isBare, keep, num, onDesk, post, same, stage, t } from "./dom.js";
-import {
-  addr,
-  DECK_FILE,
-  MASTER,
-  nodeAt,
-  refKey,
-  refOf,
-  sameWhere,
-  SHAPES,
-  whereOf,
-} from "./address.js";
+import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, whereOf } from "./address.js";
 import { marks } from "./buttons.ts";
 import { commandOf, menuItem, usable } from "./commands.ts";
 import { chartOpens } from "./chart.ts";
@@ -28,6 +18,7 @@ import { editing, inMaster, revealSide, showAt, ui, working } from "./ui.ts";
 import { readerNames } from "../audience.ts";
 import { offPage, tooFar, turnedBox } from "../offpage.ts";
 import { enterWeb } from "./webs.ts";
+import { SHAPES } from "../../pptx/shape-kinds.ts";
 import * as host from "./host.ts";
 
 function masterWhy(target) {

@@ -1,5 +1,5 @@
 import { copy, el, isObj, norm, same, t, without } from "./dom.js";
-import { DECK_FILE, isLayer, nodeAt, nodeOf, refKey, refOf, SHAPES } from "./address.js";
+import { DECK_FILE, isLayer, nodeAt, nodeOf, refKey, refOf } from "./address.js";
 import { kindOf, one, rowOp, whyNot } from "./canvas.js";
 import { marks } from "./buttons.ts";
 import { refresh } from "./chrome.ts";
@@ -25,6 +25,7 @@ import { keepNote, settleNote } from "./page-notes.ts";
 import { settleWeb } from "./webs.ts";
 import * as host from "./host.ts";
 import { LINK } from "../web/link.ts";
+import { SHAPES } from "../../pptx/shape-kinds.ts";
 
 var TYPED = ["tbox", "preset"].concat(SHAPES);
 var SHIFT = 30,
