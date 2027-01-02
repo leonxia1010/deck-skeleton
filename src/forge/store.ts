@@ -22,6 +22,7 @@ import {
   orderIn,
   readHistory,
   type Recorded,
+  refile,
 } from "./history.ts";
 import { changesMd, NOTES, reckoned } from "./listing.ts";
 import { namesUsed, pagesNow } from "./pages.ts";
@@ -206,4 +207,21 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
   checkFile(root, file);
   const text = textAt(join(root, file));
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
+}
+
+export function recordTurn(
+  root: string,
+  shown: Shown,
+  by: string,
+  file: string,
+  op: Recorded,
+  what: string,
+  more: Pick<Change, "restore" | "take">,
+  moves: Record<string, string>,
+): Done {
+  const history = readHistory(root);
+  refile(history, moves);
+  const change = entry(by, op, { file }, { what, ...more });
+  record(root, history, change);
+  return done(file, "", change, history);
 }

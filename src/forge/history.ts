@@ -438,3 +438,21 @@ export const numbersIn = (applied: readonly Pick<Change, "take" | "restore">[]):
       .map(one => [one.page, one]),
   ).values(),
 ];
+
+export const SEEN = object({ id: textOrNull });
+
+export type Seen = Shaped<typeof SEEN>;
+
+export function lastIn({ applied }: Pick<History, "applied">): Seen {
+  return { id: applied.at(-1)?.id ?? null };
+}
+
+export function addedSince(applied: readonly Change[], { id }: Seen): readonly Change[] {
+  const at = applied.findIndex(c => c.id === id);
+  if (at >= 0) return applied.slice(at + 1);
+  return id === null ? applied : applied.filter(c => c.id > id);
+}
+
+export function undoneAsks(history: History): Set<string> {
+  return new Set(history.applied.flatMap(c => (c.ask ? [c.ask.id] : [])));
+}

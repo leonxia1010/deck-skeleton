@@ -29,7 +29,7 @@ import {
 import { chartAfter, type ChartEdit, chartIn, twinOf, whyNotChart } from "./chart-edit.ts";
 import { configOf, DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
-import { type Change, HIDES, type Op, SHARING } from "./history.ts";
+import { type Change, HIDES, type Op, type Recorded, SHARING } from "./history.ts";
 import { LOOKS } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { type New, newBlock } from "./newblock.ts";
@@ -642,6 +642,20 @@ function markSteps(root: string, doc: Doc, e: Edit): Step[] {
 
 export const notesIn = (raw: Raw, lang: string): Raw[] =>
   isRaw(raw[lang]) && Array.isArray(raw[lang].notes) ? (raw[lang].notes as Raw[]) : [];
+
+export function pagePart(
+  op: Recorded,
+  lang: string,
+): { name: string; read: (raw: Raw) => Json | undefined } {
+  if (HIDES.includes(op)) return { name: "隐藏", read: raw => raw.hidden };
+  if (op === "page-section") return { name: "节", read: raw => raw.section };
+  if (op === "transition") return { name: "切换", read: raw => raw.transition };
+  if (op === "page-for") return { name: "「给谁看」", read: raw => raw.for };
+  if (op === "notes") return { name: "讲稿", read: raw => notesIn(raw, lang) };
+  if (op === "look")
+    return { name: "主题色和文字样式", read: raw => [raw.theme ?? null, raw.styles ?? null] };
+  return { name: "版式", read: raw => raw.layout };
+}
 
 function noteSteps(root: string, doc: Doc, e: Edit): Step[] {
   const side = doc.raw[e.lang],

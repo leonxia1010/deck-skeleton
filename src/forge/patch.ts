@@ -101,6 +101,12 @@ export type Spot = { page?: string; layout?: string };
 type Side = { spot: Spot; lang: string; blocks: Raw[] };
 type Found = { keys: Touch[]; outs: Touch[]; ins: Touch[] };
 
+export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch => ({
+  ...at,
+  block: PAGE,
+  step: { lang: "", new: body },
+});
+
 export function narrowed(before: string, after: string): Cut {
   const top = Math.min(before.length, after.length);
   let at = 0,
