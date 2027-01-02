@@ -15,14 +15,24 @@ import { mountExport } from "./export.ts";
 import { explain, mountNotice } from "./notice.ts";
 import { mountOutside } from "./outside.ts";
 import { mountOverview } from "./overview.ts";
-import { mountPop } from "./pop.js";
 import { mountPrint } from "./print.ts";
 import { mountProps } from "./props.ts";
 import { mountWebs } from "./webs.ts";
 import { mountReturn } from "./return.ts";
 import { drawBar, mountShow } from "./show.ts";
 import { refuse, whyShut } from "./shut.ts";
-import { askLink, bold, colour, commit, current, italic, start, sup, underline } from "./text.js";
+import {
+  askLink,
+  bold,
+  colour,
+  commit,
+  current,
+  italic,
+  start,
+  sup,
+  tools,
+  underline,
+} from "./text.js";
 import { mountTakes } from "./variants.ts";
 import { editing, go, mountUi, query, rememberedLayer, reopenSide } from "./ui.ts";
 import * as host from "./host.ts";
@@ -37,7 +47,7 @@ function bar(why) {
 }
 
 export function mount() {
-  mountPop();
+  document.body.appendChild(tools);
   mountUi();
   mountMidway();
   mountCanvas();
