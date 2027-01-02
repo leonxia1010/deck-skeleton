@@ -14,18 +14,8 @@ import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
-import {
-  askedAs,
-  elsewhere,
-  json,
-  lanIp,
-  LOCAL,
-  reply,
-  sameStamps,
-  sha1,
-  stamps,
-  WRONG_ADDRESS,
-} from "../deck/serve.ts";
+import { sameStamps, sha1, stamps } from "../deck/serve.ts";
+import { admit, json, listen, reply } from "../deck/service.ts";
 import {
   differs,
   type KeptAt,
@@ -212,13 +202,6 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
 
 const redone = (root: string, shown: Shown): Done =>
   followed(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
-
-function foreign(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin" && site !== "none") return true;
-  const origin = req.headers.get("origin");
-  return origin !== null && origin !== new URL(req.url).origin;
-}
 
 function sealed(page: Response): Response {
   page.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups");
@@ -1063,17 +1046,12 @@ export class ForgeService {
   } satisfies Record<Asking, Served>;
 
   async handle(req: Request, ip: string, lan = false): Promise<Response> {
-    if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url),
+    const caller = admit(req, ip, lan);
+    if (caller instanceof Response) return caller;
+    const { url, local, near } = caller,
       path = url.pathname,
-      asked = askedAs(req, lan);
-    if (asked === "elsewhere") return elsewhere(path);
-    const local = LOCAL.has(ip),
-      near = local && asked === "loopback";
-    if (req.method !== "GET" && foreign(req))
-      return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
-    const { who = "here", run } =
-      this.functions[`${req.method} ${path}`] ?? this.functions[`ANY ${path}`] ?? UNKNOWN;
+      { who = "here", run } =
+        this.functions[`${req.method} ${path}`] ?? this.functions[`ANY ${path}`] ?? UNKNOWN;
     if (who !== "anyone" && !near) return json(403, { error: REFUSALS[who](local) });
     return run(req, url, near);
   }
@@ -1082,26 +1060,7 @@ export class ForgeService {
 export async function serve(root: string, port: number, lan: boolean): Promise<void> {
   const service = new ForgeService(root, deck => check(deck, null, quiet));
   await service.start();
-  try {
-    Bun.serve({
-      hostname: lan ? "0.0.0.0" : "127.0.0.1",
-      port,
-      idleTimeout: 0,
-      development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
-      error: e => {
-        const said = plainMessage(e);
-        console.error(said ?? e);
-        return reply(500, said ?? "出错了", "text/plain; charset=utf-8");
-      },
-    });
-  } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
-      throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
-    throw e;
-  }
-  console.log(`审稿地址：http://127.0.0.1:${port}/`);
-  if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
+  await listen(service, port, lan);
   console.log(
     "意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。",
   );

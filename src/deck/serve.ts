@@ -12,8 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { isIP } from "node:net";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
@@ -37,10 +36,10 @@ import {
   type Want,
 } from "./pages.ts";
 import { textAt } from "./read.ts";
+import { admit, json, listen, reply } from "./service.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
-type Asked = "loopback" | "network" | "elsewhere";
 type State = {
   seen: Stamp;
   builds: Map<string, Token[] | null>;
@@ -67,12 +66,6 @@ class BuildFailed extends DeckError {}
 
 class ExportRefused extends DeckError {}
 
-export const WRONG_ADDRESS = "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/";
-export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
-const PLAIN = ["/api/fonts", "/api/archive/view", "/api/grid", "/api/master"];
-const ELSEWHERE =
-  "用这个地址打不开这份稿子。在开着这个服务的那台电脑上用 127.0.0.1 或 localhost 打开；别的设备用 serve --lan 打印的那个地址打开";
 const NEAR_ONLY = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -88,38 +81,6 @@ options:
   -h, --help   show this help message and exit
   --port PORT
   --lan        让同一个网络里的其他设备也能看`;
-
-function headers(kind: string): HeadersInit {
-  return { "Content-Type": kind, "Cache-Control": "no-store" };
-}
-
-export function reply(status: number, body: BodyInit, kind: string): Response {
-  return new Response(body, { status, headers: headers(kind) });
-}
-
-export function json(status: number, body: Body): Response {
-  return reply(status, dump(body), "application/json");
-}
-
-const bare = (name: string) => name.toLowerCase().replace(/\.$/, "");
-
-export function askedAs(req: Request, lan: boolean): Asked {
-  const host = /^(\[[^\]]*\]|[^:]*)(:\d+)?$/.exec(req.headers.get("host") ?? ""),
-    name = bare(host?.[1] ?? "");
-  if (LOOPBACK.includes(name)) return "loopback";
-  const network =
-    isIP(name.replace(/^\[|\]$/g, "")) > 0 ||
-    /^[^.]+$/.test(name) ||
-    name.endsWith(".local") ||
-    (name !== "" && name === bare(hostname()));
-  return lan && network ? "network" : "elsewhere";
-}
-
-export function elsewhere(path: string): Response {
-  return path.startsWith("/api/") && !PLAIN.includes(path)
-    ? json(403, { error: ELSEWHERE })
-    : reply(403, ELSEWHERE, "text/plain; charset=utf-8");
-}
 
 function failed(e: unknown): Response {
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
@@ -174,13 +135,6 @@ function isNumber(v: Json | undefined): v is number | bigint {
 
 function roundToInt(v: number | bigint): bigint {
   return typeof v === "bigint" ? v : BigInt(roundInt(v));
-}
-
-function foreign(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin" && site !== "none") return true;
-  const origin = req.headers.get("origin");
-  return origin !== null && origin !== new URL(req.url).origin;
 }
 
 function broken(e: unknown): Response {
@@ -908,28 +862,16 @@ export class Service {
   }
 
   handle(req: Request, ip: string, lan = false): Promise<Response> | Response {
-    if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url),
-      asked = askedAs(req, lan);
-    if (asked === "elsewhere") return elsewhere(url.pathname);
-    const local = LOCAL.has(ip) && asked === "loopback";
+    const caller = admit(req, ip, lan);
+    if (caller instanceof Response) return caller;
+    const { url, near: local } = caller;
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
-    if (foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "POST") return this.post(req, url.pathname, local);
     if (req.method === "PUT") return this.put(req, url.pathname, local);
     return reply(501, `Unsupported method (${JSON.stringify(req.method)})`, "text/plain");
-  }
-}
-
-export async function lanIp(): Promise<string> {
-  const s = await Bun.udpSocket({ connect: { hostname: "10.255.255.255", port: 1 } });
-  try {
-    return s.address.address;
-  } finally {
-    s.close();
   }
 }
 
@@ -951,26 +893,7 @@ export async function serve(root: string, argv: string[]): Promise<void> {
   if (!existsSync(join(root, "index.html")))
     throw new DeckError("还没有 index.html，先跑 bun skeleton/cli.js build");
   const service = new Service(root);
-  try {
-    Bun.serve({
-      hostname: lan ? "0.0.0.0" : "127.0.0.1",
-      port,
-      idleTimeout: 0,
-      development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
-      error: e => {
-        const said = plainMessage(e);
-        console.error(said ?? e);
-        return reply(500, said ?? "出错了", "text/plain; charset=utf-8");
-      },
-    });
-  } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
-      throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
-    throw e;
-  }
-  console.log(`审稿地址：http://127.0.0.1:${port}/`);
-  if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
+  await listen(service, port, lan);
   console.log("意见存在 review/ 里；页面上改的字直接写进 pages/。按 Ctrl+C 停。");
   process.on("SIGINT", () => process.exit(0));
 }
