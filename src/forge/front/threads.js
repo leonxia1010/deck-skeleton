@@ -237,14 +237,6 @@ function merge(file) {
     list.splice(list.indexOf(mine[id].th), 1);
     moved = true;
   });
-  var fc = file.choices || {},
-    bc = base.choices || {};
-  Object.keys(Object.assign({}, bc, fc)).forEach(function (k) {
-    if (state.choices[k] !== bc[k] || state.choices[k] === fc[k]) return;
-    if (fc[k] == null) delete state.choices[k];
-    else state.choices[k] = fc[k];
-    moved = true;
-  });
   return moved;
 }
 function hear(s) {
@@ -375,10 +367,10 @@ var OLD_TAG = { fix: "要改", keep: "保留", ask: "有疑问", risk: "有风�
 function adopt(s) {
   s = s || {};
   if (s.v === 2) {
-    state = { v: 2, deck: "", pages: s.pages || {}, all: s.all || [], choices: s.choices || {} };
+    state = { v: 2, deck: "", pages: s.pages || {}, all: s.all || [], choices: {} };
     return false;
   }
-  var out = { v: 2, deck: "", pages: {}, all: [], choices: s.choices || {} },
+  var out = { v: 2, deck: "", pages: {}, all: [], choices: {} },
     lang = host.deck.langs[0],
     any = false;
   function first(text, ts) {
@@ -459,7 +451,6 @@ export function toMd(everyone) {
     title: host.deck.titles[host.deck.langs[0]],
     langs: host.deck.langs,
     pages: host.pages(),
-    compare: host.deck.compare,
     done: doneIds,
     replies: replies,
     lost: lost,
