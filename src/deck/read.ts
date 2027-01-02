@@ -7,3 +7,7 @@ export function textAt(path: string): string {
     throw e instanceof Error ? Object.assign(e, { path }) : e;
   }
 }
+
+export function readText(path: string): string {
+  return textAt(path).replace(/\r\n?/g, "\n");
+}

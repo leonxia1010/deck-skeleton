@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { basename, dirname, join, posix } from "node:path";
 import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
 import { inAssets, keepIn, linkedOut, strays } from "./assets.ts";
-import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
+import { FOR_ATTR, lintPage, pageFiles, themeColors } from "./build.ts";
 import { changesText } from "./changes.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
@@ -24,7 +24,7 @@ import {
   type Node,
 } from "./html.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
-import { pageName } from "./names.ts";
+import { pageName, posixName, splitext } from "./names.ts";
 import {
   filesNow,
   forOf,
@@ -36,7 +36,7 @@ import {
   whoName,
   type PageOps,
 } from "./pages.ts";
-import { textAt } from "./read.ts";
+import { readText, textAt } from "./read.ts";
 import { at as atOf, norm } from "./text.ts";
 
 type Colors = ReadonlyMap<string, string>;
@@ -163,14 +163,6 @@ const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$
 
 function rfindNewline(text: string, before: number): number {
   return before > 0 ? text.lastIndexOf("\n", before - 1) : -1;
-}
-
-function posixParts(path: string): string[] {
-  return path.split("/").filter(p => p && p !== ".");
-}
-
-function posixName(path: string): string {
-  return posixParts(path).at(-1) ?? "";
 }
 
 function isoSeconds(d: Date): string {

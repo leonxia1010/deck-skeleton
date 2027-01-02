@@ -1,10 +1,9 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assetsIn } from "../deck/assets.ts";
-import { readText } from "../deck/build.ts";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
-import { textAt } from "../deck/read.ts";
+import { readText, textAt } from "../deck/read.ts";
 import { originalOf } from "../pptx/blocks/image.ts";
 import { plainText } from "../pptx/text.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";

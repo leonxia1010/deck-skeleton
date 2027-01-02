@@ -6,7 +6,7 @@ import { renderDocument, type Rendered } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
 import { keepIn, readIn } from "./assets.ts";
-import { assemble, readText } from "./build.ts";
+import { assemble } from "./build.ts";
 import { S } from "./chars.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
 import { exportName, readConfig, versionName, type Config, type Num } from "./config.ts";
@@ -14,6 +14,7 @@ import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
 import { asText, type Json, type Obj } from "./json.ts";
 import { checkOutput, outputOf, writeOutput } from "./output.ts";
+import { readText } from "./read.ts";
 import {
   againstTemplate,
   asked,
