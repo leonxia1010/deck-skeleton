@@ -8,10 +8,21 @@ import { BrokenFile, Conflict, reasonOf } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { swappedIn, textsIn } from "./archive.ts";
-import { copiedOver, copiesOf, renamed, rootsIn, woven, wroteAt, wroteIn } from "./copies.ts";
+import {
+  copiedOver,
+  copiesOf,
+  recopied,
+  renamed,
+  rootsIn,
+  woven,
+  wroteAt,
+  wroteIn,
+} from "./copies.ts";
 import { CONFIG_FILE, DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
 import {
   apply,
+  blockIn,
+  blocksOf,
   type Book,
   bookOf,
   type Doc,
@@ -28,12 +39,12 @@ import {
 } from "./book.ts";
 import {
   addedSince,
-  copiedSheet,
+  idsIn,
   lastIn,
+  layoutMap,
   loosened,
-  onTop,
-  recopied,
   renameIn,
+  renewed,
   rewindSheet,
   type Seen,
   takeOut,
@@ -50,7 +61,9 @@ import {
   historyIn,
   JOINABLE,
   patchIn,
+  type Sheet,
   touchesIn,
+  wholeId,
 } from "./history.ts";
 import { numberedPages, placed } from "./pages.ts";
 import {
@@ -67,6 +80,7 @@ import {
   wholeKeys,
 } from "./patch.ts";
 import { isPage, isText, type Texts } from "./paths.ts";
+import { isRaw } from "./shape.ts";
 import {
   asideOf,
   type Bodies,
@@ -1213,4 +1227,35 @@ function echoesIn(was: Book, is: Book, lent: readonly Lent[]): (t: Touch) => boo
   };
   return t =>
     lent.some(one => near(one, t)) && !restOn(t.page ?? "").some(other => meets(other, t));
+}
+
+function onTop(doc: Doc, id: string, step: Step): Step {
+  const block = id === PAGE ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
+  const node =
+    step.key === undefined ? undefined : id === PAGE && step.lang ? doc.raw[step.lang] : block;
+  const { old: _, ...rest } = step,
+    old = step.key === undefined ? block : isRaw(node) ? node[step.key] : undefined;
+  return { ...rest, ...(old === undefined ? {} : { old }) };
+}
+
+function copiedSheet(book: Book, { of, body }: Sheet, alone: Book): Raw {
+  const source = of === undefined ? undefined : layoutMap(alone.get("")!)[of];
+  if (!isRaw(source)) return body;
+  const ids = idsIn(body),
+    taken = new Set([
+      ...ids,
+      ...[...book.values()]
+        .flatMap(doc =>
+          doc.key
+            ? doc.langs.map(l => ({ [l]: blocksOf(doc.raw, doc.part, l) }))
+            : [doc.raw.master, ...Object.values(layoutMap(doc))],
+        )
+        .flatMap(idsIn),
+    ]);
+  const { from: _, ...copy } = renewed(
+    source,
+    taken,
+    new Map(ids.map(id => [id.replace(/_\d+$/, ""), id])),
+  );
+  return body.from === undefined ? copy : { from: body.from, ...copy };
 }
