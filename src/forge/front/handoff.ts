@@ -13,7 +13,7 @@ import {
   settle,
   unsaved,
 } from "./doc.js";
-import { get, post, who } from "./dom.js";
+import { get, post, unsaid, who } from "./dom.js";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
 import type { Thread } from "./place.ts";
@@ -172,10 +172,7 @@ export function undoAsk(ask: View): Promise<void> {
 export async function redoAsk(ask: View): Promise<void> {
   let id = undoings.get(ask.id);
   if (id === undefined) {
-    const { code, body } = await (get("api/changes") as Promise<Reply>).catch(() => ({
-      code: 0,
-      body: { error: STOPPED } as Reply["body"],
-    }));
+    const { code, body }: Reply = await get("api/changes").catch(() => unsaid(STOPPED));
     if (code !== 200) return say(body.error);
     id = body.changes.find((c: Record<string, string>) => c.ask === ask.id)?.id;
   }

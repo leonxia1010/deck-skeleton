@@ -8,7 +8,7 @@ import {
   pageWords,
 } from "./compare.ts";
 import { redrawSide } from "./comments.ts";
-import { el, post, t, who } from "./dom.js";
+import { el, post, t, unsaid, who } from "./dom.js";
 import { hold } from "./doc.js";
 import { blocked, closeRename, refetch, when } from "./history.js";
 import * as host from "./host.ts";
@@ -78,7 +78,7 @@ async function restore(id: string, page: string | null, said: string): Promise<v
     id,
     ...(page === null ? {} : { page }),
     by: who(),
-  }).catch(() => ({ code: 0, body: { error: "没退成，本地服务停了" } }));
+  }).catch(() => unsaid("没退成，本地服务停了"));
   hold(false);
   if (code !== 200) return say(body.error);
   const { left } = body.change.restore;
@@ -187,10 +187,9 @@ export const toExport = (id: string): void =>
   rowOf(id)?.querySelector<HTMLElement>(".fe-export-kept")?.focus();
 async function call(kept: Kept, name: string, entered: boolean): Promise<boolean> {
   const { id, name: was = "" } = kept;
-  const { code, body } = await post("api/archive/name", { id, name, was }).catch(() => ({
-    code: 0,
-    body: { error: t("名字没记上，本地服务停了", "Not named: the local server stopped") },
-  }));
+  const { code, body } = await post("api/archive/name", { id, name, was }).catch(() =>
+    unsaid(t("名字没记上，本地服务停了", "Not named: the local server stopped")),
+  );
   if (code !== 200) {
     say(body.error);
     await refetch();
@@ -307,10 +306,9 @@ function row(kept: Kept, bare = false): HTMLElement {
 }
 
 async function removeGot(id: string): Promise<void> {
-  const { code, body } = await post("api/received/drop", { id }).catch(() => ({
-    code: 0,
-    body: { error: "没拿掉，本地服务停了" },
-  }));
+  const { code, body } = await post("api/received/drop", { id }).catch(() =>
+    unsaid("没拿掉，本地服务停了"),
+  );
   if (code !== 200) return say(body.error);
   if (comparing()?.id === id) endCompare();
   await refetch();

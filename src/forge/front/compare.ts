@@ -1,5 +1,5 @@
 import type { NoteDiff } from "../note-diff.ts";
-import { el, get, keep, sectionOf, stage, t } from "./dom.js";
+import { el, get, keep, sectionOf, stage, t, unsaid } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
 import { action } from "./fields.ts";
 import * as host from "./host.ts";
@@ -90,10 +90,9 @@ export function pageWords(names: readonly string[]): string {
 }
 
 export async function diffWith(id: string): Promise<Diff | null> {
-  const { code, body } = await get(`api/archive/compare?id=${id}`).catch(() => ({
-    code: 0,
-    body: { error: "本地服务停了" },
-  }));
+  const { code, body } = await get(`api/archive/compare?id=${id}`).catch(() =>
+    unsaid("本地服务停了"),
+  );
   if (code === 200) return body;
   say(body.error);
   if (code === 409 && id === held()) endCompare();

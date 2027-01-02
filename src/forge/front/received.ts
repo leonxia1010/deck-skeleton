@@ -15,7 +15,7 @@ import {
 } from "./compare.ts";
 import { showTab } from "./comments.ts";
 import { hold } from "./doc.js";
-import { el, get, keep, post, sectionOf, send, t, who } from "./dom.js";
+import { el, get, keep, post, sectionOf, send, t, unsaid, who } from "./dom.js";
 import { action } from "./fields.ts";
 import { blocked } from "./history.js";
 import * as host from "./host.ts";
@@ -47,7 +47,6 @@ const isOpen = ({ state }: Row) => state !== "settled";
 const isGone = ({ state, how, side }: Row) =>
   state === "settled" && how === "added" && side === "theirs";
 const openIn = (rows: readonly Row[]) => rows.filter(isOpen).length;
-const unsaid = (error: string) => (): Reply => ({ code: 0, body: { error } });
 const partOf = ({ item, title }: Row) =>
   item === "order"
     ? title!
@@ -99,7 +98,9 @@ function nextOpen(rows: readonly Row[], item: string): string | null {
 }
 
 async function standingOf(id: string): Promise<Standing | null> {
-  const { code, body }: Reply = await get(`api/received?id=${id}`).catch(unsaid("本地服务停了"));
+  const { code, body }: Reply = await get(`api/received?id=${id}`).catch(() =>
+    unsaid("本地服务停了"),
+  );
   if (code === 200) return body;
   say(body.error);
   if (code === 409 && (comparing()?.id ?? id) === id) endCompare();
@@ -123,7 +124,7 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
       items: items.map(({ item, seen }) => ({ item, seen })),
       ...more,
       by: who(),
-    }).catch(unsaid(STOPPED));
+    }).catch(() => unsaid(STOPPED));
     hold(false);
     if (code === 200) return body;
     say(body.error);
@@ -134,13 +135,13 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
     if (blocked()) return;
     const found: Reply = await get(
       `api/received/decision?id=${id}&item=${encodeURIComponent(row.item)}`,
-    ).catch(unsaid("没撤掉，本地服务停了"));
+    ).catch(() => unsaid("没撤掉，本地服务停了"));
     if (found.code !== 200) {
       say(found.body.error);
       return void lookAgain();
     }
     hold(true);
-    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(
+    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(() =>
       unsaid("没撤掉，本地服务停了"),
     );
     hold(false);
@@ -548,7 +549,7 @@ function dayAndMinute(ts: string): string {
 async function receive(file: File): Promise<void> {
   clearWarning();
   if (file.size > LIMIT) return warn(TOO_BIG);
-  const { code, body }: Reply = await send("api/receive", file).catch(unsaid(STOPPED));
+  const { code, body }: Reply = await send("api/receive", file).catch(() => unsaid(STOPPED));
   if (code !== 200) return warn(code === 413 ? TOO_BIG : body.error);
   const { by, title, rows, comments, id, whole, newer, told } = body as Received;
   if (newer !== null) return enter(body);

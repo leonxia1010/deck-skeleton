@@ -13,7 +13,7 @@ import {
 import { commandButton, relabel } from "./buttons.ts";
 import { dirtyState } from "./chrome.ts";
 import { save, unsaved } from "./doc.js";
-import { el, get, NAME, post, t, who } from "./dom.js";
+import { el, get, NAME, post, t, unsaid, who } from "./dom.js";
 import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
@@ -70,10 +70,7 @@ type Cuts = {
   readonly langs: readonly string[];
 };
 async function cutsOf(id: string): Promise<Cuts | null> {
-  const { code, body } = await get(`api/archive/cuts?id=${id}`).catch(() => ({
-    code: 0,
-    body: { error: "本地服务停了" },
-  }));
+  const { code, body } = await get(`api/archive/cuts?id=${id}`).catch(() => unsaid("本地服务停了"));
   if (code === 200) return body;
   say(body.error);
   return null;
@@ -193,10 +190,7 @@ const failed = (kind: Kind) => (packs(kind) ? "没打包成" : phrase("", kind, 
 const SAME = "和拿到的时候一样，没有要发回的";
 
 async function changesSaid(): Promise<Sending | null> {
-  const { code, body } = await get("api/export/changes").catch(() => ({
-    code: 0,
-    body: { error: "本地服务停了" },
-  }));
+  const { code, body } = await get("api/export/changes").catch(() => unsaid("本地服务停了"));
   if (code === 200) return body;
   say(body.error);
   return null;
@@ -312,10 +306,9 @@ function show(end: Ended): void {
   );
 }
 async function reveal(): Promise<void> {
-  const { code, body } = await post("api/export/reveal", {}).catch(() => ({
-    code: 0,
-    body: { error: "本地服务停了，叫不动访达" },
-  }));
+  const { code, body } = await post("api/export/reveal", {}).catch(() =>
+    unsaid("本地服务停了，叫不动访达"),
+  );
   if (code !== 200) say(body.error);
 }
 
