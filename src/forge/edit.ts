@@ -1871,18 +1871,7 @@ function listEdit(
     ...(marks.length ? { marks } : {}),
     ...(variants ? { variants } : {}),
   };
-  const change: Change = {
-    id: into?.id ?? changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: e.op,
-    file,
-    lang: "",
-    block: PAGE,
-    steps: [],
-    ...(cuts.length ? { cuts } : {}),
-    pages,
-  };
+  const change = entry(e.by, e.op, { file }, { ...(cuts.length ? { cuts } : {}), pages }, into?.id);
   remember(root, was, history, change, into, !into || !same(pages.before, pages.after));
   return {
     ...done(file, made ? shown.keep(file, body!) : "", change, history),
@@ -2114,18 +2103,12 @@ function sheetEdit(
   if (seen !== doc) shiftSheet(seen, name, sheet, present);
   const text = patchForge(doc.text, doc.raw),
     rev = store(root, doc, shown, text);
-  const change: Change = {
-    id: changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: e.op,
-    file: DECK_FILE,
-    layout: name,
-    lang: "",
-    block: PAGE,
-    steps: [],
-    sheet: { ...sheet, cut: cutOf(doc.text, text) },
-  };
+  const change = entry(
+    e.by,
+    e.op,
+    { file: DECK_FILE, layout: name },
+    { sheet: { ...sheet, cut: cutOf(doc.text, text) } },
+  );
   remember(root, was, history, change, null);
   return {
     ...done(
@@ -2332,19 +2315,12 @@ function renameEdit(
       .filter(p => e.revs?.[p.file] === p.rev)
       .map(p => [p.file, stored.get(p.file)!]),
   ]);
-  const change: Change = {
-    id: changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: "rename",
-    file: DECK_FILE,
-    layout: now,
-    lang: "",
-    block: PAGE,
-    steps: [],
-    cuts,
-    rename: { was, ...(from === undefined ? {} : { from }) },
-  };
+  const change = entry(
+    e.by,
+    "rename",
+    { file: DECK_FILE, layout: now },
+    { cuts, rename: { was, ...(from === undefined ? {} : { from }) } },
+  );
   remember(root, flaws, history, change, null);
   return { ...done(e.file, rev, change, history), files: [...stored.keys()], revs };
 }
@@ -2766,6 +2742,14 @@ export function bornAt({ id, ts }: Change): number {
 
 const stamp = () => new Date().toISOString().slice(0, 19) + "Z";
 
+const entry = (
+  by: string,
+  op: Recorded,
+  at: Where,
+  more: Partial<Omit<Change, "id" | "ts" | "by" | "op" | keyof Where>>,
+  id = changeId(),
+): Change => ({ id, ts: stamp(), by, op, ...at, lang: "", block: PAGE, steps: [], ...more });
+
 export type Done = {
   file: string;
   rev: string;
@@ -3056,21 +3040,21 @@ function written(root: string, given: Edit, shown: Shown): Done {
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = e.what ?? whatOf(root, doc, e, all),
     copied = copiedFrom(e);
-  const change: Change = {
-    id: into?.id ?? changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: e.op,
-    ...whereOf(doc.part),
-    file,
-    lang: e.lang,
-    block: e.id,
-    steps: all,
-    ...(cuts.length ? { cuts } : {}),
-    ...(e.batch === undefined ? {} : { batch: e.batch }),
-    ...(what ? { what } : {}),
-    ...(copied ? { copied } : {}),
-  };
+  const change = entry(
+    e.by,
+    e.op,
+    { ...whereOf(doc.part), file },
+    {
+      lang: e.lang,
+      block: e.id,
+      steps: all,
+      ...(cuts.length ? { cuts } : {}),
+      ...(e.batch === undefined ? {} : { batch: e.batch }),
+      ...(what ? { what } : {}),
+      ...(copied ? { copied } : {}),
+    },
+    into?.id,
+  );
   remember(root, was, history, change, into, all.length > 0);
   const said = done(
     e.file,
@@ -3132,18 +3116,12 @@ function webEdit(
 ): Done {
   const { path, before, after, cut } = webCut(root, doc, e, path => htmlAt(root, path));
   if (before === after) return done(e.file, seen.rev, null, history);
-  const change: Change = {
-    id: changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: e.op,
-    ...whereOf(doc.part),
-    file: seatsNow(root).held(doc.file, e.op),
-    lang: e.lang,
-    block: e.id,
-    steps: [],
-    web: { path, was: sha1(before), now: sha1(after), cut },
-  };
+  const change = entry(
+    e.by,
+    e.op,
+    { ...whereOf(doc.part), file: seatsNow(root).held(doc.file, e.op) },
+    { lang: e.lang, block: e.id, web: { path, was: sha1(before), now: sha1(after), cut } },
+  );
   return allOrNothing(root, shown, [{ path }], () => {
     const web = putWeb(root, path, after);
     remember(root, was, history, change, null);
@@ -3259,17 +3237,7 @@ function variantEdit(
             ...(e.op === "variant-add" ? { from, ...(note ? { note } : {}) } : {}),
             body: load(root, { file: source }, shown).text,
           };
-  const change: Change = {
-    id: changeId(),
-    ts: stamp(),
-    by: e.by,
-    op: e.op,
-    file: e.file,
-    lang: "",
-    block: PAGE,
-    steps: [],
-    variants,
-  };
+  const change = entry(e.by, e.op, { file: e.file }, { variants });
   const { rev, ...wrote } = turnVariant(root, shown, change, true, "", []);
   remember(root, was, history, change, null);
   return { ...done(e.file, rev, change, history), ...wrote };
@@ -4007,18 +3975,12 @@ function askTurn(
     turns = later.filter(turnsLayout);
   const undoing = (back: Patch) =>
     today(
-      {
-        id: changeId(),
-        ts: stamp(),
-        by: who,
-        op: "ai-undo",
-        file,
-        lang: "",
-        block: PAGE,
-        steps: [],
-        what: recorded(SAID.undone, { name: by }),
-        ask: { id, said, patch: back },
-      },
+      entry(
+        who,
+        "ai-undo",
+        { file },
+        { what: recorded(SAID.undone, { name: by }), ask: { id, said, patch: back } },
+      ),
       turns,
     );
   const named = (t: Touch) => !undoing({ touches: [t], cuts: [] }).lost.length;
@@ -4081,18 +4043,7 @@ export function recordTurn(
 ): Done {
   const history = readHistory(root);
   refile(history, moves);
-  const change: Change = {
-    id: changeId(),
-    ts: stamp(),
-    by,
-    op,
-    file,
-    lang: "",
-    block: PAGE,
-    steps: [],
-    what,
-    ...more,
-  };
+  const change = entry(by, op, { file }, { what, ...more });
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
