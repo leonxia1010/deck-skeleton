@@ -20,7 +20,7 @@ import {
 } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
-import { sizesApart } from "./fitted.ts";
+import { type Item, sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
 import { originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
@@ -39,7 +39,6 @@ import {
   countingIn,
   earlierOf,
   isPageItem,
-  type Item,
   lastTaken,
   isGone,
   listsIn,

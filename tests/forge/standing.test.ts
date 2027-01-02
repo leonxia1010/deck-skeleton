@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import type { Item } from "../../src/forge/fitted.ts";
 import type { Change } from "../../src/forge/history.ts";
 import { brought, landingName, mixed, reordered } from "../../src/forge/merge.ts";
 import type { Shelf } from "../../src/forge/shelf.ts";
 import {
   countingIn,
   type Decision,
-  type Item,
   landsIn,
   type Place,
   replacedBy,

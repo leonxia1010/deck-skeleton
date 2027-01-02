@@ -5,18 +5,10 @@ import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { blobs } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
+import type { Item } from "./fitted.ts";
 import { isPage, isText } from "./paths.ts";
 import { folded, onDisk } from "./shelf.ts";
-import {
-  idsIn,
-  type Item,
-  onlyIn,
-  PARTS,
-  partsIn,
-  type Place,
-  placesOf,
-  unplaced,
-} from "./standing.ts";
+import { idsIn, onlyIn, PARTS, partsIn, type Place, placesOf, unplaced } from "./standing.ts";
 import { filesUsed } from "./uses.ts";
 import { pageOf, recordOf } from "./variants.ts";
 
