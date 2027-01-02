@@ -151,6 +151,7 @@ import {
   absent,
   align,
   bodiesOf,
+  changedSince,
   dropBodies,
   type Group,
   groupOf,
@@ -2131,10 +2132,7 @@ export function rewindSheet(
   } else {
     const now = layoutHere(deck, name, verb);
     unused(pages, name, verb);
-    if (!same(now, sheet.body))
-      throw new Conflict(
-        `版式「${name}」在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`,
-      );
+    if (!same(now, sheet.body)) throw new Conflict(changedSince(`版式「${name}」`, verb));
   }
   shiftSheet(deck, name, sheet, present);
 }
@@ -3149,8 +3147,7 @@ function webTurned(
     forward ? flipped(web) : web,
     later.map(x => x.web!),
   );
-  if (!turn)
-    throw new Conflict(`${path} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  if (!turn) throw new Conflict(changedSince(`${path} `, verb));
   c.web = forward ? flipped(turn.web) : turn.web;
   later.forEach((x, k) => (x.web = turn.later[k]!));
   return {
@@ -3280,9 +3277,7 @@ function turnVariant(
     throw new Conflict(`${page} 现在用的就是方案 ${n}，${verb}不了。先换成别的方案`);
   const file = variantFile(page, n);
   if (!sameVariant(pageRaw(root, file), body!))
-    throw new Conflict(
-      `${page} 的方案 ${n} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`,
-    );
+    throw new Conflict(changedSince(`${page} 的方案 ${n} `, verb));
   rmSync(join(root, file));
   return { rev: doc.rev, files: [c.file, file] };
 }
@@ -3498,7 +3493,10 @@ export function storeAsset(root: string, body: Json): { src: string } {
 
 function blocked(c: Change, verb: string): (lang: string) => string {
   return lang =>
-    `${c.block === PAGE ? `${c.file} 的${pagePart(c.op, c.lang).name}` : label(partOf(c), lang, c.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
+    changedSince(
+      `${c.block === PAGE ? `${c.file} 的${pagePart(c.op, c.lang).name}` : label(partOf(c), lang, c.block)} `,
+      verb,
+    );
 }
 
 function rewind(
@@ -3631,7 +3629,10 @@ function clashOf(book: Book, verb: string): (t: Touch) => string {
       { page, n } = placeOfKey(t.page ?? "");
     if (!doc) return `${absent(page, pageIn(book, page) && n)}，${verb}不了`;
     const at = { file: doc.file, layout: t.layout };
-    return `${t.block === PAGE ? `${at.file} 的${t.step.key === "section" ? "节" : ` ${t.step.key}`}` : label(partOf(at), t.step.lang, t.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
+    return changedSince(
+      `${t.block === PAGE ? `${at.file} 的${t.step.key === "section" ? "节" : ` ${t.step.key}`}` : label(partOf(at), t.step.lang, t.block)} `,
+      verb,
+    );
   };
 }
 
@@ -3664,8 +3665,7 @@ function land(
   verb: string,
   held: Json = [],
 ): Rewound & { cuts: Cuts } {
-  const again = (path: string) =>
-    new Conflict(`${path} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  const again = (path: string) => new Conflict(changedSince(`${path} `, verb));
   const late = movedOn(root, files);
   if (late) throw again(late);
   const now = stateNow(root),
@@ -3808,9 +3808,7 @@ function turnBeside(
       if (stays && Number(n) === (from === to ? use : to))
         throw new Conflict(`${page} 现在用的就是方案 ${n}，${verb}不了。先换成别的方案`);
       if (!sameVariant(doc.raw, text))
-        throw new Conflict(
-          `${page} 的方案 ${n} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`,
-        );
+        throw new Conflict(changedSince(`${page} 的方案 ${n} `, verb));
     }
     vary(book, v, stays);
     const now = pageIn(book, page);
@@ -4087,9 +4085,7 @@ function sameBodies(root: string, c: Change, verb: string): void {
       ),
     };
   if (!isDeepStrictEqual(read(now), read(then)))
-    throw new Conflict(
-      `${name} 这一页的方案在这之后又改过了，${verb}不了。先把它们改回去，或者不${verb}这一条`,
-    );
+    throw new Conflict(changedSince(`${name} 这一页的方案`, verb, "它们"));
 }
 
 const filesOf = (c: Change): Files => [

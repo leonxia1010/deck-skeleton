@@ -32,7 +32,7 @@ import {
   text,
 } from "./shape.ts";
 import { LABELS, recorded } from "./recorded.ts";
-import { type Bodies, pageOf, variantFiles } from "./variants.ts";
+import { type Bodies, changedSince, pageOf, variantFiles } from "./variants.ts";
 
 const DIR = "pages/",
   EXT = ".forge";
@@ -284,8 +284,7 @@ export function rewindPages(
 ): { list: Placed[]; files?: string[]; back: boolean } {
   const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before],
     name = pageName(file);
-  const later = (what: string) =>
-    new Conflict(`${what}在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  const later = (what: string) => new Conflict(changedSince(what, verb));
   const files = sameList(here, now) ? want : undefined;
   if (op === "page-order") return { list: reordered(here, now, want, later), files, back: false };
   const at = here.findIndex(f => pageName(f) === name),
@@ -318,8 +317,7 @@ export function turnedList(
   rawOf: (name: string) => Raw,
   verb: string,
 ): { list: Placed[]; files?: string[] } {
-  const later = (what: string) =>
-    new Conflict(`${what}在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  const later = (what: string) => new Conflict(changedSince(what, verb));
   const names = here.map(pageName),
     nowNames = now.map(pageName),
     wantNames = want.map(pageName);
