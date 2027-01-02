@@ -37,17 +37,8 @@ import {
   variantOf,
   vary,
 } from "./book.ts";
-import {
-  addedSince,
-  lastIn,
-  loosened,
-  rewindSheet,
-  type Seen,
-  takeOut,
-  touch,
-  unmarked,
-  wholeTouch,
-} from "./edit.ts";
+import { addedSince, lastIn, loosened, type Seen, unmarked, wholeTouch } from "./edit.ts";
+import { rewindSheet, takeOut, touch } from "./turn.ts";
 import { idsIn, layoutMap, renameIn, renewed } from "./layouts.ts";
 import { patchForge } from "./format.ts";
 import {
