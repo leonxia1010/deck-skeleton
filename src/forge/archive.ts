@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  ARCHIVE_LINE,
   ArchiveError,
   gitBytes,
   GitError,
@@ -31,7 +32,6 @@ import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
-export const LINE = "refs/deck-archive/main";
 const TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
 const MOST_LISTED = 2 ** 25,
@@ -174,13 +174,13 @@ export const keptApart = (root: string, path: string): boolean =>
   !loose(root, [`:(literal)${path}`]).length;
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
-const NEWEST = ["rev-parse", "-q", "--verify", LINE];
+const NEWEST = ["rev-parse", "-q", "--verify", ARCHIVE_LINE];
 export function newest(root: string): string | null {
   const read = () => git(root, NEWEST, { tolerate: [1] }),
     id = read();
-  if (id !== null || !existsSync(join(root, ".git", LINE))) return id;
+  if (id !== null || !existsSync(join(root, ".git", ARCHIVE_LINE))) return id;
   const again = read();
-  if (again === null) throw new GitError(NEWEST, `broken ref ${LINE}`);
+  if (again === null) throw new GitError(NEWEST, `broken ref ${ARCHIVE_LINE}`);
   return again;
 }
 export const snapshot = (root: string, id: string): string => treeOf(root, onTheLine(root, id));
@@ -222,7 +222,9 @@ export function keep(
       ...[keptAt, more()].flatMap(words => (words === null ? [] : ["-m", words])),
     ])!;
     first(commit);
-    if (git(root, ["update-ref", LINE, commit, parent ?? ""], { tolerate: [1, 128] }) !== null)
+    if (
+      git(root, ["update-ref", ARCHIVE_LINE, commit, parent ?? ""], { tolerate: [1, 128] }) !== null
+    )
       return commit;
   }
   throw new ArchiveError("这会儿往稿子的 git 里留不了存档，再试一次");
@@ -369,7 +371,7 @@ export const besideOf = (root: string, id: string): string =>
   git(root, ["log", "-1", "--format=%b", id])!;
 
 export const keptTimes = (root: string): [id: string, ts: string][] =>
-  git(root, ["log", "--format=%H %ct", LINE])!
+  git(root, ["log", "--format=%H %ct", ARCHIVE_LINE])!
     .split("\n")
     .map(line => {
       const [id, seconds] = line.split(" ") as [string, string];
@@ -422,7 +424,7 @@ export function timeline(root: string): Kept[] {
     "--no-abbrev",
     "--find-renames=100%",
     "--format=%x01%H%x09%ct%x09%P%x09%s",
-    LINE,
+    ARCHIVE_LINE,
   ])!.toString();
   const entries = log
     .split("\x01")
@@ -449,7 +451,15 @@ export function timeline(root: string): Kept[] {
 export function namesEver(root: string): string[] {
   if (whyUnavailable(root) || !newest(root)) return [];
   const paths = parts(
-    gitBytes(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"])!.toString(),
+    gitBytes(root, [
+      "log",
+      "-z",
+      "--format=",
+      "--name-only",
+      ARCHIVE_LINE,
+      "--",
+      "pages/",
+    ])!.toString(),
   );
   return [
     ...new Set(

@@ -1,9 +1,15 @@
-import { ArchiveError, gitBytes, idLength, isWholeId, onTheLine } from "../deck/archive.ts";
+import {
+  ARCHIVE_LINE,
+  ArchiveError,
+  gitBytes,
+  idLength,
+  isWholeId,
+  onTheLine,
+} from "../deck/archive.ts";
 import {
   type Kept,
   keptOn,
   keptTimes,
-  LINE,
   newest,
   timeline,
   treeNow,
@@ -60,7 +66,7 @@ function refsNow(root: string): Ref[] {
 }
 
 export function refsListed(root: string): string {
-  const under = [LINE, NAMES, ...Object.values(REFS)];
+  const under = [ARCHIVE_LINE, NAMES, ...Object.values(REFS)];
   try {
     return gitBytes(root, [
       "for-each-ref",
