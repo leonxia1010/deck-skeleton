@@ -140,6 +140,9 @@ export function refOf(n) {
 export function refKey(r) {
   return JSON.stringify([r.file, r.layout == null ? null : r.layout, r.lang, r.id]);
 }
+export function typedKey(r) {
+  return refKey(r) + "|" + (r.cell ? r.cell.join(",") : "");
+}
 export function nodeAt(r) {
   var sec = slide(r, r.lang);
   return sec && blockNodeIn(sec, r.id);

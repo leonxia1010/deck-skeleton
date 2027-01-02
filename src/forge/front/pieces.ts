@@ -1,4 +1,4 @@
-import { cellsOf, refKey, refOf, textKey } from "./address.js";
+import { cellsOf, refOf, textKey, typedKey } from "./address.js";
 import { rowOp, rowsOf, select } from "./canvas.js";
 import { act, opFor, pend, rawOf } from "./doc.js";
 import { copy, isObj, same, without } from "./dom.js";
@@ -7,8 +7,8 @@ import { say } from "./notice.ts";
 export type Step = "add" | "del" | "move";
 type More = { readonly value?: unknown; readonly to?: number };
 type Pending = { readonly cell: readonly [number, number] | null; readonly value: unknown };
-const typed = (node: Element, cell = ""): Pending | undefined =>
-  (pend as Record<string, Pending>)[`${refKey(refOf(node))}|${cell}`];
+const typed = (node: Element, cell?: Pending["cell"]): Pending | undefined =>
+  (pend as Record<string, Pending>)[typedKey({ ...refOf(node), cell })];
 
 export function parasOf(node: Element): unknown[] {
   const raw = rawOf(node) ?? {},
@@ -29,7 +29,7 @@ export function tableRows(node: Element): unknown[] {
     const fresh = copy(row),
       cells: unknown[] = cellsOf(fresh) ?? [];
     cells.forEach((_, c) => {
-      const mine = typed(node, `${r},${c}`);
+      const mine = typed(node, [r, c]);
       if (mine) cells[c] = mine.value;
     });
     return fresh;

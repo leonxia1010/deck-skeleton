@@ -30,12 +30,12 @@ import {
   pageFile,
   pageFileOf,
   pageSecs,
-  refKey,
   refOf,
   sameWhere,
   setGroups,
   slide,
   textKey,
+  typedKey,
   variants,
   whereOf,
 } from "./address.js";
@@ -565,7 +565,7 @@ function refile(moves, inside) {
   ).forEach(function (r) {
     var was = r.key;
     r.file = to(r.file);
-    r.key = keys[was] = refKey(r) + was.slice(was.lastIndexOf("|"));
+    r.key = keys[was] = typedKey(r);
   });
   rekey(pend, function (k) {
     return keys[k];
@@ -879,7 +879,7 @@ function freshIds(o) {
       e.id = to[e.id];
       if (e.key && !e.op) {
         var was = e.key;
-        e.key = keys[was] = refKey(e) + was.slice(was.lastIndexOf("|"));
+        e.key = keys[was] = typedKey(e);
       }
     });
     rekey(pend, function (k) {
@@ -953,7 +953,7 @@ function relink(o, to) {
       if (!isLayer(r) || r.layout !== was) return;
       delete pend[k];
       r.layout = to;
-      r.key = refKey(r) + k.slice(k.lastIndexOf("|"));
+      r.key = typedKey(r);
       pend[r.key] = r;
       past.concat(future).forEach(function (x) {
         if (x.key === k) x.key = r.key;
