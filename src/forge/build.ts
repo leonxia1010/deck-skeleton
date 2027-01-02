@@ -12,7 +12,7 @@ import { pageName } from "../deck/names.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { textAt } from "../deck/read.ts";
 import { chineseLeft, versionsLine } from "../deck/report.ts";
-import { sha1 } from "../deck/serve.ts";
+import { sha1 } from "../deck/stamps.ts";
 import { type Listing, listVersions } from "../deck/versions.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";

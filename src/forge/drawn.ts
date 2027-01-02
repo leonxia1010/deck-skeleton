@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { textAt } from "../deck/read.ts";
-import { sha1, stamps } from "../deck/serve.ts";
+import { sha1, stamps } from "../deck/stamps.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { revOf } from "./edit.ts";

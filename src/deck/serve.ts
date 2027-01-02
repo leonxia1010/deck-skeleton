@@ -1,3 +1,4 @@
+import { sameStamps, sha1, type Stamp, stamps } from "./stamps.ts";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -30,7 +31,6 @@ import { bringBack, deletedIn, namesTaken, type From, type PageOps, type Want } 
 import { textAt } from "./read.ts";
 import { admit, json, listen, reply } from "./service.ts";
 
-type Stamp = Map<string, string>;
 type Token = string;
 type State = {
   seen: Stamp;
@@ -82,25 +82,6 @@ function failed(e: unknown): Response {
   if (e instanceof DeckError && !(e instanceof UsageError))
     return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
-}
-
-export function sha1(data: string | Uint8Array): string {
-  return createHash("sha1").update(data).digest("hex").slice(0, 12);
-}
-
-export function stamps(paths: string[]): Stamp {
-  const out: Stamp = new Map();
-  for (const p of paths) {
-    try {
-      const st = statSync(p, { bigint: true });
-      out.set(p, `${st.mtimeNs} ${st.size}`);
-    } catch {}
-  }
-  return out;
-}
-
-export function sameStamps(a: Stamp, b: Stamp): boolean {
-  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
 
 function sources(root: string): Stamp {

@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { sha1 } from "../../src/deck/serve.ts";
+import { sha1 } from "../../src/deck/stamps.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, type Done, REPO, spawn, tempDir } from "../harness.ts";
 import { type Block, named, rewrite } from "./service.ts";

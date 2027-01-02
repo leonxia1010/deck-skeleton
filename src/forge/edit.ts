@@ -18,7 +18,7 @@ import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
 import { textAt } from "../deck/read.ts";
-import { sha1 } from "../deck/serve.ts";
+import { sha1 } from "../deck/stamps.ts";
 import { blockType } from "../pptx/schema.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import {

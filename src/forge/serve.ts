@@ -13,8 +13,8 @@ import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
-import { sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { admit, json, listen, reply } from "../deck/service.ts";
+import { sameStamps, sha1, stamps } from "../deck/stamps.ts";
 import {
   differs,
   type KeptAt,

@@ -15,7 +15,7 @@ import { BadRequest, BrokenFile, Conflict } from "../deck/error.ts";
 import { dump, isObj, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
-import { sha1, stamps } from "../deck/serve.ts";
+import { sha1, stamps } from "../deck/stamps.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
 import type { Json } from "./deck.ts";
