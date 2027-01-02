@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { LayerImage } from "../pptx/layer.ts";
+import type { LayerImage } from "../pptx/reader.ts";
 import { append, elements } from "../pptx/oxml.ts";
 import { NS, parseXml, REL } from "../pptx/package.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../pptx/presentation.ts";

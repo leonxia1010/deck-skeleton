@@ -1,23 +1,19 @@
 import type { Element } from "@xmldom/xmldom";
+import { background, type Layer, readShape, unseen } from "./layer.ts";
+import { boxOf, LINES } from "./read-geometry.ts";
 import {
-  background,
-  boxOf,
   label,
-  type Layer,
-  LINES,
   lose,
   notes,
   readerOf,
-  readShape,
   ROOT,
   type Reader,
   type Scope,
   seenOn,
   type ShapeReader,
   Unreadable,
-  unseen,
   warnOnce,
-} from "./layer.ts";
+} from "./reader.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { heritage, textIn } from "./placeholder.ts";
