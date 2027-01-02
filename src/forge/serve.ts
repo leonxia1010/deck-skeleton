@@ -41,13 +41,14 @@ import {
 } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import { bookNow, deckRaw, Shown } from "./book.ts";
-import { edit, findAll, preview, storeAsset } from "./edit.ts";
+import { edit, preview, storeAsset } from "./edit.ts";
 import { type Done, editState, pageState, seenRaws, type Undone } from "./store.ts";
 import { listing, takesTold } from "./listing.ts";
 import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
 import { groupsShown, HISTORY, readHistory } from "./history.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
+import { findAll } from "./find.ts";
 import { frameOf } from "./frame.ts";
 import { drop, eachHeld, heldIds } from "./held.ts";
 import { numbersRead } from "./kept.ts";
