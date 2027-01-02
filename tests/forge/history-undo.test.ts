@@ -3,7 +3,8 @@ import { chmodSync, cpSync, readdirSync, readFileSync, rmSync, writeFileSync } f
 import { join } from "node:path";
 import { Conflict } from "../../src/deck/error.ts";
 import { pageName } from "../../src/deck/names.ts";
-import { edit, editState, listing, redo, Shown, undo } from "../../src/forge/edit.ts";
+import { Shown } from "../../src/forge/book.ts";
+import { edit, editState, listing, redo, undo } from "../../src/forge/edit.ts";
 import { cleanUp, copyDemo, spawn, tempDir } from "../harness.ts";
 import { patchForge } from "../../src/forge/format.ts";
 import { replaceAll } from "./replacing.ts";

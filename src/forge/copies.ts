@@ -1,27 +1,24 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
+import { blockIn, type Book, bookNow, CLASH, docFor, mergeKey, partOf } from "./book.ts";
 import {
   addedSince,
   type Asked,
-  blockIn,
-  type Book,
-  bookNow,
   clip,
-  docFor,
   layoutMap,
-  partOf,
   plain,
   textKeyOf,
   wholeTouch,
   wordsOf,
 } from "./edit.ts";
-import { type Change, type History, readHistory } from "./history.ts";
+import { type Frame, frameOf } from "./frame.ts";
+import { bornAt, type Change, type History, readHistory } from "./history.ts";
 import { holds } from "./holds.ts";
 import { pagesNow } from "./pages.ts";
-import { slotsOf } from "./paste.ts";
-import { PAGE, type Patch, type Touch } from "./patch.ts";
-import { isRaw } from "./shape.ts";
+import { type Origin, piecesFor, slotsOf } from "./paste.ts";
+import { PAGE, type Patch, type Step, type Touch } from "./patch.ts";
+import { isRaw, same } from "./shape.ts";
 import { isShared, keyInHistory, keyOf, pageOf, placeOfKey } from "./variants.ts";
 import { walk } from "./walk.ts";
 
@@ -384,4 +381,123 @@ export function staysOf(
     if (!(e instanceof DeckError)) throw e;
     return undefined;
   }
+}
+
+function typedOver(own: Raw, was: Raw, shown: Raw): Raw {
+  const out = { ...own };
+  for (const key of new Set([...Object.keys(was), ...Object.keys(shown)])) {
+    if (same(was[key], shown[key])) continue;
+    const got = mergeKey(key, own[key], was[key], shown[key]),
+      value = got === CLASH ? shown[key] : got;
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out;
+}
+
+const typedOn = (own: Raw, was: Raw | null, shown: Raw | null) =>
+  was && shown
+    ? Object.keys(was).flatMap(key =>
+        same(own[key], was[key]) || same(shown[key], was[key])
+          ? []
+          : [{ key, ...(own[key] === undefined ? {} : { old: own[key] }), new: was[key]! }],
+      )
+    : [];
+
+const shifted = (frame: Frame, from: Frame, to: Frame) =>
+  frame.map((v, k) => Math.round((v + to[k]! - from[k]!) * 100) / 100) as Frame;
+
+type Piece = { block: Raw | null; frame: Frame | null };
+
+function ownPiece(
+  own: Raw | undefined,
+  { block: shown, frame }: Piece,
+  was: Raw | null,
+  beside: Piece | undefined,
+): Piece {
+  if (!own) return { block: null, frame: null };
+  const block = shown && was ? typedOver(own, was, shown) : own,
+    here = frameOf(block),
+    from = shown ? { block: shown, frame } : beside,
+    there = from?.block && frameOf(from.block);
+  return { block, frame: here && there && from.frame ? shifted(from.frame, there, here) : frame };
+}
+
+const atEnd = (lang: string, block: Json | undefined): Step => ({ lang, next: null, new: block! });
+
+export function recopied(
+  c: Change,
+  then: (at: number) => Book | undefined,
+): { own: Step[]; shown: Step[]; typed: Touch[] } {
+  if (!c.copied) return { own: c.steps, shown: c.steps, typed: [] };
+  const {
+      value: { blocks, frames = {}, of },
+      ids,
+    } = c.copied,
+    langs = Object.keys(blocks),
+    typed: Touch[] = [];
+  const given = new Map([...slotsOf({ blocks }).keys()].map((slot, k) => [slot, ids[k]!]));
+  const ownIn = (from: Origin): Map<string, Raw> => {
+    const doc = then(Math.min(from.at, bornAt(c)))?.get(
+      from.file === DECK_FILE ? "" : keyInHistory(from.file),
+    );
+    return new Map(
+      langs.flatMap(lang => {
+        const block = doc && blockIn({ ...doc, part: partOf(from) }, lang, from.id);
+        return block ? [[lang, block] as const] : [];
+      }),
+    );
+  };
+  const pieces = of!.map((from, k) => {
+    const own = from ? ownIn(from) : new Map<string, Raw>(),
+      shown = new Map(
+        langs.map(lang => [lang, { block: blocks[lang]![k]!, frame: frames[lang]?.[k] ?? null }]),
+      );
+    const beside = [...shown.values()].find(({ block }) => block);
+    for (const [lang, block] of from?.was ? own : [])
+      typed.push(
+        ...typedOn(block, from!.was![lang] as Raw | null, blocks[lang]![k]!).map(step => ({
+          ...(c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) }),
+          ...(c.layout === undefined ? {} : { layout: c.layout }),
+          block: given.get(JSON.stringify([k]))!,
+          step: { lang, ...step },
+        })),
+      );
+    return own.size
+      ? new Map(
+          langs.map(lang => [
+            lang,
+            ownPiece(
+              own.get(lang),
+              shown.get(lang)!,
+              from!.was ? (from!.was[lang] as Raw | null) : shown.get(lang)!.block,
+              beside,
+            ),
+          ]),
+        )
+      : shown;
+  });
+  const side = <K extends keyof Piece>(key: K) =>
+    Object.fromEntries(langs.map(lang => [lang, pieces.map(piece => piece.get(lang)![key])]));
+  const value = { blocks: side("block"), frames: side("frame") };
+  const shown = c.steps.map(s => atEnd(s.lang, s.new));
+  if (same(value.blocks, blocks)) return { own: shown, shown, typed };
+  const names = [...slotsOf(value)].map(
+    ([slot, id], k) => given.get(slot) ?? `${ids[0]}_${id ?? k}`,
+  );
+  const brought = langs.filter(
+    lang => !blocks[lang]!.some(Boolean) && value.blocks[lang]!.some(Boolean),
+  );
+  const made = piecesFor(
+    value,
+    names,
+    [...new Set([...c.steps.map(s => s.lang), ...brought])],
+    c.lang,
+    c.file !== DECK_FILE,
+  );
+  return {
+    own: Object.entries(made).flatMap(([lang, list]) => list.map(block => atEnd(lang, block))),
+    shown,
+    typed,
+  };
 }

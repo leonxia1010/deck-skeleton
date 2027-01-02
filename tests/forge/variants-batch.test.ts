@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { revOf } from "../../src/forge/edit.ts";
+import { revOf } from "../../src/forge/book.ts";
 import { usesNow } from "../../src/forge/variants.ts";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { Desk } from "./desk.ts";

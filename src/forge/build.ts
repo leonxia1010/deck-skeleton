@@ -38,7 +38,7 @@ import {
   readableVariants,
   saveIds,
 } from "./deck.ts";
-import type { Part } from "./edit.ts";
+import type { Part } from "./book.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { keepMoment, moment } from "./kept.ts";

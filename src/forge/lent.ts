@@ -4,7 +4,7 @@ import { assetsIn } from "../deck/assets.ts";
 import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { CONFIG_FILE, type Json, parseRaw } from "./deck.ts";
-import { sourceTexts } from "./edit.ts";
+import { sourceTexts } from "./book.ts";
 import { readHistory } from "./history.ts";
 import { folded, onDisk } from "./shelf.ts";
 import { caseless } from "./shown.ts";

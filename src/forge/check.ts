@@ -8,7 +8,7 @@ import { originalOf } from "../pptx/blocks/image.ts";
 import { plainText } from "../pptx/text.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, loadDeck, type Raw } from "./deck.ts";
-import { sourceTexts } from "./edit.ts";
+import { sourceTexts } from "./book.ts";
 import { type Cut, cutOf, flatten } from "./flatten.ts";
 import { PHOTO } from "./kit.ts";
 import { blanksIn } from "./kitfit.ts";

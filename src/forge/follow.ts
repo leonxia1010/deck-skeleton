@@ -1,5 +1,6 @@
 import { textsIn } from "./archive.ts";
-import { allOrNothing, type Shown } from "./edit.ts";
+import type { Shown } from "./book.ts";
+import { allOrNothing } from "./edit.ts";
 import { type Held, heldAny, isHeld } from "./held.ts";
 import { type Change, numbersIn, patchIn, readHistory } from "./history.ts";
 import { labelIn, numbersAtSeat } from "./labels.ts";
