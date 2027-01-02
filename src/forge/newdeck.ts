@@ -18,12 +18,12 @@ import { FORGE_IGNORES, leavePagesOut, newIgnoreFile } from "../deck/history.ts"
 import {
   askWhoCommits,
   copySkeleton,
-  hasSkeletonOf,
   knowsWhoCommits,
   makeRepo,
   resolved,
   run,
   SKIP,
+  swapSkeleton,
   versionOf,
 } from "../deck/newdeck.ts";
 import { textAt } from "../deck/read.ts";
@@ -358,23 +358,11 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   const { positionals } = parseArgs({ args: argv, allowPositionals: true, options: {} });
   if (positionals.length !== 1) throw new UsageError(`${UPGRADE_USAGE}\n要给一个稿子目录`);
   const deck = resolved(positionals[0]!);
-  const skel = join(deck, "skeleton");
-  if (!existsSync(join(skel, "VERSION")) || !existsSync(join(deck, DECK_FILE)))
+  if (!existsSync(join(deck, "skeleton", "VERSION")) || !existsSync(join(deck, DECK_FILE)))
     throw new DeckError(
       `这不是用 forge 版骨架建的稿子（没有 skeleton/VERSION 或 ${DECK_FILE}）：${deck}`,
     );
-  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
-    cwd: deck,
-    stderr: "pipe",
-  });
-  if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
-  if (status.stdout.toString().trim() && !hasSkeletonOf(skill, deck))
-    throw new DeckError(
-      "skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString(),
-    );
-  const old = textAt(join(skel, "VERSION")).trim();
-  rmSync(skel, { recursive: true, force: true });
-  copySkeleton(skill, deck);
+  const old = swapSkeleton(skill, deck).trim();
   const built = await build(deck);
   leavePagesOut(deck, FORGE_IGNORES, built.deck.config);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
