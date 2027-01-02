@@ -16,7 +16,6 @@ import { buildThumbs, paint } from "./pages.js";
 import { commit } from "./text.js";
 import { editing, inMaster, onPages, showAt, ui } from "./ui.ts";
 
-export { openTakes };
 export type Variant = Group["all"][number];
 type Done = {
   readonly change: { readonly id: string; readonly variants: { readonly n: number } } | null;

@@ -1,7 +1,7 @@
 import { el, get, NAME, norm, once, post, same, t, who } from "./dom.js";
 import { isLayer, numberOf } from "./address.js";
 import { nameAt, takeAt } from "./variants.ts";
-import { redrawSide } from "./comments.js";
+import { redrawSide } from "./comments.ts";
 import {
   aimAt,
   drops,

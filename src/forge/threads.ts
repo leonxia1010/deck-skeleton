@@ -61,7 +61,6 @@ export type ReviewGiven = {
   title: string;
   langs: readonly string[];
   pages: readonly string[];
-  compare: string | null;
   done: readonly Json[];
   replies: Replies;
   lost: (thread: Raw) => boolean;
@@ -173,7 +172,7 @@ export function arrived(
       pagesIn(state).map(([name, page]) => [name, { marks: noted(marksIn(page)) }]),
     ),
     all: noted(listIn(state.all)),
-    choices: raw.fits(state.choices) ? state.choices : {},
+    choices: {},
   };
   return { state: whole, torn: threadsIn(state).length > threadsIn(whole).length };
 }
@@ -432,7 +431,7 @@ export function joined(
         }),
       ),
       all: now.get(null)!,
-      choices: raw.fits(mine.choices) ? mine.choices : {},
+      choices: {},
     },
     added,
     pages: [...touched].sort(),
@@ -510,7 +509,7 @@ const pickedIn = ({ kind, quote, at }: Coming): boolean =>
   quote !== short(at.text);
 
 export function reviewMd(state: ReviewState, given: ReviewGiven): string {
-  const { title, langs, pages, compare, done, replies, lost, everyone = false } = given;
+  const { title, langs, pages, done, replies, lost, everyone = false } = given;
   const wanted = (thread: Coming) =>
       !isClosed(thread, done) &&
       !!spokenIn(thread, replies).at(-1)?.mine &&
@@ -528,20 +527,11 @@ export function reviewMd(state: ReviewState, given: ReviewGiven): string {
         `｜${langs.length > 1 ? `${thread.lang}，` : ""}位置：${seatIn(thread)}${spotOf(thread, lost)}${pickedIn(thread) ? `｜选中的字「${thread.quote}」` : ""}`,
       );
   const marks = new Map(
-      pagesIn(state).map(([name, page]) => [name, (marksIn(page) as Coming[]).filter(wanted)]),
-    ),
-    choices = raw.fits(state.choices) ? state.choices : {};
+    pagesIn(state).map(([name, page]) => [name, (marksIn(page) as Coming[]).filter(wanted)]),
+  );
   const pageLines = (name: string, head: string): string[] => {
-    const open = marks.get(name) ?? [],
-      pick = choices[name];
-    if (!open.length && !pick) return [];
-    return [
-      head,
-      "",
-      ...(pick ? [`这一页用：${pick === "old" ? `旧版（${compare}）` : "新版"}`, ""] : []),
-      ...open.flatMap(onPage),
-      ...(open.length ? [""] : []),
-    ];
+    const open = marks.get(name) ?? [];
+    return open.length ? [head, "", ...open.flatMap(onPage), ""] : [];
   };
   const whole = (listIn(state.all) as Coming[]).filter(wanted),
     lines = [

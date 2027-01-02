@@ -1398,23 +1398,19 @@ export function perform(id: CommandId, press: Press = {}): void {
 export const usable = (id: CommandId, press: Press = {}) => commandOf(id).when?.(press) ?? true;
 export const idle = (id: CommandId) => !usable(id) || (commandOf(id).grey?.() ?? false);
 
-type Names = Readonly<Record<string, string>>;
-const SPOKEN: Names = {
+const DRAWN: Readonly<Record<string, string>> = {
   " ": "空格",
-  Enter: "回车",
+  Enter: "↩",
   Escape: "Esc",
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",
   ArrowRight: "→",
+  Delete: "⌫",
+  Backspace: "⌫",
 };
-const DRAWN: Names = { ...SPOKEN, Enter: "↩", Delete: "⌫", Backspace: "⌫" };
-const spell = (chord: string, names: Names) =>
-  chord.replace(/[A-Z][a-zA-Z]+$| $/, key => names[key] ?? key);
 export const drawnKey = (id: CommandId, chord: string | undefined = commandOf(id).keys?.[0]) =>
-  chord ? spell(chord, DRAWN) : "";
-export const spokenKeys = (id: CommandId): string[] =>
-  (commandOf(id).keys ?? []).map(chord => spell(chord, chord.includes("⌘") ? DRAWN : SPOKEN));
+  chord?.replace(/[A-Z][a-zA-Z]+$| $/, key => DRAWN[key] ?? key) ?? "";
 
 export function tipOf(id: CommandId): string {
   const { tip, name } = commandOf(id),

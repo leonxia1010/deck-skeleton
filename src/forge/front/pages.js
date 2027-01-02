@@ -40,7 +40,8 @@ import {
 import { count } from "./threads.js";
 import { fresh } from "./fresh.ts";
 import { editing, inMaster, setRail, showAt, ui } from "./ui.ts";
-import { groupAt, openTakes } from "./variants.ts";
+import { openTakes } from "./overview.ts";
+import { groupAt } from "./variants.ts";
 import * as host from "./host.ts";
 
 export var naming = null;

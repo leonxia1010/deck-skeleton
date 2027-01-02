@@ -23,7 +23,6 @@ import {
 } from "./doc.js";
 import { keepNote, settleNote } from "./page-notes.ts";
 import { settleWeb } from "./webs.ts";
-import { near, warnEl } from "./pop.js";
 import * as host from "./host.ts";
 import { LINK } from "../web/link.ts";
 
@@ -263,7 +262,6 @@ function begin(unit, r) {
     redo: [],
     kind: null,
   };
-  warnEl.classList.remove("open");
   unit.contentEditable = "true";
   unit.spellcheck = false;
   unit.classList.add("ed-cur");
@@ -1191,6 +1189,12 @@ function restoreSel() {
     s.removeAllRanges();
     s.addRange(savedRange);
   }
+}
+function near(node, rect, below) {
+  node.style.left = Math.max(8, Math.min(rect.left, innerWidth - node.offsetWidth - 8)) + "px";
+  var top = below ? rect.bottom + 8 : rect.top - node.offsetHeight - 8;
+  if (top < 8) top = rect.bottom + 8;
+  node.style.top = Math.max(8, Math.min(top, innerHeight - node.offsetHeight - 8)) + "px";
 }
 export function askLink(at) {
   var beside = at && at.getBoundingClientRect();

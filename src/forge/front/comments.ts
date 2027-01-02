@@ -300,13 +300,7 @@ export function keepFromAi(thread: Thread): void {
   redraw();
 }
 
-export function addMark(
-  _kind: string,
-  _tag: string,
-  quote: string,
-  node: Element | null,
-  note: string,
-): boolean {
+export function addMark(quote: string, node: Element | null, note: string): boolean {
   if (refused()) return false;
   write(targetOf(node, quote || undefined), note, "ai");
   return true;

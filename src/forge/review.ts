@@ -122,7 +122,7 @@ function textsOf(root: string, state: ReviewState, replies = plain(repliesNow(ro
     done = reviewFile(root, "done.json") as Json[];
   return [
     `${JSON.stringify(state, null, 2)}\n`,
-    reviewMd(state, { ...facts, compare: null, done, replies, lost: lostIn(deck, state) }),
+    reviewMd(state, { ...facts, done, replies, lost: lostIn(deck, state) }),
   ];
 }
 

@@ -26,8 +26,6 @@ type Facts = {
   readonly versions?: readonly Version[];
   readonly sections?: readonly { readonly name: string; readonly pages: readonly string[] }[];
   readonly anchor?: string;
-  readonly compare: string | null;
-  readonly compareArchive?: string;
   readonly old: readonly string[];
   readonly review?: ReviewMark;
 };
