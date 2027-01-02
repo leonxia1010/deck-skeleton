@@ -14,7 +14,9 @@ import {
 } from "../chart-edit.ts";
 import { refKey, refOf } from "./address.js";
 import { act, opFor, rawOf, whenDrawn } from "./doc.js";
-import { el } from "./dom.js";
+import { el, keep } from "./dom.js";
+import { action } from "./fields.ts";
+import { icon } from "./icons.ts";
 import {
   choice,
   draw,
@@ -23,7 +25,6 @@ import {
   row,
   section,
   segment,
-  symbol,
   undoneFrom,
   wired,
 } from "./props.ts";
@@ -96,7 +97,14 @@ const numberIn = (text: string) =>
 function grid(node: Block, { kind, header, rows, drawn }: View): HTMLElement {
   const several = kind !== "pie",
     bin = (name: string, edit: ChartEdit) =>
-      symbol("bin", name, () => pressed(() => void put(node, fieldAt(0, 0), edit)));
+      keep(
+        action(
+          icon("bin"),
+          () => pressed(() => void put(node, fieldAt(0, 0), edit)),
+          name,
+          "fe-square",
+        ),
+      );
   const heads = drawn.map(({ name, column }) =>
     part(
       "span",
@@ -160,8 +168,13 @@ function grid(node: Block, { kind, header, rows, drawn }: View): HTMLElement {
         "fe-chart-end",
         ...(several
           ? [
-              symbol("plus", "加一组数", () =>
-                added(node, { key: "series-add" }, fieldAt(0, header.length)),
+              keep(
+                action(
+                  icon("plus"),
+                  () => added(node, { key: "series-add" }, fieldAt(0, header.length)),
+                  "加一组数",
+                  "fe-square",
+                ),
               ),
             ]
           : []),
@@ -231,8 +244,13 @@ export function chartFacts(node: Block): HTMLElement[] {
     section(
       "数据",
       [grid(node, view)],
-      symbol("plus", "加一个类别", () =>
-        added(node, { key: "category-add" }, fieldAt(view.rows.length + 1, 0)),
+      keep(
+        action(
+          icon("plus"),
+          () => added(node, { key: "category-add" }, fieldAt(view.rows.length + 1, 0)),
+          "加一个类别",
+          "fe-square",
+        ),
       ),
     ),
   ];

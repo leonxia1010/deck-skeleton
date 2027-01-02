@@ -2,13 +2,13 @@ import { noteAudiences, readersOf, type Readers } from "../audience.ts";
 import { whereOf } from "./address.js";
 import { refresh } from "./chrome.ts";
 import { act, notesNow } from "./doc.js";
-import { el, without } from "./dom.js";
+import { el, keep, without } from "./dom.js";
 import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { openMenu } from "./menu.ts";
 import { modalOpen } from "./modal.ts";
-import { draw, part, redrawing, section, symbol, undoneFrom, wired } from "./props.ts";
+import { draw, part, redrawing, section, undoneFrom, wired } from "./props.ts";
 import { readerChoices, words } from "./readers.ts";
 
 type Note = { readonly text: string; readonly for?: string[] };
@@ -101,20 +101,21 @@ function card(place: Place, note: Note | undefined, at: number): HTMLElement {
   area.dataset.note = `${at}`;
   area.placeholder = "这一页要讲的话";
   if (!note) return part("div", "fe-note-card", area);
-  const readers = action(
-    icon("eye"),
-    button =>
-      openMenu(
-        button,
-        readerChoices(undefined, noteAudiences(host.versions()), who, next =>
-          mark(place, at, next),
+  const readers: HTMLButtonElement = keep(
+    action(
+      icon("eye"),
+      button =>
+        openMenu(
+          button,
+          readerChoices(undefined, noteAudiences(host.versions()), who, next =>
+            mark(place, at, next),
+          ),
         ),
-      ),
-    "这一条给谁看",
-    "fe-note-for",
+      "这一条给谁看",
+      "fe-note-for",
+    ),
   );
   readers.append(el("span", "fe-face", words(who)), icon("caret"));
-  readers.onmousedown = e => e.preventDefault();
   return part(
     "div",
     "fe-note-card",
@@ -123,7 +124,7 @@ function card(place: Place, note: Note | undefined, at: number): HTMLElement {
       "div",
       "fe-note-foot",
       readers,
-      symbol("bin", "删掉这一条", () => drop(place, at)),
+      keep(action(icon("bin"), () => drop(place, at), "删掉这一条", "fe-square")),
     ),
   );
 }
@@ -135,6 +136,6 @@ export function notesSection(): HTMLElement {
   return section(
     "讲稿",
     [part("div", "fe-note-list", ...[...list, ...drafts].map((note, at) => card(place, note, at)))],
-    symbol("plus", "加一条", () => add(place)),
+    keep(action(icon("plus"), () => add(place), "加一条", "fe-square")),
   );
 }

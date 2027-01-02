@@ -2,6 +2,7 @@ import { homeKey, pageFile, slide, whereOf } from "./address.js";
 import { dirtyState } from "./chrome.ts";
 import { served } from "./doc.js";
 import { el } from "./dom.js";
+import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { pageMarks, paint, rowMenu, rowOf } from "./pages.js";
@@ -84,13 +85,6 @@ function tiles(): HTMLElement[] {
     return [head, node];
   });
 }
-function word(text: string, tip: string, run: () => void): HTMLButtonElement {
-  const button = el("button", "fe-b", text) as HTMLButtonElement;
-  button.type = "button";
-  button.title = tip;
-  button.onclick = run;
-  return button;
-}
 function take(page: string, { n, file }: Variant, use: number): HTMLElement {
   const tile = Object.assign(el("div", "fe-tile fe-take"), {
       _s: slide({ file }, host.current().lang),
@@ -116,8 +110,8 @@ function take(page: string, { n, file }: Variant, use: number): HTMLElement {
     ...(n === use
       ? [el("span", "fe-using", "正在用")]
       : [
-          word("用这个", "放映和导出都用这个方案", () => void useTake(page, n)),
-          word("删掉", "删掉这个方案，点错了能撤销", () => void dropTake(page, n)),
+          action("用这个", () => void useTake(page, n), "放映和导出都用这个方案"),
+          action("删掉", () => void dropTake(page, n), "删掉这个方案，点错了能撤销"),
         ]),
   );
   if (readied(file)) paint(tile);

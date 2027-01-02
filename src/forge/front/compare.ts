@@ -1,6 +1,7 @@
 import type { NoteDiff } from "../note-diff.ts";
-import { el, get, sectionOf, stage, t } from "./dom.js";
+import { el, get, keep, sectionOf, stage, t } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
+import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { when } from "./history.js";
 import { icon } from "./icons.ts";
@@ -252,18 +253,6 @@ function told({ pages, other, reordered, notes, files }: Diff): string {
     .join("、");
 }
 
-export function barButton(
-  text: string,
-  run: (at: HTMLElement) => void,
-  menu = false,
-): HTMLButtonElement {
-  const node = el("button", "fe-b", text) as HTMLButtonElement;
-  if (menu) node.append(icon("caret"));
-  node.type = "button";
-  node.onmousedown = e => e.preventDefault();
-  node.onclick = () => run(node);
-  return node;
-}
 const snapshot = (now: Diff): Against => ({
   id: now.id,
   held: () => now.id,
@@ -275,9 +264,9 @@ const snapshot = (now: Diff): Against => ({
       el("span", "fe-said", `和${dated(now.ts).replace(/^\d/, " $&")}的存档对比`),
       ...(what
         ? [
-            barButton(`${what}不一样`, at => openMenu(at, differences(now)), true),
+            keep(action([`${what}不一样`, icon("caret")], at => openMenu(at, differences(now)))),
             sides,
-            barButton("退回", at => void restoreMenu(at, now.id), true),
+            keep(action(["退回", icon("caret")], at => void restoreMenu(at, now.id))),
           ]
         : [el("span", "fe-alike", "现在的一样")]),
     ];
@@ -290,19 +279,16 @@ const snapshot = (now: Diff): Against => ({
 export function compareBar(): HTMLElement[] {
   const now = against!,
     sides = el("span", "fe-sides"),
-    end = barButton("", endCompare);
-  const [old, live] = [
-    barButton(now.sides[0], () => past || flip()),
-    barButton(now.sides[1], () => past && flip()),
+    end = keep(action(icon("close"), endCompare, t("不对比了", "Stop comparing"), "fe-square"));
+  const [old, live]: [HTMLButtonElement, HTMLButtonElement] = [
+    keep(action(now.sides[0], () => past || flip())),
+    keep(action(now.sides[1], () => past && flip())),
   ];
   old.classList.toggle("on", past !== null);
   live.classList.toggle("on", past === null);
   old.disabled = !past && typeof now.sight() === "string";
   old.title = live.title = t("放映时按 Tab 换着看", "Press Tab to switch while presenting");
   sides.append(old, live);
-  end.classList.add("fe-square");
-  end.title = t("不对比了", "Stop comparing");
-  end.append(icon("close"));
   return [...now.bar(sides), end];
 }
 
