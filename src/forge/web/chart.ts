@@ -23,11 +23,12 @@ import {
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
+import { num } from "../../num.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
 import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
 import { formatNumber } from "../number-format.ts";
 import { nextId, type Part, placeholder, type Web } from "./blocks.ts";
-import { colorCss, escapeHtml, gradientSvg, num, px, type Rect } from "./paint.ts";
+import { colorCss, escapeHtml, gradientSvg, px, type Rect } from "./paint.ts";
 import { DEFAULT_SIZE, family } from "./text.ts";
 
 type Series = Readonly<{

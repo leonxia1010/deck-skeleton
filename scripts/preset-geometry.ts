@@ -10,7 +10,7 @@ if (!sources.length) {
   );
   process.exit(1);
 }
-const out = join(import.meta.dir, "..", "src", "forge", "web", "preset-geometry.json");
+const out = join(import.meta.dir, "..", "src", "pptx", "preset-geometry.json");
 const kids = (node: Element) =>
   Array.from(node.childNodes).filter((n): n is Element => n.nodeType === 1);
 const one = (node: Element, tag: string) => kids(node).find(n => n.localName === tag);

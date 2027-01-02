@@ -2,8 +2,8 @@ import { roundedCorners, roundedRectSegments, type Segment } from "../../pptx/bl
 import { mod, str } from "../../python.ts";
 import { geometry } from "../../pptx/blocks/shapes.ts";
 import type { Block } from "../../pptx/schema.ts";
-import { num } from "./paint.ts";
-import { type Layer, presetDrawing } from "./preset-geometry.ts";
+import { num } from "../../num.ts";
+import { type Layer, presetDrawing } from "../../pptx/preset-geometry.ts";
 
 export type Insets = readonly [left: number, top: number, right: number, bottom: number];
 export type Outline = Readonly<{ layers: readonly Layer[]; insets: Insets; wrap?: false }>;

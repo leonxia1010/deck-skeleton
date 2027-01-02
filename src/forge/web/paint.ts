@@ -6,15 +6,12 @@ import {
   type Paint,
   rgbOf,
 } from "../../pptx/color.ts";
+import { num } from "../../num.ts";
 import { mod } from "../../python.ts";
 import type { SchemeRgb } from "../../pptx/theme.ts";
 
 export const SCALE = 2;
 const GRADIENT_STEPS = 16;
-
-export function num(value: number): string {
-  return String(Math.round(value * 1000) / 1000);
-}
 
 export function px(pt: number): string {
   return `${num(pt * SCALE)}px`;

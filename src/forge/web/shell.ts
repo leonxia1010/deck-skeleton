@@ -1,7 +1,8 @@
 import { MORPH_MS, morphClasses } from "../../pptx/morph.ts";
+import { num } from "../../num.ts";
 import type { Live } from "./live.ts";
 import { forgeMorph } from "./morph.ts";
-import { num, px } from "./paint.ts";
+import { px } from "./paint.ts";
 import { forgeTips } from "./tips.ts";
 
 type Deck = Live & {

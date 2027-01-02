@@ -86,6 +86,6 @@ if (forge)
   }
 if (forge)
   cpSync(
-    join(root, "src", "forge", "web", "preset-geometry.LICENSE"),
+    join(root, "src", "pptx", "preset-geometry.LICENSE"),
     join(outdir, "preset-geometry.LICENSE"),
   );

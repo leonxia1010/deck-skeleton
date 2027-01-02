@@ -1,5 +1,5 @@
 import table from "./preset-geometry.json";
-import { num } from "./paint.ts";
+import { num } from "../num.ts";
 
 export type Shade = "norm" | "darken" | "darkenLess" | "lighten" | "lightenLess";
 export type Layer = Readonly<{ d: string; fill: Shade | null; stroke: boolean }>;

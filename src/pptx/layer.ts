@@ -6,7 +6,7 @@ import {
   type PathDef,
   presetDrawing,
   type ShapeDef,
-} from "../forge/web/preset-geometry.ts";
+} from "./preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import type { MetafileKind } from "./image-file.ts";
