@@ -18,7 +18,7 @@ import { keptExportMenu } from "./menus.ts";
 import { say } from "./notice.ts";
 import { compareReceived, lookReceived } from "./received.ts";
 import { naming, typeName } from "./pages.js";
-import { KEPT_AT_NAMING } from "../naming.ts";
+import type { KeptAt } from "../archive.ts";
 import { stayed } from "../stayed.ts";
 import { commit } from "./text.js";
 import { revealSide } from "./ui.ts";
@@ -57,8 +57,8 @@ const KEPT_AT: Readonly<Record<string, Words>> = {
   "after-restore": ["退回之后留的", "Kept after a restore"],
   "before-take": ["收稿之前留的", "Kept before taking in changes"],
   "after-take": ["收稿之后留的", "Kept after taking in changes"],
-  [KEPT_AT_NAMING]: ["起名时留的", "Kept when named"],
-};
+  named: ["起名时留的", "Kept when named"],
+} satisfies Record<KeptAt, Words>;
 const PARTS: Readonly<Record<string, string>> = {
   母版: "the master",
   主题: "the theme",

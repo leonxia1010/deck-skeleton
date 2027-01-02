@@ -26,7 +26,15 @@ import {
   stamps,
   WRONG_ADDRESS,
 } from "../deck/serve.ts";
-import { differs, keptOn, legibly, snapshot, UnreadableArchive, whyNoArchive } from "./archive.ts";
+import {
+  differs,
+  type KeptAt,
+  keptOn,
+  legibly,
+  snapshot,
+  UnreadableArchive,
+  whyNoArchive,
+} from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, fileHtml } from "./build.ts";
@@ -76,7 +84,6 @@ import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
 import { listed, nameKept, nameNow, refsListed, snapshotOf } from "./named.ts";
-import { KEPT_AT_NAMING } from "./naming.ts";
 import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
@@ -298,7 +305,7 @@ export class ForgeService {
     }
   }
 
-  private async rebuildNow(keptAt = KEPT_AT_BUILD): Promise<unknown> {
+  private async rebuildNow(keptAt: KeptAt = KEPT_AT_BUILD): Promise<unknown> {
     const before = sources(this.root);
     let failed: unknown = null;
     try {
@@ -530,7 +537,7 @@ export class ForgeService {
 
   private async rewound<T extends Done | Undone>(
     done: T,
-    keptAt = KEPT_AT_PAGE_SAVE,
+    keptAt: KeptAt = KEPT_AT_PAGE_SAVE,
   ): Promise<object> {
     if (!("change" in done) || !["restore", "take"].includes(done.change?.op ?? ""))
       return this.written(done);
@@ -687,7 +694,7 @@ export class ForgeService {
     return nameNow(
       this.root,
       name,
-      async () => ((await this.rebuildNow(KEPT_AT_NAMING)) === null ? null : this.error),
+      async () => ((await this.rebuildNow("named")) === null ? null : this.error),
       "在那一份上点「改名」",
     );
   }

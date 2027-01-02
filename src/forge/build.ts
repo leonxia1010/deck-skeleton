@@ -14,6 +14,7 @@ import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
+import type { KeptAt } from "./archive.ts";
 import {
   carriesNotes,
   everyLayer,
@@ -695,7 +696,7 @@ export async function web(deck: Deck, view: Cut, say: (line: string) => void): P
 export async function build(
   root: string,
   say: (line: string) => void = line => console.log(line),
-  keptAt = KEPT_AT_BUILD,
+  keptAt: KeptAt = KEPT_AT_BUILD,
   ready?: Ready,
 ): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
