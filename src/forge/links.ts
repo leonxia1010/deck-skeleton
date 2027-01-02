@@ -1,6 +1,6 @@
 import { DECK_FILE, type Deck, layersOf, type Page, readableVariants } from "./deck.ts";
-import { linksIn } from "./parcel.ts";
 import { shown } from "./shown.ts";
+import { linksIn } from "./uses.ts";
 import { LINK } from "./web/link.ts";
 
 const LISTED = 3;

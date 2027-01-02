@@ -25,7 +25,7 @@ import { staysInside, type Texts, underPages } from "./paths.ts";
 import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { folded, textOf } from "./shelf.ts";
 import { pathShown, shown } from "./shown.ts";
-import { type Fault, named } from "./uses.ts";
+import { type Fault, linksIn, named } from "./uses.ts";
 import { inUse, isRecord, pageOf, recordOf, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
 import { LINK } from "./web/link.ts";
@@ -209,14 +209,6 @@ function parsed(words: string): Raw | null {
     if (!(e instanceof SyntaxError)) throw e;
     return null;
   }
-}
-
-export function linksIn(node: Json): string[] {
-  if (Array.isArray(node)) return node.flatMap(linksIn);
-  if (!isRaw(node)) return [];
-  return Object.entries(node).flatMap(([key, v]) =>
-    key === "href" && typeof v === "string" && v ? [v] : linksIn(v),
-  );
 }
 
 function unnamed(list: Json): boolean {

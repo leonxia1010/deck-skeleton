@@ -26,6 +26,14 @@ export function named(node: Json | undefined): [key: string, path: string][] {
   );
 }
 
+export function linksIn(node: Json): string[] {
+  if (Array.isArray(node)) return node.flatMap(linksIn);
+  if (!isRaw(node)) return [];
+  return Object.entries(node).flatMap(([key, v]) =>
+    key === "href" && typeof v === "string" && v ? [v] : linksIn(v),
+  );
+}
+
 export function filesUsed(shelf: Shelf, node: Json | undefined): string[] {
   const all = named(node).flatMap(([key, path]) =>
     key === ORIGINAL && !(inAssets(path) && shelf.has(path))
