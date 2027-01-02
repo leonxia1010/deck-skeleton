@@ -40129,10 +40129,8 @@ function turnedOver(root, shown, history, c, forward, trails) {
   c.steps = rewind(root, doc, seat, forward, verb, trails);
   return to({ home: seat.file, docs: [doc], exact });
 }
-function replay(root, shown, forward) {
-  const history = readHistory(root);
+function replay(root, shown, history, c, forward) {
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
-  const c = from.at(-1);
   if (!c)
     throw new Conflict(forward ? "\u6CA1\u6709\u80FD\u91CD\u505A\u7684\u6539\u52A8" : "\u6CA1\u6709\u80FD\u64A4\u9500\u7684\u6539\u52A8");
   const trails = trailsIn(allToday(history.applied).map((x) => x.change))(c.id), again = forward ? [c] : revivedBy(root, history.applied, history.applied.length - 1);
@@ -40172,11 +40170,10 @@ function notBarred(root, applied, at) {
   const { why, by, after } = bar;
   throw new Conflict(why === "since" ? `\u9000\u56DE\u4EE5\u540E\u53C8\u5B9A\u8FC7\uFF1A${entryNamed(by)}\u3002\u5148\u64A4\u6389\u90A3\u4E00\u6761\uFF0C\u518D\u64A4\u8FD9\u6B21\u9000\u56DE` : why === "later" ? `\u540E\u9762\u53C8\u6536\u8FC7\uFF1A${entryNamed(by)}\u3002\u5148\u64A4\u6389\u90A3\u4E00\u6761\uFF0C\u518D\u64A4\u8FD9\u4E00\u6761` : by ? `\u8FD9\u4E00\u6761\u4E0D\u7B97\u6570\u4E86\uFF0C\u540E\u6765\u9000\u56DE\u5B58\u6863\u7684\u65F6\u5019\u5DF2\u7ECF\u9000\u6389\u4E86\u3002\u73B0\u5728\u7B97\u6570\u7684\u662F${after ? "\u540E\u9762" : "\u524D\u9762"}\u90A3\u4E00\u6761\uFF1A${entryNamed(by)}\uFF0C\u8981\u6539\u4E3B\u610F\u5C31\u64A4\u90A3\u4E00\u6761` : "\u8FD9\u4E00\u6761\u4E0D\u7B97\u6570\u4E86\uFF0C\u7A3F\u5B50\u73B0\u5728\u7684\u6837\u5B50\u662F\u540E\u6765\u9000\u56DE\u5B58\u6863\u5B9A\u7684\u3002\u8981\u6539\u4E3B\u610F\uFF0C\u5C31\u64A4\u6389\u90A3\u6B21\u9000\u56DE");
 }
-function undoOne(root, shown, id) {
-  const history = readHistory(root);
-  const at = history.applied.findIndex((x) => x.id === id);
-  if (at < 0)
+function undoOne(root, shown, history, one) {
+  if (!one)
     throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
+  const { id } = one, at = history.applied.indexOf(one);
   notBarred(root, history.applied, at);
   const again = new Set(revivedBy(root, history.applied, at).map(({ id }) => id));
   if (at < history.applied.length - 1)
@@ -40197,8 +40194,7 @@ function undoOne(root, shown, id) {
     return { ...done(c.file, rev, c, history), ...wrote };
   });
 }
-function undoBatch(root, shown, batch) {
-  const history = readHistory(root);
+function undoBatch(root, shown, history, batch) {
   recallLaid(root, history, history.applied.filter((c) => c.batch === batch));
   const now = allToday(history.applied), trails = trailsIn(now.map((x) => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => change.batch === batch ? [{ c: change, lost }] : []).reverse();
@@ -40248,14 +40244,26 @@ function undoBatch(root, shown, batch) {
     return { files, undone: group.length - left, left, gone };
   });
 }
-function undo(root, shown, body = null) {
+function undoMeans({ applied }, body) {
   if (isRaw(body) && typeof body.id === "string")
-    return undoOne(root, shown, body.id);
+    return { way: "one", change: applied.find((c) => c.id === body.id) };
   if (isRaw(body) && typeof body.batch === "string")
-    return undoBatch(root, shown, body.batch);
-  return replay(root, shown, false);
+    return { way: "batch", batch: body.batch };
+  return { way: "last", change: applied.at(-1) };
 }
-var redo = (root, shown) => replay(root, shown, true);
+var redoMeans = ({ undone }) => undone.at(-1);
+function undo(root, shown, body = null) {
+  const history = readHistory(root), meant = undoMeans(history, body);
+  if (meant.way === "batch")
+    return undoBatch(root, shown, history, meant.batch);
+  if (meant.way === "one")
+    return undoOne(root, shown, history, meant.change);
+  return replay(root, shown, history, meant.change, false);
+}
+function redo(root, shown) {
+  const history = readHistory(root);
+  return replay(root, shown, history, redoMeans(history), true);
+}
 
 // src/forge/asks.ts
 var AI = join31("review", "ai");
@@ -58232,17 +58240,15 @@ function where(deck, state) {
   return out;
 }
 function undone(root, shown, body) {
-  if (!isObj(body) || body.ask === undefined) {
-    const { id, batch } = isObj(body) ? body : {}, { applied } = readHistory(root), change = typeof id === "string" ? applied.find((one) => one.id === id) : batch === undefined ? applied.at(-1) : undefined;
-    return followed3(root, shown, change, () => undo(root, shown, body));
-  }
+  if (!isObj(body) || body.ask === undefined)
+    return followed3(root, shown, undoMeans(readHistory(root), body).change, () => undo(root, shown, body));
   const { ask, by = "" } = body;
   if (typeof ask !== "string" || typeof by !== "string")
     throw new BadRequest("ask \u8981\u5199\u90A3\u4E00\u53E5\u8BDD\u7684\u7F16\u53F7\uFF0Cby \u8981\u5199\u6210\u6587\u5B57");
   const asked = askedOf(root, ask), done = undoAsk(root, shown, asked, by), stays = staysOf(root, asked);
   return stays === undefined ? done : { ...done, stays };
 }
-var redone = (root, shown) => followed3(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
+var redone = (root, shown) => followed3(root, shown, redoMeans(readHistory(root)), () => redo(root, shown));
 function sealed(page) {
   page.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups");
   return page;
