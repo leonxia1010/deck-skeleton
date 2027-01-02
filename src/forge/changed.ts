@@ -1,12 +1,20 @@
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError } from "../deck/archive.ts";
-import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { blobs, isPage, isText } from "./archive.ts";
-import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
-import { sectionName } from "./sections.ts";
+import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
+import {
+  idsIn,
+  type Item,
+  onlyIn,
+  PARTS,
+  partsIn,
+  type Place,
+  placesOf,
+  unplaced,
+} from "./standing.ts";
 import { filesUsed } from "./uses.ts";
 import { pageOf, recordOf } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
@@ -20,10 +28,9 @@ export type Changed = {
   idle: string[];
 };
 type Read = ReadonlyMap<string, Raw | null>;
-type Seat = { page: string; section: string | null };
+type Parts = ReadonlyMap<Item, { node: Json; files: string[] }>;
 
-const ORDER = "顺序",
-  SETTINGS = "设置";
+const typed = (item: Item): string => item.replace(/^[^/]+/, kind => PARTS[kind]!);
 
 function readAs(files: Listing, bytes: ReadonlyMap<string, Buffer>): Read {
   return new Map(
@@ -46,28 +53,23 @@ function stored(root: string, ids: Iterable<string>): Map<string, Buffer> {
 }
 
 function bothRead(root: string, then: Listing, now: Listing): [then: Read, now: Read] {
-  const idsIn = (files: Listing) => [...files].flatMap(([path, id]) => (isText(path) ? [id] : [])),
-    here = blobs(root, idsIn(now)),
+  const textIds = (files: Listing) =>
+      [...files].flatMap(([path, id]) => (isText(path) ? [id] : [])),
+    here = blobs(root, textIds(now)),
     gone = stored(
       root,
-      idsIn(then).filter(id => !here.has(id)),
+      textIds(then).filter(id => !here.has(id)),
     );
   return [readAs(then, new Map([...here, ...gone])), readAs(now, here)];
 }
 
-const byFolded = (files: Listing): Listing =>
-  new Map([...files].map(([path, id]) => [folded(path), id]));
-
-function seatsIn(read: Read): Seat[] {
-  let section: string | null = null;
-  return [...read.keys()]
-    .filter(isPage)
-    .sort(byCodePoint)
-    .map(file => {
-      section = sectionName(read.get(file)?.section) ?? section;
-      return { page: pageName(file), section };
-    });
-}
+const placesIn = (read: Read): Place[] =>
+  placesOf(
+    [...read.keys()]
+      .filter(isPage)
+      .sort(byCodePoint)
+      .map(file => ({ name: pageName(file), raw: read.get(file)! })),
+  );
 
 function bodiesOf(read: Read, page: string): Json {
   const record = recordOf(page);
@@ -76,55 +78,27 @@ function bodiesOf(read: Read, page: string): Json {
       path === record ? raw?.use !== 1 : path.startsWith("pages/") && pageOf(path) === page,
     )
     .sort(([a], [b]) => byCodePoint(a, b));
-  return own.map(([path, raw]) => {
-    if (!raw) return null;
-    const { section: _, ...body } = raw;
-    return [isPage(path) ? "" : basename(path), body];
-  });
+  return own.map(([path, raw]) =>
+    raw ? [isPage(path) ? "" : basename(path), unplaced(raw)] : null,
+  );
 }
 
-function wholeOf(read: Read): Map<string, Json> | null {
-  const raw = read.get(DECK_FILE);
-  if (!raw) return null;
-  const {
-      theme = null,
-      st = null,
-      styles = null,
-      master = null,
-      guides = null,
-      layouts = null,
-      ...rest
-    } = raw,
-    each = (what: string, all: Json) =>
-      Object.entries(isRaw(all) ? all : {}).map(([name, one]): [string, Json] => [
-        `${what}/${name}`,
-        one,
-      ]);
-  return new Map<string, Json>([
-    ["主题", [theme, st]],
-    ["母版", master],
-    ["参考线", guides],
-    ...each("版式", layouts),
-    ...each("样式", styles),
-    [SETTINGS, [rest, read.get(CONFIG_FILE) ?? null]],
-  ]);
-}
-
-function settingFiles({ favicon = null, pptx = null }: Raw): string[] {
-  return [favicon, isRaw(pptx) ? (pptx.template ?? null) : null].filter(
-    path => typeof path === "string" && inAssets(path),
-  ) as string[];
+function partsOf(read: Read): Parts | null {
+  const deck = read.get(DECK_FILE);
+  if (!deck) return null;
+  const parts = partsIn(deck, read.get(CONFIG_FILE) ?? null);
+  return new Map(parts.map(([item, node, files = []]) => [item, { node, files }]));
 }
 
 export function changedBetween(root: string, then: Listing, now: Listing): Changed {
   const [was, is] = bothRead(root, then, now),
-    before = seatsIn(was),
-    after = seatsIn(is),
-    had = new Set(before.map(({ page }) => page)),
-    has = new Set(after.map(({ page }) => page));
-  const old = byFolded(then),
-    fresh = byFolded(now),
-    swapped = (path: string) => old.get(folded(path)) !== fresh.get(folded(path));
+    before = placesIn(was),
+    after = placesIn(is),
+    had = new Set(before.map(([page]) => page)),
+    has = new Set(after.map(([page]) => page));
+  const old = idsIn({ files: then }),
+    fresh = idsIn({ files: now }),
+    swapped = (path: string) => old(path) !== fresh(path);
   const shelf = onDisk(root),
     used = new Set<string>();
   const differ = (a: Json | undefined, b: Json | undefined, more: string[] = []) => {
@@ -135,31 +109,26 @@ export function changedBetween(root: string, then: Listing, now: Listing): Chang
 
   const names = [...has],
     changed = names.filter(name => differ(bodiesOf(was, name), bodiesOf(is, name)));
-  const deckThen = wholeOf(was),
-    deckNow = wholeOf(is)!,
+  const deckThen = partsOf(was),
+    deckNow = partsOf(is)!,
     parts = [...new Set([...deckNow.keys(), ...(deckThen?.keys() ?? [])])]
-      .sort((a, b) => Number(a === SETTINGS) - Number(b === SETTINGS))
-      .filter(part =>
-        differ(
-          deckThen?.get(part),
-          deckNow.get(part),
-          part === SETTINGS ? settingFiles(is.get(CONFIG_FILE)!) : [],
-        ),
-      );
+      .sort((a, b) => Number(a === "settings") - Number(b === "settings"))
+      .filter(item => {
+        const part = deckNow.get(item);
+        return differ(deckThen?.get(item)?.node, part?.node, part?.files);
+      });
   const known = ![...was.values()].includes(null),
-    shared = (seats: Seat[]) =>
-      seats
-        .filter(({ page }) => had.has(page) && has.has(page))
-        .map(({ page, section }) => (known ? [page, section] : page));
+    shared = (places: Place[], others: Place[]) =>
+      onlyIn(places, others).map(([page, section]) => (known ? [page, section] : page));
   return {
     pages: changed
       .filter(name => had.has(name))
-      .map(name => ({ name, number: after.findIndex(({ page }) => page === name) + 1 })),
+      .map(name => ({ name, number: after.findIndex(([page]) => page === name) + 1 })),
     added: names.filter(name => !had.has(name)),
     dropped: [...had].filter(name => !has.has(name)),
     whole: [
-      ...(isDeepStrictEqual(shared(before), shared(after)) ? [] : [ORDER]),
-      ...(deckThen ? parts : [SETTINGS]),
+      ...(isDeepStrictEqual(shared(before, after), shared(after, before)) ? [] : [typed("order")]),
+      ...(deckThen ? parts.map(typed) : [typed("settings")]),
     ],
     idle: [...now.keys()].filter(path => !isText(path) && swapped(path) && !used.has(folded(path))),
   };

@@ -75,10 +75,11 @@ type Read = {
 type Ids = (path: string) => string | null;
 type Face = (seat: Seat | undefined) => string | null;
 type Told = Pick<Row, "state" | "how" | "side">;
+type Part = [item: Item, node: Json, files?: string[]];
 
 const MOST_MARKED = 1_000_000;
 const PAGE = "page/";
-const PARTS: Readonly<Record<string, string>> = {
+export const PARTS: Readonly<Record<string, string>> = {
   order: "顺序",
   theme: "主题",
   master: "母版",
@@ -166,7 +167,7 @@ export function seatsOf({ texts }: Pick<Src, "texts">): Seat[] {
 export const markedIn = (seats: readonly Seat[]): Marked[] =>
   seats.map(({ file, raw }) => ({ file, section: sectionName(raw?.section) }));
 
-export function placesOf(seats: readonly Seat[]): Place[] {
+export function placesOf(seats: readonly Pick<Seat, "name" | "raw">[]): Place[] {
   let now: string | null = null;
   return seats.map(({ name, raw }) => {
     now = sectionName(raw?.section) ?? now;
@@ -185,7 +186,7 @@ function markOf(src: Src): (node: Json, more?: readonly string[]) => string {
     digest([node, [...filesUsed(src.shelf, node), ...more].map(path => [path, ids(path)])]);
 }
 
-const unplaced = (raw: Raw | null): Json => {
+export const unplaced = (raw: Raw | null): Json => {
   if (!raw) return null;
   const { section: _, ...rest } = raw;
   return rest;
@@ -201,31 +202,29 @@ export const iconsIn = (config: Raw | null): string[] =>
     (path): path is string => typeof path === "string" && inAssets(path),
   );
 
-function partsIn(texts: Texts): [Item, Json, string[]?][] {
+export function partsIn(deck: Raw, config: Raw | null): Part[] {
   const {
-      theme = null,
-      st = null,
-      styles = null,
-      master = null,
-      guides = null,
-      layouts = null,
-      ...rest
-    } = rawIn(texts[DECK_FILE]) ?? {},
-    config = rawIn(texts[CONFIG_FILE]);
+    theme = null,
+    st = null,
+    styles = null,
+    master = null,
+    guides = null,
+    layouts = null,
+    ...rest
+  } = deck;
   const each = (kind: "layout" | "style", all: Json) =>
-    Object.entries(isRaw(all) ? all : {}).map(([name, one]): [Item, Json] => [
-      `${kind}/${name}`,
-      one,
-    ]);
+    Object.entries(isRaw(all) ? all : {}).map(([name, one]): Part => [`${kind}/${name}`, one]);
   return [
     ["theme", [theme, st]],
-    ...(master === null ? [] : [["master", master] as [Item, Json]]),
-    ...(guides === null ? [] : [["guides", guides] as [Item, Json]]),
+    ["master", master],
+    ["guides", guides],
     ...each("layout", layouts),
     ...each("style", styles),
     ["settings", [config, rest], iconsIn(config)],
   ];
 }
+const isUnset = ([item, node]: Part): boolean =>
+  node === null && (item === "master" || item === "guides");
 
 const marked = new Recent<Marks>(MOST_MARKED);
 
@@ -236,7 +235,9 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
     marks = new Map<Item, string>([
       ...seats.map((seat): [Item, string] => [pageItem(seat.name), mark(bodiesIn(seat))]),
       ["order", digest(placesOf(seats))],
-      ...partsIn(src.texts).map(([item, node, more]): [Item, string] => [item, mark(node, more)]),
+      ...partsIn(rawIn(src.texts[DECK_FILE]) ?? {}, rawIn(src.texts[CONFIG_FILE]))
+        .filter(part => !isUnset(part))
+        .map(([item, node, files]): [Item, string] => [item, mark(node, files)]),
     ]);
   return src.tree === undefined ? marks : marked.set(src.tree, marks, marks.size);
 }
