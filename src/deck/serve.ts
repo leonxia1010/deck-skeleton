@@ -1,4 +1,5 @@
 import { sameStamps, sha1, type Stamp, stamps } from "./stamps.ts";
+import { reviewFile } from "./store.ts";
 import {
   copyFileSync,
   cpSync,
@@ -622,12 +623,12 @@ export class Service {
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
       try {
-        const state = edit.reviewFile(this.root, "comments.json") as Obj;
+        const state = reviewFile(this.root, "comments.json") as Obj;
         return json(200, {
           state,
           rev: this.reviewRev(),
-          done: edit.reviewFile(this.root, "done.json"),
-          replies: edit.reviewFile(this.root, "replies.json"),
+          done: reviewFile(this.root, "done.json"),
+          replies: reviewFile(this.root, "replies.json"),
           where: edit.resolveMarks(this.root, readConfig(this.root), state),
         });
       } catch (e) {

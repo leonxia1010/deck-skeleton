@@ -1,12 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
-import { inAssets, keepIn, linkedOut, strays } from "./assets.ts";
+import { keepIn, linkedOut } from "./assets.ts";
 import { FOR_ATTR, lintPage, pageFiles, themeColors } from "./build.ts";
 import { changesText } from "./changes.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
-import { BrokenFile, Conflict } from "./error.ts";
+import { Conflict } from "./error.ts";
 import {
   CELLS,
   classes,
@@ -24,7 +24,7 @@ import {
   type Node,
 } from "./html.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
-import { pageName, posixName, splitext } from "./names.ts";
+import { pageName, posixName } from "./names.ts";
 import {
   filesNow,
   forOf,
@@ -37,6 +37,7 @@ import {
   type PageOps,
 } from "./pages.ts";
 import { readText, textAt } from "./read.ts";
+import { reviewFile, storedImage, strictBase64, write } from "./store.ts";
 import { at as atOf, norm } from "./text.ts";
 
 type Colors = ReadonlyMap<string, string>;
@@ -107,7 +108,6 @@ const ATTRIBUTE = new RegExp(
   `${S}+([^${SPACE}=>/]+)(?:${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+))?`,
   "dgu",
 );
-const STEM_BAD = new RegExp(`[^${WORD_CHARS}\\u4e00-\\u9fff.\\-]+`, "gu");
 
 const SIZE: [RegExp, string] = [
   new RegExp(`^-?${DIGIT}+(?:\\.${DIGIT}+)?(?:px|%)$`, "u"),
@@ -142,13 +142,6 @@ const BOX_NAMES = new Map([
   ["height", "高"],
   ["background", "填充"],
 ]);
-const IMAGE_TYPES = new Map([
-  ["image/png", [".png"]],
-  ["image/jpeg", [".jpg", ".jpeg"]],
-  ["image/gif", [".gif"]],
-  ["image/webp", [".webp"]],
-  ["image/svg+xml", [".svg"]],
-]);
 
 let seq = 0;
 
@@ -168,29 +161,6 @@ function rfindNewline(text: string, before: number): number {
 function isoSeconds(d: Date): string {
   const p = (n: number, w = 2) => String(n).padStart(w, "0");
   return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
-export function strictBase64(text: string): Buffer | null {
-  let quad = 0,
-    pads = 0,
-    padding = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "=") {
-      padding = true;
-      if (quad === 0 && i === 0) return null;
-      if (quad >= 2 && quad + ++pads >= 4) {
-        if (i + 1 < text.length) return null;
-        quad = 0;
-        break;
-      }
-      continue;
-    }
-    if (!/[A-Za-z0-9+/]/.test(ch) || padding) return null;
-    pads = 0;
-    quad = (quad + 1) % 4;
-  }
-  return quad === 0 ? Buffer.from(text.replace(/=+$/, ""), "base64") : null;
 }
 
 export function plain(source: string): string {
@@ -367,42 +337,6 @@ function locate(sec: Section, at: Obj): number {
     "这一段在文件里已经变了（可能 AI 刚改过），没写",
     guess !== null ? current(sec, guess) : null,
   );
-}
-
-export function write(path: string, text: string): void {
-  const tmp = path + ".tmp";
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
-}
-
-const REVIEW_FILES = {
-  "changes.json": {
-    empty: () => [],
-    fits: (v: Json) => Array.isArray(v) && v.every(isObj),
-    shape: "改动记录的列表 […]",
-  },
-  "done.json": {
-    empty: () => [],
-    fits: (v: Json) => Array.isArray(v) && v.every(x => typeof x === "string"),
-    shape: '编号的列表，如 ["e1a2b3"]',
-  },
-  "comments.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
-  "replies.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
-} satisfies Record<string, { empty: () => Json; fits: (v: Json) => boolean; shape: string }>;
-
-export function reviewFile(root: string, name: keyof typeof REVIEW_FILES): Json {
-  const f = join(root, "review", name);
-  const { empty, fits, shape } = REVIEW_FILES[name];
-  if (!existsSync(f)) return empty();
-  let data: Json;
-  try {
-    data = parse(readText(f));
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    throw new BrokenFile(`review/${name} 写坏了，不是合法的 JSON（${e.message}）。改好以后再试`);
-  }
-  if (!fits(data)) throw new BrokenFile(`review/${name} 写坏了，要写成${shape}。改好以后再试`);
-  return data;
 }
 
 export function records(root: string): Obj[] {
@@ -1090,36 +1024,6 @@ function moveBox(ctx: Ctx, src: string, lang: string, at: Obj, raw: Obj, synced:
     return [now, boxLabel(old, now)];
   };
   return retag(ctx, src, lang, at, "box", what, rewrite, fillOnly ? synced : []);
-}
-
-export function storedImage(
-  root: string,
-  oldSrc: string,
-  name: string,
-  kind: string,
-  data: Buffer,
-): string {
-  let [stem, ext] = splitext(posixName(name));
-  stem = stem.replace(STEM_BAD, "-").replace(/^[-.]+|[-.]+$/g, "") || "image";
-  const exts = IMAGE_TYPES.get(kind);
-  if (!exts) throw new Conflict("图片只能是 png、jpg、gif、webp、svg");
-  ext = exts.includes(ext.toLowerCase()) ? ext : exts[0]!;
-  const folder = inAssets(oldSrc) ? posix.dirname(oldSrc) : "assets";
-  if (strays(root, folder))
-    throw new Conflict(
-      `图没存：${folder} 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件夹，再选一次图`,
-    );
-  for (let n = 1; ; n++) {
-    const rel = `${folder}/${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
-    if (strays(root, rel)) continue;
-    const full = join(root, rel);
-    if (!existsSync(full)) {
-      mkdirSync(dirname(full), { recursive: true });
-      writeFileSync(full, data);
-      return rel;
-    }
-    if (readFileSync(full).equals(data)) return rel;
-  }
 }
 
 function swapImage(ctx: Ctx, src: string, lang: string, at: Obj, image: Obj): [string, string[]] {

@@ -8,13 +8,13 @@ import {
   KEPT_AT_PAGE_SAVE,
 } from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
-import { reviewFile, write } from "../deck/edit.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { admit, json, listen, reply } from "../deck/service.ts";
 import { sameStamps, sha1, stamps } from "../deck/stamps.ts";
+import { reviewFile, write } from "../deck/store.ts";
 import {
   differs,
   type KeptAt,

@@ -2,7 +2,6 @@ import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, strays } from "../deck/assets.ts";
-import { storedImage } from "../deck/edit.ts";
 import { Conflict } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import {
@@ -14,6 +13,7 @@ import {
   writeList,
 } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
+import { storedImage } from "../deck/store.ts";
 import { namesEver } from "./archive.ts";
 import { configOf, isPageFile, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
 import { apart } from "./fitted.ts";
