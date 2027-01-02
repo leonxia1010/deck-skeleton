@@ -1,4 +1,4 @@
-import type { Json } from "./deck.ts";
+import type { Json, Raw } from "./deck.ts";
 
 export type Marked = { file: string; section: string | null };
 export type Section<P> = { name: string | null; first: P; pages: P[] };
@@ -6,6 +6,8 @@ export type Shift = { moved?: readonly string[]; under?: string };
 
 export const sectionName = (v: Json | undefined): string | null =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim() || null : null;
+
+export const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 export function sectionsOf<P extends { section: string | null }>(
   pages: readonly P[],

@@ -41,7 +41,7 @@ import {
 } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import { bookNow, deckRaw, Shown } from "./book.ts";
-import { edit, findAll, preview, redo, storeAsset, undo, undoAsk, whyNotDelete } from "./edit.ts";
+import { edit, findAll, preview, redo, storeAsset, undo, undoAsk } from "./edit.ts";
 import { type Done, editState, pageState, seenRaws, type Undone } from "./store.ts";
 import { listing, takesTold } from "./listing.ts";
 import { decisionOn } from "./decided.ts";
@@ -58,6 +58,7 @@ import { listed, nameKept, nameNow, refsListed, snapshotOf } from "./named.ts";
 import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
+import { whyNotDelete } from "./page-list.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { blocksAt } from "./review.ts";

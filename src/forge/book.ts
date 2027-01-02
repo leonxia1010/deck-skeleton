@@ -230,6 +230,13 @@ export function readable(root: string, file: string, shown: Shown): Doc[] {
   }
 }
 
+export function pagesOf(root: string, shown: Shown): Doc[] {
+  return [
+    ...pagesNow(root).map(file => load(root, { file }, shown)),
+    ...variantFiles(root).flatMap(file => readable(root, file, shown)),
+  ];
+}
+
 export function aligned(root: string, docs: readonly Doc[], shown: Shown): Doc[] {
   return docs
     .filter(d => d.part.kind === "page" && !variantIn(d.file))
