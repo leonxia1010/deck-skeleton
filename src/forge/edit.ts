@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { fileless, inOrder, placed } from "./lineup.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { keepIn, linkedOut, strays } from "../deck/assets.ts";
+import { changesText } from "../deck/changes.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
@@ -4806,7 +4807,6 @@ function changesMd(root: string, history: History): string {
     seen = new Set(finished(root));
   const todo = applied.filter(c => !seen.has(c.id)).map(c => ({ c, l: listed(c, langs, applied) }));
   const sync = todo.filter(x => x.l.sync.length && !lost.has(x.c.id));
-  const rest = todo.filter(x => !sync.includes(x)).slice(-20);
   const lines = (items: typeof todo) => {
     const out: string[] = [];
     const key = (c: Change) => JSON.stringify(whole(c) ? [] : [c.file, c.layout ?? null]);
@@ -4853,30 +4853,14 @@ function changesMd(root: string, history: History): string {
     return out;
   };
   const title = deckTitle(root);
-  const out = [
-    `# 页面上的改动${title ? `：${title}` : ""}`,
-    "",
-    "在页面上直接改的地方，已经写进 forge 文件了，不用再改一遍。「块」后面是块的 id。",
-    "",
-  ];
-  if (sync.length)
-    out.push(
-      "## 待同步",
-      "",
-      '这些地方只改了一种语言。把别的语言跟着改好，再把编号写进 review/done.json（如 ["c1a2b3"]）。',
-      "",
-      ...lines(sync),
-    );
-  if (rest.length)
-    out.push(
-      "## 别的改动",
-      "",
-      "只是告诉你改过什么，不用处理。最多列最近 20 条。",
-      "",
-      ...lines(rest),
-    );
-  if (!todo.length) out.push("（没有要看的改动）");
-  return out.join("\n").replace(/\n+$/, "") + "\n";
+  return changesText({
+    title: title ? `：${title}` : "",
+    intro: "在页面上直接改的地方，已经写进 forge 文件了，不用再改一遍。「块」后面是块的 id。",
+    example: "c1a2b3",
+    todo,
+    sync,
+    lines,
+  });
 }
 
 export function listing(root: string): {
