@@ -8,7 +8,6 @@ import {
   type Ask,
   beat,
   BEAT_MS,
-  didIn,
   type Done,
   find,
   finish,
@@ -22,6 +21,7 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
+import { didIn } from "./did.ts";
 import { bookNow, HISTORY, pageIn, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { isPage } from "./paths.ts";
