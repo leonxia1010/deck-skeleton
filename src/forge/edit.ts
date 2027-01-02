@@ -82,6 +82,7 @@ import {
 import {
   type Cut,
   CUT,
+  cutIn,
   cutOf,
   type Cuts,
   CUTS,
@@ -650,10 +651,6 @@ function putBack(cuts: Cuts, forward: boolean): (doc: Doc) => string {
     const cut = byPage.get(doc.key);
     return cut ? recut(doc, cut, forward, isDeepStrictEqual) : patchForge(doc.text, doc.raw);
   };
-}
-
-function cutIn(key: string, before: string, after: string): Cuts[number] {
-  return { ...(key ? { page: key } : {}), cut: cutOf(before, after) };
 }
 
 function readable(root: string, file: string, shown: Shown): Doc[] {

@@ -123,6 +123,11 @@ export function cutOf(before: string, after: string): Cut {
   };
 }
 
+export const cutIn = (key: string, before: string, after: string): Cuts[number] => ({
+  ...(key ? { page: key } : {}),
+  cut: cutOf(before, after),
+});
+
 export const turned = ({ at, old, new: now, laid }: Cut): Cut => ({
   at,
   old: now,
