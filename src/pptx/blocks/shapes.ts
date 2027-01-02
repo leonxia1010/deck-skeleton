@@ -13,17 +13,7 @@ import {
   textDefaults,
   warn,
 } from "../context.ts";
-import {
-  elements,
-  emu,
-  FILL_TAGS,
-  find,
-  insert,
-  make,
-  removeChildren,
-  sub,
-  type Tag,
-} from "../oxml.ts";
+import { elements, emu, find, insert, make, removeChildren, sub, type Tag } from "../oxml.ts";
 import { addRectangle, addTextbox, setShapeName } from "../presentation.ts";
 import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../../python.ts";
 import { type Block, isObject, type Json } from "../schema.ts";
@@ -81,7 +71,6 @@ export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: 
   const [left, top, width, height] = bbox;
   const box = [emu(left), emu(top), emu(width), emu(height)] as const;
   const element = kind === "tbox" ? addTextbox(shapes.tree, box) : addRectangle(shapes.tree, box);
-  stripThemeStyle(element);
   const spPr = find(element, "p:spPr")!;
   const radius = number(block, "corner_radius") || 0;
   const partial = kind === "rect" && radius > 0 ? roundedCorners(block) : null;
@@ -115,17 +104,12 @@ export function drawPlaceholder(
 ): void {
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
-  stripThemeStyle(element);
   const plain = child(ctx, PLACEHOLDER);
   applyAppearance(find(element, "p:spPr")!, {}, plain);
   const txBody = find(element, "p:txBody")!;
   configureBody(txBody, { margin: [2, 2, 2, 2], vAlignment: "center" });
   writeText(txBody, label, { ...PLACEHOLDER_TEXT, style: plain.style });
   finish(element, block, kind, bbox, ctx);
-}
-
-export function stripThemeStyle(element: Element): void {
-  removeChildren(element, ["p:style"]);
 }
 
 export function setPresetGeometry(spPr: Element, preset: string, adjustments: Adjustments): void {
@@ -142,7 +126,6 @@ export function setPresetGeometry(spPr: Element, preset: string, adjustments: Ad
 }
 
 export function applyAppearance(spPr: Element, block: Block, ctx: Context, fill = true): void {
-  removeChildren(spPr, [...FILL_TAGS, "a:ln", "a:effectLst"]);
   const opacity = opacityOf(block);
   const slot = geometrySlot(spPr);
   const parts = [lineElement(spPr, block, ctx, opacity)];

@@ -6,14 +6,7 @@ import type { Block, Json } from "../schema.ts";
 import { plainText } from "../text.ts";
 import { customGeometry, parseSvgPath, type Point, type Segment } from "./geometry.ts";
 import type { ShapeTree } from "./index.ts";
-import {
-  applyAppearance,
-  applyRotation,
-  applyText,
-  applyTransform,
-  finish,
-  stripThemeStyle,
-} from "./shapes.ts";
+import { applyAppearance, applyRotation, applyText, applyTransform, finish } from "./shapes.ts";
 
 const DEFAULT_STROKE = "#000000";
 
@@ -28,7 +21,6 @@ export function renderLine(shapes: ShapeTree, block: Block, ctx: Context): void 
   const [beginX, beginY] = [originX + start[0], originY + start[1]];
   const [endX, endY] = [originX + end[0], originY + end[1]];
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
-  stripThemeStyle(connector);
   const spPr = find(connector, "p:spPr")!;
   applyAppearance(spPr, block, stroked(ctx), false);
   applyRotation(spPr, block);
@@ -74,7 +66,6 @@ function renderFreeform(
   const bbox = resolveBbox(block) ?? extent(segments);
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
-  stripThemeStyle(element);
   const spPr = find(element, "p:spPr")!;
   spPr.replaceChild(
     customGeometry(spPr.ownerDocument!, segments, width, height, filled),

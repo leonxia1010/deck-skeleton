@@ -137,7 +137,6 @@ export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void
     emu(height),
   ]);
   const table = find(find(find(frame, "a:graphic")!, "a:graphicData")!, "a:tbl")!;
-  clear(find(table, "a:tblPr")!);
   const extent = find(find(frame, "p:xfrm")!, "a:ext")!;
   const gridColumns = findAll(find(table, "a:tblGrid")!, "a:gridCol");
   widths.forEach((size, index) => {

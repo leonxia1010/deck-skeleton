@@ -273,9 +273,6 @@ export const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
 const TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
 const CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 export const DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
-const SHAPE_STYLE = (line: number, fill: number, effect: number, font: string) =>
-  `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` +
-  `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;
 
 type Box = readonly [x: number, y: number, cx: number, cy: number];
 
@@ -363,8 +360,8 @@ export function addTextbox(tree: Element, [x, y, cx, cy]: Box): Element {
   return addShapeXml(
     tree,
     `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id - 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
-      `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
-      `<p:txBody><a:bodyPr wrap="none"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`,
+      `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:txBody><a:bodyPr/><a:lstStyle/></p:txBody></p:sp>`,
   );
 }
 
@@ -374,7 +371,7 @@ export function addRectangle(tree: Element, [x, y, cx, cy]: Box): Element {
     tree,
     `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="Rectangle ${id - 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
       `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
-      `${SHAPE_STYLE(1, 3, 2, "lt1")}<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/></a:p></p:txBody></p:sp>`,
+      `<p:txBody><a:bodyPr/><a:lstStyle/></p:txBody></p:sp>`,
   );
 }
 
@@ -394,8 +391,7 @@ export function addConnector(
   return addShapeXml(
     tree,
     `<p:cxnSp ${DECLARE}><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id - 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
-      `<p:spPr><a:xfrm${flip}><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr>` +
-      `${SHAPE_STYLE(2, 0, 1, "tx1")}</p:cxnSp>`,
+      `<p:spPr><a:xfrm${flip}><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>`,
   );
 }
 
@@ -432,7 +428,7 @@ export function addTable(tree: Element, rows: number, columns: number, box: Box)
     const h = index === rows - 1 ? height - (rowCount - 1n) * rowHeight : rowHeight;
     return `<a:tr h="${inRange(h, COORDINATE)}">${cell.repeat(columns)}</a:tr>`;
   });
-  const table = `<a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${DEFAULT_TABLE_STYLE}</a:tableStyleId></a:tblPr><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
+  const table = `<a:tbl><a:tblPr/><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
   return insertBefore(
     tree,
     fragment(tree.ownerDocument!, graphicFrame(id, `Table ${id - 1}`, box, TABLE_URI, table)),

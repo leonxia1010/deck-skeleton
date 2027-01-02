@@ -1,18 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { type Color, colorElement, fillElement, isGradient, parsePaint } from "./color.ts";
-import {
-  clear,
-  emu,
-  find,
-  findAll,
-  insert,
-  iter,
-  make,
-  remove,
-  setText,
-  sub,
-  xmlValue,
-} from "./oxml.ts";
+import { emu, find, findAll, insert, iter, make, remove, setText, sub, xmlValue } from "./oxml.ts";
 import { NS } from "./package.ts";
 import {
   iterate,
@@ -359,7 +347,6 @@ export function configureBody(txBody: Element, options: BodyOptions): void {
     body = make(txBody.ownerDocument!, "a:bodyPr");
     insert(txBody, 0, body);
   }
-  clear(body);
   if (options.margin !== null)
     (["lIns", "rIns", "tIns", "bIns"] as const).forEach((name, index) =>
       body.setAttribute(name, xmlValue(emu(options.margin![index]!))),
