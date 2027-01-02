@@ -203,11 +203,6 @@ export function listing(was: readonly string[], now: readonly string[]): void {
   );
 }
 
-const numbered = (names: Iterable<string>) =>
-  [...names]
-    .map(name => host.pages().indexOf(name) + 1)
-    .filter(Boolean)
-    .sort((a, b) => a - b);
 function pagesSaid(numbers: readonly number[]): readonly [zh: string, en: string] {
   return numbers.length > 8
     ? [` ${numbers.length} 页`, `${numbers.length} slides`]
@@ -220,7 +215,7 @@ function tellTale(): void {
   if (!editing() || document.hidden) return;
   const { changed, added, gone, moved, deck, lost } = tale,
     [touched, made, takes, used, fewer] = [changed, added, tale.takes, tale.used, tale.fewer].map(
-      numbered,
+      host.pageNumbers,
     ) as [number[], number[], number[], number[], number[]];
   tale = {
     changed: new Set(),

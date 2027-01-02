@@ -97,8 +97,8 @@ function ago(ts: string): string {
 }
 function pageName(page: string | null): string {
   if (!page) return "";
-  const at = host.pages().indexOf(page);
-  return at < 0 ? t("删掉的页", "Deleted slide") : t(`第 ${at + 1} 页`, `Slide ${at + 1}`);
+  const number = host.pageNumber(page);
+  return number ? t(`第 ${number} 页`, `Slide ${number}`) : t("删掉的页", "Deleted slide");
 }
 function allRows(): Row[] {
   const out: Row[] = [];
@@ -277,13 +277,9 @@ function outcome(ask: View): HTMLElement[] {
 function seeChanges(ask: View, on: boolean): void {
   looking = on ? ask.id : null;
   const page = ask.did?.find(did => did.page)?.page,
-    thread = hitOf(ask.thread)?.th,
-    now = host.current();
+    thread = hitOf(ask.thread)?.th;
   if (thread) look(thread);
-  if (on && page && page !== now.name) {
-    const at = host.list().findIndex(section => section.getAttribute("data-page") === page);
-    if (at >= 0) host.show(at);
-  }
+  if (on && page) host.showNamed(page);
   redraw();
 }
 export function changedHere(): Element[] {

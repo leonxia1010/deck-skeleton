@@ -103,6 +103,20 @@ export const servedMtime = () => D.servedMtime;
 export const drawn = () => D.drawn;
 
 export const pages = (): readonly string[] => D.pages;
+export const pageNumber = (name: string): number => D.pages.indexOf(name) + 1;
+export const pageNumbers = (names: Iterable<string>): number[] =>
+  [...names]
+    .map(pageNumber)
+    .filter(Boolean)
+    .sort((a, b) => a - b);
+export const indexOfPage = (name: string | null, lang?: string): number =>
+  list(lang).findIndex(section => section.dataset.page === name);
+export function showNamed(name: string | null, lang = current().lang): boolean {
+  const at = indexOfPage(name, lang),
+    now = current();
+  if (at >= 0 && (at !== now.index || lang !== now.lang)) show(at, lang);
+  return at >= 0;
+}
 export const setPages = (names: string[]) => void (D.pages = names);
 export const putNotes = (names: readonly string[], notes: PageNotes) =>
   void (

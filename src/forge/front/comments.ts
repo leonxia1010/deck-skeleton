@@ -150,7 +150,7 @@ export function openThread(id: string): void {
   if (inMaster()) return say(MV_NO);
   const { th, page } = hit,
     now = host.current();
-  const at = host.list(th.lang).findIndex(section => section.getAttribute("data-page") === page);
+  const at = host.indexOfPage(page, th.lang);
   desk.open = null;
   if (page && at >= 0 && (page !== now.name || th.lang !== now.lang)) host.show(at, th.lang);
   look(th);

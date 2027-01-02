@@ -1,12 +1,4 @@
-import {
-  compareWith,
-  comparing,
-  dated,
-  diffWith,
-  endCompare,
-  lookWhole,
-  pageWords,
-} from "./compare.ts";
+import { compareWith, comparing, dated, diffWith, endCompare, lookWhole } from "./compare.ts";
 import { redrawSide } from "./comments.ts";
 import { el, post, t, unsaid, who } from "./dom.js";
 import { hold } from "./doc.js";
@@ -130,22 +122,27 @@ export async function restoreMenu(at: HTMLElement, id: string): Promise<void> {
   );
 }
 
-function pagesInEnglish(names: readonly string[]): string[] {
-  const now = names
-      .map(name => host.pages().indexOf(name) + 1)
-      .filter(Boolean)
-      .sort((a, b) => a - b),
+function whichPages(names: readonly string[]): Words {
+  const now = host.pageNumbers(names),
     gone = names.length - now.length;
   return [
-    ...(now.length ? [`slide${now.length > 1 ? "s" : ""} ${now.join(", ")}`] : []),
-    ...(gone ? [`${gone} slide${gone > 1 ? "s" : ""} no longer here`] : []),
+    [now.length ? `第 ${now.join("、")} 页` : "", gone ? `${gone} 个现在没有的页` : ""]
+      .filter(Boolean)
+      .join("、"),
+    [
+      now.length ? `slide${now.length > 1 ? "s" : ""} ${now.join(", ")}` : "",
+      gone ? `${gone} slide${gone > 1 ? "s" : ""} no longer here` : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
   ];
 }
 const partInEnglish = (part: string) =>
   PARTS[part] ?? part.replace(/^版式「(.*)」$/, "the layout “$1”");
 function told({ first, pages, other, reordered }: Kept): string {
-  const zh = [pageWords(pages), ...other].filter(Boolean).join("、"),
-    en = [...pagesInEnglish(pages), ...other.map(partInEnglish)].join(", ");
+  const [inChinese, inEnglish] = whichPages(pages),
+    zh = [inChinese, ...other].filter(Boolean).join("、"),
+    en = [inEnglish, ...other.map(partInEnglish)].filter(Boolean).join(", ");
   return first
     ? t("第一份", "The first one")
     : [zh && t(`改了${zh}`, `Changed ${en}`), reordered && t("调了顺序", "Reordered the slides")]

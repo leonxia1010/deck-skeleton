@@ -22,9 +22,7 @@ export function mountComeback(): void {
     keep(PLACE, { page: name, lang, picked: sels, find: keptFind() } satisfies Place);
   });
   if (!place) return;
-  const at = inMaster()
-    ? -1
-    : host.list(place.lang).findIndex(section => section.getAttribute("data-page") === place.page);
+  const at = inMaster() ? -1 : host.indexOfPage(place.page, place.lang);
   if (at >= 0) host.show(at, place.lang);
   select(place.picked.map(nodeAt));
   if (place.find) reopenFind(place.find);
