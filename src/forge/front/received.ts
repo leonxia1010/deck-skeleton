@@ -298,7 +298,7 @@ function theirs(now: Standing, place: Place): Compared {
     const what = row.label.startsWith("你删掉的") ? `你删掉的，${by}改了` : `${by}加的`,
       after = place.after.get(row.item);
     if (after === undefined) return what;
-    return `${what}，收了排在${after === null ? "最前面" : `第 ${host.pages().indexOf(after) + 1} 页后面`}`;
+    return `${what}，收了排在${after === null ? "最前面" : `第 ${host.pageNumber(after)} 页后面`}`;
   };
   const acts = (row: Row): HTMLElement[] => {
     if (!isOpen(row)) return settledActs(row, verdict(row));
@@ -446,7 +446,7 @@ function another(now: Standing, place: Place): Compared {
       ),
       wont = !!row && grey(row, place);
     take.disabled = !row || wont || !lookingBack();
-    const after = host.pages().indexOf(seat()) + 1;
+    const after = host.pageNumber(seat());
     take.title = wont
       ? t("这一页拿不了，原因写在页面上", "This slide cannot be taken. The slide says why")
       : take.disabled

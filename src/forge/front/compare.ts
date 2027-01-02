@@ -9,6 +9,7 @@ import { frameKept, restoreMenu } from "./kept.ts";
 import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { HELD_RECEIVED, reopen } from "./received.ts";
+import { keptTextInTab, keepTextInTab } from "./session.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
@@ -78,16 +79,6 @@ function see(next: Past | null): void {
 
 export const dated = (ts: string): string => when(ts).replace(/\d$/, "$& ");
 const numberIn = (names: readonly string[], name: string) => names.indexOf(name) + 1;
-export function pageWords(names: readonly string[]): string {
-  const now = names
-      .map(name => numberIn(host.pages(), name))
-      .filter(Boolean)
-      .sort((a, b) => a - b),
-    gone = names.length - now.length;
-  return [now.length ? `第 ${now.join("、")} 页` : "", gone ? `${gone} 个现在没有的页` : ""]
-    .filter(Boolean)
-    .join("、");
-}
 
 export async function diffWith(id: string): Promise<Diff | null> {
   const { code, body } = await get(`api/archive/compare?id=${id}`).catch(() =>
@@ -99,18 +90,9 @@ export async function diffWith(id: string): Promise<Diff | null> {
   return null;
 }
 
-function held(): string | null {
-  try {
-    return sessionStorage.getItem(HELD);
-  } catch {
-    return null;
-  }
-}
+const held = () => keptTextInTab(HELD);
 export function keepHeld(): void {
-  try {
-    if (against) sessionStorage.setItem(HELD, against.held());
-    else sessionStorage.removeItem(HELD);
-  } catch {}
+  keepTextInTab(HELD, against && against.held());
 }
 export function compareTo(next: Against | null): void {
   if (against?.id !== next?.id) {
@@ -161,9 +143,7 @@ export async function showThen(sight: Sight): Promise<void> {
   const why = typeof page === "string" ? page : null,
     reason = why === null ? null : (instead?.(why) ?? null);
   if (why !== null && reason === null) return say(why);
-  const spot = typeof page === "string" ? null : (lands?.(page) ?? null),
-    seat = spot === null ? -1 : host.list().findIndex(section => section.dataset.page === spot);
-  if (seat >= 0 && host.current().name !== spot) host.show(seat);
+  if (typeof page !== "string") host.showNamed(lands?.(page) ?? null);
   const { name: on, lang } = host.current(),
     node = typeof page === "string" ? el("section", "slide old fe-wont") : pageOf(page, lang);
   if (reason !== null) node.append(el("p", "", reason));
@@ -183,9 +163,8 @@ export function flip(): void {
   else void showThen(sight);
 }
 export function showPage(name: string): void {
-  const at = host.list().findIndex(section => section.dataset.page === name);
   see(null);
-  if (at >= 0 && name !== host.current().name) host.show(at);
+  host.showNamed(name);
 }
 
 export const lookWhole = (id: string): void =>
@@ -220,12 +199,12 @@ const words = ({ notes, files }: Diff, name: string) =>
     .join("");
 function differences(diff: Diff): Item[] {
   const { id, then, pages, other, reordered, notes } = diff,
-    order = (name: string) => numberIn(host.pages(), name) || numberIn(then, name) - 0.5;
+    order = (name: string) => host.pageNumber(name) || numberIn(then, name) - 0.5;
   const rows = [...pages]
     .sort((a, b) => order(a) - order(b))
     .map((name): Item => ({
       label: here(name)
-        ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? words(diff, name) : "，那时还没有"}`
+        ? `第 ${host.pageNumber(name)} 页${then.includes(name) ? words(diff, name) : "，那时还没有"}`
         : `那时的第 ${numberIn(then, name)} 页，现在删了`,
       on: past ? past.at === (sightOf(diff, name) as Sight).at : host.current().name === name,
       run: () => look(diff, name),

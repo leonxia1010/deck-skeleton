@@ -12,6 +12,7 @@ import { MV_NO, say } from "./notice.ts";
 import { drawOverview } from "./overview.ts";
 import { settleNote } from "./page-notes.ts";
 import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
+import { keepInTab, keptInTab } from "./session.ts";
 import { hintTouch, showRoom } from "./show.ts";
 import { seatPanel } from "./side.ts";
 import { commit } from "./text.js";
@@ -64,8 +65,7 @@ let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
 let asking = false;
-let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } =
-  remembered(FRAME) ?? {};
+let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } = keptInTab(FRAME) ?? {};
 let pan = { x: 0, y: 0 };
 
 export const ui: Ui = {
@@ -217,23 +217,10 @@ function leaveMaster({ back }: Master, { page, lang }: { page?: Where; lang?: st
   relayout();
 }
 function remember(): void {
-  keep(REMEMBERED, inMaster() ? addr(whereOf(host.current().el)) : null);
+  keepInTab(REMEMBERED, inMaster() ? addr(whereOf(host.current().el)) : null);
 }
 export function rememberedLayer(): Where | null {
-  return remembered(REMEMBERED);
-}
-export function keep(key: string, value: unknown): void {
-  try {
-    if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {}
-}
-export function remembered<T>(key: string): T | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(key) ?? "null");
-  } catch {
-    return null;
-  }
+  return keptInTab(REMEMBERED);
 }
 
 function turnTo(page: Where, lang: string): void {
@@ -304,7 +291,7 @@ function onScreenChange(): void {
 
 const SIDE = "rv-open",
   PANELS: readonly Panel[] = ["comments", "format", "history"];
-const keptSide = remembered<Panel | 1>(SIDE);
+const keptSide = keptInTab<Panel | 1>(SIDE);
 export function reopenSide(): void {
   const panel = PANELS.find(name => name === keptSide) ?? "comments";
   if (keptSide && !side && offered(panel)) openSide(panel);
@@ -313,7 +300,7 @@ export function openSide(panel: Panel): void {
   settleNote();
   const wasOpen = side !== null;
   side = lastSide = offered(panel) ? panel : "comments";
-  keep(SIDE, side);
+  keepInTab(SIDE, side);
   if (wasOpen) return redrawSide();
   slide();
   showSide();
@@ -322,7 +309,7 @@ export function closeSide(): void {
   if (!side) return;
   settleNote();
   side = null;
-  keep(SIDE, null);
+  keepInTab(SIDE, null);
   enter({ is: "idle" });
   slide();
   showSide();
@@ -398,7 +385,7 @@ export function zoomNow(): number {
   return el.getBoundingClientRect().width / el.offsetWidth;
 }
 function frameChanged(): void {
-  keep(FRAME, { rail, zoom });
+  keepInTab(FRAME, { rail, zoom });
   document.body.classList.toggle("fe-norail", !rail);
   reframe();
   refresh();

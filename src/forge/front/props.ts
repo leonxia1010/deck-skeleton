@@ -42,6 +42,7 @@ import { say } from "./notice.ts";
 import { notesSection, settleNote } from "./page-notes.ts";
 import { chosen, followers, layerName, layoutHere } from "./pages.js";
 import { type Paint, paintOfFill, paintOfText } from "./paint.ts";
+import { NAMED } from "./place.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep, type Step, tableRows } from "./pieces.ts";
 import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
@@ -214,16 +215,7 @@ const LAYER_ICONS: Readonly<Record<string, IconName>> = {
   chart: "chart",
   line: "minus",
 };
-const LAYER_NAMES: Readonly<Record<string, string>> = {
-  image: "图片",
-  html: "网页块",
-  table: "表格",
-  chart: "图表",
-  line: "线",
-  group: "组",
-  keep: "原件",
-  rect: "矩形",
-};
+const LAYER_NAMES: Readonly<Record<string, string>> = { group: "组", rect: "矩形" };
 const kidsOf = (node: Element) =>
   kindOf(node) === "group" ? [...node.children].filter(isBlock) : [];
 function nameOf(node: Element): string {
@@ -241,7 +233,8 @@ function nameOf(node: Element): string {
         .filter(Boolean)
         .slice(0, 2)
         .join(" ");
-  return words || LAYER_NAMES[kindOf(node) ?? ""] || "形状";
+  const kind = kindOf(node) ?? "";
+  return words || LAYER_NAMES[kind] || NAMED[kind]?.[0] || "形状";
 }
 function layerList(): Node[] {
   const page = host.current().el,

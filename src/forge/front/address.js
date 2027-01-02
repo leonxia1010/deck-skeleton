@@ -110,12 +110,15 @@ export function textKey(b) {
 export function cellsOf(row) {
   return Array.isArray(row) ? row : isObj(row) && Array.isArray(row.tr) ? row.tr : null;
 }
+export function blockNodeIn(sec, id) {
+  return (
+    [].filter.call(sec.querySelectorAll(".b[data-id]"), function (n) {
+      return n.getAttribute("data-id") === id && !n.closest(MASTER);
+    })[0] || null
+  );
+}
 export function nodeOf(r) {
-  var sec = slide(r, r.lang);
-  if (!sec) return null;
-  var b = [].filter.call(sec.querySelectorAll(".b[data-id]"), function (n) {
-    return n.getAttribute("data-id") === r.id && !n.closest(MASTER);
-  })[0];
+  var b = nodeAt(r);
   if (!b) return null;
   return r.cell
     ? b.querySelector('.cell[data-cell="' + r.cell.join(",") + '"]')
@@ -139,9 +142,5 @@ export function refKey(r) {
 }
 export function nodeAt(r) {
   var sec = slide(r, r.lang);
-  return sec
-    ? [].filter.call(sec.querySelectorAll(".b[data-id]"), function (n) {
-        return n.getAttribute("data-id") === r.id && !n.closest(MASTER);
-      })[0] || null
-    : null;
+  return sec && blockNodeIn(sec, r.id);
 }

@@ -18,6 +18,7 @@ import {
   type Thread,
   type To,
 } from "./place.ts";
+import { keepInTab, keptInTab } from "./session.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
 import {
   addThread,
@@ -62,13 +63,9 @@ export const desk: Desk = {
   replies: {},
   whole: "",
 };
-try {
-  Object.assign(desk, JSON.parse(sessionStorage.getItem(DESK) ?? "{}"));
-} catch {}
+Object.assign(desk, keptInTab(DESK));
 export function keepDesk(): void {
-  try {
-    sessionStorage.setItem(DESK, JSON.stringify(desk));
-  } catch {}
+  keepInTab(DESK, desk);
 }
 
 export const hitOf = (id: string | null) => (id === null ? null : (byId(id) as Hit | null));
@@ -150,7 +147,7 @@ export function openThread(id: string): void {
   if (inMaster()) return say(MV_NO);
   const { th, page } = hit,
     now = host.current();
-  const at = host.list(th.lang).findIndex(section => section.getAttribute("data-page") === page);
+  const at = host.indexOfPage(page, th.lang);
   desk.open = null;
   if (page && at >= 0 && (page !== now.name || th.lang !== now.lang)) host.show(at, th.lang);
   look(th);

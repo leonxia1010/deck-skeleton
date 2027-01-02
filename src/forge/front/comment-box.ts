@@ -70,13 +70,7 @@ export function closeBox(): boolean {
     say(t("这句没发出去", "Not sent"), [
       t("接着写", "Keep writing"),
       () => {
-        const at = host
-            .list(left.lang)
-            .findIndex(section => section.getAttribute("data-page") === left.page),
-          now = host.current();
-        if (at < 0) return;
-        if (at !== now.index || left.lang !== now.lang) host.show(at, left.lang);
-        open(left);
+        if (host.showNamed(left.page, left.lang)) open(left);
       },
     ]);
   return true;

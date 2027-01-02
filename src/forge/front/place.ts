@@ -29,7 +29,7 @@ export type Thread = Omit<Target, "quote"> & {
 };
 
 const SPOT = 40;
-const NAMED: Readonly<Record<string, readonly [string, string]>> = {
+export const NAMED: Readonly<Record<string, readonly [string, string]>> = {
   image: ["图片", "Image"],
   html: ["网页块", "Web block"],
   chart: ["图表", "Chart"],

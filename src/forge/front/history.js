@@ -27,7 +27,8 @@ import { labelInEnglish, placeInEnglish, replacedIn, whatInEnglish } from "../re
 import { naming } from "./pages.js";
 import { pointAt } from "./point.ts";
 import { commit } from "./text.js";
-import { go, inMaster, keep, remembered, showAt } from "./ui.ts";
+import { keepInTab, keptInTab } from "./session.ts";
+import { go, inMaster, showAt } from "./ui.ts";
 import { saidIn, whyShut } from "./shut.ts";
 import { keepWeb } from "./webs.ts";
 import * as host from "./host.ts";
@@ -501,9 +502,9 @@ function signature() {
 }
 function nameField() {
   var input = el("input", "fe-name-now");
-  input.value = remembered(DRAFT) || "";
+  input.value = keptInTab(DRAFT) || "";
   input.oninput = function () {
-    keep(DRAFT, input.value || null);
+    keepInTab(DRAFT, input.value || null);
   };
   input.onkeydown = function (e) {
     e.stopPropagation();
@@ -548,7 +549,7 @@ function giveName(input) {
     }
     if (input.value === typed) {
       input.value = "";
-      keep(DRAFT, null);
+      keepInTab(DRAFT, null);
     }
     say(t("记下了：「" + res.body.name + "」", "Named “" + res.body.name + "”"));
     redrawSide();

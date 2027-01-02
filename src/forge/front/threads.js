@@ -1,4 +1,4 @@
-import { NAME, t } from "./dom.js";
+import { copy, NAME, t } from "./dom.js";
 import { busyTyping, redraw } from "./comments.ts";
 import * as host from "./host.ts";
 import { numberOf, originAt } from "../numbers.ts";
@@ -152,9 +152,6 @@ export var saveTimer,
   drawLater = false;
 function blank() {
   return { v: 2, deck: "", pages: {}, all: [], choices: {} };
-}
-function copy(x) {
-  return JSON.parse(JSON.stringify(x));
 }
 function canon(x) {
   return JSON.stringify(x, function (k, v) {

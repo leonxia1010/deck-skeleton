@@ -21,7 +21,8 @@ import {
   typeName,
 } from "./pages.js";
 import { commit } from "./text.js";
-import { inMaster, keep, remembered, setRail, ui } from "./ui.ts";
+import { keepInTab, keptInTab } from "./session.ts";
+import { inMaster, setRail, ui } from "./ui.ts";
 
 export type Page = {
   readonly file: string;
@@ -44,10 +45,10 @@ all.onmousedown = e => e.preventDefault();
 all.onclick = () => showOnly(null);
 
 let view: View | null = null;
-const viewNow = () => (view ??= remembered<View>(KEPT) ?? { shut: [], only: null, at: null });
+const viewNow = () => (view ??= keptInTab<View>(KEPT) ?? { shut: [], only: null, at: null });
 function look(next: Partial<View>): void {
   view = { ...viewNow(), ...next };
-  keep(KEPT, view);
+  keepInTab(KEPT, view);
 }
 
 export const partsNow = (): Part[] => sectionsOf(pagesNow() as Page[]);

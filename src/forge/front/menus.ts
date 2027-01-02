@@ -1,9 +1,9 @@
-import { type CommandId, menuItem, perform, tickItem } from "./commands.ts";
+import { menuItem, perform, tickItem } from "./commands.ts";
 import { dirtyState } from "./chrome.ts";
 import { copied } from "./doc.js";
 import { exporting, openExport } from "./export.ts";
 import * as host from "./host.ts";
-import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
+import { type Choice, type Item, openMenu, pick, type Spot } from "./menu.ts";
 import { t } from "./dom.js";
 import { pageReaders } from "./readers.ts";
 import { colour } from "./text.js";
@@ -132,13 +132,6 @@ export const zoomMenu = (at: Spot) =>
     tickItem("view-zoom-full"),
   ]);
 
-const pick = (id: CommandId, label: string, chosen: boolean, run: () => void): Choice => ({
-  id,
-  label,
-  ticked: chosen,
-  on: chosen,
-  run: () => chosen || run(),
-});
 export function languageMenu(at: Spot): void {
   const { index, lang } = host.current();
   openMenu(

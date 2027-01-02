@@ -129,7 +129,7 @@ export async function lookAt(file: string, show = true): Promise<string | undefi
   return said;
 }
 
-const pageNumber = (page: string) => host.pages().indexOf(nameIn(page)) + 1;
+const pageNumber = (page: string) => host.pageNumber(nameIn(page));
 const boarding = () => ui.view.at === "over";
 function change(
   op: "variant-add" | "variant-use" | "variant-del" | "variant-note" | "variant-order",
