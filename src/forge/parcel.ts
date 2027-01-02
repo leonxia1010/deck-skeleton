@@ -125,13 +125,13 @@ const sizesOf = (bytes: Parcel["bytes"]): Sizes =>
 export const described = (tree: Manifest["tree"], sizes: Sizes): Sized =>
   Object.entries(tree).map(([path, blob]) => [path, sizes.get(blob) ?? 0]);
 
-const isPage = (path: string) => path.startsWith("pages/");
+const underPages = (path: string) => path.startsWith("pages/");
 const isSource = (path: string) =>
   path === DECK_FILE ||
   path === CONFIG_FILE ||
   path.startsWith("assets/") ||
   /^pages\/[^/]+\.forge$/.test(path) ||
-  (isPage(path) && isRecord(path));
+  (underPages(path) && isRecord(path));
 
 export const staysInside = (path: string): boolean =>
   path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
@@ -174,7 +174,7 @@ type Misnamed = { files: string[]; what: string };
 
 function misnamed(paths: readonly string[]): Misnamed | null {
   const pages = paths
-      .filter(path => isPage(path) && isPageFile(path) && !variantIn(path))
+      .filter(path => underPages(path) && isPageFile(path) && !variantIn(path))
       .sort(byCodePoint),
     seats = new Map<string, number>();
   for (const [k, file] of pages.entries()) {
@@ -231,7 +231,7 @@ function unnamed(list: Json): boolean {
 export const pagesIn = (texts: Texts): Map<string, number> =>
   new Map(
     Object.keys(texts)
-      .filter(file => isPage(file) && isPageFile(file))
+      .filter(file => underPages(file) && isPageFile(file))
       .sort(byCodePoint)
       .map((file, k) => [pageName(file), k + 1]),
   );
@@ -312,7 +312,7 @@ export function unfit(texts: Texts): Fault[] {
     langs = Array.isArray(told) ? told.filter(lang => typeof lang === "string") : [];
   const found = Object.entries(texts).flatMap(([file, words]) => {
     const raw = parsed(words),
-      page = isPage(file) ? pageOf(file) : "",
+      page = underPages(file) ? pageOf(file) : "",
       fault = (where: string, why: string): Fault => ({ page, where: `${file} ${where}`, why });
     if (!raw)
       return [fault("不是一段好的 JSON", `${file} 写坏了，不是一整段 {…} 的 JSON。改好再打包`)];
@@ -435,7 +435,7 @@ function numbersIn(tree: Manifest["tree"], texts: Texts): Map<string, Set<number
     known = (record: string) => !Object.hasOwn(tree, record) || Object.hasOwn(texts, record);
   const seats = new Map(
     files
-      .filter(file => isPage(file) && isPageFile(file) && !variantIn(file))
+      .filter(file => underPages(file) && isPageFile(file) && !variantIn(file))
       .map(pageName)
       .map((page): [string, Set<number | null>] => [
         page,
@@ -558,7 +558,7 @@ export function writeParcel(
   const files = Object.keys(manifest.tree),
     odd = files.find(path => !sourcePath(path)),
     twin = twinIn(files);
-  if (odd !== undefined && isPage(odd) && !isSource(odd))
+  if (odd !== undefined && underPages(odd) && !isSource(odd))
     throw new DeckError(`${pathShown(odd)} 不是页面文件，带不过去。从 pages/ 里挪走再打包`);
   if (odd !== undefined && isDotted(odd))
     throw new DeckError(`${pathShown(odd)} 里有以点开头的名字，带不过去。改个名字再打包`);
