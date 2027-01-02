@@ -19,7 +19,7 @@ import { truthy } from "../../python.ts";
 import { TRANSITIONS } from "../motion.ts";
 import { dataUri, renderBlocks, warnTiff, type Web } from "./blocks.ts";
 import { LINEBREAK_SCRIPT } from "./linebreak.ts";
-import { escapeHtml, paintCss, px, SCALE } from "./paint.ts";
+import { escapeHtml, paintCss, px } from "./paint.ts";
 import type { Look } from "./text.ts";
 
 export type WebOptions = Readonly<{
@@ -201,5 +201,3 @@ export function renderPanelHtml(document: Document, index: number, options: WebO
   const warnings: string[] = [];
   return { html: section(document, index, deckLook(document), options, warnings), warnings };
 }
-
-export { SCALE };
