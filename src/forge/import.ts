@@ -14,15 +14,8 @@ import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
 import { checkOutput, type Output, writeOutput } from "../deck/output.ts";
 import { textAt } from "../deck/read.ts";
-import {
-  type Convert,
-  type Kept,
-  type Layer as Read,
-  type LayerImage,
-  readPart,
-  type Slot,
-  WEB_IMAGES,
-} from "../pptx/layer.ts";
+import { type Convert, type Layer as Read, readPart, WEB_IMAGES } from "../pptx/layer.ts";
+import type { Kept, LayerImage, Slot } from "../pptx/reader.ts";
 import { swapOn } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";

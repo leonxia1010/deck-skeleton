@@ -1,29 +1,22 @@
 import type { Element } from "@xmldom/xmldom";
 import { isDeepStrictEqual } from "node:util";
 import { fillElement, isGradient, parsePaint, rgbOf } from "./color.ts";
+import { ANCHOR_NAMES, isBlank, paragraphsIn, runSt, sharedIndent } from "./read-text.ts";
 import {
-  ANCHOR_NAMES,
   type Draft,
   type Fill,
-  isBlank,
   label,
   lose,
   number,
-  paragraphsIn,
-  placed,
   type Reader,
-  readFill,
   ROOT,
-  runSt,
   type Scope,
-  sharedIndent,
-  strokeOf,
-  styleEntry,
-  toneIn,
   Unreadable,
-  unreadStroke,
   warnOnce,
-} from "./layer.ts";
+} from "./reader.ts";
+import { placed } from "./read-geometry.ts";
+import { readFill, strokeOf, styleEntry, unreadStroke } from "./read-paint.ts";
+import { toneIn } from "./read-color.ts";
 import { elements, EMU_PER_PT, fillNode, find, findAll, make, sub, type Tag } from "./oxml.ts";
 import { NS, parseXml, REL } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";

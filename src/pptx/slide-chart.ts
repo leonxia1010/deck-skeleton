@@ -2,21 +2,17 @@ import type { Element } from "@xmldom/xmldom";
 import { ACCENTS, LABEL_POSITIONS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
 import {
   type Draft,
-  isBlank,
   label,
   lose,
   number,
-  paragraphsIn,
-  placed,
   type Reader,
-  readFill,
-  runSt,
   type Scope,
-  strokeOf,
   Unreadable,
-  unreadStroke,
   warnOnce,
-} from "./layer.ts";
+} from "./reader.ts";
+import { isBlank, paragraphsIn, runSt } from "./read-text.ts";
+import { placed } from "./read-geometry.ts";
+import { readFill, strokeOf, unreadStroke } from "./read-paint.ts";
 import { elements, fillNode, find, findAll, inverted, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
