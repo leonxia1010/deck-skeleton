@@ -11,9 +11,9 @@ import { shellParts } from "../pptx/shell.ts";
 import { openTemplate } from "../pptx/template.ts";
 import { type Block, deckWithoutPages, type Layer, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
-import { fromTemplate, listed, refKey } from "./import.ts";
 import { draw, drawn, inWorkDir, type Size, USUAL_START } from "./office.ts";
 import { type Picture, writePng } from "./png.ts";
+import { fromTemplate, listed, refKey } from "./template-read.ts";
 import { without } from "./walk.ts";
 
 const LINE_THICK = 400;

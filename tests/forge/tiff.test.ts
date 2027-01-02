@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadDeck } from "../../src/forge/deck.ts";
-import { untouched } from "../../src/forge/import.ts";
+import { untouched } from "../../src/forge/template-read.ts";
 import * as raster from "../../src/pptx/raster.ts";
 import { svgToPng, tiffToPng } from "../../src/pptx/raster.ts";
 import { spawn, tempDir } from "../harness.ts";

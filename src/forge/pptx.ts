@@ -8,9 +8,10 @@ import type { JsonObject } from "../pptx/schema.ts";
 import { carriesNotes, everyLayer, oursInside } from "./audience.ts";
 import type { Deck, Raw } from "./deck.ts";
 import { type Cut, flatten } from "./flatten.ts";
-import { templateOf, untouched } from "./import.ts";
+import { templateOf } from "./import.ts";
 import type { Made } from "./order.ts";
 import { sectionProblems, turnProblems } from "./stands.ts";
+import { untouched } from "./template-read.ts";
 import { readyWeb } from "./webblock.ts";
 
 export async function pptx(

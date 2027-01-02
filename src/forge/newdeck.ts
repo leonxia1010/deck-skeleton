@@ -34,7 +34,7 @@ import { CONFIG_FILE, DECK_FILE, type Deck, isRaw, type Page, type Raw } from ".
 import { effectsOf } from "./effects.ts";
 import { formatForge } from "./format.ts";
 import { hasGit, hold } from "./held.ts";
-import { importTemplate, readLayers } from "./import.ts";
+import { importTemplate } from "./import.ts";
 import {
   importSlides,
   layoutsOnPages,
@@ -51,6 +51,7 @@ import { mustBeOld } from "./old/source.ts";
 import { signed, startFrom, standing } from "./pack.ts";
 import { newerThan, type Parcel, readParcel } from "./parcel.ts";
 import { Pictures } from "./pictures.ts";
+import { readLayers } from "./template-read.ts";
 import { arrived } from "./threads.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
