@@ -13779,16 +13779,17 @@ class GitError extends ArchiveError {
     this.said = said;
   }
 }
-function gitBytes(root, args, how = {}) {
-  const env = { ...process.env, ...COMMITTER, ...how.index ? { GIT_INDEX_FILE: how.index } : {} };
+function gitBytes(root, args, { index, stdin, tolerate = [], who = COMMITTER } = {}) {
+  const env = { ...process.env, ...who, ...index ? { GIT_INDEX_FILE: index } : {} };
   const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
     env,
+    stdin: typeof stdin === "string" ? Buffer.from(stdin) : stdin,
     stdout: "pipe",
     stderr: "pipe"
   });
   if (r.exitCode === 0)
     return r.stdout;
-  if (how.tolerate?.includes(r.exitCode))
+  if (tolerate === "any" || tolerate.includes(r.exitCode))
     return null;
   throw new GitError(args, strip(r.stderr.toString()));
 }
@@ -19864,6 +19865,7 @@ var FILL_TAGS = [
   "a:pattFill",
   "a:grpFill"
 ];
+var FILL_NAMES = FILL_TAGS.map((tag) => tag.slice(tag.indexOf(":") + 1));
 var NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 var SURROGATE = /^[\ud800-\udfff]$/;
 function emu(points) {
@@ -19884,11 +19886,13 @@ function encodable(value) {
 function isXmlText(value) {
   return !NOT_XML_CHAR.test(value);
 }
-function xmlCompatible(value) {
-  encodable(value);
+function xmlText(value) {
   if (!isXmlText(value))
     throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
   return value;
+}
+function xmlCompatible(value) {
+  return xmlText(encodable(value));
 }
 function xmlValue(value) {
   if (typeof value === "string")
@@ -20438,10 +20442,11 @@ function gridCss(cfg) {
 :root{` + [...cfg.grid].map(([k, v]) => `--${k}:${asText(v)}px;`).join("") + "}" : "";
 }
 function git2(root, args) {
-  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0)
-    throw new DeckError(`git ${args.join(" ")} \u5931\u8D25\uFF1A${strip(r.stderr.toString())}`);
-  return r.stdout;
+  try {
+    return gitBytes(root, args);
+  } catch (e) {
+    throw e instanceof GitError ? new DeckError(e.message) : e;
+  }
 }
 function pageFiles(root, ref = null) {
   if (ref === null) {
@@ -24977,7 +24982,11 @@ class ColorError extends ValueError {
 }
 var HEX2 = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 var SCHEME = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
-var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
+var PATH_KINDS = {
+  c: "circle",
+  r: "rect",
+  s: "shape"
+};
 var CENTER = [50, 50];
 function isGradient(paint) {
   return "stops" in paint;
@@ -25228,24 +25237,12 @@ var NOTES_PLACEHOLDER_NAMES = {
   sldNum: "Slide Number Placeholder"
 };
 var TEXT_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "body", "obj"]);
-var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
   const doc = parseXml(textAt(join14(DEFAULTS, name)));
   dropBlankText(doc.documentElement);
   return doc;
-}
-function xmlText(value) {
-  if (NOT_XML_CHAR2.test(value))
-    throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
-  return value;
-}
-function setText2(element, value) {
-  while (element.firstChild)
-    element.removeChild(element.firstChild);
-  if (value)
-    element.appendChild(element.ownerDocument.createTextNode(xmlText(value)));
 }
 function fragment(doc, xml) {
   return doc.importNode(parseXml(xml).documentElement, true);
@@ -25273,7 +25270,7 @@ function setParagraphs(body, text) {
       if (index > 0)
         sub(paragraph, "a:br");
       if (piece)
-        setText2(sub(sub(paragraph, "a:r"), "a:t"), escapeControls(piece));
+        setText(sub(sub(paragraph, "a:r"), "a:t"), xmlText(escapeControls(piece)));
     });
   }
 }
@@ -25373,7 +25370,9 @@ class Presentation {
       throw new ForgeError(`the document title is ${length} characters long; PowerPoint allows 255`);
     const part = "/docProps/core.xml";
     this.pkg.add(part, CONTENT_TYPE.coreProperties, `<cp:coreProperties xmlns:cp="${NS.cp}" xmlns:dc="${NS.dc}"/>`);
-    setText2(sub(this.pkg.xml(part).documentElement, "dc:title"), title);
+    const node = sub(this.pkg.xml(part).documentElement, "dc:title");
+    if (title)
+      setText(node, xmlText(title));
     this.pkg.relate("/", REL.coreProperties, part);
   }
   save() {
@@ -28657,6 +28656,12 @@ function linePoints(value) {
 }
 
 // src/pptx/table-style.ts
+var CELL_SIDES = [
+  ["left", "a:lnL"],
+  ["right", "a:lnR"],
+  ["top", "a:lnT"],
+  ["bottom", "a:lnB"]
+];
 var REGIONS = [
   "all",
   "odd_rows",
@@ -28718,24 +28723,12 @@ function lineAt(regions, side, cell) {
 }
 
 // src/pptx/blocks/table.ts
-var SIDES2 = [
-  ["left", "a:lnL"],
-  ["right", "a:lnR"],
-  ["top", "a:lnT"],
-  ["bottom", "a:lnB"]
-];
 var NEIGHBOURS = [
   ["left", 0, -1, "right"],
   ["right", 0, 1, "left"],
   ["top", -1, 0, "bottom"],
   ["bottom", 1, 0, "top"]
 ];
-var ANCHOR2 = {
-  top: "t",
-  center: "ctr",
-  middle: "ctr",
-  bottom: "b"
-};
 var DEFAULT_BORDER = { rgb: "000000", alpha: 1 };
 var MARGIN_NAMES = ["marL", "marR", "marT", "marB"];
 var COVERED = 'a merged cell covers this cell, so its text is not drawn; write it as {"merged": true} or make the rowspan/colspan smaller';
@@ -28868,7 +28861,7 @@ function cellContext(ctx, regions, own, path) {
 }
 function bordersOf(ctx, regions, own, span) {
   const shared = paint(ctx, "stroke") ?? DEFAULT_BORDER, recoloured = own.some((node) => typeof node.stroke === "string");
-  const borders = SIDES2.map(([side]) => {
+  const borders = CELL_SIDES.map(([side]) => {
     const written = own.map((node) => node[`bw_${side}`]).findLast(isNumber2);
     if (written !== undefined)
       return [side, [Number(written), shared]];
@@ -28925,8 +28918,8 @@ function writeCell(tc, cell, borders) {
   clear(properties);
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
-  properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES2) {
+  properties.setAttribute("anchor", lookup(ANCHOR, truthy(vAlignment) ? vAlignment : "top") ?? "t");
+  for (const [side, tag] of CELL_SIDES) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0)
