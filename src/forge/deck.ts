@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
 import { keepIn, readIn } from "../deck/assets.ts";
-import { DeckError } from "../deck/error.ts";
+import { BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { type ColorMap, SCHEME_COLORS, type SchemeColor } from "../pptx/theme.ts";
@@ -85,6 +85,18 @@ function readJson(root: string, label: string): Raw {
     return fail(`${label} 写坏了，不是合法的 JSON（${e.message}）`);
   }
   return isRaw(data) ? data : fail(`${label} 最外层要是 {…}`);
+}
+
+export function parseRaw(text: string, file: string): Raw {
+  let data: Json;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    throw new BrokenFile(`${file} 写坏了，不是合法的 JSON（${e.message}）。改好以后再试`);
+  }
+  if (!isRaw(data)) throw new BrokenFile(`${file} 最外层要是 {…}`);
+  return data;
 }
 
 function audience(v: Json | undefined, where: string): Audience {

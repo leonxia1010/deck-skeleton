@@ -41,13 +41,59 @@ import {
   twinOf,
   whyNotChart,
 } from "./chart-edit.ts";
-import { CONFIG_FILE, configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
+import {
+  CONFIG_FILE,
+  configOf,
+  DECK_FILE,
+  idMaker,
+  type Json,
+  parseRaw,
+  type Raw,
+} from "./deck.ts";
 import { formatForge, likeIn, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.ts";
+import {
+  bornAt,
+  bothWays,
+  type Change,
+  COUNTED,
+  groupsShown,
+  heldBy,
+  HIDES,
+  type History,
+  HISTORY,
+  isCopying,
+  isSource,
+  JOINABLE,
+  LISTS,
+  MARKS,
+  ON_PAGE,
+  type Op,
+  OPS,
+  orderIn,
+  PAGED,
+  patchIn,
+  readHistory,
+  type Recorded,
+  refile,
+  relabelled,
+  type Said,
+  saidIn,
+  SHARING,
+  type Sheet,
+  SHEETS,
+  TEXT_OPS,
+  touchesIn,
+  VARIED,
+  WEBBED,
+  WHAT,
+  whole,
+  wholeId,
+} from "./history.ts";
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
-import { NUMBERS, seatsAt } from "./numbers.ts";
+import { seatsAt } from "./numbers.ts";
 import { TOO_FAR, tooFar } from "./offpage.ts";
 import {
   idsFor,
@@ -67,7 +113,6 @@ import {
   pagesLabel,
   pagesNow,
   pagesSeen,
-  PAGES,
   photoBack,
   photoFor,
   photoGone,
@@ -81,21 +126,17 @@ import {
 } from "./pages.ts";
 import {
   type Cut,
-  CUT,
   cutIn,
   cutOf,
   type Cuts,
-  CUTS,
   type Files,
   inverse,
   narrowed,
   neighbours,
   PAGE,
   type Patch,
-  PATCH,
   spliced,
   staysOn,
-  STEP,
   type Step,
   type Touch,
   turned as turnedCut,
@@ -114,20 +155,14 @@ import {
 } from "./rows.ts";
 import {
   isRaw,
-  json,
   leaf,
   list,
   maybe,
-  number,
   object,
-  oneOf,
-  raw,
   rawIn,
   rule,
   same,
-  type Shape,
   type Shaped,
-  source,
   text,
   textOrNull,
 } from "./shape.ts";
@@ -135,18 +170,7 @@ import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts"
 import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
-import {
-  CHANGED,
-  chinese,
-  LABELS,
-  NONE,
-  PARTS,
-  PLACES,
-  recorded,
-  SAID,
-  SOMEONE,
-  TAKEN as TOOK,
-} from "./recorded.ts";
+import { LABELS, NONE, PARTS, PLACES, recorded, SAID, SOMEONE, TAKEN as TOOK } from "./recorded.ts";
 import { barTo, countAgain, revivedBy } from "./recount.ts";
 import { HTML, onDisk, withPage, wrongFile } from "./shelf.ts";
 import { blockFaults, posterFault } from "./uses.ts";
@@ -158,7 +182,6 @@ import {
   dropBodies,
   type Group,
   groupOf,
-  groupsNow,
   isShared,
   keyAt,
   keyInHistory,
@@ -185,72 +208,17 @@ import {
   linesIn,
   takenBack,
   type Web,
-  WEB,
   webState,
   type WebState,
   wordsIn,
 } from "./webtext.ts";
 import { textsOf } from "./webline.ts";
 
-const OPS = [
-  "text",
-  "bbox",
-  "line",
-  "fill",
-  "set",
-  "image",
-  "add",
-  "paste",
-  "delete",
-  "para-add",
-  "para-del",
-  "para-move",
-  "row-add",
-  "row-del",
-  "row-move",
-  "chart",
-  "layout",
-  "transition",
-  "rename",
-  "layout-add",
-  "layout-copy",
-  "layout-del",
-  "page-add",
-  "page-copy",
-  "page-del",
-  "page-order",
-  "page-hide",
-  "page-show",
-  "page-section",
-  "for",
-  "page-for",
-  "notes",
-  "look",
-  "variant-add",
-  "variant-use",
-  "variant-del",
-  "variant-note",
-  "variant-order",
-  "web-text",
-  "web-source",
-] as const;
-const RECORDED = [...OPS, "ai-undo", "restore", "take"] as const;
-type Op = (typeof OPS)[number];
-type Recorded = (typeof RECORDED)[number];
-
 export type Where = { file: string; layout?: string };
 export type Part =
   | { kind: "page"; file: string }
   | { kind: "master" }
   | { kind: "layout"; name: string };
-export type Change = Shaped<typeof CHANGE>;
-type Sheet = Shaped<typeof SHEET>;
-export type History = {
-  layoutNames: typeof AT_THE_TIME;
-  applied: Change[];
-  undone: Change[];
-  unmade?: Change[];
-};
 type Cell = [row: number, column: number];
 type Edit = Where & {
   rev: string;
@@ -295,54 +263,7 @@ export type Doc = {
 };
 type Spot = { list: Raw[]; k: number; in?: string };
 
-export const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
-const AT_THE_TIME = "at the time";
-const TEXT_OPS: readonly Recorded[] = ["text", "para-add", "para-del", "para-move"];
-export const JOINABLE: readonly Recorded[] = [
-  "bbox",
-  "fill",
-  "set",
-  "line",
-  "for",
-  "page-for",
-  "look",
-];
-const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
-const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
-const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
-const VARIED: readonly Recorded[] = [
-  "variant-add",
-  "variant-use",
-  "variant-del",
-  "variant-note",
-  "variant-order",
-];
-const WEBBED: readonly Recorded[] = ["web-text", "web-source"];
-const SHARING: readonly Recorded[] = [...HIDES, "page-section", "page-for", "transition"];
-const ON_PAGE: readonly Recorded[] = [
-  ...SHARING,
-  ...LISTS,
-  ...VARIED,
-  "ai-undo",
-  "restore",
-  "take",
-];
-const PAGED: readonly Recorded[] = [
-  "layout",
-  "transition",
-  "rename",
-  ...SHEETS,
-  ...LISTS,
-  ...HIDES,
-  ...VARIED,
-  "page-section",
-  "page-for",
-  "look",
-];
-const MARKS: readonly Recorded[] = ["for", "page-for"];
-const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Readonly<Record<Recorded, string>> = chinese(CHANGED);
 const ROW_VERB: Partial<Record<Op, string>> = {
   "row-add": "加",
   "row-del": "删",
@@ -361,135 +282,6 @@ const READERS = leaf(
   (v): v is string[] | null =>
     v === null || (Array.isArray(v) && v.length > 0 && v.every(a => typeof a === "string")),
 );
-
-const SHEET = object({
-  body: raw,
-  prev: textOrNull,
-  next: textOrNull,
-  of: maybe(text),
-  first: maybe(oneOf([true])),
-  cut: CUT,
-});
-const VARIANT = object({
-  n: number,
-  from: maybe(number),
-  body: maybe(source),
-  note: maybe(text),
-  order: maybe(list(number)),
-});
-const COPIED = object({ value: PASTED, ids: list(text) });
-const RENAMED = object({ was: text, from: maybe(json) });
-const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
-const RESTORED = object({
-  id: text,
-  ts: text,
-  page: maybe(text),
-  kept: maybe(textOrNull),
-  numbers: maybe(NUMBERS),
-  left: maybe(list(text)),
-  patch: PATCH,
-});
-const SEATS = list(
-  leaf(
-    "页和节的列表",
-    (v): v is [page: string, section: string | null] =>
-      Array.isArray(v) && v.length === 2 && text.fits(v[0]) && textOrNull.fits(v[1]),
-  ),
-);
-const TAKEN = object({
-  from: text,
-  by: text,
-  item: text,
-  how: oneOf(["changed", "added", "dropped"]),
-  side: oneOf(["theirs", "mine"]),
-  number: maybe(number),
-  title: maybe(text),
-  deck: maybe(text),
-  theirs: textOrNull,
-  mine: maybe(textOrNull),
-  kept: textOrNull,
-  with: maybe(list(object({ item: text, theirs: text, mine: text }))),
-  files: maybe(list(object({ theirs: text, mine: text, blob: text }))),
-  variants: maybe(list(number)),
-  numbers: maybe(NUMBERS),
-  placed: maybe(object({ after: textOrNull, theirs: textOrNull, mine: textOrNull })),
-  order: maybe(object({ theirs: SEATS, mine: maybe(SEATS) })),
-  left: maybe(list(text)),
-  patch: PATCH,
-});
-const SHEETED = object({ layout: text, sheet: SHEET });
-const BODIED = object({ pages: object({ body: text }) });
-const VARIANT_BODIED = object({ variants: object({ n: number, body: source }) });
-const ON_WEB = object({ web: WEB });
-const CARRIES = {
-  "rename": ["rename", object({ layout: text, rename: RENAMED })],
-  "layout-add": ["sheet", SHEETED],
-  "layout-copy": ["sheet", SHEETED],
-  "layout-del": ["sheet", SHEETED],
-  "page-add": ["pages", BODIED],
-  "page-copy": ["pages", object({ pages: object({ body: text, of: text }) })],
-  "page-del": ["pages", BODIED],
-  "page-order": ["pages", object({ pages: object({ moved: list(text) }) })],
-  "variant-add": ["variants", VARIANT_BODIED],
-  "variant-use": ["variants", object({ variants: object({ n: number, from: number }) })],
-  "variant-del": ["variants", VARIANT_BODIED],
-  "variant-note": ["variants", object({ variants: object({ n: number, note: text }) })],
-  "variant-order": ["variants", object({ variants: object({ n: number, order: list(number) }) })],
-  "paste": ["copied", object({ copied: maybe(COPIED) })],
-  "ai-undo": ["ask", object({ ask: TURNED_BACK })],
-  "restore": ["restore", object({ restore: RESTORED })],
-  "take": ["take", object({ take: TAKEN })],
-  "web-text": ["web", ON_WEB],
-  "web-source": ["web", ON_WEB],
-} as const satisfies Partial<Record<Recorded, readonly [part: string, shape: Shape<unknown>]>>;
-export const CHANGE = rule(
-  object({
-    file: leaf(
-      ` ${DECK_FILE} 或 pages/某页.forge`,
-      (v): v is string => typeof v === "string" && isSource(v),
-    ),
-    layout: maybe(text),
-    id: text,
-    ts: text,
-    by: text,
-    op: oneOf(RECORDED),
-    lang: text,
-    block: text,
-    steps: list(STEP),
-    cuts: maybe(CUTS),
-    batch: maybe(text),
-    what: maybe(text),
-    rename: maybe(RENAMED),
-    sheet: maybe(SHEET),
-    pages: maybe(PAGES),
-    variants: maybe(VARIANT),
-    copied: maybe(COPIED),
-    ask: maybe(TURNED_BACK),
-    restore: maybe(RESTORED),
-    take: maybe(TAKEN),
-    web: maybe(WEB),
-    flaws: maybe(list(text)),
-  }),
-  c => {
-    const kinds = Object.entries(CARRIES),
-      own = kinds.find(([op]) => op === c.op)?.[1],
-      extra = kinds
-        .map(([, [part]]) => part)
-        .find(part => part !== own?.[0] && c[part] !== undefined);
-    if (extra) {
-      const ops = kinds.filter(([, [part]]) => part === extra).map(([op]) => op);
-      return { at: `的 ${extra} `, says: `多了，op 是 ${ops.join("、")} 时才写` };
-    }
-    return own?.[1].fault(c) ?? null;
-  },
-);
-
-export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore ?? c.take)?.patch;
-const whole = (c: Change) =>
-  c.op === "look" ||
-  (c.restore !== undefined && c.restore.page === undefined) ||
-  (c.take !== undefined && c.file === DECK_FILE);
-const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 
 export function partOf(at: Where): Part {
   if (at.file !== DECK_FILE) return { kind: "page", file: at.file };
@@ -556,18 +348,6 @@ export class Shown {
       for (const [name, texts] of kept) this.texts.set(name, texts);
     };
   }
-}
-
-export function parseRaw(text: string, file: string): Raw {
-  let data: Json;
-  try {
-    data = JSON.parse(text);
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    throw new BrokenFile(`${file} 写坏了，不是合法的 JSON（${e.message}）。改好以后再试`);
-  }
-  if (!isRaw(data)) throw new BrokenFile(`${file} 最外层要是 {…}`);
-  return data;
 }
 
 export function deckRaw(root: string): Raw {
@@ -813,11 +593,6 @@ function slotFor(list: Raw[], step: Step): number {
   return Math.min(step.at ?? list.length, list.length);
 }
 
-function wholeId(step: Step): string | undefined {
-  const id = step.key === undefined ? ((step.new ?? step.old) as Raw).id : undefined;
-  return typeof id === "string" ? id : undefined;
-}
-
 const placeOn = (
   page: string | undefined,
   layout: string | undefined,
@@ -825,26 +600,6 @@ const placeOn = (
   lang: string,
   key: string,
 ) => JSON.stringify([page ?? null, layout ?? null, block, lang, key]);
-
-export function touchesIn(c: Change): readonly Touch[] {
-  const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
-  return (
-    patchIn(c)?.touches ??
-    c.steps.map(step => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }))
-  );
-}
-
-function heldBy(c: Change, forward: boolean): Json[] {
-  const side = forward ? "new" : "old",
-    bodies = [c.pages?.body, ...Object.values(patchIn(c)?.pages?.bodies ?? {})];
-  return [
-    ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) =>
-      key === undefined ? value : { id: block, [key]: value },
-    ),
-    ...bodies.flatMap(text => (text === undefined ? [] : [rawIn(text)])),
-    c.sheet?.body ?? null,
-  ];
-}
 
 export type Trails = (place: string) => Trail | undefined;
 
@@ -1699,10 +1454,6 @@ function turned(
   });
 }
 
-function refile(history: History, moves: Record<string, string>): void {
-  for (const c of [...history.applied, ...history.undone]) c.file = moves[c.file] ?? c.file;
-}
-
 function putPages(
   root: string,
   shown: Shown,
@@ -2160,43 +1911,6 @@ export function renameIn(
   return [deck, ...moved];
 }
 
-const isBorn = (c: Change) => c.op === "layout-add" || c.op === "layout-copy";
-
-function relabelled(c: Change, to: (name: string) => string, near = to): Change {
-  if (c.op === "rename") return c;
-  const out = structuredClone(c),
-    swap = (step: Step) => {
-      for (const k of ["old", "new"] as const)
-        if (typeof step[k] === "string") step[k] = to(step[k]);
-    };
-  if (out.layout !== undefined && c.op !== "layout-del") out.layout = to(out.layout);
-  const body = out.pages?.body,
-    used = body === undefined ? undefined : layoutIn(body);
-  if (typeof used === "string" && to(used) !== used)
-    out.pages!.body = patchForge(body!, { ...(JSON.parse(body!) as Raw), layout: to(used) });
-  const redressed = (text: string): string => {
-    const worn = layoutIn(text);
-    return typeof worn === "string" && to(worn) !== worn
-      ? patchForge(text, { ...(JSON.parse(text) as Raw), layout: to(worn) })
-      : text;
-  };
-  if (out.variants?.body !== undefined) out.variants.body = redressed(out.variants.body);
-  for (const bodies of [
-    out.pages?.variants?.bodies ?? {},
-    ...(patchIn(out)?.variants ?? []).flatMap(v => [v.old, v.new]),
-  ])
-    for (const [n, text] of Object.entries(bodies)) bodies[n] = redressed(text);
-  if (c.op === "layout") out.steps.forEach(swap);
-  for (const t of patchIn(out)?.touches ?? []) {
-    if (t.layout !== undefined) t.layout = to(t.layout);
-    if (t.block === PAGE && t.step.key === "layout") swap(t.step);
-  }
-  if (out.sheet)
-    for (const k of ["prev", "next", "of"] as const)
-      if (typeof out.sheet[k] === "string") out.sheet[k] = near(out.sheet[k]);
-  return out;
-}
-
 const turnsLayout = (c: Change) => c.op === "rename" || c.op === "layout-del";
 
 function fate(
@@ -2255,23 +1969,6 @@ export function takeOut(changes: readonly Change[], at: number): Today & { rest:
       ? later.map(x => relabelled(x, name => (name === c.layout ? c.rename!.was : name)))
       : later;
   return { ...today(c, later.filter(turnsLayout)), rest: [...changes.slice(0, at), ...rest] };
-}
-
-function namedAtTheTime(list: Change[], ahead: boolean): Change[] {
-  const out = [...list];
-  for (const [k, r] of [...out.entries()].reverse()) {
-    if (!r.rename) continue;
-    const [have, was] = ahead ? [r.rename.was, r.layout!] : [r.layout!, r.rename.was];
-    for (let j = k - 1; j >= 0; j--) {
-      const c = out[j]!,
-        own = c.layout === have;
-      if (own && ahead && isBorn(c)) break;
-      out[j] = relabelled(c, name => (name === have ? was : name));
-      if (own && ahead && c.op === "layout-del") out[j]!.layout = was;
-      if (own && (ahead ? c.op === "layout-del" : isBorn(c))) break;
-    }
-  }
-  return out;
 }
 
 function renameEdit(
@@ -2552,86 +2249,9 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
   return seen;
 }
 
-const bothWays = (history: History) => [...history.applied, ...history.undone];
-
-export function orderIn(applied: readonly Change[]): Record<string, number[]> {
-  const all: Record<string, number[]> = {};
-  for (const c of applied) if (c.op === "variant-order") all[pageName(c.file)] = c.variants!.order!;
-  return all;
-}
-
-export type Said = { by: string; ts: string; note: string };
-export function saidIn(applied: readonly Change[]): Record<string, Record<number, Said>> {
-  const all: Record<string, Record<number, Said>> = {};
-  for (const c of applied) {
-    if (c.op !== "variant-add" && c.op !== "variant-note") continue;
-    const { n, note = "" } = c.variants!,
-      page = (all[pageName(c.file)] ??= {});
-    page[n] =
-      c.op === "variant-add"
-        ? { by: c.by, ts: c.ts, note }
-        : { ...(page[n] ?? { by: "", ts: "" }), note };
-  }
-  return all;
-}
-
 export const takesTold = (root: string): Pick<ReturnType<typeof listing>, "said"> => ({
   said: saidIn(readHistory(root).applied),
 });
-
-function orderNow(root: string): Record<string, number[]> {
-  try {
-    return orderIn(readHistory(root).applied);
-  } catch (e) {
-    if (e instanceof BrokenFile) return {};
-    throw e;
-  }
-}
-export const groupsShown = (root: string, order = orderNow(root)): Record<string, Group> =>
-  groupsNow(root, pagesNow(root), order);
-
-export function readHistory(root: string): History {
-  const path = join(root, HISTORY);
-  return atHome(pagesNow(root), historyIn(existsSync(path) ? textAt(path) : undefined));
-}
-
-function atHome(here: readonly string[], history: History): History {
-  for (const c of [...history.applied, ...history.undone])
-    if (!variantIn(c.file)) c.file = movedPages([c.file], here)[c.file] ?? c.file;
-  return history;
-}
-
-export function historyIn(text: string | undefined): History {
-  if (text === undefined) return { layoutNames: AT_THE_TIME, applied: [], undone: [] };
-  const data = parseRaw(text, HISTORY),
-    { applied, undone, unmade = [] } = data;
-  if (![applied, undone, unmade].every(Array.isArray))
-    throw new BrokenFile(`${HISTORY} 写坏了，要写成 {"applied": […], "undone": […]}`);
-  const history: History = {
-    ...data,
-    layoutNames: AT_THE_TIME,
-    applied: changesIn(applied as Json[], "applied", "撤销"),
-    undone: changesIn(undone as Json[], "undone", "重做"),
-    ...(data.unmade === undefined ? {} : { unmade: changesIn(unmade as Json[], "unmade", "点名") }),
-  };
-  return data.layoutNames === AT_THE_TIME
-    ? history
-    : {
-        ...history,
-        applied: namedAtTheTime(history.applied, false),
-        undone: namedAtTheTime(history.undone, true),
-      };
-}
-
-function changesIn(entries: readonly Json[], where: keyof History, verb: string): Change[] {
-  return entries.map((entry, k) => {
-    if (CHANGE.fits(entry)) return entry;
-    const { at, says } = CHANGE.fault(entry)!;
-    throw new BrokenFile(
-      `${HISTORY} 写坏了：${where} 里第 ${k + 1} 条${at}${says}。把这一条改好再试；改不好就删掉这一条，那处改动以后不能${verb}，稿子不变`,
-    );
-  });
-}
 
 function remember(
   root: string,
@@ -2725,13 +2345,6 @@ let seq = 0;
 
 function changeId(): string {
   return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
-}
-
-const isCopying = ({ pages, sheet, variants, copied }: Change) =>
-  (pages?.of ?? sheet?.of ?? variants?.from ?? copied) !== undefined;
-
-export function bornAt({ id, ts }: Change): number {
-  return /^c[0-9a-z]{10}$/.test(id) ? parseInt(id.slice(1, -2), 36) : Date.parse(ts);
 }
 
 const stamp = () => new Date().toISOString().slice(0, 19) + "Z";

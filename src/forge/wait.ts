@@ -22,7 +22,8 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, HISTORY, pageIn, wordsOf } from "./edit.ts";
+import { bookNow, pageIn, wordsOf } from "./edit.ts";
+import { HISTORY } from "./history.ts";
 import { pagesNow } from "./pages.ts";
 import { isPage } from "./paths.ts";
 import { rawIn } from "./shape.ts";

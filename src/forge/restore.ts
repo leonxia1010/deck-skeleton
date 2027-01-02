@@ -17,9 +17,10 @@ import {
   type Verb,
 } from "./archive.ts";
 import { assemble } from "./build.ts";
-import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
-import { type Done, parseRaw, readHistory, recordTurn, allOrNothing, type Shown } from "./edit.ts";
+import { DECK_FILE, type Json, loadDeck, parseRaw, type Raw } from "./deck.ts";
+import { type Done, recordTurn, allOrNothing, type Shown } from "./edit.ts";
 import { follow, numbersNow, REVIEWED } from "./follow.ts";
+import { readHistory } from "./history.ts";
 import { keepMoment, moment, numbersAt } from "./kept.ts";
 import { type Numbers, originAt, turnedTo } from "./numbers.ts";
 import {
