@@ -18,6 +18,7 @@ import {
   type Thread,
   type To,
 } from "./place.ts";
+import { keepInTab, keptInTab } from "./session.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
 import {
   addThread,
@@ -62,13 +63,9 @@ export const desk: Desk = {
   replies: {},
   whole: "",
 };
-try {
-  Object.assign(desk, JSON.parse(sessionStorage.getItem(DESK) ?? "{}"));
-} catch {}
+Object.assign(desk, keptInTab(DESK));
 export function keepDesk(): void {
-  try {
-    sessionStorage.setItem(DESK, JSON.stringify(desk));
-  } catch {}
+  keepInTab(DESK, desk);
 }
 
 export const hitOf = (id: string | null) => (id === null ? null : (byId(id) as Hit | null));

@@ -9,6 +9,7 @@ import { frameKept, restoreMenu } from "./kept.ts";
 import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { HELD_RECEIVED, reopen } from "./received.ts";
+import { keptTextInTab, keepTextInTab } from "./session.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
@@ -89,18 +90,9 @@ export async function diffWith(id: string): Promise<Diff | null> {
   return null;
 }
 
-function held(): string | null {
-  try {
-    return sessionStorage.getItem(HELD);
-  } catch {
-    return null;
-  }
-}
+const held = () => keptTextInTab(HELD);
 export function keepHeld(): void {
-  try {
-    if (against) sessionStorage.setItem(HELD, against.held());
-    else sessionStorage.removeItem(HELD);
-  } catch {}
+  keepTextInTab(HELD, against && against.held());
 }
 export function compareTo(next: Against | null): void {
   if (against?.id !== next?.id) {

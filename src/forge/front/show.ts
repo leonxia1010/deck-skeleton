@@ -7,6 +7,7 @@ import { mountMenu } from "./menu.ts";
 import { audienceName, languageName } from "./menus.ts";
 import { mountModal } from "./modal.ts";
 import { belowBanner, drawBanner } from "./notice.ts";
+import { keptTextInTab, keepTextInTab } from "./session.ts";
 import { panel } from "./side.ts";
 import { editing, ui } from "./ui.ts";
 
@@ -117,10 +118,8 @@ export function jump(): void {
 
 export function hintTouch(): void {
   if (!matchMedia("(hover:none)").matches) return;
-  try {
-    if (sessionStorage.getItem(HINTED)) return;
-    sessionStorage.setItem(HINTED, "1");
-  } catch {}
+  if (keptTextInTab(HINTED)) return;
+  keepTextInTab(HINTED, "1");
   host.toast(t("左右滑翻页，也可以点屏幕两边", "Swipe, or tap the sides, to turn slides"), 3000);
 }
 

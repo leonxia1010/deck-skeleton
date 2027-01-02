@@ -2,7 +2,8 @@ import { nodeAt } from "./address.js";
 import { select, sels } from "./canvas.js";
 import { type Kept as Find, keptFind, reopenFind } from "./find.ts";
 import * as host from "./host.ts";
-import { inMaster, keep, remembered } from "./ui.ts";
+import { keepInTab, keptInTab } from "./session.ts";
+import { inMaster } from "./ui.ts";
 
 type Place = {
   readonly page: string | null;
@@ -16,10 +17,10 @@ const reloaded = () =>
     ?.type === "reload";
 
 export function mountComeback(): void {
-  const place = reloaded() ? remembered<Place>(PLACE) : null;
+  const place = reloaded() ? keptInTab<Place>(PLACE) : null;
   addEventListener("pagehide", () => {
     const { name, lang } = host.current();
-    keep(PLACE, { page: name, lang, picked: sels, find: keptFind() } satisfies Place);
+    keepInTab(PLACE, { page: name, lang, picked: sels, find: keptFind() } satisfies Place);
   });
   if (!place) return;
   const at = inMaster() ? -1 : host.indexOfPage(place.page, place.lang);

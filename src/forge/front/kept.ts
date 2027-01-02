@@ -11,6 +11,7 @@ import { say } from "./notice.ts";
 import { compareReceived, lookReceived } from "./received.ts";
 import { naming, typeName } from "./pages.js";
 import type { KeptAt } from "../archive.ts";
+import { keptTextInTab, keepTextInTab } from "./session.ts";
 import { stayed } from "../stayed.ts";
 import { commit } from "./text.js";
 import { revealSide } from "./ui.ts";
@@ -77,17 +78,13 @@ async function restore(id: string, page: string | null, said: string): Promise<v
   startOver(left ? `${said}。${stayed(left)}` : said);
 }
 export function startOver(said: string): void {
-  try {
-    sessionStorage.setItem(DONE, said);
-  } catch {}
+  keepTextInTab(DONE, said);
   location.reload();
 }
 export function greet(): void {
-  try {
-    const said = sessionStorage.getItem(DONE);
-    sessionStorage.removeItem(DONE);
-    if (said) say(said, [t("改动历史", "History"), () => revealSide("history")]);
-  } catch {}
+  const said = keptTextInTab(DONE);
+  keepTextInTab(DONE, null);
+  if (said) say(said, [t("改动历史", "History"), () => revealSide("history")]);
 }
 
 export async function restoreMenu(at: HTMLElement, id: string): Promise<void> {
