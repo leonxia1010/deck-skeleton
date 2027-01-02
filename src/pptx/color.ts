@@ -21,7 +21,11 @@ export class ColorError extends ValueError {
 
 const HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 const SCHEME = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
-const PATH_KINDS: Readonly<Record<string, GradientKind>> = { c: "circle", r: "rect", s: "shape" };
+export const PATH_KINDS: Readonly<Record<string, GradientKind>> = {
+  c: "circle",
+  r: "rect",
+  s: "shape",
+};
 const CENTER: readonly [number, number] = [50, 50];
 
 export function isGradient(paint: Paint): paint is Gradient {

@@ -28,20 +28,20 @@ export const BOLD_WEIGHT = 600;
 const CJK = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]/;
 const INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
 const LIST_HEAD = /^(ul|ol)(\p{Nd})?$/u;
-const ALIGN: Readonly<Record<string, string>> = {
+export const ALIGN: Readonly<Record<string, string>> = {
   left: "l",
   center: "ctr",
   right: "r",
   justify: "just",
   distributed: "dist",
 };
-const ANCHOR: Readonly<Record<string, string>> = {
+export const ANCHOR: Readonly<Record<string, string>> = {
   top: "t",
   center: "ctr",
   middle: "ctr",
   bottom: "b",
 };
-const VERTICAL: Readonly<Record<string, string>> = {
+export const VERTICAL: Readonly<Record<string, string>> = {
   vert: "eaVert",
   cw: "vert",
   ccw: "vert270",
@@ -52,7 +52,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   date: "datetime1",
   datetime: "datetime1",
 };
-const NUMBER_BASE: Readonly<Record<string, string>> = {
+export const NUMBER_BASE: Readonly<Record<string, string>> = {
   "1": "arabic",
   a: "alphaLc",
   A: "alphaUc",

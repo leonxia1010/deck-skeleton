@@ -11,12 +11,20 @@ import {
   textDefaults,
   warn,
 } from "../context.ts";
-import { clear, emu, find, findAll, sub, type Tag, xmlValue } from "../oxml.ts";
+import { clear, emu, find, findAll, sub, xmlValue } from "../oxml.ts";
 import { addTable, COORDINATE, inRange, POSITIVE_COORDINATE } from "../presentation.ts";
 import { item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
-import { lineAt, type Region, REGIONS, regionsAt, type Side, type Span } from "../table-style.ts";
-import { configureBody, writeText } from "../text.ts";
+import {
+  CELL_SIDES,
+  lineAt,
+  type Region,
+  REGIONS,
+  regionsAt,
+  type Side,
+  type Span,
+} from "../table-style.ts";
+import { ANCHOR, configureBody, writeText } from "../text.ts";
 import type { ShapeTree } from "./index.ts";
 import { finish } from "./shapes.ts";
 
@@ -39,24 +47,12 @@ type Grid = Readonly<{
   owners: Owners;
 }>;
 
-const SIDES: readonly (readonly [Side, Tag])[] = [
-  ["left", "a:lnL"],
-  ["right", "a:lnR"],
-  ["top", "a:lnT"],
-  ["bottom", "a:lnB"],
-];
 const NEIGHBOURS: readonly (readonly [Side, number, number, Side])[] = [
   ["left", 0, -1, "right"],
   ["right", 0, 1, "left"],
   ["top", -1, 0, "bottom"],
   ["bottom", 1, 0, "top"],
 ];
-const ANCHOR: Readonly<Record<string, string>> = {
-  top: "t",
-  center: "ctr",
-  middle: "ctr",
-  bottom: "b",
-};
 const DEFAULT_BORDER: Color = { rgb: "000000", alpha: 1 };
 const MARGIN_NAMES = ["marL", "marR", "marT", "marB"] as const;
 const COVERED =
@@ -212,7 +208,7 @@ function bordersOf(
 ): Borders {
   const shared = paint(ctx, "stroke") ?? DEFAULT_BORDER,
     recoloured = own.some(node => typeof node.stroke === "string");
-  const borders = SIDES.map(([side]) => {
+  const borders = CELL_SIDES.map(([side]) => {
     const written = own.map(node => node[`bw_${side}`]).findLast(isNumber);
     if (written !== undefined) return [side, [Number(written), shared]] as const;
     const { width, stroke } = lineAt(regions, side, span) ?? { width: 0, stroke: undefined };
@@ -282,7 +278,7 @@ function writeCell(tc: Element, cell: Cell, borders: Borders): void {
       properties.setAttribute(name, xmlValue(emu(margin[index]!))),
     );
   properties.setAttribute("anchor", lookup(ANCHOR, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES) {
+  for (const [side, tag] of CELL_SIDES) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0) sub(line, "a:noFill");

@@ -31,7 +31,7 @@ type Adjustments = readonly (readonly [string, number])[];
 
 const GEOMETRY_TAGS: readonly Tag[] = ["a:prstGeom", "a:custGeom"];
 const DASHES: Readonly<Record<string, string>> = { dashed: "dash", dotted: "sysDot" };
-const LINE_ENDS: Readonly<Record<string, true>> = {
+export const LINE_ENDS: Readonly<Record<string, true>> = {
   triangle: true,
   stealth: true,
   diamond: true,

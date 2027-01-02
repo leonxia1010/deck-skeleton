@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { ACCENTS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
+import { ACCENTS, LABEL_POSITIONS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
 import {
   type Draft,
   isBlank,
@@ -17,7 +17,7 @@ import {
   unreadStroke,
   warnOnce,
 } from "./layer.ts";
-import { elements, fillNode, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
+import { elements, fillNode, find, findAll, inverted, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
@@ -68,11 +68,7 @@ const AUTO_SYMBOLS: readonly (typeof SYMBOLS)[number][] = [
   "dot",
   "dash",
 ];
-const LABELS: Readonly<Record<string, string>> = {
-  outEnd: "outside",
-  inEnd: "inside",
-  ctr: "center",
-};
+const LABEL_NAMES = inverted(LABEL_POSITIONS);
 const CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
 const DEFAULT_GAP = 150;
 const DEFAULT_SZ = 1000;
@@ -293,7 +289,7 @@ function seriesOf(
   if (percent) warn(sum ? "的标签里带着百分比，百分比没搬" : "的标签写的是百分比，搬成了数字本身");
   if (!sum && !percent) return out;
   const format = find(labels, "c:numFmt");
-  const position = LABELS[value(labels, "c:dLblPos", "")];
+  const position = LABEL_NAMES[value(labels, "c:dLblPos", "")];
   const spec: Draft = {};
   if (position) spec.position = position;
   if (sum && format && ["0", "false"].includes(format.getAttribute("sourceLinked") ?? ""))

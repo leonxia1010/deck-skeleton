@@ -8,14 +8,18 @@ import {
   type ShapeDef,
 } from "./preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
+import { LINE_ENDS } from "./blocks/shapes.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
+import { PATH_KINDS } from "./color.ts";
 import type { MetafileKind } from "./image-file.ts";
-import { elements, EMU_PER_PT, fillNode, find, findAll, type Tag, walk } from "./oxml.ts";
+import { elements, EMU_PER_PT, fillNode, find, findAll, inverted, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
+import { ALIGN, ANCHOR, VERTICAL } from "./text.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
+import { lookup } from "../python.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import {
   colorsIn,
@@ -126,27 +130,19 @@ export const WEB_IMAGES: Readonly<Record<string, string>> = {
 export const IMAGE_DIR = "assets/master";
 const PRESET_SHADES: Readonly<Record<string, string>> = { dk: "dark", lt: "light", med: "medium" };
 const CLEAR: Tone = { name: null, rgb: [1, 1, 1], alpha: 0 };
-const ALIGN: Readonly<Record<string, string>> = {
-  l: "left",
-  ctr: "center",
-  r: "right",
-  just: "justify",
-  dist: "distributed",
+const ALIGN_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(ALIGN),
   justLow: "justify",
   thaiDist: "distributed",
 };
-const ANCHOR: Readonly<Record<string, string>> = {
-  t: "top",
+export const ANCHOR_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(ANCHOR),
   ctr: "center",
-  b: "bottom",
   just: "top",
   dist: "top",
 };
-const VERTICAL: Readonly<Record<string, string>> = {
-  eaVert: "vert",
-  vert: "cw",
-  vert270: "ccw",
-  wordArtVert: "stacked",
+const VERTICAL_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(VERTICAL),
   mongolianVert: "vert",
 };
 const DASH: Readonly<Record<string, string>> = {
@@ -161,15 +157,8 @@ const DASH: Readonly<Record<string, string>> = {
   sysDashDot: "dashed",
   sysDashDotDot: "dashed",
 };
-const ENDS: Readonly<Record<string, string>> = {
-  triangle: "triangle",
-  arrow: "arrow",
-  stealth: "stealth",
-  diamond: "diamond",
-  oval: "oval",
-};
 export const LINES = new Set(["line", "straightConnector1"]);
-const PATH_KIND: Readonly<Record<string, string>> = { circle: "c", rect: "r", shape: "s" };
+const PATH_NAMES = inverted(PATH_KINDS);
 const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/table": "表格",
   "http://schemas.openxmlformats.org/drawingml/2006/chart": "图表",
@@ -986,9 +975,10 @@ export function strokeOf(
     DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ??
     (pick("a:custDash") ? "dashed" : undefined);
   if (dash) out.dash = dash;
-  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map(
-    end => ENDS[end?.getAttribute("type") ?? ""] ?? "none",
-  );
+  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map(end => {
+    const type = end?.getAttribute("type") ?? "";
+    return lookup(LINE_ENDS, type) ? type : "none";
+  });
   const rounded = attribute("cap") === "rnd";
   if (ends.some(end => end !== "none") || rounded)
     out.line_ends = [...ends, ...(rounded ? ["round"] : [])];
@@ -1094,7 +1084,7 @@ function bodyText(
     ...(!reader.page && number(properties, "numCol", 1) > 1 ? ["分栏"] : []),
   ]);
   const props: Draft = {
-    v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
+    v_alignment: ANCHOR_NAMES[properties?.getAttribute("anchor") ?? "t"] ?? "top",
     margin: [
       number(properties, "lIns", 91440) + inset,
       number(properties, "rIns", 91440),
@@ -1103,7 +1093,7 @@ function bodyText(
     ].map((value, side) => round(value / EMU_PER_PT + insets[side]!)),
   };
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
-  const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
+  const vertical = VERTICAL_NAMES[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
   if (!reader.page) return { content: paragraphs, props };
   if (properties && find(properties, "a:normAutofit")) props.autofit = "text";
@@ -1212,7 +1202,7 @@ function paragraphOf(paragraph: Element, voice: Voice, reader: Reader): Draft {
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
   const out: Draft = { runs, st: end.text };
-  const align = ALIGN[attribute("algn")];
+  const align = ALIGN_NAMES[attribute("algn")];
   if (align) out.alignment = align;
   const first = elements(paragraph).find(part => part.localName === "r");
   const size = first ? runStyle(find(first, "a:rPr")).size : end.size;
@@ -1386,7 +1376,7 @@ function gradient(
   const linear = find(element, "a:lin");
   const focus = path && find(path, "a:fillToRect");
   const spec = path
-    ? `${PATH_KIND[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round(number(focus, "l") / 1000) : 50},${focus ? round(number(focus, "t") / 1000) : 50}`
+    ? `${PATH_NAMES[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round(number(focus, "l") / 1000) : 50},${focus ? round(number(focus, "t") / 1000) : 50}`
     : `${round(number(linear, "ang") / 60000)}`;
   return `${evenly(stops, reader).map(colorText).join(",")}@${spec}`;
 }

@@ -21,6 +21,10 @@ type Attrs = Readonly<Record<string, string | number | bigint>>;
 const NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 const SURROGATE = /^[\ud800-\udfff]$/;
 
+export function inverted(table: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(table).map(([name, value]) => [value, name]));
+}
+
 export function emu(points: number): number {
   return roundInt(points * EMU_PER_PT);
 }

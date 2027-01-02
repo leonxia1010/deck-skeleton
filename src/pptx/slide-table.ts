@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { isDeepStrictEqual } from "node:util";
 import { fillElement, isGradient, parsePaint, rgbOf } from "./color.ts";
 import {
+  ANCHOR_NAMES,
   type Draft,
   type Fill,
   isBlank,
@@ -28,12 +29,12 @@ import { NS, parseXml, REL } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
 import {
+  CELL_SIDES,
   lineAt,
   type Region,
   REGIONS,
   type RegionName,
   regionsAt,
-  type Side,
   type Span,
 } from "./table-style.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
@@ -41,12 +42,6 @@ import { CELL_LINE, TABLE, TABLE_REGION, unread, unreadEffects, unreadFill } fro
 
 type Line = Readonly<{ width: number; stroke: Json; dashed: boolean }>;
 
-const SIDES: readonly (readonly [side: Side, own: Tag])[] = [
-  ["left", "a:lnL"],
-  ["right", "a:lnR"],
-  ["top", "a:lnT"],
-  ["bottom", "a:lnB"],
-];
 const EDGES: readonly (readonly [key: string, tag: Tag])[] = [
   ["bw_left", "a:left"],
   ["bw_right", "a:right"],
@@ -79,7 +74,6 @@ const MEDIUM_STYLE_2: Readonly<Record<string, string>> = {
   "{7DF18680-E054-41AD-8BC1-D1AEF772440D}": "accent5",
   "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}": "accent6",
 };
-const ANCHOR: Readonly<Record<string, string>> = { ctr: "center", b: "bottom" };
 const LEVELS = 9;
 const SHARED = [
   "fill",
@@ -213,7 +207,7 @@ function textOf(
     round(number(properties, name, k < 2 ? 91440 : 45720) / EMU_PER_PT),
   );
   const box = tidyProps({
-    v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? ""] ?? "top",
+    v_alignment: ANCHOR_NAMES[properties?.getAttribute("anchor") ?? ""] ?? "top",
     margin: [sides[0]! + inset, ...sides.slice(1)],
   });
   if (isBlank(paragraphs))
@@ -296,7 +290,7 @@ function bordersOf(
   reader: Reader,
   where: string,
 ): JsonObject {
-  const sides = SIDES.map(([side, tag]) => {
+  const sides = CELL_SIDES.map(([side, tag]) => {
     const own = properties && find(properties, tag),
       styled = lineAt(regions, side, span),
       width = styled?.width ?? 0;

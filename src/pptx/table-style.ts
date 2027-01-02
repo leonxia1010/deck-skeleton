@@ -1,9 +1,16 @@
+import type { Tag } from "./oxml.ts";
 import type { Json, JsonObject } from "./schema.ts";
 
 export type Side = "left" | "right" | "top" | "bottom";
 export type Span = Readonly<{ top: number; bottom: number; left: number; right: number }>;
 export type Region = Readonly<{ look: JsonObject; area: Span }>;
 
+export const CELL_SIDES: readonly (readonly [side: Side, tag: Tag])[] = [
+  ["left", "a:lnL"],
+  ["right", "a:lnR"],
+  ["top", "a:lnT"],
+  ["bottom", "a:lnB"],
+];
 export const REGIONS = [
   "all",
   "odd_rows",
