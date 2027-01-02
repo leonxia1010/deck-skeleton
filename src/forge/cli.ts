@@ -16,7 +16,6 @@ import { importTemplate, requireImported, slimDeck } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { keptMinute, listedNames, nameNow } from "./named.ts";
-import { KEPT_AT_NAMING } from "./naming.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { notNow } from "./order.ts";
 import { pack } from "./pack.ts";
@@ -239,7 +238,7 @@ async function name(argv: string[]): Promise<void> {
   const root = deckRoot(folder === undefined ? [] : [folder]);
   const quietly = async () => {
     try {
-      await build(root, () => {}, KEPT_AT_NAMING);
+      await build(root, () => {}, "named");
       return null;
     } catch (e) {
       const said = failure(e);

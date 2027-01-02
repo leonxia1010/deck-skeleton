@@ -46,6 +46,14 @@ const PART: Record<string, string> = {
 };
 
 export type Verb = "退" | "收";
+export type KeptAt =
+  | "build"
+  | "page-save"
+  | "before-restore"
+  | "after-restore"
+  | "before-take"
+  | "after-take"
+  | "named";
 export type Kept = { id: string; ts: string; kept_at: string; first: boolean } & Touched;
 type Step = { was: string; now: string; moves: Move[] };
 type Move = { was: string; path: string; old: string | null; new: string | null };
@@ -207,7 +215,7 @@ export function lineOf(root: string): ReadonlyMap<string, number> {
 export function keep(
   root: string,
   tree: string,
-  keptAt: string,
+  keptAt: KeptAt,
   first: (id: string) => void,
   more: () => string | null = () => null,
 ): string | null {

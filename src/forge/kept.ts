@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
-import { besideOf, keep, treeNow } from "./archive.ts";
+import { besideOf, keep, type KeptAt, treeNow } from "./archive.ts";
 import { noteKept } from "./asks.ts";
 import { HISTORY, historyIn } from "./edit.ts";
 import { NUMBERS, type Numbers, numbersIn } from "./numbers.ts";
@@ -21,7 +21,7 @@ export function moment(root: string): Moment {
   return historyText(root) === history ? { tree, history, ts } : moment(root);
 }
 
-export function keepMoment(root: string, seen: Moment, keptAt: string): string | null {
+export function keepMoment(root: string, seen: Moment, keptAt: KeptAt): string | null {
   const now = historyText(root) === seen.history ? seen : moment(root);
   return keep(
     root,
