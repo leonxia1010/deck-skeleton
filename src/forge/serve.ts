@@ -78,7 +78,7 @@ import { NotImported, requireImported } from "./template-state.ts";
 import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
-import { redo, undo, undoAsk } from "./undo.ts";
+import { redo, redoMeans, undo, undoAsk, undoMeans } from "./undo.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlAt, webState } from "./webtext.ts";
 
@@ -154,17 +154,10 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
 }
 
 function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof undo> {
-  if (!isObj(body as Json) || (body as Raw).ask === undefined) {
-    const { id, batch } = isObj(body as Json) ? (body as Raw) : ({} as Raw),
-      { applied } = readHistory(root),
-      change =
-        typeof id === "string"
-          ? applied.find(one => one.id === id)
-          : batch === undefined
-            ? applied.at(-1)
-            : undefined;
-    return followed(root, shown, change, () => undo(root, shown, body));
-  }
+  if (!isObj(body as Json) || (body as Raw).ask === undefined)
+    return followed(root, shown, undoMeans(readHistory(root), body).change, () =>
+      undo(root, shown, body),
+    );
   const { ask, by = "" } = body as Raw;
   if (typeof ask !== "string" || typeof by !== "string")
     throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
@@ -175,7 +168,7 @@ function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof 
 }
 
 const redone = (root: string, shown: Shown): Done =>
-  followed(root, shown, readHistory(root).undone.at(-1), () => redo(root, shown));
+  followed(root, shown, redoMeans(readHistory(root)), () => redo(root, shown));
 
 function sealed(page: Response): Response {
   page.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups");

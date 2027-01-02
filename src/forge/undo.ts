@@ -413,12 +413,16 @@ function turnedOver(
   return to({ home: seat.file, docs: [doc], exact });
 }
 
-function replay(root: string, shown: Shown, forward: boolean): Done {
-  const history = readHistory(root);
+function replay(
+  root: string,
+  shown: Shown,
+  history: History,
+  c: Change | undefined,
+  forward: boolean,
+): Done {
   const [from, to] = forward
     ? [history.undone, history.applied]
     : [history.applied, history.undone];
-  const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(c.id),
     again = forward ? [c] : revivedBy(root, history.applied, history.applied.length - 1);
@@ -476,10 +480,10 @@ function notBarred(root: string, applied: readonly Change[], at: number): void {
   );
 }
 
-function undoOne(root: string, shown: Shown, id: string): Done {
-  const history = readHistory(root);
-  const at = history.applied.findIndex(x => x.id === id);
-  if (at < 0) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
+function undoOne(root: string, shown: Shown, history: History, one: Change | undefined): Done {
+  if (!one) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
+  const { id } = one,
+    at = history.applied.indexOf(one);
   notBarred(root, history.applied, at);
   const again = new Set(revivedBy(root, history.applied, at).map(({ id }) => id));
   if (at < history.applied.length - 1) recallLaid(root, history, [history.applied[at]!]);
@@ -506,8 +510,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   });
 }
 
-function undoBatch(root: string, shown: Shown, batch: string): Undone {
-  const history = readHistory(root);
+function undoBatch(root: string, shown: Shown, history: History, batch: string): Undone {
   recallLaid(
     root,
     history,
@@ -576,10 +579,28 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
   });
 }
 
-export function undo(root: string, shown: Shown, body: Json = null): Done | Undone {
-  if (isRaw(body) && typeof body.id === "string") return undoOne(root, shown, body.id);
-  if (isRaw(body) && typeof body.batch === "string") return undoBatch(root, shown, body.batch);
-  return replay(root, shown, false);
+type Meant =
+  | { way: "one" | "last"; change: Change | undefined }
+  | { way: "batch"; batch: string; change?: undefined };
+
+export function undoMeans({ applied }: History, body: Json): Meant {
+  if (isRaw(body) && typeof body.id === "string")
+    return { way: "one", change: applied.find(c => c.id === body.id) };
+  if (isRaw(body) && typeof body.batch === "string") return { way: "batch", batch: body.batch };
+  return { way: "last", change: applied.at(-1) };
 }
 
-export const redo = (root: string, shown: Shown) => replay(root, shown, true);
+export const redoMeans = ({ undone }: History): Change | undefined => undone.at(-1);
+
+export function undo(root: string, shown: Shown, body: Json = null): Done | Undone {
+  const history = readHistory(root),
+    meant = undoMeans(history, body);
+  if (meant.way === "batch") return undoBatch(root, shown, history, meant.batch);
+  if (meant.way === "one") return undoOne(root, shown, history, meant.change);
+  return replay(root, shown, history, meant.change, false);
+}
+
+export function redo(root: string, shown: Shown): Done {
+  const history = readHistory(root);
+  return replay(root, shown, history, redoMeans(history), true);
+}
