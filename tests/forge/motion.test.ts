@@ -1150,7 +1150,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       }
     }
     expect(wrong).toEqual([]);
-  }, 120_000);
+  });
   test("带阴影的块、行比框高的表格、两头有头的线：阴影、超出去的那几行、线头都跟着一趟擦出来，不先露出来，也不等到放完才出现", async () => {
     await open(
       built(
@@ -1263,5 +1263,5 @@ describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transit
       "注意，pages/04-wrong.forge 的 zh 里的块 gb：build 只能写在有字的块上（tbox，或带字的形状），这块是 group",
       "注意，pages/04-wrong.forge 的块 both：几种语言的 step 不一样（zh 是 1，en 是 2），同一块在各种语言里一起出来，写成一样，或者只写在一种语言里",
     ]);
-  }, 120_000);
+  });
 });

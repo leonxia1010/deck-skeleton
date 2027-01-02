@@ -6,8 +6,7 @@ import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { Desk, META, Tab } from "./desk.ts";
 import { MADE, ownRepo } from "./service.ts";
 
-const CLI = join(REPO, "src", "forge", "cli.ts"),
-  LONG = 120_000;
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const PAGES = ["cover", "summary", "stores", "sales", "next"];
 type Ai = (page: string, id: string, turn: (block: Record<string, any>) => void) => Promise<void>;
 type Scene = (tab: Tab, desk: Desk, ai: Ai) => Promise<void>;
@@ -179,66 +178,56 @@ describe.skipIf(!hasChrome())(
       ],
     ];
     for (const [what, lines, scene] of scenes) {
-      test(
-        what,
-        async () => {
-          const ends: unknown[] = [];
-          for (const there of [false, true])
-            await Desk.use(async desk => {
-              const ask = await taken(desk);
-              await tab.visit(desk.url);
-              await scene(tab, desk, async (page, id, turn) => {
-                if (!there) return;
-                desk.outside(page, raw =>
-                  turn(raw.zh.blocks.find((b: { id: string }) => b.id === id)),
-                );
-                const { tbox, bbox } = desk.blocks(page).find(b => b.id === id)!;
-                await until(
-                  "页面换上 AI 改的",
-                  async () =>
-                    (await tab.words(page, id)) === tbox &&
-                    (await tab.frame(page, id))[1] === bbox[1],
-                );
-                await tab.settled();
-              });
-              await keep();
-              const said = forge(desk, "reply", ask, "好了")
-                .split("\n")
-                .filter(line => line.startsWith("  - "));
-              expect(said.length).toBe(there ? lines : 0);
-              if (there) await call(desk, "POST", "/api/undo", { ask });
-              ends.push(onDisk(desk));
-            }, ownRepo);
-          expect(ends[1]).toEqual(ends[0]);
-        },
-        LONG,
-      );
+      test(what, async () => {
+        const ends: unknown[] = [];
+        for (const there of [false, true])
+          await Desk.use(async desk => {
+            const ask = await taken(desk);
+            await tab.visit(desk.url);
+            await scene(tab, desk, async (page, id, turn) => {
+              if (!there) return;
+              desk.outside(page, raw =>
+                turn(raw.zh.blocks.find((b: { id: string }) => b.id === id)),
+              );
+              const { tbox, bbox } = desk.blocks(page).find(b => b.id === id)!;
+              await until(
+                "页面换上 AI 改的",
+                async () =>
+                  (await tab.words(page, id)) === tbox &&
+                  (await tab.frame(page, id))[1] === bbox[1],
+              );
+              await tab.settled();
+            });
+            await keep();
+            const said = forge(desk, "reply", ask, "好了")
+              .split("\n")
+              .filter(line => line.startsWith("  - "));
+            expect(said.length).toBe(there ? lines : 0);
+            if (there) await call(desk, "POST", "/api/undo", { ask });
+            ends.push(onDisk(desk));
+          }, ownRepo);
+        expect(ends[1]).toEqual(ends[0]);
+      });
     }
 
-    test(
-      "自己打的字、从别的程序粘的字、从别的稿子粘的块，都不写从哪来",
-      () =>
-        Desk.use(async desk => {
-          await tab.visit(desk.url);
-          await lift("stores", "title");
-          await put("next");
-          const copied = JSON.parse(
-            await tab.run(`window.clip.getData('application/x-deck-forge')`),
-          );
-          await tab.hold(JSON.stringify({ ...copied, deck: "别的稿子" }));
-          await put("next");
-          await tab.run(
-            `window.clip = new DataTransfer(); window.clip.setData('text/plain', '别处的字')`,
-          );
-          await put("next");
-          await keep();
-          expect(
-            pastes(desk).map(c =>
-              c.copied?.value.of.map((from: { file: string; id: string }) => [from.file, from.id]),
-            ),
-          ).toEqual([[["pages/03-stores.forge", "title"]], undefined, undefined]);
-        }),
-      LONG,
-    );
+    test("自己打的字、从别的程序粘的字、从别的稿子粘的块，都不写从哪来", () =>
+      Desk.use(async desk => {
+        await tab.visit(desk.url);
+        await lift("stores", "title");
+        await put("next");
+        const copied = JSON.parse(await tab.run(`window.clip.getData('application/x-deck-forge')`));
+        await tab.hold(JSON.stringify({ ...copied, deck: "别的稿子" }));
+        await put("next");
+        await tab.run(
+          `window.clip = new DataTransfer(); window.clip.setData('text/plain', '别处的字')`,
+        );
+        await put("next");
+        await keep();
+        expect(
+          pastes(desk).map(c =>
+            c.copied?.value.of.map((from: { file: string; id: string }) => [from.file, from.id]),
+          ),
+        ).toEqual([[["pages/03-stores.forge", "title"]], undefined, undefined]);
+      }));
   },
 );

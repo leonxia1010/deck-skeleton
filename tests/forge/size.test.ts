@@ -75,13 +75,13 @@ describe.skipIf(!hasChrome())("页面不是 960×540 时放映和 PDF 照稿子�
       slide: [200, 0, 1200, 900],
       thumb: 0.75,
     });
-  }, 60_000);
+  });
 
   test("1280×720 的稿子整页放进窗口，不超出", async () => {
     const dir = forgeDeck(1280, 720);
     cli(dir, "build");
     expect((await placed(join(dir, "index.html"), [1600, 900])).slide).toEqual([0, 0, 1600, 900]);
-  }, 60_000);
+  });
 
   test("旧骨架的稿子不写尺寸，照旧按 1920×1080 放", async () => {
     await using deck = newDeck();
@@ -89,28 +89,24 @@ describe.skipIf(!hasChrome())("页面不是 960×540 时放映和 PDF 照稿子�
     const html = deck.path("index.html");
     expect(builtConfig(deck.read("index.html")).size).toBeUndefined();
     expect(await placed(html, [1000, 1000])).toEqual({ slide: [0, 219, 1000, 563], thumb: 0.563 });
-  }, 60_000);
+  });
 
-  test.skipIf(!POPPLER)(
-    "PDF 的纸张照稿子的尺寸，页上的字在稿子写的位置，没有被缩小",
-    () => {
-      const dir = forgeDeck(720, 540);
-      cli(dir, "pdf", "--lang", "zh");
-      const pdf = join(
-        dir,
-        readdirSync(dir).find(f => f.endsWith(".pdf"))!,
-      );
-      const bytes = readFileSync(pdf, "latin1");
-      expect([...new Set(bytes.match(/\/MediaBox\s*\[[^\]]*\]/g))]).toEqual([
-        "/MediaBox [0 0 720 540]",
-      ]);
-      const words = spawn(["pdftotext", "-f", "1", "-l", "1", "-bbox", pdf, "-"], dir).out;
-      const title = JSON.parse(
-        readFileSync(join(dir, "pages", "01-cover.forge"), "utf8"),
-      ).zh.blocks.find((b: { id: string }) => b.id === "title");
-      const x = Number(/<word xMin="([\d.]+)"[^>]*>2027</.exec(words)![1]);
-      expect(Math.abs(x - title.bbox[0] - 7.2)).toBeLessThan(2);
-    },
-    120_000,
-  );
+  test.skipIf(!POPPLER)("PDF 的纸张照稿子的尺寸，页上的字在稿子写的位置，没有被缩小", () => {
+    const dir = forgeDeck(720, 540);
+    cli(dir, "pdf", "--lang", "zh");
+    const pdf = join(
+      dir,
+      readdirSync(dir).find(f => f.endsWith(".pdf"))!,
+    );
+    const bytes = readFileSync(pdf, "latin1");
+    expect([...new Set(bytes.match(/\/MediaBox\s*\[[^\]]*\]/g))]).toEqual([
+      "/MediaBox [0 0 720 540]",
+    ]);
+    const words = spawn(["pdftotext", "-f", "1", "-l", "1", "-bbox", pdf, "-"], dir).out;
+    const title = JSON.parse(
+      readFileSync(join(dir, "pages", "01-cover.forge"), "utf8"),
+    ).zh.blocks.find((b: { id: string }) => b.id === "title");
+    const x = Number(/<word xMin="([\d.]+)"[^>]*>2027</.exec(words)![1]);
+    expect(Math.abs(x - title.bbox[0] - 7.2)).toBeLessThan(2);
+  });
 });

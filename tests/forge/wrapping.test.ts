@@ -132,7 +132,6 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
           if (n) expect((line.left - tall[n - 1]!.left) * way).toBeGreaterThan(SIZE * 0.7);
       });
     },
-    30_000,
   );
 
   test("四种竖排里字怎么转，照 PPTX 标准：vert 只转英文，cw 和 ccw 中英文一起转，stacked 都不转", async () => {
@@ -155,7 +154,7 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
       ccw: ["竖着", "横着"],
       stacked: ["横着", "竖着"],
     });
-  }, 30_000);
+  });
 
   test.each(["vert", "ccw"])(
     "竖排（%s）又分两栏，字放不下：两栏一起往旁边超，不跑出上下两头",
@@ -176,7 +175,6 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
         true,
       ]);
     },
-    30_000,
   );
 
   test("窄框里折行不切开一个字：表情、国旗、带音符的字母、带浊点的假名都是整个的", async () => {
@@ -201,7 +199,7 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
     texts.forEach(([text], k) => expect(seen[k]!.flatMap(cut)).toEqual(cut(text)));
     expect(seen[0]).toEqual(signs);
     for (const lines of seen) expect(lines.length).toBeGreaterThan(1);
-  }, 30_000);
+  });
 
   test("从右到左的字：在词和词之间折行，都在框里；竖排、带项目符号也一样", async () => {
     const texts = [ARABIC, HEBREW, MIXED],
@@ -218,5 +216,5 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
       expect(words(lines[k]!).flatMap(line => line.split(" "))).toEqual(whole.split(" "));
       expect(outside(lines[k]!, bbox)).toEqual([]);
     });
-  }, 30_000);
+  });
 });

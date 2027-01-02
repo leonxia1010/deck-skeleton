@@ -130,7 +130,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       turn: lines.plain!,
       inner: lines.plain!,
     });
-  }, 60_000);
+  });
 
   test("lines 和 path 两头的箭头：尖落在端点上，顺着路径末尾的方向，颜色和线一样；两种语言各画各的；PPTX 里同一头也有", async () => {
     const S = { stroke: "#FF0000", line_width: 2 },
@@ -244,7 +244,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
         id,
         heads.length,
       ]);
-  }, 60_000);
+  });
 
   test("横平竖直的 lines 和 path：网页上看得见，两头和 PPTX 落在同一处", async () => {
     const S = { stroke: "#FF0000", line_width: 2, line_ends: ["none", "triangle"] };
@@ -268,7 +268,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     );
     expect(ends).toEqual({ across: [140, 60], down: [200, 160] });
     expect(web).toEqual({ across: [true, [140, 60]], down: [true, [200, 160]] });
-  }, 60_000);
+  });
 
   test("横平竖直的线和不到 1pt 厚的形状写了 flip：网页上还在原地，和 PPTX 占的是同一块", async () => {
     const S = { stroke: "#FF0000", line_width: 2 };
@@ -303,7 +303,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       sliver: [40, 300, 140, 300.4],
     });
     expect(web).toEqual(placed);
-  }, 60_000);
+  });
 
   test("带 rot 的线：PPTX 和网页两个端点落在同一处，差不到 1pt；写不写 flip、从右往左画都一样", async () => {
     const S = { stroke: "#FF0000", line_width: 2 };
@@ -338,7 +338,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     expect(apart.filter(([, far]) => Number(far) >= 1)).toEqual([]);
     const [turned, plain] = ["l90-0-n", "l0-0-n"].map(id => web[id]!);
     expect([turned![0][0] > turned![1][0], plain![0][0] < plain![1][0]]).toEqual([true, true]);
-  }, 60_000);
+  });
 
   test("写了 rot 的表格和图表：两边都正着放；build、check、pptx 各说一次是哪一页的哪一块，别的块不提", async () => {
     const chart = {
@@ -386,7 +386,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
     expect(heard("build", dir)).toEqual(all.map(line => `注意，${line}`));
     expect(heard("check", dir)).toEqual(all.map(line => `注意，${line}`));
     expect(heard("pptx", dir)).toEqual(all.map(line => `转 PPTX 时注意，${line}`));
-  }, 120_000);
+  });
 
   test("三种线的阴影：网页和 PPTX 的偏移、模糊、颜色一样；线和形状转了，影子还是朝原来的方向落", async () => {
     const S = {
@@ -438,7 +438,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       expect(shapes[id]).toContain(
         '<a:outerShdw blurRad="76200" dist="127000" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="50196"/>',
       );
-  }, 60_000);
+  });
 
   test("整圈的饼、弧、圆环：sweep_angle 写 360、0、差一点到 360，网页都画满；PPTX 起点和终点是同一个角度", async () => {
     const kinds = ["pie", "arc", "barc"],
@@ -477,7 +477,7 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
       expect(shapes[`${kind} 360`]).toContain(
         '<a:gd name="adj1" fmla="val 16200000"/><a:gd name="adj2" fmla="val 16200000"/>',
       );
-  }, 60_000);
+  });
 
   test("扇形、弧、圆环、深的燕尾箭头里的字：框在 PowerPoint 公式算出的那一块里", async () => {
     const sizes = [
@@ -522,5 +522,5 @@ describe.skipIf(!hasChrome())("forge 网页和 PowerPoint 一样", () => {
         ),
       ),
     );
-  }, 60_000);
+  });
 });

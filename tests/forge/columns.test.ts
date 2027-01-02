@@ -145,7 +145,6 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
       expect(lines.at(-1)!).toBeGreaterThan(0);
       expect(lines.at(-1)!).toBeLessThanOrEqual(HOLDS);
     },
-    30_000,
   );
 
   test("字少，只占第一栏；几段有项目符号的字，也各在自己那一栏", async () => {
@@ -168,7 +167,7 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
     );
     expect(first).toBe(HOLDS);
     expect(second!).toBeGreaterThan(0);
-  }, 30_000);
+  });
 
   test("字太多，两栏都放不下：两栏一起往下超，不跑到框的右边", async () => {
     const [first, second] = seenIn(
@@ -178,7 +177,7 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
     );
     expect(first!).toBeGreaterThan(HOLDS);
     expect(Math.abs(first! - second!)).toBeLessThanOrEqual(1);
-  }, 30_000);
+  });
 
   test("从右往左的字也在自己那一栏里换行", async () => {
     const [first, second] = seenIn(
@@ -188,7 +187,7 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
     );
     expect(first!).toBeGreaterThan(1);
     expect(first! + second!).toBeGreaterThan(4);
-  }, 30_000);
+  });
 
   test("竖排的字分成上下两栏，都在框里，不叠", async () => {
     const letters = (
@@ -218,7 +217,7 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
       true,
       true,
     ]);
-  }, 30_000);
+  });
 
   test("版式里的分栏框和页面里的一样断行", async () => {
     const block = box({ tbox: longText("zh", 330), columns: 2, column_gap: 20 }),
@@ -246,7 +245,7 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
       },
     );
     expect(onLayout).toEqual(onPage);
-  }, 30_000);
+  });
 
   test("挪动分栏的框，字的断行不变；字放不下的框也一样", async () => {
     for (const length of [330, 800]) {
@@ -264,5 +263,5 @@ describe.skipIf(!hasChrome())("分栏的字：每行只占自己那一栏（真�
       expect(moved[0]!.left).toBeGreaterThan(before[0]!.left);
       expect(rows(moved)).toEqual(rows(before));
     }
-  }, 30_000);
+  });
 });

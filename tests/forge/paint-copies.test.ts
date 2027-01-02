@@ -198,7 +198,7 @@ describe.skipIf(!hasChrome())(
         await shows(circle(".pv-next .slide"), want);
         await run(`window.name = ''`);
       }
-    }, 120_000);
+    });
 
     test("导出的 PDF：两种语言各一份，每一份里都有这一页的两个渐变", () => {
       const dir = paintedDeck();
@@ -210,7 +210,7 @@ describe.skipIf(!hasChrome())(
           2,
         ]);
       }
-    }, 120_000);
+    });
 
     test("编辑视图：换了语言的这一页（放映时也是）、不是当前页的缩略图、总览里的小图", async () => {
       await served(paintedDeck());
@@ -226,7 +226,7 @@ describe.skipIf(!hasChrome())(
       await ui.setView("show");
       await shows(circle(STAGE), GREEN_TO_YELLOW);
       await ui.setView("edit");
-    }, 120_000);
+    });
 
     test("编辑视图：并排看的每个方案画自己的渐变，进去看的那个方案也是", async () => {
       const dir = paintedDeck();
@@ -254,7 +254,7 @@ describe.skipIf(!hasChrome())(
       await click(`#fe-over .fe-take[data-n="2"] .fe-fr`);
       await shows(circle(STAGE), BLACK_TO_WHITE);
       await shows(circle(STAGE, "g-rad"), RED_TO_BLUE);
-    }, 120_000);
+    });
 
     test("编辑视图：新建一页时，版式的小图，和垫着这个版式的样页小图", async () => {
       await served(paintedDeck());
@@ -263,7 +263,7 @@ describe.skipIf(!hasChrome())(
       await shows(circle(`.fe-pic section[data-name="带渐变"]`, "g-corner"), RED_TO_BLUE);
       await ui.command("page-new-dialog-layout", "带渐变");
       await shows(circle(".fe-samples .fe-pic", "g-corner"), RED_TO_BLUE);
-    }, 120_000);
+    });
 
     test("编辑视图：和存档对比，换到那时的这一页，画的是那时的渐变", async () => {
       const dir = paintedDeck(),
@@ -299,7 +299,7 @@ describe.skipIf(!hasChrome())(
       );
       await until("换成那时的了", () => run(`document.body.classList.contains('fe-then')`));
       await shows(circle("#stage .slide.old"), RED_TO_BLUE);
-    }, 120_000);
+    });
 
     test("编辑视图：复制一页、删掉前面的一页、再改后面的一页，每一页画的还是自己的渐变", async () => {
       const dir = paintedDeck();
@@ -330,6 +330,6 @@ describe.skipIf(!hasChrome())(
         await go(copy);
         await shows(circle(STAGE), BLACK_TO_WHITE);
       }
-    }, 120_000);
+    });
   },
 );

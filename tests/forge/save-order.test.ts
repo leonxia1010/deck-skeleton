@@ -215,5 +215,4 @@ test.each(TARGETS)(
       void server.stop(true);
     }
   },
-  60000,
 );

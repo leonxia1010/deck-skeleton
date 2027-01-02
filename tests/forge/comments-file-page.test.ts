@@ -284,7 +284,7 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
       },
       { li, wang: li, chen: li },
     );
-  }, 60_000);
+  });
 
   const LOST = "这个浏览器存不下批注，关掉页面就没了。写完马上复制出来";
   const writes = (text: string) =>
@@ -359,39 +359,35 @@ describe.skipIf(!hasChrome())("给只有浏览器的人，收他发回来的（�
             ? new Response("", { status: 404 })
             : null,
     );
-  }, 60_000);
+  });
 
-  test(
-    "右栏先在中文页上打开，再翻到英文页：对整份稿子说一句、回复两个输入框的提示都换成英文，写了一半的字还在",
-    () =>
-      site(async () => {
-        await toPeople();
-        const hints = async () =>
-          (
-            (await tab.run(
-              `[...document.querySelectorAll('#rv textarea')].map(n => [n.placeholder, n.parentElement.querySelector('.fe-send').title, n.value])`,
-            )) as string[][]
-          ).toSorted();
-        await writes("整体很好");
-        await until("写上了", () => tab.run(`!!document.querySelector('#rv .fe-cc')`));
-        await tab.run(
-          `document.querySelector('#rv .fe-cc.on') || document.querySelector('#rv .fe-cc-main').click()`,
-        );
-        await until("回复的框开了", async () => (await hints()).length === 2);
-        await tab.run(
-          `(at => { at.value = "写了一半"; at.dispatchEvent(new Event("input")); })(document.querySelector('#rv .fe-whole'))`,
-        );
-        expect(await hints()).toEqual([
-          ["回复", "发出（回车）", ""],
-          ["对整份稿子说一句", "发出（回车）", "写了一半"],
-        ]);
-        await tab.speak("en");
-        await Bun.sleep(300);
-        expect(await hints()).toEqual([
-          ["About the whole deck", "Send (Enter)", "写了一半"],
-          ["Reply", "Send (Enter)", ""],
-        ]);
-      }),
-    60_000,
-  );
+  test("右栏先在中文页上打开，再翻到英文页：对整份稿子说一句、回复两个输入框的提示都换成英文，写了一半的字还在", () =>
+    site(async () => {
+      await toPeople();
+      const hints = async () =>
+        (
+          (await tab.run(
+            `[...document.querySelectorAll('#rv textarea')].map(n => [n.placeholder, n.parentElement.querySelector('.fe-send').title, n.value])`,
+          )) as string[][]
+        ).toSorted();
+      await writes("整体很好");
+      await until("写上了", () => tab.run(`!!document.querySelector('#rv .fe-cc')`));
+      await tab.run(
+        `document.querySelector('#rv .fe-cc.on') || document.querySelector('#rv .fe-cc-main').click()`,
+      );
+      await until("回复的框开了", async () => (await hints()).length === 2);
+      await tab.run(
+        `(at => { at.value = "写了一半"; at.dispatchEvent(new Event("input")); })(document.querySelector('#rv .fe-whole'))`,
+      );
+      expect(await hints()).toEqual([
+        ["回复", "发出（回车）", ""],
+        ["对整份稿子说一句", "发出（回车）", "写了一半"],
+      ]);
+      await tab.speak("en");
+      await Bun.sleep(300);
+      expect(await hints()).toEqual([
+        ["About the whole deck", "Send (Enter)", "写了一半"],
+        ["Reply", "Send (Enter)", ""],
+      ]);
+    }));
 });
