@@ -334,20 +334,10 @@ function workOf(root: string, turn: Parameters<typeof around>[1], failed: boolea
   try {
     if (unread[0]) throw new BrokenFile(unread[0].why);
     const { finished, busy, kept } = around(root, turn),
-      { patch, variants, own, seen, taken, left } = worked(
-        root,
-        before,
-        now,
-        ts,
-        finished,
-        busy,
-        by!,
-        kept,
-      );
+      { patch, own, seen, taken, left } = worked(root, before, now, ts, finished, busy, by!, kept);
     return {
       patch: {
         ...patch,
-        ...(variants.length ? { variants } : {}),
         ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))),
       },
       ...(own.length ? { own } : {}),

@@ -16,8 +16,10 @@ import {
   treeNow,
   type Verb,
 } from "./archive.ts";
+import { bookFrom } from "./worked-book.ts";
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
+import { differenceOf } from "./difference.ts";
 import { type Done, parseRaw, readHistory, recordTurn, allOrNothing, type Shown } from "./edit.ts";
 import { follow, numbersNow, REVIEWED } from "./follow.ts";
 import { keepMoment, moment, numbersAt } from "./kept.ts";
@@ -42,7 +44,6 @@ import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts"
 import { faultsIn, filesUsed } from "./uses.ts";
 import { asideOf, inUse, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
-import { worked } from "./worked.ts";
 
 export type Ready = { files: Files; land: () => Landed };
 type PageReady = Ready & { back?: readonly number[]; stays?: readonly number[] };
@@ -80,10 +81,11 @@ function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
 
 function sameUse(before: Texts, after: Texts): boolean {
   const [was, now] = [usesIn(before), usesIn(after)],
-    had = pagesOf(before).map(pageName);
-  return pagesOf(after)
-    .map(pageName)
-    .every(name => !had.includes(name) || was(name) === now(name));
+    had = pagesOf(before).map(pageName),
+    has = pagesOf(after).map(pageName);
+  return [...had, ...has].every(
+    name => was(name) === now(name) || !had.includes(name) || !has.includes(name),
+  );
 }
 
 const pagesOnly = (texts: Texts): Texts =>
@@ -92,19 +94,14 @@ const pagesOnly = (texts: Texts): Texts =>
 export function patchOf(root: string, before: Texts, after: Texts, files: Files): Patch {
   const rest = files.filter(f => f.path !== DECK_FILE && !isPage(f.path));
   try {
-    if (readable(before) && readable(after) && sameUse(before, after))
+    if (readable(before) && readable(after) && sameUse(before, after)) {
+      const difference = differenceOf(bookFrom(pagesOnly(before)), bookFrom(pagesOnly(after)));
       return {
-        ...worked(
-          root,
-          pagesOnly(before),
-          pagesOnly(after),
-          new Date().toISOString(),
-          [],
-          new Set(),
-        ).patch,
         cuts: cutsIn(before, after),
+        ...difference,
         ...(rest.length ? { files: rest } : {}),
       };
+    }
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
   }
