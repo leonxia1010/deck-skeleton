@@ -1106,6 +1106,9 @@ var savedOnce = false,
 function onceSaved(run) {
   if (run !== saveHere || next.indexOf(run) < 0) next.push(run);
 }
+function afterSave(run) {
+  return new Promise(onceSaved).then(run);
+}
 function resume(again) {
   var files = Object.keys(held);
   held = {};
@@ -1845,9 +1848,7 @@ export function reload(file) {
 }
 function readFirst(wanted) {
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       return readFirst(wanted);
     });
   function files() {
@@ -2360,9 +2361,7 @@ export function preview(file, again) {
 }
 export function tryOut(o, lang) {
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       return tryOut(o, lang);
     });
   var sent = shownOn(o.file) || { ops: [], texts: [] };
@@ -2384,9 +2383,7 @@ function probed(value) {
 export function seatWords(node) {
   var r = refOf(node);
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       var n = nodeAt(r);
       return n && seatWords(n);
     });

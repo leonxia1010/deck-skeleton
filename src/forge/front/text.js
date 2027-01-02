@@ -321,7 +321,7 @@ export function typeIn(n) {
     getSelection().selectAllChildren(unit);
     return;
   }
-  seatWords(n).then(function (box) {
+  void seatWords(n).then(function (box) {
     if (box && one() === box.parentNode) start(box);
   });
 }
