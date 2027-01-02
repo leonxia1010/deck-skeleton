@@ -6,7 +6,6 @@ import {
   type Layer,
   LINES,
   lose,
-  nonVisual,
   notes,
   readerOf,
   readShape,
@@ -19,12 +18,12 @@ import {
   unseen,
   warnOnce,
 } from "./layer.ts";
-import { core, shapeId, SHAPES } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { heritage, textIn } from "./placeholder.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block } from "./schema.ts";
+import { core, nonVisual, shapesIn, shapeTree } from "./shape-tree.ts";
 import { readChart } from "./slide-chart.ts";
 import { moved, type Origin, paired, transitionIn } from "./slide-motion.ts";
 import { readTable } from "./slide-table.ts";
@@ -85,9 +84,9 @@ export function readSlide(
   const titles: string[] = [];
   const read: ShapeReader = (element, scope, reader) => {
     const shape = core(element);
-    if (!nonVisual(shape).placeholder || !["sp", "pic"].includes(shape.localName ?? ""))
+    if (!nonVisual(element).placeholder || !["sp", "pic"].includes(shape.localName ?? ""))
       return pageShape(element, scope, reader, names);
-    if (nonVisual(shape).hidden) return [];
+    if (nonVisual(element).hidden) return [];
     const from = heritage(presentation, layout, master, shape);
     if (shape.localName === "sp" && !textIn(shape)) {
       if (isVisible(find(from.shape, "p:spPr")))
@@ -126,14 +125,10 @@ export function readSlide(
   const say = (message: string) => warnOnce(reader, `${where}：${message}`);
   if (pkg.rels(part).some(({ type }) => type.endsWith("/themeOverride")))
     say("这一页自己换过一套主题色，没搬，颜色照整份稿子的");
-  const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!)
-    .filter(element => SHAPES.has(element.localName ?? ""))
-    .map(element => ({
-      id: shapeId(element),
-      name: nonVisual(core(element)).name,
-      shape: core(element),
-      blocks: read(element, scope, reader),
-    }));
+  const drawn = shapesIn(shapeTree(root)).map(element => {
+    const { id, name } = nonVisual(element);
+    return { id, name, shape: core(element), blocks: read(element, scope, reader) };
+  });
   lose(reader, where, [...unread([root], PAGE), ...unseen(root)]);
   const blocks = moved(root, drawn, say),
     transition = transitionIn(root, say);
@@ -220,15 +215,14 @@ function backdrop(
 
 function pageShape(element: Element, scope: Scope, reader: Reader, names: Names): Block[] {
   const shape = core(element);
-  const { name, hidden } = nonVisual(shape);
+  const { id, name, hidden } = nonVisual(element);
   if (hidden) return [];
-  const id = shapeId(element),
-    origin: Origin = { name, kind: kindOf(shape) };
+  const origin: Origin = { name, kind: kindOf(shape) };
   const stamped = (block: Block): Block =>
     tidy(block.id === undefined ? { id: named(names, `b${id}`, origin), ...block } : block);
   try {
     const blocks = drawnFrom(element, scope, reader).map(stamped);
-    unsaid(shape, label(shape, scope), reader);
+    unsaid(shape, label(element, scope), reader);
     return blocks;
   } catch (error) {
     if (!(error instanceof Unreadable)) throw error;

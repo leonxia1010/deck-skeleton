@@ -35,6 +35,7 @@ import {
   type Panel,
   type Theme,
 } from "./schema.ts";
+import { shapeTree } from "./shape-tree.ts";
 import { dropUnused, dropUnusedStyles, keepShell } from "./shell.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
@@ -251,7 +252,7 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   const macroWarning = (path: string, message: string) =>
     ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(presentation, slide.part, slide.root, panel, ctx);
-  const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
+  const tree = shapeTree(slide.root);
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo) presentation.setNotes(slide, panel.memo);

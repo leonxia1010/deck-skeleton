@@ -23,23 +23,15 @@ import {
   walk,
 } from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
-import type { Layout, Presentation } from "./presentation.ts";
+import { firstMaster, type Layout, type Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
 import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
+import { hiddenShapes, nonVisual, shapeId, shapeTree, topShapes } from "./shape-tree.ts";
 import { shellParts } from "./shell.ts";
 import { blankLayout } from "./template.ts";
 import { type ColorMap, SCHEME_COLORS, seenThrough, slotOf, type Swap, swapIn } from "./theme.ts";
 import { retarget } from "./timing.ts";
 
-export const SHAPES = new Set([
-  "sp",
-  "grpSp",
-  "graphicFrame",
-  "cxnSp",
-  "pic",
-  "contentPart",
-  "AlternateContent",
-]);
 const BARE: Layer = {
   from: null,
   color_map: null,
@@ -50,60 +42,6 @@ const BARE: Layer = {
   blocks: [],
 };
 const PAGE_MARK = "‹#›";
-
-export function core(shape: Element): Element {
-  if (shape.localName !== "AlternateContent") return shape;
-  const choice = elements(shape)[0];
-  return (choice && elements(choice)[0]) ?? shape;
-}
-
-export function nonVisual(
-  shape: Element,
-): Readonly<{ id: number; placeholder: boolean; hidden: boolean }> {
-  const info = elements(core(shape))[0];
-  const properties = info && find(info, "p:cNvPr");
-  const visual = info && find(info, "p:nvPr");
-  return {
-    id: Number(properties?.getAttribute("id")),
-    placeholder: !!(visual && find(visual, "p:ph")),
-    hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? ""),
-  };
-}
-
-export function shapeId(shape: Element): number {
-  return nonVisual(shape).id;
-}
-
-export function topShapes(root: Element): Element[] {
-  const data = find(root, "p:cSld");
-  const tree = data && find(data, "p:spTree");
-  return tree
-    ? elements(tree).filter(
-        shape => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder,
-      )
-    : [];
-}
-
-export function hiddenShapes(root: Element): Element[] {
-  const within = (parent: Element): Element[] =>
-    elements(parent).flatMap(shape => {
-      if (!SHAPES.has(shape.localName ?? "")) return [];
-      if (nonVisual(shape).hidden) return [shape];
-      return shape.localName === "AlternateContent"
-        ? elements(shape).flatMap(within)
-        : within(shape);
-    });
-  const data = find(root, "p:cSld"),
-    tree = data && find(data, "p:spTree");
-  return tree ? within(tree) : [];
-}
-
-export function firstMaster(presentation: Presentation): PartName {
-  const list = find(presentation.root, "p:sldMasterIdLst");
-  const entry = list && find(list, "p:sldMasterId");
-  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "")
-    .target as PartName;
-}
 
 export function drawLayers(
   presentation: Presentation,
@@ -250,7 +188,7 @@ function paint(
   master: boolean,
 ): void {
   const root = presentation.pkg.xml(part).documentElement!;
-  const tree = find(find(root, "p:cSld")!, "p:spTree")!;
+  const tree = shapeTree(root);
   const kept = new Map<number, Element[]>();
   for (const shape of topShapes(root)) {
     kept.set(shapeId(shape), [...(kept.get(shapeId(shape)) ?? []), shape]);

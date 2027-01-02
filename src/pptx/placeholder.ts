@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { elements, FILL_NAMES, find, type Tag, walk } from "./oxml.ts";
 import type { PartName } from "./package.ts";
 import type { Presentation } from "./presentation.ts";
+import { holderOf, shapeTree } from "./shape-tree.ts";
 
 export type Heritage = Readonly<{ kind: string; shape: Element; style: Element | undefined }>;
 
@@ -26,10 +27,6 @@ const ONE_OF: Readonly<Record<string, string>> = {
 };
 
 export const slotOf = (node: Element) => ONE_OF[node.localName ?? ""] ?? node.localName;
-const holderOf = (shape: Element) => {
-  const visual = elements(shape)[0] && find(elements(shape)[0]!, "p:nvPr");
-  return visual && find(visual, "p:ph");
-};
 const kindOf = (holder: Element) => KINDS[holder.getAttribute("type") ?? ""] ?? "body";
 const same = (name: string, a: Element, b: Element) =>
   (a.getAttribute(name) || "") === (b.getAttribute(name) || "");
@@ -38,9 +35,9 @@ function holders(
   presentation: Presentation,
   part: PartName,
 ): (readonly [shape: Element, holder: Element])[] {
-  const tree = find(find(presentation.pkg.xml(part).documentElement!, "p:cSld")!, "p:spTree")!;
+  const tree = shapeTree(presentation.pkg.xml(part).documentElement!);
   return elements(tree).flatMap(shape => {
-    const holder = elements(shape).length ? holderOf(shape) : undefined;
+    const holder = holderOf(shape);
     return holder ? [[shape, holder] as const] : [];
   });
 }

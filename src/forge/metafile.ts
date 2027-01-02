@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { LayerImage } from "../pptx/layer.ts";
-import { append, elements, find } from "../pptx/oxml.ts";
+import { append, elements } from "../pptx/oxml.ts";
 import { NS, parseXml, REL } from "../pptx/package.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../pptx/presentation.ts";
+import { shapeTree } from "../pptx/shape-tree.ts";
 import { blankLayout } from "../pptx/template.ts";
 import { bleed, type Picture, writePng } from "./png.ts";
 
@@ -319,7 +320,7 @@ export function pairOf({ bytes, kind, ratio }: Drawing): Uint8Array {
     `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name=""/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${image}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${at([x, top, width, height])}</p:spPr></p:pic>`;
   const ground = (id: number, x: number, color: string) =>
     `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at([x, 0, SIDE, SIDE])}<a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`;
-  const tree = find(find(root, "p:cSld")!, "p:spTree")!;
+  const tree = shapeTree(root);
   const shapes = parseXml(
     `<p:spTree xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}">${ground(2, 0, "FFFFFF")}${ground(3, SIDE, "000000")}${picture(4, left)}${picture(5, SIDE + left)}</p:spTree>`,
   );
