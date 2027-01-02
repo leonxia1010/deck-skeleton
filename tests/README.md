@@ -14,7 +14,7 @@ bun test
 - 要浏览器的测试也能这样跑。量过一次：23 个文件分两个进程经 ego lite 跑，197 项全过。
 - 进程数没有往上试：作者的电脑是 16 GB 内存，平时就差不多用满，所以取的 3。一个测试文件只在一个进程里跑，最长的那个文件自己要 5 分半，进程再多，总时间也短不过它。
 
-全是黑盒测试：只敲命令、只调本地服务的 HTTP 接口、只读写稿子目录里的文件。被测的是仓库里的 `src/cli.ts`：
+多数是黑盒测试：只敲命令、只调本地服务的 HTTP 接口、只读写稿子目录里的文件。另有一半左右的测试文件直接引 `src/` 里的函数，只看函数给出的结果。黑盒测试被测的是仓库里的 `src/cli.ts`：
 
 | | 命令 |
 |---|---|
@@ -31,7 +31,7 @@ bun test
 - `skill/skeleton` 里有没有旧文件：打包不再产出、`src/` 里也没有哪里按名字读的，就算旧文件。
 - `package.json` 的 `packageManager` 是不是跑测试的这个 Bun。换了 Bun 重新打包时，一起改这一行。发版脚本靠它判断本机 Bun 和打包时的是不是同一个。
 
-pptx-forge 的测试搬到了哪里见 `tests/forge-tests.md`。
+`tests/parser.test.ts` 对的是 `tests/parser-expected.json`：老的 Python 程序当时给出的结果，Python 那边的原文在 v0.15.0 标签里。
 
 ## 写一个黑盒测试
 
@@ -81,4 +81,3 @@ test("页面上改一个字", async () => {
 - 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。在 worktree 里跑时，这份清单不在 worktree 里，就读主仓库的那份（`scripts/decks.ts` 的 `SAMPLES`）。清单或清单里的文件不在，这两组跳过，并打一行说跳过了哪组、为什么。真稿子先拷到临时目录再跑命令，原件不动。
 - 老稿子：`tests/fixtures/forge/old-deck/` 是 0.22.0 建的一份小稿子，`drawn/` 是 0.22.0 画出来的网页和 PPTX。`old-deck.test.ts` 升级它，再画一遍，和 `drawn/` 比。有意改了画法，跑 `bun tests/forge/old-deck.ts` 重存 `drawn/`，看 `git diff` 里是不是只有想改的。要用别的版本画，后面写那一版的 `cli.js`。
 - 超时：每个测试和钩子默认 120 秒，`tests/setup.ts` 在每个测试文件开头加上，新文件不用自己设。
-- 实在从外面看不到的，写进 `tests/not-black-box.md`，写明由什么兜着。
