@@ -3,10 +3,10 @@ import { DeckError } from "../deck/error.ts";
 import { snapshot } from "./archive.ts";
 import { type Deck, deckWithoutPages } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
-import { requireImported } from "./import.ts";
 import { snapshotOf, snapshotsOf, wholeMinute } from "./named.ts";
 import { called, type Snapshot } from "./order.ts";
 import { drawable, type Past } from "./past.ts";
+import { requireImported } from "./template-state.ts";
 
 export type Sent = { readonly at: Snapshot; readonly deck: Deck; readonly notes: string[] };
 

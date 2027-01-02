@@ -22,7 +22,7 @@ import { numbersRead } from "./kept.ts";
 import { labelIn, labelsNow } from "./labels.ts";
 import { broughtBy, type Numbers } from "./numbers.ts";
 import { mustRead } from "./limits.ts";
-import { requireImported, sizeText } from "./import.ts";
+import { sizeText } from "./import.ts";
 import type { Sending } from "./order.ts";
 import {
   blobId,
@@ -43,6 +43,7 @@ import {
 } from "./parcel.ts";
 import { json, leaf, list, object, rawIn, type Shaped, text } from "./shape.ts";
 import { everyLine, inName, pathShown } from "./shown.ts";
+import { requireImported } from "./template-state.ts";
 import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
