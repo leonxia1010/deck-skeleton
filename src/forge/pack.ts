@@ -315,9 +315,9 @@ function readyTexts(root: string): { deck: Deck; texts: Texts } {
       }),
     ),
     fresh = steadyIds(texts),
-    deck = loadDeck(root, false, given, undefined, fresh);
+    deck = loadDeck(root, { given, fresh });
   for (const file of files.filter(file => variantIn(file) && given.has(file)))
-    loadDeck(root, true, given, [basename(file)], fresh);
+    loadDeck(root, { lenient: true, given, files: [basename(file)], fresh });
   return {
     deck,
     texts: Object.fromEntries(

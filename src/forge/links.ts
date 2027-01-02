@@ -1,21 +1,11 @@
-import { basename } from "node:path";
-import { DeckError } from "../deck/error.ts";
-import { DECK_FILE, type Deck, layersOf, loadDeck, type Page } from "./deck.ts";
+import { DECK_FILE, type Deck, layersOf, type Page, readableVariants } from "./deck.ts";
 import { linksIn, shown } from "./parcel.ts";
-import { variantFiles } from "./variants.ts";
 import { LINK } from "./web/link.ts";
 
 const LISTED = 3;
 
 export function spare(root: string): [file: string, page: Page][] {
-  return variantFiles(root).flatMap((file): [string, Page][] => {
-    try {
-      return [[file, loadDeck(root, true, new Map(), [basename(file)]).pages[0]!]];
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      return [];
-    }
-  });
+  return readableVariants(root, ({ pages }, file) => [[file, pages[0]!]]);
 }
 
 export function linkProblems(deck: Deck, langs: readonly string[] = deck.langs): string[] {

@@ -258,12 +258,10 @@ async function pageBack(
   };
   const list = now ? here.map((f): Placed => ({ file: f })) : placed(here, then, file, body);
   await drawable(WONT.退.stand, () => {
-    const next = loadDeck(
-      root,
-      false,
-      new Map([[now ?? file, raw]]),
-      list.map(p => basename(p.file)),
-    );
+    const next = loadDeck(root, {
+      given: new Map([[now ?? file, raw]]),
+      files: list.map(p => basename(p.file)),
+    });
     leftOver(
       root,
       next.langs,

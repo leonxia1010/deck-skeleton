@@ -428,7 +428,10 @@ async function drawnAs(
   drawn: Drawn,
 ): Promise<Page> {
   if (variantIn(file)) return wrapped(fileHtml(dir, file, given, pageFiles(dir)), "");
-  const deck = loadDeck(dir, false, given, [basename(file.startsWith("pages/") ? file : EVERY)]);
+  const deck = loadDeck(dir, {
+    given,
+    files: [basename(file.startsWith("pages/") ? file : EVERY)],
+  });
   if (drawn === "sent") {
     const page = drawer(deck)("deck.forge");
     return wrapped(

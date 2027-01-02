@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
@@ -59,11 +59,12 @@ import {
   loadDeck,
   type Page,
   type Raw,
+  readableVariants,
   save,
 } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { CONVERTED, converting, type Pictures } from "./pictures.ts";
-import { pageOf, variantFiles, variantIn } from "./variants.ts";
+import { pageOf, variantIn } from "./variants.ts";
 import { without } from "./walk.ts";
 
 const NEEDED = "母版、版式和它们用的图、字体";
@@ -383,17 +384,9 @@ function holds(root: string, key: string, { bytes }: LayerImage): boolean {
 }
 
 function pagesBeside(root: string): Page[] {
-  return variantFiles(root).flatMap(file => {
-    try {
-      return loadDeck(root, true, new Map(), [basename(file)]).pages.map(page => ({
-        ...page,
-        name: pageOf(file),
-      }));
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      return [];
-    }
-  });
+  return readableVariants(root, ({ pages }, file) =>
+    pages.map(page => ({ ...page, name: pageOf(file) })),
+  );
 }
 
 function takenIds(deck: Deck): Set<string> {
@@ -563,7 +556,7 @@ export async function importTemplate(
   ownCopy = false,
 ): Promise<Imported> {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
-  const own = loadDeck(root, true),
+  const own = loadDeck(root, { lenient: true }),
     deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
   readIn(root, path);
@@ -773,7 +766,7 @@ export function slimDeck(
   replace: boolean,
   print: Say = line => console.log(line),
 ): void {
-  const deck = loadDeck(root, true),
+  const deck = loadDeck(root, { lenient: true }),
     given = deck.config.pptx.template;
   if (!given) throw new DeckError("这份稿子没有用 PPT 模板，没有要去掉的东西");
   requireImported(deck);

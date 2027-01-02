@@ -8,7 +8,7 @@ import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { requireBun, version } from "../program.ts";
 import { build, stampIds, web } from "./build.ts";
 import { check } from "./check.ts";
-import { type Deck, DECK_FILE, deckFiles, loadDeck, save } from "./deck.ts";
+import { type Deck, DECK_FILE, deckFiles, deckWithoutPages, loadDeck, save } from "./deck.ts";
 import { answerExport, failure } from "./export.ts";
 import { cutOf } from "./flatten.ts";
 import { formatForge } from "./format.ts";
@@ -157,7 +157,7 @@ function fmt(argv: string[]): void {
   const changed = [
     ...save(deck, deckFiles(deck)),
     ...variantFiles(deck.root).flatMap(file =>
-      save(loadDeck(deck.root, true, new Map(), [basename(file)]), [file]),
+      save(loadDeck(deck.root, { lenient: true, files: [basename(file)] }), [file]),
     ),
   ];
   for (const file of changed) console.log(`整理好了：${file}`);
@@ -186,7 +186,7 @@ function kit(argv: string[]): void {
   if (!sample && !component && !look)
     throw new DeckError(`没有叫「${wanted}」的样页、组件或风格。跑 kit 不写名字，看有哪些`);
   const root = deckRoot(rest),
-    deck = loadDeck(root, true, new Map(), []).raw;
+    deck = deckWithoutPages(root).raw;
   const photo = photoFor(root, sample?.name)?.src;
   const pieces =
     component &&

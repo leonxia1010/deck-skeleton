@@ -33,6 +33,7 @@ import {
   type Raw,
   loadDeck,
   pageFiles,
+  readableVariants,
   saveIds,
 } from "./deck.ts";
 import type { Part } from "./edit.ts";
@@ -45,7 +46,7 @@ import type { Made } from "./order.ts";
 import { pageOnly } from "./pageonly.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems, sectionProblems, turnProblems, variantProblems } from "./stands.ts";
-import { align, variantFiles, variantIn } from "./variants.ts";
+import { align, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
@@ -341,11 +342,15 @@ function seated(
     const held = given.get(path);
     return held
       ? structuredClone(held)
-      : loadDeck(root, true, new Map(), [basename(path)]).pages[0]!.raw;
+      : loadDeck(root, { lenient: true, files: [basename(path)] }).pages[0]!.raw;
   };
   const raw = read(file);
   align(read(home), raw);
-  return { home, raw, deck: loadDeck(root, false, new Map([...given, [home, raw]]), pages) };
+  return {
+    home,
+    raw,
+    deck: loadDeck(root, { given: new Map([...given, [home, raw]]), files: pages }),
+  };
 }
 
 export function fileHtml(
@@ -355,7 +360,7 @@ export function fileHtml(
   pages: readonly string[] = pageFiles(root),
   spare: Readonly<Record<string, string>> = {},
 ): PageHtml {
-  if (!variantIn(file)) return pageHtml(loadDeck(root, false, given, pages), file, spare);
+  if (!variantIn(file)) return pageHtml(loadDeck(root, { given, files: pages }), file, spare);
   const { home, deck } = seated(root, file, given, pages),
     html = pageHtml(deck, home, spare),
     at = (path: string) => `data-file="${escape(path)}"`;
@@ -367,17 +372,6 @@ export function fileHtml(
       deck.pages.find(page => `pages/${page.file}` === home)!,
     ),
   };
-}
-
-function stampBeside(root: string): string[] {
-  return variantFiles(root).flatMap(file => {
-    try {
-      return saveIds(loadDeck(root, true, new Map(), [basename(file)]));
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      return [];
-    }
-  });
 }
 
 export function lookOf(deck: Deck): string {
@@ -653,7 +647,7 @@ export function report(
 }
 
 export function stampIds(deck: Deck, say: (line: string) => void): string[] {
-  const files = [...saveIds(deck), ...stampBeside(deck.root)];
+  const files = [...saveIds(deck), ...readableVariants(deck.root, saveIds)];
   for (const file of files) say(`补上了块的 id：${file}`);
   return files;
 }

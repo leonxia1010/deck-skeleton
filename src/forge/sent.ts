@@ -1,7 +1,7 @@
 import { exportName, stemOf } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { snapshot } from "./archive.ts";
-import { type Deck, loadDeck } from "./deck.ts";
+import { type Deck, deckWithoutPages } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import { requireImported } from "./import.ts";
 import { snapshotOf, snapshotsOf, wholeMinute } from "./named.ts";
@@ -28,7 +28,7 @@ function namesOf(deck: Deck): string[] {
 
 function namesNow(root: string): string[] {
   try {
-    return namesOf(loadDeck(root, true, new Map(), []));
+    return namesOf(deckWithoutPages(root));
   } catch (e) {
     if (!(e instanceof DeckError)) throw e;
     return [];

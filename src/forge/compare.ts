@@ -12,7 +12,7 @@ import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { shellParts } from "../pptx/shell.ts";
 import { openTemplate } from "../pptx/template.ts";
-import { type Block, type Layer, loadDeck, type Raw } from "./deck.ts";
+import { type Block, deckWithoutPages, type Layer, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import { fromTemplate, listed, refKey } from "./import.ts";
 import { type Picture, readPng, writePng } from "./png.ts";
@@ -314,7 +314,7 @@ export async function compareTemplate(
   seconds?: number,
 ): Promise<Compared[]> {
   const folder = emptied(root),
-    deck = loadDeck(root, true, new Map(), []),
+    deck = deckWithoutPages(root),
     lang = deck.langs[0]!;
   const places = new Map(
     listed(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]),

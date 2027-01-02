@@ -95,12 +95,10 @@ function load(state: State): Pick<Look, "deck" | "why"> {
     return { deck: null, why: lost ? `${lost} 没了` : `${bad} 写坏了，不是合法的 JSON` };
   try {
     return {
-      deck: loadDeck(
-        state.root,
-        false,
-        new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])),
-        state.pages.map(f => basename(f)),
-      ),
+      deck: loadDeck(state.root, {
+        given: new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])),
+        files: state.pages.map(f => basename(f)),
+      }),
       why: "",
     };
   } catch (e) {
@@ -113,7 +111,7 @@ const unreadVariants = ({ root, raw, pages }: Deck): string[] =>
   variantFiles(root).flatMap(file => {
     if (!pages.some(p => p.name === variantIn(file)!.page)) return [];
     try {
-      loadDeck(root, false, new Map([[DECK_FILE, raw]]), [basename(file)]);
+      loadDeck(root, { given: new Map([[DECK_FILE, raw]]), files: [basename(file)] });
       return [];
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
