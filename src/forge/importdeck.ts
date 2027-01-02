@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
-import type { Convert } from "../pptx/layer.ts";
+import type { Convert } from "../pptx/image-file.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";

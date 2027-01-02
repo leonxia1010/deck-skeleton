@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
+import type { LayerImage } from "./image-file.ts";
 import { elements, fillNode, find, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { timingTargets } from "./timing.ts";
@@ -22,7 +23,6 @@ import {
   type Frame,
   type Kept,
   label,
-  type LayerImage,
   lose,
   notes,
   number,
@@ -58,7 +58,6 @@ import { type Text, textOf } from "./read-text.ts";
 import { effectOf, fillOf, lineOf, readFill, themeFill } from "./read-paint.ts";
 import { toneIn } from "./read-color.ts";
 
-export type Convert = (type: string, bytes: Uint8Array, name: string) => LayerImage | string | null;
 export type Layer = Readonly<{
   bg: string | null;
   bgImage: string | null;

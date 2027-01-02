@@ -19,7 +19,7 @@ import {
   xmlText,
 } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
-import type { Convert } from "./layer.ts";
+import type { Convert } from "./image-file.ts";
 import { formatG, PythonTypeError, ValueError } from "../python.ts";
 import { ForgeError } from "./schema.ts";
 import { holderOf, shapeTree } from "./shape-tree.ts";
