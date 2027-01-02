@@ -23,11 +23,12 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, HISTORY, pageIn, parsed, walk, wordsOf } from "./edit.ts";
+import { bookNow, HISTORY, pageIn, parsed, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { isWaiting } from "./threads.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
+import { walk } from "./walk.ts";
 import { readable, snapshot, turnedFiles, unreadFolder, unreadIn, worked } from "./worked.ts";
 
 const POLL_MS = 300;

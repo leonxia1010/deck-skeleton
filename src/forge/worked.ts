@@ -46,7 +46,6 @@ import {
   unmarked,
   variantOf,
   vary,
-  walk,
   wholeTouch,
 } from "./edit.ts";
 import { patchForge } from "./format.ts";
@@ -81,6 +80,7 @@ import {
   variantFile,
   variantIn,
 } from "./variants.ts";
+import { walk } from "./walk.ts";
 
 export type Texts = Record<string, string>;
 export type Unread = { file: string; why: string };

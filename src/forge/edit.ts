@@ -167,6 +167,7 @@ import {
   variantIn,
   writeUse,
 } from "./variants.ts";
+import { walk } from "./walk.ts";
 import { HTML, onDisk, withPage, wrongFile } from "./webfile.ts";
 import {
   flipped,
@@ -4942,12 +4943,6 @@ function swapText(v: Json | undefined, find: string, to: string): Json | undefin
   if (!isRaw(v)) return v;
   if (Array.isArray(v.runs)) return { ...v, runs: swapRuns(v.runs, find, to) };
   return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
-}
-
-export function walk(list: Raw[] | null): Raw[] {
-  return (list ?? []).flatMap(b =>
-    isRaw(b) ? [b, ...(Array.isArray(b.group) ? walk(b.group as Raw[]) : [])] : [],
-  );
 }
 
 export function textKeyOf(block: Raw): string | null {

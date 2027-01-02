@@ -12,6 +12,7 @@ import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
 import { sectionName } from "./sections.ts";
 import { variantFiles, variantIn } from "./variants.ts";
+import { walk } from "./walk.ts";
 
 export type Json = null | boolean | number | string | Json[] | Raw;
 export type Raw = { [key: string]: Json };
@@ -498,11 +499,6 @@ function apartIds(
   layouts: ReadonlyMap<string, Layer>,
   langs: readonly string[],
 ): void {
-  const ids = (list: readonly Raw[]): string[] =>
-    list.flatMap(b => [
-      ...(typeof b.id === "string" ? [b.id] : []),
-      ...(Array.isArray(b.group) ? ids(b.group as Raw[]) : []),
-    ]);
   const named: [string, Layer][] = [
     ["母版", master],
     ...[...layouts].map(([name, l]): [string, Layer] => [`版式「${name}」`, l]),
@@ -510,7 +506,7 @@ function apartIds(
   for (const lang of langs) {
     const owner = new Map<string, string>();
     for (const [name, layer] of named)
-      for (const id of new Set(ids(layer.blocks.get(lang)!))) {
+      for (const id of new Set(walk(layer.blocks.get(lang)!).map(b => b.id as string))) {
         const was = owner.get(id);
         if (was !== undefined)
           fail(

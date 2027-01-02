@@ -25,6 +25,7 @@ import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
 import { inUse, isRecord, pageOf, recordOf, variantIn } from "./variants.ts";
+import { walk } from "./walk.ts";
 import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
@@ -224,11 +225,8 @@ export function linksIn(node: Json): string[] {
   );
 }
 
-const blocksIn = (list: Json | undefined): Raw[] =>
-  Array.isArray(list) ? list.filter(isRaw).flatMap(block => [block, ...blocksIn(block.group)]) : [];
-
 function unnamed(list: Json): boolean {
-  const ids = blocksIn(list).map(block => block.id);
+  const ids = walk(Array.isArray(list) ? (list as Raw[]) : []).map(block => block.id);
   return !ids.every(name => typeof name === "string" && name) || new Set(ids).size < ids.length;
 }
 

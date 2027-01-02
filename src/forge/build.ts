@@ -45,6 +45,7 @@ import { pageOnly } from "./pageonly.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems, sectionProblems, turnProblems, variantProblems } from "./stands.ts";
 import { align, variantFiles, variantIn } from "./variants.ts";
+import { walk } from "./walk.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
@@ -535,11 +536,7 @@ export async function assemble(
 function audiencesIn(deck: Deck): Set<string> {
   const out = new Set<string>();
   const add = (f: Audience) => f?.forEach(a => out.add(a));
-  const blocks = (list: readonly Raw[]) =>
-    list.forEach(b => {
-      add(b.for as Audience);
-      if (Array.isArray(b.group)) blocks(b.group as Raw[]);
-    });
+  const blocks = (list: readonly Raw[]) => walk(list).forEach(b => add(b.for as Audience));
   for (const [, layer] of layersOf(deck)) for (const list of layer.blocks.values()) blocks(list);
   for (const p of deck.pages) {
     if (p.hidden) continue;

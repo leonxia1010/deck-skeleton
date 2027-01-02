@@ -2,6 +2,7 @@ import { inAssets } from "../deck/assets.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, type Raw } from "./deck.ts";
 import { effectFaults } from "./effects.ts";
 import { frameOf } from "./frame.ts";
+import { walk } from "./walk.ts";
 import { SCALE } from "./web/paint.ts";
 import {
   filesFrom,
@@ -49,12 +50,11 @@ function blocksWith(deck: Deck, key: "html" | "chart"): Placed[] {
     list: readonly Raw[],
     where: (id: string | null) => string,
   ): Placed[] =>
-    list.flatMap(block => [
-      ...(block[key] === undefined
+    walk(list).flatMap(block =>
+      block[key] === undefined
         ? []
-        : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }]),
-      ...(Array.isArray(block.group) ? within(page, lang, block.group as Raw[], where) : []),
-    ]);
+        : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }],
+    );
   return [
     ...layersOf(deck).flatMap(([name, layer]) =>
       [...layer.blocks].flatMap(([lang, list]) => within("", lang, list, blockWhere(name, lang))),
