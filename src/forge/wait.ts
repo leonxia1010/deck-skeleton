@@ -23,7 +23,7 @@ import {
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
 import { bookNow, pageIn } from "./book.ts";
-import { wordsOf } from "./edit.ts";
+import { wordsOf } from "./listing.ts";
 import { HISTORY } from "./history.ts";
 import { pagesNow } from "./pages.ts";
 import { isPage } from "./paths.ts";

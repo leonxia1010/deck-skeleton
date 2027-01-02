@@ -46,8 +46,6 @@ import {
   edit,
   editState,
   findAll,
-  listing,
-  takesTold,
   pageState,
   preview,
   redo,
@@ -58,6 +56,7 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
+import { listing, takesTold } from "./listing.ts";
 import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
 import { groupsShown, HISTORY, readHistory } from "./history.ts";
