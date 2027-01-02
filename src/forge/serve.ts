@@ -44,7 +44,6 @@ import { bookNow, deckRaw, Shown } from "./book.ts";
 import { edit, preview, storeAsset } from "./edit.ts";
 import { type Done, editState, pageState, seenRaws, type Undone } from "./store.ts";
 import { listing, takesTold } from "./listing.ts";
-import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
 import { groupsShown, HISTORY, readHistory } from "./history.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
@@ -61,23 +60,17 @@ import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
 import { whyNotDelete } from "./page-list.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
+import { decisionOn, receive, standingOf, treeSent, waiting } from "./receive.ts";
 import { restore } from "./restore.ts";
 import { blocksAt } from "./review.ts";
 import { sentFrom } from "./sent.ts";
 import { htmlIn } from "./shelf.ts";
-import {
-  isOpen,
-  preview as previewTheirs,
-  receive,
-  standingOf,
-  take,
-  treeSent,
-  waiting,
-} from "./take.ts";
+import { isOpen } from "./standing.ts";
 import { NotImported, requireImported } from "./template-state.ts";
 import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
+import { preview as previewTheirs, take } from "./take.ts";
 import { redo, undo, undoAsk } from "./undo.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlAt, webState } from "./webtext.ts";
