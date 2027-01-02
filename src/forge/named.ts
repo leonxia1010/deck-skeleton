@@ -99,12 +99,11 @@ const taken = (root: string, { id, name }: Ref) =>
   );
 
 const moved = (root: string, commands: string[]): boolean =>
-  Bun.spawnSync(["git", "-C", root, "update-ref", "--stdin"], {
-    env: process.env,
-    stdin: Buffer.from(commands.join("\n") + "\n"),
-    stdout: "ignore",
-    stderr: "ignore",
-  }).exitCode === 0;
+  gitBytes(root, ["update-ref", "--stdin"], {
+    stdin: commands.join("\n") + "\n",
+    tolerate: "any",
+    who: {},
+  }) !== null;
 const drop = ({ ref, id }: Ref) => `delete ${ref} ${id}`;
 
 function settle(root: string, id: string, name: string, believed?: Believed): string {

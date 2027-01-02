@@ -52,17 +52,27 @@ export class GitError extends ArchiveError {
 export type Touched = { pages: string[]; other: string[]; reordered: boolean };
 export type Kept = { id: string; ts: bigint; kept_at: string; first: boolean } & Touched;
 
-type How = { index?: string; tolerate?: number[] };
+type How = {
+  index?: string;
+  stdin?: string | Uint8Array;
+  tolerate?: number[] | "any";
+  who?: Partial<typeof COMMITTER>;
+};
 
-export function gitBytes(root: string, args: string[], how: How = {}): Buffer | null {
-  const env = { ...process.env, ...COMMITTER, ...(how.index ? { GIT_INDEX_FILE: how.index } : {}) };
+export function gitBytes(
+  root: string,
+  args: string[],
+  { index, stdin, tolerate = [], who = COMMITTER }: How = {},
+): Buffer | null {
+  const env = { ...process.env, ...who, ...(index ? { GIT_INDEX_FILE: index } : {}) };
   const r = Bun.spawnSync(["git", "-C", root, "-c", "core.quotepath=false", ...args], {
     env,
+    stdin: typeof stdin === "string" ? Buffer.from(stdin) : stdin,
     stdout: "pipe",
     stderr: "pipe",
   });
   if (r.exitCode === 0) return r.stdout;
-  if (how.tolerate?.includes(r.exitCode)) return null;
+  if (tolerate === "any" || tolerate.includes(r.exitCode)) return null;
   throw new GitError(args, strip(r.stderr.toString()));
 }
 

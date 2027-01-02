@@ -9,7 +9,7 @@ import {
 } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { makeRepo } from "../deck/newdeck.ts";
-import { blobs, fed, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
+import { blobs, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { Recent } from "./recent.ts";
 import { mustFit, mustRead } from "./limits.ts";
@@ -103,11 +103,9 @@ function kindsOf(
   names: readonly string[],
 ): { type: string; id: string; size: number }[] {
   if (!names.length) return [];
-  return fed(
-    root,
-    ["cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize)"],
-    names.map(name => `${name}\n`).join(""),
-  )
+  return gitBytes(root, ["cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize)"], {
+    stdin: names.map(name => `${name}\n`).join(""),
+  })!
     .toString()
     .trimEnd()
     .split("\n")
