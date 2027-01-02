@@ -12,6 +12,7 @@ export const FILL_TAGS = [
   "a:pattFill",
   "a:grpFill",
 ] as const;
+export const FILL_NAMES = FILL_TAGS.map(tag => tag.slice(tag.indexOf(":") + 1));
 
 type Prefix = keyof typeof NS;
 export type Tag = `${Prefix}:${string}`;
@@ -106,6 +107,10 @@ export function findAll(parent: Element, tag: Tag): Element[] {
 
 export function find(parent: Element, tag: Tag): Element | undefined {
   return elements(parent).find(node => is(node, tag));
+}
+
+export function fillNode(parent: Element | undefined): Element | undefined {
+  return parent && elements(parent).find(child => FILL_NAMES.includes(child.localName ?? ""));
 }
 
 export function* walk(root: Element): Generator<Element> {

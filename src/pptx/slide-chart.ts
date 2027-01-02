@@ -17,11 +17,11 @@ import {
   unreadStroke,
   warnOnce,
 } from "./layer.ts";
-import { elements, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
+import { elements, fillNode, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
-import { CHART, FILL_NAMES, isMarked, unread, unreadFill } from "./unread.ts";
+import { CHART, isMarked, unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
 type Cached = Readonly<{ count: number; format: string; values: ReadonlyMap<number, string> }>;
@@ -320,7 +320,7 @@ function markerOf(
   const properties = marker && find(marker, "c:spPr"),
     border = properties && find(properties, "a:ln");
   const paint = (holder: Element | undefined) => {
-    const node = holder && elements(holder).find(child => FILL_NAMES.has(child.localName ?? "")),
+    const node = fillNode(holder),
       fill = node && readFill(node, reader, undefined);
     return fill?.kind === "none" ? "none" : fill?.kind === "paint" ? fill.paint : automatic;
   };
@@ -339,7 +339,7 @@ function gridOf(axis: Element, reader: Reader): string | null {
     properties = lines && find(lines, "c:spPr"),
     line = properties && find(properties, "a:ln");
   if (!lines) return null;
-  const node = line && elements(line).find(child => FILL_NAMES.has(child.localName ?? "")),
+  const node = fillNode(line),
     fill = node && readFill(node, reader, undefined);
   if (fill?.kind === "none") return null;
   if (fill?.kind === "paint" && node!.localName === "solidFill") return fill.paint;
@@ -352,7 +352,7 @@ function gridOf(axis: Element, reader: Reader): string | null {
 function paintOf(holder: Element, kind: Kind, reader: Reader, strange: () => void): string | null {
   const properties = find(holder, "c:spPr");
   const from = properties && (kind === "line" ? find(properties, "a:ln") : properties);
-  const node = from && elements(from).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const node = fillNode(from);
   if (!node) return null;
   const fill = readFill(node, reader, undefined);
   if (fill.kind === "paint") return fill.paint;
@@ -471,8 +471,7 @@ function titleOf(
 
 function ground(space: Element, box: readonly number[], reader: Reader, where: string): Block[] {
   const properties = find(space, "c:spPr");
-  const node =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const node = fillNode(properties);
   const fill = node && readFill(node, reader, undefined),
     line = properties && find(properties, "a:ln");
   lose(reader, where, [

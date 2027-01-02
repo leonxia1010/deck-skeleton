@@ -23,7 +23,7 @@ import {
   unreadStroke,
   warnOnce,
 } from "./layer.ts";
-import { elements, EMU_PER_PT, find, findAll, make, sub, type Tag } from "./oxml.ts";
+import { elements, EMU_PER_PT, fillNode, find, findAll, make, sub, type Tag } from "./oxml.ts";
 import { NS, parseXml, REL } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
@@ -37,15 +37,7 @@ import {
   type Span,
 } from "./table-style.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
-import {
-  CELL_LINE,
-  FILL_NAMES,
-  TABLE,
-  TABLE_REGION,
-  unread,
-  unreadEffects,
-  unreadFill,
-} from "./unread.ts";
+import { CELL_LINE, TABLE, TABLE_REGION, unread, unreadEffects, unreadFill } from "./unread.ts";
 
 type Line = Readonly<{ width: number; stroke: Json; dashed: boolean }>;
 
@@ -285,7 +277,7 @@ function fillOf(
   reader: Reader,
   where: string,
 ): JsonObject {
-  const own = properties && elements(properties).find(node => FILL_NAMES.has(node.localName ?? ""));
+  const own = fillNode(properties);
   lose(reader, where, unreadFill(own));
   const fill = own && readFill(own, reader, undefined);
   if (fill?.kind === "paint") return { fill: fill.paint };
@@ -309,7 +301,7 @@ function bordersOf(
       styled = lineAt(regions, side, span),
       width = styled?.width ?? 0;
     lose(reader, where, unreadStroke(own, undefined, reader, CELL_LINE));
-    const written = !!own && elements(own).some(node => FILL_NAMES.has(node.localName ?? ""));
+    const written = !!fillNode(own);
     const line = written
       ? lineIn(own, undefined, reader)
       : width

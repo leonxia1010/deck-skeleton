@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { elements, find, type Tag, walk } from "./oxml.ts";
+import { elements, FILL_NAMES, find, type Tag, walk } from "./oxml.ts";
 import type { PartName } from "./package.ts";
 import type { Presentation } from "./presentation.ts";
 
@@ -16,12 +16,7 @@ const STYLES: Readonly<Record<string, Tag>> = { title: "p:titleStyle", body: "p:
 const LAYERED = /^(spPr|ln|txBody|bodyPr|lstStyle|lvl\dpPr|defRPr)$/;
 const KEPT = new Set(["nvSpPr", "nvPicPr", "p", "extLst"]);
 const ONE_OF: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map(name => [
-      name,
-      "fill",
-    ]),
-  ),
+  ...Object.fromEntries(FILL_NAMES.map(name => [name, "fill"])),
   ...Object.fromEntries(["prstGeom", "custGeom"].map(name => [name, "geometry"])),
   ...Object.fromEntries(["noAutofit", "normAutofit", "spAutoFit"].map(name => [name, "fit"])),
   ...Object.fromEntries(["buNone", "buChar", "buAutoNum", "buBlip"].map(name => [name, "bullet"])),

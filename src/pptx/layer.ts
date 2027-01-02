@@ -10,7 +10,7 @@ import {
 import { PRESETS } from "./blocks/presets.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import type { MetafileKind } from "./image-file.ts";
-import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
+import { elements, EMU_PER_PT, fillNode, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
@@ -29,7 +29,6 @@ import {
 import {
   BODY,
   type ColorChange,
-  FILL_NAMES,
   isSolid,
   PARAGRAPH,
   RUN,
@@ -677,7 +676,7 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
     style = find(element, "p:style");
   const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
   const border = lineOf(properties, style, reader, where),
-    behind = elements(properties!).find(child => FILL_NAMES.has(child.localName ?? ""));
+    behind = fillNode(properties);
   effectOf(properties, style, reader, where, false);
   if (behind && behind.localName !== "noFill") lose(reader, where, ["图片背后的底色"]);
   return border.stroke === undefined
@@ -801,8 +800,7 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   const xfrm = properties && find(properties, "a:xfrm");
   const at = placed(xfrm, scope.frame);
   effectOf(properties, undefined, reader, label(element, scope), false);
-  const own =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const own = fillNode(properties);
   const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
   const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
   if (!at) return children(element, { ...scope, groupFill: fill }, reader);
@@ -833,6 +831,13 @@ function graphicFrame(element: Element): Block[] {
   throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "嵌入的对象");
 }
 
+function themeFill(reference: Element, reader: Reader): Element | undefined {
+  const index = number(reference, "idx");
+  return index >= 1001
+    ? styleEntry(reader, "a:bgFillStyleLst", index - 1000)
+    : styleEntry(reader, "a:fillStyleLst", index);
+}
+
 type Background = Readonly<{ paint: string } | { image: string }>;
 
 export function background(root: Element, scope: Scope, reader: Reader): Background | null {
@@ -841,16 +846,7 @@ export function background(root: Element, scope: Scope, reader: Reader): Backgro
   if (!bg) return null;
   const properties = find(bg, "p:bgPr");
   const reference = find(bg, "p:bgRef");
-  const fill = properties
-    ? elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""))
-    : reference &&
-      styleEntry(
-        reader,
-        number(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst",
-        number(reference, "idx") >= 1001
-          ? number(reference, "idx") - 1000
-          : number(reference, "idx"),
-      );
+  const fill = properties ? fillNode(properties) : reference && themeFill(reference, reader);
   if (!fill) return reference ? { paint: "#FFFFFF" } : null;
   lose(reader, `${scope.where}底色`, [
     ...unreadFill(fill),
@@ -921,18 +917,9 @@ function fillOf(
   reader: Reader,
   where: string,
 ): JsonObject {
-  const own =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const own = fillNode(properties);
   const reference = style && find(style, "a:fillRef");
-  const index = number(reference, "idx");
-  const entry =
-    own ??
-    (reference &&
-      styleEntry(
-        reader,
-        index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst",
-        index >= 1001 ? index - 1000 : index,
-      ));
+  const entry = own ?? (reference && themeFill(reference, reader));
   if (!entry) return {};
   lose(reader, where, unreadFill(entry));
   const fill = readFill(
@@ -967,9 +954,7 @@ export function unreadStroke(
   known = STROKE,
 ): string[] {
   const nodes = [own, reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"))];
-  const fill = nodes.flatMap(node =>
-    node ? elements(node).filter(child => FILL_NAMES.has(child.localName ?? "")) : [],
-  )[0];
+  const fill = nodes.map(fillNode).find(Boolean);
   if (!fill || fill.localName === "noFill") return [];
   return fill.localName === "pattFill"
     ? ["用图案画的边线"]
@@ -982,9 +967,8 @@ export function strokeOf(
   reader: Reader,
 ): JsonObject {
   const base = reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"));
-  const ownFill = own && elements(own).find(child => FILL_NAMES.has(child.localName ?? ""));
-  const fill =
-    ownFill ?? (base && elements(base).find(child => FILL_NAMES.has(child.localName ?? "")));
+  const ownFill = fillNode(own);
+  const fill = ownFill ?? fillNode(base);
   if (!fill) return {};
   const read = readFill(
     fill,
