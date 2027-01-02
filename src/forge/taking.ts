@@ -4,7 +4,7 @@ import { DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { mustBeDeck } from "./deck.ts";
-import { Shown } from "./edit.ts";
+import { Shown } from "./book.ts";
 import type { Item } from "./fitted.ts";
 import type { Change } from "./history.ts";
 import { drop } from "./held.ts";

@@ -1,16 +1,12 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
+import { blockIn, type Book, bookNow, docFor, partOf } from "./book.ts";
 import {
   addedSince,
   type Asked,
-  blockIn,
-  type Book,
-  bookNow,
   clip,
-  docFor,
   layoutMap,
-  partOf,
   plain,
   textKeyOf,
   wholeTouch,

@@ -4,7 +4,7 @@ import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/stamps.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
-import { revOf } from "./edit.ts";
+import { revOf } from "./book.ts";
 import { onDisk } from "./shelf.ts";
 import { stillsTaken } from "./stills.ts";
 import { filesUsed } from "./uses.ts";

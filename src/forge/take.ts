@@ -4,7 +4,8 @@ import { pageName } from "../deck/names.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
-import { allOrNothing, recordTurn, type Shown } from "./edit.ts";
+import type { Shown } from "./book.ts";
+import { allOrNothing, recordTurn } from "./edit.ts";
 import { type Change, type History, numbersIn, readHistory } from "./history.ts";
 import { follow, type Origins, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {

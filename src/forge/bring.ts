@@ -11,7 +11,7 @@ import { basename, dirname, extname, join, posix } from "node:path";
 import { inAssets } from "../deck/assets.ts";
 import { BadRequest, Conflict, DeckError } from "../deck/error.ts";
 import { expandTree, isRaw, type Json, type Raw } from "./deck.ts";
-import { deckRaw } from "./edit.ts";
+import { deckRaw } from "./book.ts";
 import { PIECES } from "./paste.ts";
 import { maybe, object, raw, text } from "./shape.ts";
 import { folded, HTML, isPicture, onDisk, type Shelf } from "./shelf.ts";

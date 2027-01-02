@@ -40,11 +40,10 @@ import {
   type Raw,
 } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
+import { bookNow, deckRaw, Shown } from "./book.ts";
 import {
-  deckRaw,
   type Done,
   edit,
-  bookNow,
   editState,
   findAll,
   listing,
@@ -53,7 +52,6 @@ import {
   preview,
   redo,
   seenRaws,
-  Shown,
   storeAsset,
   undo,
   undoAsk,
