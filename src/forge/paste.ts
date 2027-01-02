@@ -156,10 +156,8 @@ export function whyNotPaste(
     path => isAbsolute(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path),
   );
   try {
-    const trial = loadDeck(
-      root,
-      false,
-      new Map([
+    const trial = loadDeck(root, {
+      given: new Map([
         [DECK_FILE, structuredClone(deck)],
         [
           file,
@@ -170,8 +168,8 @@ export function whyNotPaste(
           }),
         ],
       ]),
-      [`${TRIAL}.forge`],
-    );
+      files: [`${TRIAL}.forge`],
+    });
     const fault = faultsIn(shelf, trial).find(f => f.page === TRIAL)?.why;
     if (fault ?? lost) return `没粘贴：${fault ?? `稿子目录里找不到 ${lost}`}`;
     const torn = cantDraw(trial);

@@ -16,6 +16,7 @@ import {
 import { textAt } from "../deck/read.ts";
 import { namesEver } from "./archive.ts";
 import { configOf, isPageFile, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
+import { apart } from "./fitted.ts";
 import { PHOTO, SAMPLES } from "./kit.ts";
 import { pageFrom } from "./kitfit.ts";
 import { idsWithin } from "./newblock.ts";
@@ -132,19 +133,6 @@ export function namesUsed(root: string, history: readonly { file: string }[]): s
   ];
 }
 
-function apart(node: Json, taken: ReadonlySet<string>): Json {
-  if (Array.isArray(node)) return node.map(x => apart(x, taken));
-  if (!isRaw(node)) return node;
-  const free = (id: string, n: number): string =>
-    taken.has(`${id}-${n}`) ? free(id, n + 1) : `${id}-${n}`;
-  return Object.fromEntries(
-    Object.entries(node).map(([key, v]) => [
-      key,
-      key === "id" && taken.has(v as string) ? free(v as string, 2) : apart(v, taken),
-    ]),
-  );
-}
-
 export function newPage(deck: Raw, layout: string | null, name?: string, photo?: string): Raw {
   const sample = SAMPLES.find(s => s.name === name);
   if (!sample)
@@ -156,7 +144,7 @@ export function newPage(deck: Raw, layout: string | null, name?: string, photo?:
   return apart(
     pageFrom(deck, sample, layout, photo),
     new Set(idsWithin([deck.master ?? null, under ?? null])),
-  ) as Raw;
+  );
 }
 
 export function photoFor(

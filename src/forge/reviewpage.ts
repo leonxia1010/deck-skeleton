@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { outputName } from "../deck/config.ts";
+import { stemOf } from "../deck/config.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { assemble, oursOf, report, skeletonVersion, stampIds } from "./build.ts";
 import type { Deck } from "./deck.ts";
@@ -12,8 +12,6 @@ import { type Header, sha1 } from "./parcel.ts";
 import { sectionProblems } from "./stands.ts";
 
 const DOING = "导出能写批注的网页";
-const stemOf = ({ home, config }: Deck, cut: string) =>
-  outputName(home, config, cut).slice(0, -".html".length);
 
 export async function reviewPage(
   deck: Deck,
@@ -22,7 +20,7 @@ export async function reviewPage(
   say: (line: string) => void = () => {},
 ): Promise<Made> {
   const { root } = deck,
-    name = `${stemOf(deck, cut.file)}-写批注.html`,
+    name = `${stemOf(deck.home, deck.config, cut.file)}-写批注.html`,
     file = join(deck.home, name),
     out = outputOf(undefined, file);
   checkOutput(out);
@@ -45,7 +43,7 @@ export async function reviewPage(
     ts: header.ts,
     title: header.title,
     skeleton: header.skeleton,
-    file: stemOf(deck, "external"),
+    file: stemOf(deck.home, deck.config, "external"),
   });
   info.warnings.push(...sectionProblems(deck, cut));
   ownRepo(root, DOING);

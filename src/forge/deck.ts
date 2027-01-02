@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
 import { keepIn, readIn } from "../deck/assets.ts";
@@ -346,12 +346,21 @@ export function mustBeDeck(root: string): void {
     fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
 }
 
+type Loading = {
+  lenient?: boolean;
+  given?: ReadonlyMap<string, Raw>;
+  files?: readonly string[];
+  fresh?: () => string;
+};
+
 export function loadDeck(
   root: string,
-  importing = false,
-  given: ReadonlyMap<string, Raw> = new Map(),
-  files: readonly string[] = pageFiles(root),
-  fresh: () => string = idMaker(root, () => given.values()),
+  {
+    lenient = false,
+    given = new Map(),
+    files = pageFiles(root),
+    fresh = idMaker(root, () => given.values()),
+  }: Loading = {},
 ): Deck {
   mustBeDeck(root);
   const raw = given.get(DECK_FILE) ?? readJson(root, DECK_FILE);
@@ -399,10 +408,10 @@ export function loadDeck(
   if (!Array.isArray(converted) || !converted.every(kind => typeof kind === "string"))
     fail(`${DECK_FILE} 的 converted 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
-  if (!files.length && !importing) fail("pages/ 里没有 .forge 页面");
+  if (!files.length && !lenient) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));
-    if (!importing && page.layout !== null && !layouts.has(page.layout))
+    if (!lenient && page.layout !== null && !layouts.has(page.layout))
       fail(
         `pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`,
       );
@@ -436,6 +445,23 @@ export function loadDeck(
   };
   checkStyles(deck);
   return deck;
+}
+
+export const deckWithoutPages = (root: string): Deck =>
+  loadDeck(root, { lenient: true, files: [] });
+
+export function readableVariants<T>(
+  root: string,
+  take: (variant: Deck, file: string) => readonly T[],
+): T[] {
+  return variantFiles(root).flatMap(file => {
+    try {
+      return take(loadDeck(root, { lenient: true, files: [basename(file)] }), file);
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return [];
+    }
+  });
 }
 
 function layerOf(raw: Raw | null, where: string, langs: string[], layout: string | null): Layer {
