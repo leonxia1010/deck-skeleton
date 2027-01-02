@@ -17,6 +17,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/serve.ts";
+import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
 import type { Json, Raw } from "./deck.ts";
 import {
@@ -32,7 +33,6 @@ import {
   plain,
   readHistory,
   SEEN,
-  SHAPES,
   undoneAsks,
   wordsOf,
 } from "./edit.ts";
@@ -598,7 +598,7 @@ function didTo(t: Touch, all: readonly Touch[]): Did[] {
     return [
       isDeepStrictEqual(sizeOf(old), sizeOf(now)) ? one("move", "挪位置") : one("size", "改大小"),
     ];
-  if (["tbox", "text", ...SHAPES].includes(key) && plain(old) !== plain(now))
+  if (["tbox", "text", ...SHAPES].some(k => k === key) && plain(old) !== plain(now))
     return [one("text", "改字", { old: plain(old), new: plain(now) })];
   return [one("style", "改样式")];
 }

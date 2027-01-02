@@ -20,6 +20,7 @@ import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
+import { SHAPES } from "../pptx/shape-kinds.ts";
 import {
   audiences,
   noteAudiences,
@@ -344,18 +345,6 @@ const ROW_VERB: Partial<Record<Op, string>> = {
   "row-move": "挪",
 };
 const CLASH = Symbol("clash");
-export const SHAPES = [
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-];
 const KEPT = 16;
 const NOTE_LIST = list(
   object({

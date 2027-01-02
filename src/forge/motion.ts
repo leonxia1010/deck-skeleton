@@ -1,5 +1,6 @@
 import { ENTER_NAMES, readEnter, readStep } from "../pptx/animation.ts";
 import { blockType } from "../pptx/schema.ts";
+import { SHAPES } from "../pptx/shape-kinds.ts";
 import { plainText } from "../pptx/text.ts";
 import {
   blockWhere,
@@ -14,19 +15,7 @@ import { without } from "./walk.ts";
 
 export const TRANSITIONS = ["fade", "push", "morph"] as const;
 const MOTION = ["step", "enter", "build"] as const;
-const TEXT_SHAPES = new Set([
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset",
-]);
+const TEXT_SHAPES = new Set<string>([...SHAPES, "preset"]);
 
 const quote = (v: Json | undefined) => (v === undefined ? "没写" : JSON.stringify(v));
 const named = (v: Json | undefined) =>

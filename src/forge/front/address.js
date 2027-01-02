@@ -1,20 +1,9 @@
 import { isObj, stage } from "./dom.js";
 import * as host from "./host.ts";
+import { SHAPES } from "../../pptx/shape-kinds.ts";
 
 export var MASTER = "[data-master]",
   DECK_FILE = "deck.forge";
-export var SHAPES = [
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-];
 
 export var variants = {},
   bench = document.createElement("div");

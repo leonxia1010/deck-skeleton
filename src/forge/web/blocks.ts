@@ -37,6 +37,7 @@ import {
   type JsonObject,
   SOURCE_KEY,
 } from "../../pptx/schema.ts";
+import { SHAPES } from "../../pptx/shape-kinds.ts";
 import { turnOf } from "../offpage.ts";
 import {
   ARROW_DIRECTIONS,
@@ -77,20 +78,7 @@ const DEFAULT_LINE_WIDTH = 0.75;
 const MARKER = 3;
 const MARKER_FLOOR = 2;
 const TUCK: Readonly<Record<string, number>> = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
-const SHAPES = new Set([
-  "tbox",
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset",
-]);
+const SHAPED = new Set<string>(["tbox", ...SHAPES, "preset"]);
 
 export function nextId(web: Web, kind: string): string {
   web.ids.next += 1;
@@ -144,7 +132,7 @@ function renderBlock(block: Block, ctx: Context, web: Web, path: string): string
 
 function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part | null {
   if (kind === "rect" && typeof block._web === "string") return webHost(block, stillMissing(block));
-  if (kind !== null && SHAPES.has(kind)) return shape(kind, block, ctx, web);
+  if (kind !== null && SHAPED.has(kind)) return shape(kind, block, ctx, web);
   if (kind === "image") return webHost(block, image(block, ctx, web));
   if (kind === "line") return line(block, ctx, web);
   if (kind === "lines") return lines(block, ctx, web);

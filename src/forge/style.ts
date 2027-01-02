@@ -1,6 +1,7 @@
 import { Conflict } from "../deck/pages.ts";
 import { parsePaint } from "../pptx/color.ts";
 import { type BlockType, blockType } from "../pptx/schema.ts";
+import { SHAPES } from "../pptx/shape-kinds.ts";
 import { ValueError } from "../python.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { recorded, STYLED } from "./recorded.ts";
@@ -14,20 +15,7 @@ type Field = {
   write: (block: Raw, value: Json, styles: Raw) => Raw;
 };
 
-const SHAPED: readonly BlockType[] = [
-  "tbox",
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset",
-];
+const SHAPED: readonly BlockType[] = ["tbox", ...SHAPES, "preset"];
 const WORDED: readonly BlockType[] = [...SHAPED, "table"];
 const LINED: readonly BlockType[] = [...SHAPED, "line", "lines", "path"];
 

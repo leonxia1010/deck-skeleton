@@ -1,3 +1,4 @@
+import { SHAPES } from "./shape-kinds.ts";
 import {
   type ColorMap,
   FACES,
@@ -18,16 +19,7 @@ export const BLOCK_TYPES = [
   "tbox",
   "image",
   "table",
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
+  ...SHAPES,
   "preset",
   "line",
   "lines",
