@@ -1,10 +1,11 @@
 import { GitError } from "../deck/archive.ts";
 import { BrokenFile, Conflict, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
-import { treeNow } from "./archive.ts";
+import { lineOf, treeNow } from "./archive.ts";
 import { skeletonVersion } from "./build.ts";
 import { isWork, openCase, worksReceived } from "./case.ts";
 import { isRaw, type Json } from "./deck.ts";
+import { readHistory } from "./edit.ts";
 import { startOf } from "./follow.ts";
 import { heard, pagesIn, placesOf, talkOf, toldBefore, tornIn } from "./heard.ts";
 import { allHeld, drop, eachHeld, type Held, heldAny, heldIn, hold, ownRepo } from "./held.ts";
@@ -16,7 +17,7 @@ import { pagesNow } from "./pages.ts";
 import { recorded, TOLD } from "./recorded.ts";
 import { everyLine, shown as plain } from "./shown.ts";
 import { type Came, gather, NOTHING, unheardIn } from "./review.ts";
-import { alike, isOpen, replacedBy, type Row } from "./standing.ts";
+import { alike, countingIn, earlierOf, isOpen, replacedBy, type Row } from "./standing.ts";
 import { awaiting, onPages } from "./threads.ts";
 
 export type Standing = {
@@ -243,4 +244,17 @@ export function arrive(
     if (fresh) drop(root, id);
     throw e;
   }
+}
+
+export function decisionOn(root: string, id: string, item: string): string {
+  treeSent(root, id);
+  const all = allHeld(root, "received"),
+    held = all.find(one => one.id === id)!,
+    { applied } = readHistory(root),
+    last = countingIn(applied, lineOf(root), [...earlierOf(held, all), id]).findLast(
+      one => one.alone && alike(one.item, item),
+    ),
+    entry = last && applied.find(({ take }) => take?.patch === last.patch);
+  if (!entry) throw new Conflict("这一样还没有定过，没有可撤的。重新看一眼现在的");
+  return entry.id;
 }

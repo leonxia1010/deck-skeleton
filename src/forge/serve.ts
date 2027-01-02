@@ -63,7 +63,6 @@ import {
   type Undone,
   whyNotDelete,
 } from "./edit.ts";
-import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
@@ -78,7 +77,7 @@ import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
-import { receive, standingOf, treeSent, waiting } from "./receive.ts";
+import { decisionOn, receive, standingOf, treeSent, waiting } from "./receive.ts";
 import { restore } from "./restore.ts";
 import { blocksAt } from "./review.ts";
 import { sentFrom } from "./sent.ts";
