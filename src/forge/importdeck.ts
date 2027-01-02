@@ -185,9 +185,8 @@ export function importSlides(
   root: string,
   { presentation, slides }: Source,
   changedLayers: number,
-  print: Say = line => console.log(line),
 ): number {
-  const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
+  const say: Say = line => console.log(line.replace(/\s*\n\s*/g, " "));
   const deck = JSON.parse(textAt(join(root, DECK_FILE))) as Raw;
   const lang = (deck.langs as string[])[0]!;
   const named = new Map(
