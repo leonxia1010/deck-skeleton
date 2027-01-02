@@ -30,8 +30,6 @@ import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
 
-export { shown };
-
 export type Header = {
   v: 1 | 2;
   kind: "deck" | "changes" | "comments";

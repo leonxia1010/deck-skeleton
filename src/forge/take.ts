@@ -23,18 +23,11 @@ import { sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
 import { numbersIn, originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
-import {
-  type Header,
-  newerThan,
-  type Parcel,
-  readParcel,
-  shown as plain,
-  sourcePath,
-} from "./parcel.ts";
+import { type Header, newerThan, type Parcel, readParcel, sourcePath } from "./parcel.ts";
 import { pagesNow } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
-import { everyLine } from "./shown.ts";
+import { everyLine, shown as plain } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
 import { type Came, gather, type Gathered, NOTHING, unheardIn } from "./review.ts";
 import { list, maybe, object, oneOf, rawIn, text, textOrNull } from "./shape.ts";

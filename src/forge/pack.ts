@@ -36,13 +36,12 @@ import {
   placeIn,
   readParcel,
   sha1,
-  shown,
   strange,
   unfit,
   writeParcel,
 } from "./parcel.ts";
 import { json, leaf, list, object, rawIn, type Shaped, text } from "./shape.ts";
-import { everyLine, inName, pathShown } from "./shown.ts";
+import { everyLine, inName, pathShown, shown } from "./shown.ts";
 import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
