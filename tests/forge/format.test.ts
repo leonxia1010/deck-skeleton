@@ -246,3 +246,18 @@ test("转 PPTX 时补上的 id 照这个排法写回，没缺 id 的文件不动
   );
   expect(statSync(join(dir, "deck.forge")).mtime.getTime()).toBe(old.getTime());
 });
+
+test("改动记录里记的排法有一段是残的：撤销照样做完，不卡住", () => {
+  const hints = ["{", "[1", '{"a":"', "[}", '{ "a":1 }'],
+    done = spawn(
+      [process.execPath, join(REPO, "tests", "forge", "cut-hint.ts"), ...hints],
+      REPO,
+      process.env,
+      60_000,
+    ),
+    told: { hint: string; status: number; layouts: string[] }[] = JSON.parse(done.out);
+  expect(told.map(t => [t.hint, t.status, t.layouts.includes("新的")])).toEqual(
+    hints.map(hint => [hint, 200, true]),
+  );
+  expect(told.every(t => !t.layouts.includes("改名的"))).toBe(true);
+});
