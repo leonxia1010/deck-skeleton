@@ -91,7 +91,7 @@ export function copySkeleton(skill: string, deck: string): void {
   writeFileSync(join(deck, "skeleton", "VERSION"), versionOf(skill) + "\n");
 }
 
-export function hasSkeletonOf(skill: string, deck: string): boolean {
+function hasSkeletonOf(skill: string, deck: string): boolean {
   const from = join(skill, "skeleton"),
     to = join(deck, "skeleton");
   const files = (dir: string) =>
@@ -106,6 +106,23 @@ export function hasSkeletonOf(skill: string, deck: string): boolean {
       .join("\0") === ours.join("\0") &&
     ours.every(f => readFileSync(join(from, f)).equals(readFileSync(join(to, f))))
   );
+}
+
+export function swapSkeleton(skill: string, deck: string): string {
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
+    cwd: deck,
+    stderr: "pipe",
+  });
+  if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
+  if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck))
+    throw new DeckError(
+      "skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString(),
+    );
+  const skel = join(deck, "skeleton"),
+    old = textAt(join(skel, "VERSION"));
+  rmSync(skel, { recursive: true, force: true });
+  copySkeleton(skill, deck);
+  return old;
 }
 
 export async function create(skill: string, argv: string[]): Promise<void> {
@@ -161,25 +178,13 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   const a = parseArgs(UPGRADE_HELP, [], argv, "deck");
   if (a === null) return console.log(UPGRADE_HELP);
   const deck = resolved(a.get("deck") as string);
-  const skel = join(deck, "skeleton");
-  if (!existsSync(join(skel, "VERSION")))
+  if (!existsSync(join(deck, "skeleton", "VERSION")))
     throw new DeckError(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck}`);
   if (existsSync(join(deck, FORGE_DECK_FILE)))
     throw new DeckError(
       `这是 forge 版的稿子，这里只升级 HTML 版的，稿子没有动。升级它用 deck-forge 技能的 upgrade：${deck}`,
     );
-  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
-    cwd: deck,
-    stderr: "pipe",
-  });
-  if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
-  if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck))
-    throw new DeckError(
-      "skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString(),
-    );
-  const old = strip(textAt(join(skel, "VERSION")));
-  rmSync(skel, { recursive: true, force: true });
-  copySkeleton(skill, deck);
+  const old = strip(swapSkeleton(skill, deck));
   await build(deck, []);
   leavePagesOut(deck, DECK_IGNORES, readConfig(deck));
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);

@@ -3,6 +3,7 @@ import { basename, dirname, join, posix } from "node:path";
 import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
 import { inAssets, keepIn, linkedOut, strays } from "./assets.ts";
 import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
+import { changesText } from "./changes.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { BrokenFile } from "./error.ts";
@@ -460,7 +461,6 @@ function changesMd(root: string, changes: Obj[], cfg: Config): string {
   const order = pageFiles(root).map(([name]) => pageName(name));
   const todo = changes.filter(c => !doneIds.has(c.id!));
   const sync = todo.filter(c => truthy(c.sync) && (!lost.has(c.id as string) || c.kind === "kids"));
-  const rest = todo.filter(c => !sync.includes(c)).slice(-20);
   const place = (p: string) => (order.includes(p) ? order.indexOf(p) : order.length);
 
   const lines = (items: Obj[]) => {
@@ -499,30 +499,14 @@ function changesMd(root: string, changes: Obj[], cfg: Config): string {
     return out;
   };
 
-  const out = [
-    `# 页面上的改动：${asText(title)}`,
-    "",
-    "在页面上直接改的地方，已经写进 pages/ 了，不用再改一遍。",
-    "",
-  ];
-  if (sync.length)
-    out.push(
-      "## 待同步",
-      "",
-      '这些地方只改了一种语言。把别的语言跟着改好，再把编号写进 review/done.json（如 ["e1a2b3"]）。',
-      "",
-      ...lines(sync),
-    );
-  if (rest.length)
-    out.push(
-      "## 别的改动",
-      "",
-      "只是告诉你改过什么，不用处理。最多列最近 20 条。",
-      "",
-      ...lines(rest),
-    );
-  if (!todo.length) out.push("（没有要看的改动）");
-  return out.join("\n").replace(/\n+$/, "") + "\n";
+  return changesText({
+    title: `：${asText(title)}`,
+    intro: "在页面上直接改的地方，已经写进 pages/ 了，不用再改一遍。",
+    example: "e1a2b3",
+    todo,
+    sync,
+    lines,
+  });
 }
 
 function save(root: string, changes: Obj[], cfg: Config): void {
