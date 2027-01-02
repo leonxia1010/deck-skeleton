@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Convert } from "./layer.ts";
+import type { Convert } from "./image-file.ts";
 import { findAll, remove } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { type Layout, Presentation } from "./presentation.ts";

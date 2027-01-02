@@ -8,6 +8,12 @@ export type ImageInfo = Readonly<{
   height: number;
   dpi: readonly [number, number] | null;
 }>;
+export type LayerImage = Readonly<{
+  type: string;
+  bytes: Uint8Array;
+  original?: Readonly<{ kind: MetafileKind; bytes: Uint8Array }>;
+}>;
+export type Convert = (type: string, bytes: Uint8Array, name: string) => LayerImage | string | null;
 
 type Reader = Readonly<{
   u8: (at: number) => number;

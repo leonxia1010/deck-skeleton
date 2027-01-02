@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import type { MetafileKind } from "./image-file.ts";
+import type { LayerImage } from "./image-file.ts";
 import { EMU_PER_PT, find } from "./oxml.ts";
 import { type PartName, REL } from "./package.ts";
 import { firstMaster, type Presentation } from "./presentation.ts";
@@ -7,11 +7,6 @@ import type { Block, Json } from "./schema.ts";
 import { nonVisual } from "./shape-tree.ts";
 import { colorsIn, type SchemeColor, swapIn, type Theme, type Typefaces } from "./theme.ts";
 
-export type LayerImage = Readonly<{
-  type: string;
-  bytes: Uint8Array;
-  original?: Readonly<{ kind: MetafileKind; bytes: Uint8Array }>;
-}>;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
 export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
 export type Frame = Readonly<{ sx: number; sy: number; dx: number; dy: number }>;
