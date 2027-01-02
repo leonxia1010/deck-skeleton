@@ -1,4 +1,5 @@
-import type { Did, View } from "../asks.ts";
+import type { View } from "../asks.ts";
+import type { Did } from "../did.ts";
 import { isWaiting } from "../threads.ts";
 import { commandButton } from "./buttons.ts";
 import { menuItem, tickItem } from "./commands.ts";

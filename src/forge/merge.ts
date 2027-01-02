@@ -76,6 +76,7 @@ type Draft = {
   gone: Set<string>;
 };
 type Body = { text: string; raw: Raw; own: boolean };
+type Landed = { there: Seat; old: Seat | undefined; last: Decision | undefined; landing: string };
 
 const FOLDER = "pages/",
   EXT = ".forge",
@@ -474,6 +475,53 @@ const draftOf = (own: readonly Seat[]): Draft => ({
   gone: new Set(),
 });
 
+function variantsHere(
+  his: ReadonlyMap<number, Body>,
+  own: ReadonlyMap<number, Body>,
+  { there, old, last, landing }: Landed,
+  chain: Chain,
+): { next: Map<number, Body>; stays: Body[]; numbers: Numbers; told: string[] } {
+  const sits = (n: number) => originAt(chain.numbers, landing, n),
+    were = new Set(
+      last?.variants?.map(n => originAt(last.numbers ?? [], landing, n)) ??
+        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.startedAs(old.name, n)) : []),
+    ),
+    next = mixed(
+      his,
+      own,
+      new Set([...own.keys()].filter(n => were.has(sits(n)) || chain.isHis(sits(n)))),
+    ),
+    stays = [...next.values()].filter(body => body.own);
+  const sat = new Map([...own].map(([n, body]) => [body, n])),
+    known = seatsAt(chain.numbers, landing),
+    kept = new Set(stays.map(body => sits(sat.get(body)!))),
+    cameAs = (n: number) => {
+      const of = chain.originOf(there.name, n);
+      return kept.has(of) ? chain.broughtAs(there.name, n) : of;
+    },
+    now = [
+      ...known.filter(({ n }) => !own.has(n) && !next.has(n)),
+      ...[...next].map(([n, body]) => ({
+        n,
+        of: body.own ? sits(sat.get(body)!) : cameAs(n),
+      })),
+    ].sort((a, b) => a.n - b.n),
+    renumbered = [...next].flatMap(([to, body]) => {
+      const from = sat.get(body) ?? to;
+      return from === to ? [] : [{ from, to }];
+    });
+  return {
+    next,
+    stays,
+    numbers:
+      known.length || now.some(({ n, of }) => of !== String(n)) ? [{ page: landing, at: now }] : [],
+    told: renumbered.map(
+      ({ from, to }) =>
+        `${landing} 里${bringerIn(sits(from))?.by ?? "你"}加的方案 ${from} 改成了方案 ${to}`,
+    ),
+  };
+}
+
 export function planned(
   root: string,
   compared: Compared,
@@ -552,18 +600,13 @@ export function planned(
       bodiesOf(theirs, there.name, there, false),
       bodiesOf(mine, landing, here, true),
     ],
-    sits = (n: number) => originAt(chain.numbers, landing, n),
-    were = new Set(
-      last?.variants?.map(n => originAt(last.numbers ?? [], landing, n)) ??
-        (old ? [old.use ?? 1, ...old.asides.keys()].map(n => chain.startedAs(old.name, n)) : []),
-    ),
     use = there.use ?? 1,
-    next = mixed(
+    { next, stays, numbers, told } = variantsHere(
       came.bodies,
       had.bodies,
-      new Set([...had.bodies.keys()].filter(n => were.has(sits(n)) || chain.isHis(sits(n)))),
-    ),
-    stays = [...next.values()].filter(body => body.own);
+      { there, old, last, landing },
+      chain,
+    );
   const deck = deckOf(mine),
     bodies = [...came.bodies.values()],
     fit = fitTo(
@@ -617,40 +660,17 @@ export function planned(
         );
   }
   stillStands(root, mine, draft);
-  const { tree, list } = settled(root, mine, draft),
-    sat = new Map([...had.bodies].map(([n, body]) => [body, n])),
-    known = seatsAt(chain.numbers, landing),
-    kept = new Set(stays.map(body => sits(sat.get(body)!))),
-    cameAs = (n: number) => {
-      const of = chain.originOf(there.name, n);
-      return kept.has(of) ? chain.broughtAs(there.name, n) : of;
-    },
-    now = [
-      ...known.filter(({ n }) => !had.bodies.has(n) && !next.has(n)),
-      ...[...next].map(([n, body]) => ({
-        n,
-        of: body.own ? sits(sat.get(body)!) : cameAs(n),
-      })),
-    ].sort((a, b) => a.n - b.n),
-    renumbered = [...next].flatMap(([to, body]) => {
-      const from = sat.get(body) ?? to;
-      return from === to ? [] : [{ from, to }];
-    });
+  const { tree, list } = settled(root, mine, draft);
   return {
     tree,
     file: list.find(path => pageName(path) === landing)!,
-    told: renumbered.map(
-      ({ from, to }) =>
-        `${landing} 里${bringerIn(sits(from))?.by ?? "你"}加的方案 ${from} 改成了方案 ${to}`,
-    ),
+    told,
     fitted: [...fit.told, ...unseenHere(face, langsIn(deck), versionsIn(root, mine))],
     came: fit.came,
     more: {
       files: all,
       variants: [...came.bodies.keys()].sort((a, b) => a - b),
-      ...(known.length || now.some(({ n, of }) => of !== String(n))
-        ? { numbers: [{ page: landing, at: now }] }
-        : {}),
+      ...(numbers.length ? { numbers } : {}),
       ...(land ? { placed: { after: land.after, theirs: land.theirs, mine: land.mine } } : {}),
     },
   };
