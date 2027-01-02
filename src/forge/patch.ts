@@ -3,6 +3,7 @@ import { pageName } from "../deck/names.ts";
 import type { Json, Raw } from "./deck.ts";
 import { laidIn } from "./format.ts";
 import {
+  isRaw,
   json,
   list,
   maybe,
@@ -99,8 +100,6 @@ export type Patch = Shaped<typeof PATCH>;
 export type Spot = { page?: string; layout?: string };
 type Side = { spot: Spot; lang: string; blocks: Raw[] };
 type Found = { keys: Touch[]; outs: Touch[]; ins: Touch[] };
-
-const isRaw = (v: Json | undefined): v is Raw => raw.fits(v);
 
 export function narrowed(before: string, after: string): Cut {
   const top = Math.min(before.length, after.length);

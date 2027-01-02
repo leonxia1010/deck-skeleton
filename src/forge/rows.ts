@@ -1,4 +1,5 @@
 import type { Json, Raw } from "./deck.ts";
+import { isRaw, same } from "./shape.ts";
 
 type List = readonly Json[];
 type Range = readonly [from: number, to: number];
@@ -8,9 +9,6 @@ export type Trail = { first: List; last: List; shifts: readonly Shift[] };
 
 const COVERED = { merged: true };
 
-const isRaw = (v: Json | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
 export const cellsIn = (row: Json | undefined): List =>
   Array.isArray(row) ? row : isRaw(row) && Array.isArray(row.tr) ? row.tr : [];
 const isEmpty = (v: Json) => (isRaw(v) ? (v.runs ?? v.text ?? "") : v) === "";

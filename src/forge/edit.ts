@@ -110,6 +110,7 @@ import {
   type Trail,
 } from "./rows.ts";
 import {
+  isRaw,
   json,
   leaf,
   list,
@@ -118,7 +119,9 @@ import {
   object,
   oneOf,
   raw,
+  rawIn,
   rule,
+  same,
   type Shaped,
   source,
   text,
@@ -501,9 +504,6 @@ const whole = (c: Change) =>
   (c.restore !== undefined && c.restore.page === undefined) ||
   (c.take !== undefined && c.file === DECK_FILE);
 const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
-const isRaw = (v: Json | null | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
 export function partOf(at: Where): Part {
   if (at.file !== DECK_FILE) return { kind: "page", file: at.file };
@@ -850,7 +850,7 @@ function heldBy(c: Change, forward: boolean): Json[] {
     ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) =>
       key === undefined ? value : { id: block, [key]: value },
     ),
-    ...bodies.flatMap(text => (text === undefined ? [] : [parsed(text)])),
+    ...bodies.flatMap(text => (text === undefined ? [] : [rawIn(text)])),
     c.sheet?.body ?? null,
   ];
 }
@@ -1692,7 +1692,7 @@ function allThere(doc: Doc): void {
 
 const pageRaw = (root: string, file: string) => parseRaw(textAt(join(root, file)), file);
 
-function rawIn(root: string, file: string): Raw | null {
+function rawAt(root: string, file: string): Raw | null {
   try {
     return pageRaw(root, file);
   } catch (e) {
@@ -2836,7 +2836,7 @@ export function editState(
   redo: Change | null;
 } {
   const history = readHistory(root),
-    aside = variantFiles(root).filter(file => rawIn(root, file) !== null);
+    aside = variantFiles(root).filter(file => rawAt(root, file) !== null);
   const texts = [...forgeFiles(root), ...aside].map(f => [f, textAt(join(root, f))] as const);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
@@ -3030,7 +3030,7 @@ function written(root: string, given: Edit, shown: Shown): Done {
     () => [
       ...pagesNow(root).map(f => pageRaw(root, f)),
       ...variantFiles(root)
-        .map(f => rawIn(root, f))
+        .map(f => rawAt(root, f))
         .filter(isRaw),
     ],
     () => [],
@@ -3432,7 +3432,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     webs = new Map<string, string>();
   let list = pagesNow(root);
   const aside = () =>
-    variantFiles(root).flatMap(file => (docs.has(file) || rawIn(root, file) ? [docOf(file)] : []));
+    variantFiles(root).flatMap(file => (docs.has(file) || rawAt(root, file) ? [docOf(file)] : []));
   const turn = (op: Raw): void => {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }),
       deck = docOf(DECK_FILE);
@@ -3597,19 +3597,10 @@ export function bookOf(texts: ReadonlyMap<string, string>, uses: Uses): Book {
     [...texts].flatMap(([file, text]) => {
       if (shadowed(file)) return [];
       const key = pageKey(file, uses),
-        raw = file === DECK_FILE ? deck : variantIn(file) ? parsed(text) : parseRaw(text, file);
+        raw = file === DECK_FILE ? deck : variantIn(file) ? rawIn(text) : parseRaw(text, file);
       return raw ? [[key, { file, key, part: partOf({ file }), rev: "", text, raw, langs }]] : [];
     }),
   );
-}
-
-export function parsed(text: string): Raw | null {
-  try {
-    return parseRaw(text, "");
-  } catch (e) {
-    if (!(e instanceof BrokenFile)) throw e;
-    return null;
-  }
 }
 
 export const bookNow = (root: string): Book => bookOf(sourceTexts(root), usesNow(root));
@@ -4173,7 +4164,7 @@ function sameBodies(root: string, c: Change, verb: string): void {
     held && {
       use: held.use,
       bodies: Object.fromEntries(
-        Object.entries(held.bodies).map(([n, text]) => [n, parsed(text) ?? text]),
+        Object.entries(held.bodies).map(([n, text]) => [n, rawIn(text) ?? text]),
       ),
     };
   if (!isDeepStrictEqual(read(now), read(then)))
@@ -4305,7 +4296,7 @@ function recallLaid(root: string, history: History, turning: readonly Change[]):
       .flatMap(cutsIn)
       .filter(({ page = "" }) => page === at)) {
       const before = spliced(after, turnedCut(cut));
-      if (before === null || !parsed(before)) break;
+      if (before === null || !rawIn(before)) break;
       if (!cut.laid) Object.assign(cut, cutOf(before, after));
       after = before;
     }
@@ -5049,7 +5040,7 @@ export function findAll(
     aside =
       body.variants === true
         ? variantFiles(root).filter(
-            file => here.has(variantIn(file)!.page) && rawIn(root, file) !== null,
+            file => here.has(variantIn(file)!.page) && rawAt(root, file) !== null,
           )
         : [];
   return {

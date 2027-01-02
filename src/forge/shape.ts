@@ -12,8 +12,20 @@ type Filled<F extends Fields> = { [K in Exclude<keyof F, MayMiss<F>>]: Shaped<F[
   [K in MayMiss<F>]?: Shaped<F[K]>;
 };
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isRaw = (v: unknown): v is Raw =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export function rawIn(text: string | undefined): Raw | null {
+  try {
+    const data: unknown = JSON.parse(text ?? "");
+    return isRaw(data) ? data : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return null;
+  }
+}
+
 const wrong = (v: unknown, want: string): Fault => ({
   at: "",
   says: `${v === undefined ? "没写" : "不对"}，要写成${want}`,
@@ -33,15 +45,11 @@ export const textOrNull = leaf(
   (v): v is string | null => typeof v === "string" || v === null,
 );
 export const number = leaf("一个数", (v): v is number => typeof v === "number");
-export const raw = leaf(" {…}", (v): v is Raw => isObject(v));
-export const source = leaf("这一页的源文件：一整段合法的 JSON {…}", (v): v is string => {
-  try {
-    return typeof v === "string" && isObject(JSON.parse(v));
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    return false;
-  }
-});
+export const raw = leaf(" {…}", isRaw);
+export const source = leaf(
+  "这一页的源文件：一整段合法的 JSON {…}",
+  (v): v is string => typeof v === "string" && rawIn(v) !== null,
+);
 export const json = leaf("一个值", (v): v is Json => v !== undefined);
 
 export function oneOf<const T extends string | boolean>(values: readonly T[]): Shape<T> {
@@ -54,7 +62,7 @@ export function maybe<T>(inner: Shape<T>): Shape<T | undefined> {
 
 export function object<F extends Fields>(fields: F): Shape<Filled<F>> {
   return shape(v => {
-    if (!isObject(v)) return wrong(v, " {…}");
+    if (!isRaw(v)) return wrong(v, " {…}");
     for (const [key, inner] of Object.entries(fields)) {
       const fault = inner.fault(v[key]);
       if (fault) return { at: `的 ${key} ${fault.at}`, says: fault.says };

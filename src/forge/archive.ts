@@ -24,10 +24,11 @@ import {
 import { linkedOut, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
-import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, isRaw, type Raw } from "./deck.ts";
 import { shown, staysInside } from "./parcel.ts";
 import type { Files } from "./patch.ts";
 import { Recent } from "./recent.ts";
+import { rawIn } from "./shape.ts";
 import { filesUsed } from "./uses.ts";
 import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
@@ -294,19 +295,9 @@ export function blobs(root: string, ids: Iterable<string>): Map<string, Buffer> 
   return out;
 }
 
-function rawIn(bytes: Buffer | undefined): Raw | null {
-  try {
-    const data = JSON.parse(bytes?.toString() ?? "") as Json;
-    return isRaw(data) ? data : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    return null;
-  }
-}
-
 function deckParts(before: Buffer | undefined, after: Buffer | undefined): string[] {
-  const was = rawIn(before),
-    now = rawIn(after);
+  const was = rawIn(before?.toString()),
+    now = rawIn(after?.toString());
   if (!was || !now) return [DECK_FILE];
   const changed = (a: Raw, b: Raw) =>
     [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
@@ -398,7 +389,7 @@ function filesTurned(root: string, now: string, moves: readonly Move[]): Record<
     Object.entries(textsIn(root, now))
       .filter(([file]) => isPage(file))
       .flatMap(([file, text]) => {
-        const files = filesUsed(shelf, rawIn(Buffer.from(text)) ?? undefined).filter(path =>
+        const files = filesUsed(shelf, rawIn(text) ?? undefined).filter(path =>
           turned.has(folded(path)),
         );
         return files.length ? [[pageName(file), files]] : [];

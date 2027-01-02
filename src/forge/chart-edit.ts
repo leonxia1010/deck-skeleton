@@ -22,7 +22,7 @@ import {
   chinese,
   recorded,
 } from "./recorded.ts";
-import { json, leaf, object, oneOf, type Shape, type Shaped, text } from "./shape.ts";
+import { isRaw, json, leaf, object, oneOf, same, type Shape, type Shaped, text } from "./shape.ts";
 
 const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 const place = leaf(
@@ -73,11 +73,8 @@ export type View = {
   readonly ends: readonly End[];
 };
 
-const isRaw = (v: Json | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const cellsIn = (row: Json): Json[] => (Array.isArray(row) ? row : ((row as Raw).tr as Json[]));
 const isRow = (row: Json) => Array.isArray(row) || (isRaw(row) && Array.isArray(row.tr));
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export const chartIn = (block: Raw | null | undefined): Raw | null =>
   block &&

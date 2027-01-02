@@ -1,3 +1,5 @@
+export { isRaw as isObj, same } from "../shape.ts";
+
 export var stage = document.getElementById("stage");
 export var NAME = "deck-editor-name";
 
@@ -37,12 +39,6 @@ export function who() {
   } catch (e) {
     return "";
   }
-}
-export function isObj(v) {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-export function same(a, b) {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 export function copy(v) {
   return v === undefined ? v : JSON.parse(JSON.stringify(v));

@@ -11,8 +11,11 @@ import { type ColorMap, SCHEME_COLORS, type SchemeColor } from "../pptx/theme.ts
 import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
 import { sectionName } from "./sections.ts";
+import { isRaw } from "./shape.ts";
 import { variantFiles, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
+
+export { isRaw };
 
 export type Json = null | boolean | number | string | Json[] | Raw;
 export type Raw = { [key: string]: Json };
@@ -71,10 +74,6 @@ const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789",
 const fail = (msg: string): never => {
   throw new DeckError(msg);
 };
-
-export function isRaw(v: Json | undefined): v is Raw {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 function readJson(root: string, label: string): Raw {
   let data: Json;

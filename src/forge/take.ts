@@ -38,7 +38,7 @@ import { CHANGED, PARTS, recorded, SPOTS, TOLD } from "./recorded.ts";
 import { everyLine } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
 import { type Came, gather, type Gathered, NOTHING, unheardIn } from "./review.ts";
-import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
+import { list, maybe, object, oneOf, rawIn, text, textOrNull } from "./shape.ts";
 import {
   alike,
   countingIn,
@@ -56,7 +56,6 @@ import {
   nameOf,
   onlyIn,
   pageItem,
-  rawIn,
   replacedBy,
   type Row,
   rowsOf,

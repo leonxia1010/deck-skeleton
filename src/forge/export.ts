@@ -4,7 +4,7 @@ import { parentPort, Worker, workerData } from "node:worker_threads";
 import { BadRequest, DeckError, plainMessage } from "../deck/error.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { web } from "./build.ts";
-import type { Deck, Json } from "./deck.ts";
+import type { Deck, Json, Raw } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
 import {
   type Kind,
@@ -22,6 +22,7 @@ import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
 import { reviewPage } from "./reviewpage.ts";
 import { requireCut } from "./sent.ts";
+import { isRaw } from "./shape.ts";
 
 type Ended =
   | { readonly state: "done"; readonly made: Made }
@@ -41,11 +42,7 @@ const quiet = () => {};
 export const failure = (e: unknown): string | null =>
   e instanceof ForgeError ? `转 PPTX 出错：${e.message}` : plainMessage(e);
 
-const fieldsOf = (body: Json) =>
-  (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Record<
-    string,
-    Json
-  >;
+const fieldsOf = (body: Json): Raw => (isRaw(body) ? body : {});
 
 export function askedAt(body: Json): string | undefined {
   const { at, kind } = fieldsOf(body);

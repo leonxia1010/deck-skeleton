@@ -1,11 +1,11 @@
 import type { Json, Raw } from "./deck.ts";
+import { isRaw, same } from "./shape.ts";
 
 const LISTS = new Set(["blocks", "notes"]);
 const OPEN_DEPTH = 3;
 
 const pad = (depth: number) => "  ".repeat(depth);
 const key = (k: string) => JSON.stringify(k);
-const isRaw = (v: Json): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function inline(v: Json): string {
   if (Array.isArray(v)) return `[${v.map(inline).join(", ")}]`;
@@ -57,8 +57,6 @@ type Span = { start: number; end: number; items: Span[]; heads: number[]; names:
 type Part = { from: number; text: string } | { from: -1; fresh: (sep: string) => string };
 
 type Like = (v: Json) => string | undefined;
-
-const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
 
 function scan(text: string): Span {
   let i = 0;

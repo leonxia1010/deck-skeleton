@@ -41,9 +41,8 @@ import {
   unfit,
   writeParcel,
 } from "./parcel.ts";
-import { json, leaf, list, object, type Shaped, text } from "./shape.ts";
+import { json, leaf, list, object, rawIn, type Shaped, text } from "./shape.ts";
 import { everyLine, inName, pathShown } from "./shown.ts";
-import { rawIn } from "./standing.ts";
 import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
@@ -78,13 +77,8 @@ function put(root: string, file: string, data: Json): void {
 }
 
 function originIn(words: string): Origin | null {
-  try {
-    const data: unknown = JSON.parse(words);
-    return ORIGIN.fits(data) ? data : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    return null;
-  }
+  const data = rawIn(words);
+  return ORIGIN.fits(data) ? data : null;
 }
 
 export function originOf(root: string): Origin | null {

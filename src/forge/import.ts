@@ -52,6 +52,7 @@ import {
   DECK_FILE,
   type Deck,
   type From,
+  isRaw,
   type Json,
   type Layer,
   layersOf,
@@ -98,8 +99,6 @@ type Change = {
   fresh: boolean;
 };
 
-const isRaw = (v: Json | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 export const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const ONE_BY_ONE = 10;
 const STOPPABLE = "不想等就按 Ctrl+C 停掉，稿子不受影响";

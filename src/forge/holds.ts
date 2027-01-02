@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as same } from "node:util";
-import type { Json, Raw } from "./deck.ts";
-import { raw } from "./shape.ts";
+import type { Json } from "./deck.ts";
+import { isRaw } from "./shape.ts";
 
 const ALONE = String.raw`\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Thai}`,
   WORD = new RegExp(String.raw`${ALONE}|(?:(?!${ALONE})[\p{L}\p{N}])+`, "gu");
@@ -16,7 +16,6 @@ const NAMES = new Set([
 ]);
 const RUN = 4;
 
-const isRaw = (v: Json | undefined): v is Raw => raw.fits(v);
 const isNumbers = (v: Json | undefined): v is number[] =>
   Array.isArray(v) && v.length > 0 && v.every(n => typeof n === "number");
 

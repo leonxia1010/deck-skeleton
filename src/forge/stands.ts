@@ -26,6 +26,7 @@ import { type Cut, flatten, inVersion } from "./flatten.ts";
 import { NEVER_TURNED } from "./offpage.ts";
 import type { Files } from "./patch.ts";
 import { sectionsOf } from "./sections.ts";
+import { rawIn } from "./shape.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { pageless, unclearUse, variantFiles, variantIn } from "./variants.ts";
 import { renderDeckHtml } from "./web/render.ts";
@@ -40,20 +41,10 @@ export type State = {
 type Flaw = ["empty" | "unseen" | "missing" | "broken" | "chart", ...string[]];
 type Look = { flaws: Set<string>; deck: Deck | null; why: string; faults: Fault[] };
 
-function rawOf(text: string): Raw | null {
-  try {
-    const raw = JSON.parse(text) as Json;
-    return isRaw(raw) ? raw : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    return null;
-  }
-}
-
 const rawsIn = (texts: Iterable<readonly [string, string]>) =>
   new Map(
     [...texts].flatMap(([file, text]) => {
-      const raw = rawOf(text);
+      const raw = rawIn(text);
       return raw ? [[file, raw] as const] : [];
     }),
   );
