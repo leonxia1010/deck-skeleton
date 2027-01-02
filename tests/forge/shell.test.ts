@@ -12,6 +12,7 @@ import {
   tempDir,
   until,
 } from "../harness.ts";
+import { pageOnly } from "../../src/forge/pageonly.ts";
 import { select } from "./web/web.ts";
 
 afterAll(cleanUp);
@@ -103,6 +104,32 @@ describe("forge 版拼工作版", () => {
     const { guides: _, ...deck } = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
     writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck));
     expect(builtConfig(built(dir)).guides).toEqual([]);
+  });
+
+  test("用了 node:fs 这类内置模块的文件打不进网页：打包当场失败并说出是哪个文件，只引类型的照常打", async () => {
+    const dir = tempDir("forge-page-only-");
+    const put = (name: string, text: string) => writeFileSync(join(dir, name), text);
+    put("disk.ts", 'import { existsSync } from "node:fs";\nexport const there = existsSync;\n');
+    put(
+      "typed.ts",
+      'import type { Stats } from "node:fs";\nexport const size = (s: Stats) => s.size;\n',
+    );
+    put("bad.js", 'import { there } from "./disk.ts";\nconsole.log(there);\n');
+    put("good.js", 'import { size } from "./typed.ts";\nconsole.log(size);\n');
+    const pack = (name: string) =>
+      Bun.build({
+        entrypoints: [join(dir, name)],
+        target: "browser",
+        plugins: [pageOnly],
+        throw: false,
+      });
+    const good = await pack("good.js"),
+      bad = await pack("bad.js");
+    expect([good.success, good.outputs.length]).toEqual([true, 1]);
+    expect(bad.success).toBe(false);
+    expect(bad.logs.map(log => log.message).join("\n")).toMatch(
+      /disk\.ts 用了 node:fs，浏览器里没有这些模块，它不能打进网页/,
+    );
   });
 });
 
