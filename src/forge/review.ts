@@ -15,7 +15,6 @@ import { dump, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { repliesNow } from "./asks.ts";
 import { type Deck, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
-import { walk } from "./edit.ts";
 import { numbersRead } from "./kept.ts";
 import { pagesNow } from "./pages.ts";
 import {
@@ -27,6 +26,7 @@ import {
   seated,
   shed,
 } from "./threads.ts";
+import { walk } from "./walk.ts";
 
 const COMMENTS = "review/comments.json",
   REVIEW = "review/review.md";

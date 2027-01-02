@@ -17,7 +17,6 @@ import {
   plain,
   readHistory,
   textKeyOf,
-  walk,
   wholeTouch,
   wordsOf,
 } from "./edit.ts";
@@ -27,6 +26,7 @@ import { slotsOf } from "./paste.ts";
 import { PAGE, type Patch, type Touch } from "./patch.ts";
 import { raw } from "./shape.ts";
 import { isShared, keyInHistory, keyOf, pageOf, placeOfKey } from "./variants.ts";
+import { walk } from "./walk.ts";
 
 type Layer = { page?: string | undefined; layout?: string | undefined };
 export type Spot = Layer & { block: string; lang?: string };

@@ -100,6 +100,7 @@ import {
   waiting,
 } from "./take.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
+import { walk } from "./walk.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -165,14 +166,6 @@ function besideNow(root: string): Beside {
   };
 }
 
-function idsIn(blocks: readonly Raw[], out = new Set<string>()): Set<string> {
-  for (const b of blocks) {
-    if (typeof b.id === "string") out.add(b.id);
-    if (Array.isArray(b.group)) idsIn(b.group as Raw[], out);
-  }
-  return out;
-}
-
 function where(deck: Deck, state: Json): Record<string, string | null> {
   const out: Record<string, string | null> = {};
   const pages = isObj(state) && isObj(state.pages) ? state.pages : {};
@@ -189,7 +182,7 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
             ...(layout?.blocks.get(lang) ?? []),
           ]
         : [];
-      const ids = side ? idsIn([...under, ...side.blocks]) : new Set<string>();
+      const ids = new Set(side ? walk([...under, ...side.blocks]).map(b => b.id) : []);
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
   }
