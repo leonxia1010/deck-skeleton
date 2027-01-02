@@ -3248,7 +3248,7 @@ function turnVariant(
 ): Rewound {
   const page = pageName(c.file),
     { n, from, body } = c.variants!;
-  if (!pagesNow(root).includes(c.file)) throw new Conflict(`${page} 这一页已经不在了，${verb}不了`);
+  if (!pagesNow(root).includes(c.file)) throw new Conflict(`${absent(page)}，${verb}不了`);
   keepIn(root, ["pages"]);
   const group = groupOf(root, c.file),
     there = (k: number) => group.all.some(v => v.n === k),
@@ -3260,7 +3260,7 @@ function turnVariant(
       throw new Conflict(
         `${page} 这一页后来又换过方案，现在用的是方案 ${group.use}，${verb}不了。先${verb === "重做" ? "换回" : "撤销后面那几条，或者先换回"}方案 ${was}`,
       );
-    if (!there(now)) throw new Conflict(`${page} 的方案 ${now} 已经不在了，${verb}不了`);
+    if (!there(now)) throw new Conflict(`${absent(page, now)}，${verb}不了`);
     return putInUse(root, shown, c, doc, group, now, forward, verb || "换", known);
   }
   if ((c.op === "variant-add") === forward) {
@@ -3272,7 +3272,7 @@ function turnVariant(
     write(join(root, file), text);
     return { rev: doc.rev, files: [c.file, file], revs: { [file]: shown.keep(file, text) } };
   }
-  if (!there(n)) throw new Conflict(`${page} 的方案 ${n} 已经不在了，${verb}不了`);
+  if (!there(n)) throw new Conflict(`${absent(page, n)}，${verb}不了`);
   if (n === group.use)
     throw new Conflict(`${page} 现在用的就是方案 ${n}，${verb}不了。先换成别的方案`);
   const file = variantFile(page, n);
@@ -3792,19 +3792,19 @@ function turnBeside(
       stays = staysOn(pages, page),
       seat = pageIn(book, page),
       use = seat && variantOf(seat);
-    if (!seat && stays) throw new Conflict(`${page} 这一页已经不在了，${verb}不了`);
+    if (!seat && stays) throw new Conflict(`${absent(page)}，${verb}不了`);
     if (seat && from !== to && use !== from)
       throw new Conflict(
         `${page} 这一页后来又换过方案，现在用的是方案 ${use}，${verb}不了。先换回方案 ${from}`,
       );
     if (seat && stays && from !== to && !(to in v.new) && !book.has(keyOf(page, to)))
-      throw new Conflict(`${page} 的方案 ${to} 已经不在了，${verb}不了`);
+      throw new Conflict(`${absent(page, to)}，${verb}不了`);
     for (const n of Object.keys(v.new))
       if (book.has(keyOf(page, Number(n))) && (stays || book.get(keyOf(page, Number(n))) !== seat))
         throw new Conflict(`${page} 这一页已经有方案 ${n} 了，${verb}不了`);
     for (const [n, text] of Object.entries(v.old)) {
       const doc = book.get(keyOf(page, Number(n)));
-      if (!doc) throw new Conflict(`${page} 的方案 ${n} 已经不在了，${verb}不了`);
+      if (!doc) throw new Conflict(`${absent(page, Number(n))}，${verb}不了`);
       if (stays && Number(n) === (from === to ? use : to))
         throw new Conflict(`${page} 现在用的就是方案 ${n}，${verb}不了。先换成别的方案`);
       if (!sameVariant(doc.raw, text))

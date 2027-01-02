@@ -32,7 +32,7 @@ import {
   text,
 } from "./shape.ts";
 import { LABELS, recorded } from "./recorded.ts";
-import { type Bodies, changedSince, pageOf, variantFiles } from "./variants.ts";
+import { absent, type Bodies, changedSince, pageOf, variantFiles } from "./variants.ts";
 
 const DIR = "pages/",
   EXT = ".forge";
@@ -305,7 +305,7 @@ export function rewindPages(
     });
     return { list, files, back: true };
   }
-  if (at < 0) throw new Conflict(`${name} 这一页已经不在了，${verb}不了`);
+  if (at < 0) throw new Conflict(`${absent(name)}，${verb}不了`);
   if (!sameJson(textAt(join(root, here[at]!)), pages.body!)) throw later(`${name} 这一页`);
   list.splice(at, 1);
   return { list, files, back: false };
