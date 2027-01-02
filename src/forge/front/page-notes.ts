@@ -2,7 +2,7 @@ import { noteAudiences, readersOf, type Readers } from "../audience.ts";
 import { whereOf } from "./address.js";
 import { refresh } from "./chrome.ts";
 import { act, notesNow } from "./doc.js";
-import { el, without } from "./dom.js";
+import { el, keep, without } from "./dom.js";
 import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
@@ -101,20 +101,21 @@ function card(place: Place, note: Note | undefined, at: number): HTMLElement {
   area.dataset.note = `${at}`;
   area.placeholder = "这一页要讲的话";
   if (!note) return part("div", "fe-note-card", area);
-  const readers = action(
-    icon("eye"),
-    button =>
-      openMenu(
-        button,
-        readerChoices(undefined, noteAudiences(host.versions()), who, next =>
-          mark(place, at, next),
+  const readers: HTMLButtonElement = keep(
+    action(
+      icon("eye"),
+      button =>
+        openMenu(
+          button,
+          readerChoices(undefined, noteAudiences(host.versions()), who, next =>
+            mark(place, at, next),
+          ),
         ),
-      ),
-    "这一条给谁看",
-    "fe-note-for",
+      "这一条给谁看",
+      "fe-note-for",
+    ),
   );
   readers.append(el("span", "fe-face", words(who)), icon("caret"));
-  readers.onmousedown = e => e.preventDefault();
   return part(
     "div",
     "fe-note-card",

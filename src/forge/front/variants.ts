@@ -3,7 +3,8 @@ import type { Group } from "../variants.ts";
 import { bench, pageFile, pageFileOf, pageSecs, slide, variants } from "./address.js";
 import { follow } from "./canvas.js";
 import { nameIn, reload } from "./doc.js";
-import { el, get, who } from "./dom.js";
+import { el, get, keep, who } from "./dom.js";
+import { action } from "./fields.ts";
 import { sendNow } from "./handoff.ts";
 import { when } from "./history.js";
 import * as host from "./host.ts";
@@ -237,21 +238,14 @@ strip.id = "fe-strip";
 strip.append(sides);
 let stripped: string | null = null;
 
-function button(text: string, tip: string, run: () => void): HTMLButtonElement {
-  const node = el("button", "fe-b", text) as HTMLButtonElement;
-  node.type = "button";
-  node.title = tip;
-  node.onmousedown = e => e.preventDefault();
-  node.onclick = e => {
-    e.stopPropagation();
-    run();
-  };
-  return node;
-}
-function marked(kind: string, mark: "plus" | "more", tip: string, run: () => void) {
-  const node = button("", tip, run);
-  node.classList.add(kind);
-  node.append(icon(mark));
+function stripButton(
+  face: string | Node,
+  run: () => void,
+  tip: string,
+  look?: string,
+): HTMLButtonElement {
+  const node: HTMLButtonElement = keep(action(face, run, tip, look));
+  node.addEventListener("click", e => e.stopPropagation());
   return node;
 }
 const WRITE = "写一句说明";
@@ -409,8 +403,11 @@ function side(
             run: () => void dropTake(page, n),
           },
     ],
-    more = marked("fe-side-more", "more", "用这个方案、写说明、删除", () =>
-      openMenu(more, items()),
+    more = stripButton(
+      icon("more"),
+      () => openMenu(more, items()),
+      "用这个方案、写说明、删除",
+      "fe-side-more",
     );
   card.oncontextmenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -454,8 +451,13 @@ export function drawTakes(on: boolean): void {
   strip.style.setProperty("--k", `${THUMB / host.deck.size[1]}`);
   sides.replaceChildren(
     ...group.all.map((v, at) => side(page, v, group.use, numberOf(here), at, group.all.length - 1)),
-    marked("fe-side-add", "plus", "照正在用的这个再加一个方案", () => void addTake(page)),
-    button("并排看", "把这一页的方案放在一起比", () => openTakes(page)),
+    stripButton(
+      icon("plus"),
+      () => void addTake(page),
+      "照正在用的这个再加一个方案",
+      "fe-side-add",
+    ),
+    stripButton("并排看", () => openTakes(page), "把这一页的方案放在一起比"),
   );
   const at: HTMLElement | null = sides.querySelector(".on");
   if (at) strip.scrollLeft = at.offsetLeft - (strip.clientWidth - at.offsetWidth) / 2;

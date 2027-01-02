@@ -84,6 +84,9 @@ export function get(path) {
     });
   });
 }
+export function unsaid(error) {
+  return { code: 0, body: { error: error } };
+}
 export function once(list) {
   return list.filter(function (x, k) {
     return list.indexOf(x) === k;

@@ -3,7 +3,6 @@ import type { Row } from "../standing.ts";
 import type { Received, Standing, Took } from "../take.ts";
 import {
   type Against,
-  barButton,
   comparing,
   compareTo,
   endCompare,
@@ -16,9 +15,11 @@ import {
 } from "./compare.ts";
 import { showTab } from "./comments.ts";
 import { hold } from "./doc.js";
-import { el, get, post, sectionOf, send, t, who } from "./dom.js";
+import { el, get, keep, post, sectionOf, send, t, unsaid, who } from "./dom.js";
+import { action } from "./fields.ts";
 import { blocked } from "./history.js";
 import * as host from "./host.ts";
+import { icon } from "./icons.ts";
 import { startOver } from "./kept.ts";
 import { type Choice, type Item, openMenu } from "./menu.ts";
 import { clearWarning, drawBanner, say, warn, type Way } from "./notice.ts";
@@ -46,7 +47,6 @@ const isOpen = ({ state }: Row) => state !== "settled";
 const isGone = ({ state, how, side }: Row) =>
   state === "settled" && how === "added" && side === "theirs";
 const openIn = (rows: readonly Row[]) => rows.filter(isOpen).length;
-const unsaid = (error: string) => (): Reply => ({ code: 0, body: { error } });
 const partOf = ({ item, title }: Row) =>
   item === "order"
     ? title!
@@ -98,7 +98,9 @@ function nextOpen(rows: readonly Row[], item: string): string | null {
 }
 
 async function standingOf(id: string): Promise<Standing | null> {
-  const { code, body }: Reply = await get(`api/received?id=${id}`).catch(unsaid("本地服务停了"));
+  const { code, body }: Reply = await get(`api/received?id=${id}`).catch(() =>
+    unsaid("本地服务停了"),
+  );
   if (code === 200) return body;
   say(body.error);
   if (code === 409 && (comparing()?.id ?? id) === id) endCompare();
@@ -108,7 +110,12 @@ export const lookReceived = (id: string) =>
   void window.open(`api/received/view?id=${id}`, "_blank");
 
 type Compared = Against & { readonly pick: (row: Row) => void };
-function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = () => {}) {
+function dealing(
+  { id }: Standing,
+  place: Place,
+  passed: () => boolean,
+  undone: (row: Row) => void = () => {},
+) {
   const leave = (item: string | null, said: string): void => {
     place.item = item;
     keepHeld();
@@ -122,7 +129,7 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
       items: items.map(({ item, seen }) => ({ item, seen })),
       ...more,
       by: who(),
-    }).catch(unsaid(STOPPED));
+    }).catch(() => unsaid(STOPPED));
     hold(false);
     if (code === 200) return body;
     say(body.error);
@@ -133,13 +140,13 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
     if (blocked()) return;
     const found: Reply = await get(
       `api/received/decision?id=${id}&item=${encodeURIComponent(row.item)}`,
-    ).catch(unsaid("没撤掉，本地服务停了"));
+    ).catch(() => unsaid("没撤掉，本地服务停了"));
     if (found.code !== 200) {
       say(found.body.error);
       return void lookAgain();
     }
     hold(true);
-    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(
+    const { code, body }: Reply = await post("api/undo", { id: found.body.id }).catch(() =>
       unsaid("没撤掉，本地服务停了"),
     );
     hold(false);
@@ -148,16 +155,46 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
     leave(isPage(row) ? row.item : null, t("撤掉了 1 处", "Undid 1 change"));
   };
   const settledActs = (row: Row, said: string): HTMLElement[] => {
-    const back = barButton(t("撤掉", "Undo"), () => void undo(row));
-    back.title = t("撤掉这个决定，这一项回到没定", "Undo this choice");
+    const back = keep(
+      action(
+        t("撤掉", "Undo"),
+        () => void undo(row),
+        t("撤掉这个决定，这一项回到没定", "Undo this choice"),
+      ),
+    );
     return [el("span", "fe-verdict", said), back];
   };
-  return { leave, asking, undo, settledActs };
+  const refusal =
+    (row: Row, words = (error: string) => error) =>
+    (error: string): string | null => {
+      if (!error.startsWith(WONT)) return null;
+      place.refused.set(row.item, error);
+      return words(error);
+    };
+  const shared = {
+    id,
+    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
+    refresh: () => refreshed(id, place),
+    left: () => {
+      const was = place.sure;
+      place.sure = false;
+      if (passed()) {
+        place.item = null;
+        keepHeld();
+      }
+      if (was) drawBanner();
+    },
+  };
+  return { leave, asking, undo, settledActs, refusal, shared };
 }
 
 function theirs(now: Standing, place: Place): Compared {
   const { id, by, rows } = now,
-    { leave, asking, undo, settledActs } = dealing(now, place);
+    { leave, asking, undo, settledActs, refusal, shared } = dealing(
+      now,
+      place,
+      () => place.item !== null && place.on !== host.current().name,
+    );
   const here = (): Row | undefined => {
     const { name } = host.current();
     return (
@@ -170,11 +207,7 @@ function theirs(now: Standing, place: Place): Compared {
     if (row.how === "dropped") return `${by}删了这一页`;
     return {
       at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}`,
-      instead: error => {
-        if (!error.startsWith(WONT)) return null;
-        place.refused.set(row.item, error);
-        return error;
-      },
+      instead: refusal(row),
       lands: ({ secs, pages = [] }) => {
         if (row.page !== null) return null;
         const his = (sectionOf(secs[0]!) as HTMLElement).dataset.page!,
@@ -270,31 +303,40 @@ function theirs(now: Standing, place: Place): Compared {
   const acts = (row: Row): HTMLElement[] => {
     if (!isOpen(row)) return settledActs(row, verdict(row));
     const sure = asks(row, by),
-      keep = barButton(no(row), () => void decide(row, "mine")),
-      take = barButton(place.sure ? sure! : yes(row, by), () => {
-        if (!sure || place.sure) return void decide(row, "theirs");
-        if (blocked()) return;
-        place.sure = true;
-        drawBanner();
-      });
-    take.classList.add("fe-main");
+      leaveIt = keep(action(no(row), () => void decide(row, "mine"), noTip(row, by))),
+      take: HTMLButtonElement = keep(
+        action(
+          place.sure ? sure! : yes(row, by),
+          () => {
+            if (!sure || place.sure) return void decide(row, "theirs");
+            if (blocked()) return;
+            place.sure = true;
+            drawBanner();
+          },
+          "",
+          "fe-main",
+        ),
+      );
     take.disabled = grey(row, place);
     take.title = take.disabled ? "这一页收不了，原因写在页面上" : yesTip(row, by);
-    keep.title = noTip(row, by);
-    return [take, keep];
+    return [take, leaveIt];
   };
   return {
-    id,
+    ...shared,
     pick,
-    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
     sides: [`${by}的`, "我的"],
     sight: () => sightOf(here()),
     bar: sides => {
       const row = here(),
         open = openIn(rows),
         said = row ? note(row) : "";
-      const all = barButton(open ? `${open} 项没定` : "都定了", at => openMenu(at, menu()), true);
-      all.title = `${by}改了哪几样，哪几样还没定`;
+      const all = keep(
+        action(
+          [open ? `${open} 项没定` : "都定了", icon("caret")],
+          at => openMenu(at, menu()),
+          `${by}改了哪几样，哪几样还没定`,
+        ),
+      );
       const from = el("span", "fe-said fe-from");
       from.append(el("span", "fe-who", by), "发回的");
       from.title = `${by}发回的`;
@@ -305,16 +347,6 @@ function theirs(now: Standing, place: Place): Compared {
         ...(said ? [el("span", "fe-note", said)] : []),
         ...(row ? acts(row) : []),
       ];
-    },
-    refresh: () => refreshed(id, place),
-    left: () => {
-      const was = place.sure;
-      place.sure = false;
-      if (place.item !== null && place.on !== host.current().name) {
-        place.item = null;
-        keepHeld();
-      }
-      if (was) drawBanner();
     },
   };
 }
@@ -335,10 +367,15 @@ function another(now: Standing, place: Place): Compared {
   const { id, by, title, rows } = now,
     seat = () => host.current().name ?? "",
     on = (row: Row) => row.page === seat(),
-    { leave, asking, undo, settledActs } = dealing(now, place, row => {
-      const before = host.pages()[host.pages().indexOf(seat()) - 1];
-      if (on(row) && before !== undefined) showPage(before);
-    });
+    { leave, asking, undo, settledActs, refusal, shared } = dealing(
+      now,
+      place,
+      () => rows.some(row => row.item === place.item && !isOpen(row) && !on(row)),
+      row => {
+        const before = host.pages()[host.pages().indexOf(seat()) - 1];
+        if (on(row) && before !== undefined) showPage(before);
+      },
+    );
   const here = (): Row | undefined =>
     rows.find(row => row.item === place.item && (isOpen(row) || on(row))) ??
     rows.find(row => !isOpen(row) && on(row));
@@ -347,11 +384,7 @@ function another(now: Standing, place: Place): Compared {
     const after = isOpen(row) ? `&after=${encodeURIComponent(seat())}` : "";
     return {
       at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}${after}`,
-      instead: error => {
-        if (!error.startsWith(WONT)) return null;
-        place.refused.set(row.item, error);
-        return wontSaid(error);
-      },
+      instead: refusal(row, wontSaid),
     };
   };
   const pick = (row: Row): void => {
@@ -398,14 +431,20 @@ function another(now: Standing, place: Place): Compared {
   ];
   const takeButton = (row: Row | undefined): HTMLElement => {
     const sure = row ? asks(row, by) : null,
-      take = barButton(place.sure ? sure! : t("拿这一页", "Take this slide"), () => {
-        if (!sure || place.sure) return void takeIt(row!);
-        if (blocked()) return;
-        place.sure = true;
-        drawBanner();
-      }),
+      take: HTMLButtonElement = keep(
+        action(
+          place.sure ? sure! : t("拿这一页", "Take this slide"),
+          () => {
+            if (!sure || place.sure) return void takeIt(row!);
+            if (blocked()) return;
+            place.sure = true;
+            drawBanner();
+          },
+          "",
+          "fe-main",
+        ),
+      ),
       wont = !!row && grey(row, place);
-    take.classList.add("fe-main");
     take.disabled = !row || wont || !lookingBack();
     const after = host.pages().indexOf(seat()) + 1;
     take.title = wont
@@ -416,9 +455,8 @@ function another(now: Standing, place: Place): Compared {
     return take;
   };
   return {
-    id,
+    ...shared,
     pick,
-    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
     get sides() {
       return [t("那份的", "Theirs"), t("我的", "Mine")] as const;
     },
@@ -427,30 +465,21 @@ function another(now: Standing, place: Place): Compared {
       const row = here(),
         n = rows.length,
         from = el("span", "fe-said fe-from"),
-        all = barButton(
-          t(`${n} 页`, `${n} ${n === 1 ? "slide" : "slides"}`),
-          at => openMenu(at, menu()),
-          true,
+        all = keep(
+          action(
+            [t(`${n} 页`, `${n} ${n === 1 ? "slide" : "slides"}`), icon("caret")],
+            at => openMenu(at, menu()),
+            t("挑那份稿子的一页来看", "Pick a slide of that deck to look at"),
+          ),
         );
       from.append(t("《", "Slides in “"), el("span", "fe-who", title), t("》里的页", "”"));
       from.title = pagesOf(title);
-      all.title = t("挑那份稿子的一页来看", "Pick a slide of that deck to look at");
       return [
         from,
         all,
         sides,
         ...(row && !isOpen(row) ? settledActs(row, t("拿了", "Taken")) : [takeButton(row)]),
       ];
-    },
-    refresh: () => refreshed(id, place),
-    left: () => {
-      const was = place.sure;
-      place.sure = false;
-      if (rows.some(row => row.item === place.item && !isOpen(row) && !on(row))) {
-        place.item = null;
-        keepHeld();
-      }
-      if (was) drawBanner();
     },
   };
 }
@@ -525,7 +554,7 @@ function dayAndMinute(ts: string): string {
 async function receive(file: File): Promise<void> {
   clearWarning();
   if (file.size > LIMIT) return warn(TOO_BIG);
-  const { code, body }: Reply = await send("api/receive", file).catch(unsaid(STOPPED));
+  const { code, body }: Reply = await send("api/receive", file).catch(() => unsaid(STOPPED));
   if (code !== 200) return warn(code === 413 ? TOO_BIG : body.error);
   const { by, title, rows, comments, id, whole, newer, told } = body as Received;
   if (newer !== null) return enter(body);

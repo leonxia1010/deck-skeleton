@@ -17,7 +17,8 @@ import {
 import { chartFacts } from "./chart.ts";
 import { type CommandId, perform, usable } from "./commands.ts";
 import { act, opFor, pagesOn, rawOf } from "./doc.js";
-import { el, norm } from "./dom.js";
+import { el, keep, norm } from "./dom.js";
+import { action } from "./fields.ts";
 import { lockedButton, pictureOf, swatch } from "./float.ts";
 import { type Held, held, heldKey, lockedBlock, type One, pickedBlocks } from "./held.ts";
 import * as host from "./host.ts";
@@ -200,15 +201,8 @@ export function choice(
   button.onclick = () => void (on || run());
   return button;
 }
-export const symbol = (name: IconName, title: string, run: () => void) => {
-  const button = el("button", "fe-b fe-square") as HTMLButtonElement;
-  button.type = "button";
-  button.title = title;
-  button.append(icon(name));
-  button.onmousedown = e => e.preventDefault();
-  button.onclick = run;
-  return button;
-};
+export const symbol = (name: IconName, title: string, run: () => void) =>
+  keep(action(icon(name), run, title, "fe-square"));
 
 const isBlock = (node: Element): node is Block =>
   node.matches(".b[data-id]") && node.getClientRects().length > 0;

@@ -52,14 +52,14 @@ export function field(
   return { area, send, composing: () => composing };
 }
 export function action(
-  face: string | Node,
+  face: string | Node | readonly (string | Node)[],
   run: (at: HTMLButtonElement) => void,
   title = "",
   look = "",
 ): HTMLButtonElement {
   const button = el("button", `fe-b ${look}`) as HTMLButtonElement;
   button.type = "button";
-  button.append(face);
+  button.append(...[face].flat());
   if (title) button.title = title;
   button.onclick = () => run(button);
   return button;
