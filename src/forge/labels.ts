@@ -4,9 +4,9 @@ import { isLabel, isOwn, numberOf, type Numbers, originAt } from "./numbers.ts";
 import type { Origin } from "./pack.ts";
 import { sha1 } from "./parcel.ts";
 import type { Texts } from "./paths.ts";
+import { folded } from "./shelf.ts";
 import { type Seat, seatOf, seatsOf } from "./standing.ts";
 import type { Spot } from "./threads.ts";
-import { folded } from "./webfile.ts";
 
 type Sent = { seats: Seat[]; numbers: Numbers; origins: Numbers };
 

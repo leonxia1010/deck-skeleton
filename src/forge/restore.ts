@@ -36,12 +36,12 @@ import { cutOf, type Files, type Patch } from "./patch.ts";
 import { isAside, isPage, isText, type Texts } from "./paths.ts";
 import { recorded, SAID } from "./recorded.ts";
 import { object, maybe, text } from "./shape.ts";
+import { folded, onDisk, type Shelf } from "./shelf.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
 import { asideOf, inUse, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
-import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { worked } from "./worked.ts";
 
 export type Ready = { files: Files; land: () => Landed };

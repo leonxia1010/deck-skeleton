@@ -11,10 +11,10 @@ import { Recent } from "./recent.ts";
 import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
 import { rawIn } from "./shape.ts";
+import { folded, type Shelf } from "./shelf.ts";
 import { shown } from "./shown.ts";
 import { filesUsed } from "./uses.ts";
 import { inUse, variantIn } from "./variants.ts";
-import { folded, type Shelf } from "./webfile.ts";
 
 export type Src = {
   texts: Texts;

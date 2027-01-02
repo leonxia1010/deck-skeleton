@@ -14,8 +14,9 @@ import { Chrome, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
+import { onDisk } from "./shelf.ts";
 import { sizeOf, webBlocks } from "./uses.ts";
-import { onDisk, pack } from "./webfile.ts";
+import { pack } from "./webfile.ts";
 
 type Size = readonly [width: number, height: number];
 type Shot = { page: string; html: string; out: string; size: Size };

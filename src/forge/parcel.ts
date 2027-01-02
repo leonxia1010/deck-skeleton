@@ -23,12 +23,12 @@ import {
 import { NUMBERS, type Numbers, ORIGINS } from "./numbers.ts";
 import { staysInside, type Texts, underPages } from "./paths.ts";
 import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
+import { folded, textOf } from "./shelf.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
 import { inUse, isRecord, pageOf, recordOf, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
 import { LINK } from "./web/link.ts";
-import { folded, textOf } from "./webfile.ts";
 
 export type Header = {
   v: 1 | 2;

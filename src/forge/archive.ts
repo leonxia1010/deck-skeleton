@@ -29,9 +29,9 @@ import type { Files } from "./patch.ts";
 import { isAside, isPage, isText, staysInside } from "./paths.ts";
 import { Recent } from "./recent.ts";
 import { rawIn } from "./shape.ts";
+import { folded, onDisk } from "./shelf.ts";
 import { shown } from "./shown.ts";
 import { filesUsed } from "./uses.ts";
-import { folded, onDisk } from "./webfile.ts";
 
 const TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";

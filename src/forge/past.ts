@@ -21,11 +21,11 @@ import { keptApart, layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
+import { onDisk } from "./shelf.ts";
 import { everyLine } from "./shown.ts";
 import { folderOf } from "./stills.ts";
 import { filesUsed, named as keyed } from "./uses.ts";
 import { checkWeb, webSources } from "./webblock.ts";
-import { onDisk } from "./webfile.ts";
 
 export type Drawn = { secs: string[]; look: string; fonts: string };
 export type Laid = { readonly deck: Deck; readonly lent: readonly string[] };

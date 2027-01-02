@@ -25,6 +25,7 @@ import { bringerIn, type Numbers, originAt, seatsAt } from "./numbers.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
 import { rawIn } from "./shape.ts";
+import { folded, onDisk, type Shelf, walked } from "./shelf.ts";
 import {
   alike,
   type Decision,
@@ -48,7 +49,6 @@ import {
 } from "./standing.ts";
 import { filesUsed, named, ORIGINAL } from "./uses.ts";
 import { align, recordOf, variantFile, variantIn } from "./variants.ts";
-import { folded, onDisk, type Shelf, walked } from "./webfile.ts";
 
 export type Load = { entry: string; files: readonly (readonly [path: string, id: string])[] };
 export type Prior = ReadonlyMap<string, { mine: string; blob: string }>;

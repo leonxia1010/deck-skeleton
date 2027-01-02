@@ -6,6 +6,7 @@ import { pageName } from "../deck/names.ts";
 import { blobs } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { isPage, isText } from "./paths.ts";
+import { folded, onDisk } from "./shelf.ts";
 import {
   idsIn,
   type Item,
@@ -18,7 +19,6 @@ import {
 } from "./standing.ts";
 import { filesUsed } from "./uses.ts";
 import { pageOf, recordOf } from "./variants.ts";
-import { folded, onDisk } from "./webfile.ts";
 
 export type Listing = ReadonlyMap<string, string>;
 export type Changed = {

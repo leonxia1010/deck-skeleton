@@ -28,10 +28,10 @@ import type { Files } from "./patch.ts";
 import { isPage, isText } from "./paths.ts";
 import { sectionsOf } from "./sections.ts";
 import { rawIn } from "./shape.ts";
+import { folded, onDisk, type Shelf, swappedOn } from "./shelf.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { pageless, unclearUse, variantFiles, variantIn } from "./variants.ts";
 import { renderDeckHtml } from "./web/render.ts";
-import { folded, onDisk, type Shelf, swappedOn } from "./webfile.ts";
 
 export type State = {
   root: string;

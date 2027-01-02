@@ -27,7 +27,8 @@ import { stamp, tree, walk } from "../../deck/html.ts";
 import type { Obj } from "../../deck/json.ts";
 import { readText } from "../../deck/read.ts";
 import { CONFIG_FILE, DECK_FILE } from "../deck.ts";
-import { aimedAt, type Kind, kindOf, textOf } from "../webfile.ts";
+import { textOf } from "../shelf.ts";
+import { aimedAt, type Kind, kindOf } from "../webfile.ts";
 import { inPage, isFile, within, without } from "./keep.ts";
 
 export type Source = {

@@ -146,6 +146,7 @@ import {
   TAKEN as TOOK,
 } from "./recorded.ts";
 import { barTo, countAgain, revivedBy } from "./recount.ts";
+import { HTML, onDisk, withPage, wrongFile } from "./shelf.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import {
   absent,
@@ -173,7 +174,6 @@ import {
   writeUse,
 } from "./variants.ts";
 import { walk } from "./walk.ts";
-import { HTML, onDisk, withPage, wrongFile } from "./webfile.ts";
 import {
   flipped,
   htmlAt,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Change } from "../../src/forge/edit.ts";
 import { brought, landingName, mixed, reordered } from "../../src/forge/merge.ts";
+import type { Shelf } from "../../src/forge/shelf.ts";
 import {
   countingIn,
   type Decision,
@@ -12,7 +13,6 @@ import {
   rowsOf,
   type Src,
 } from "../../src/forge/standing.ts";
-import type { Shelf } from "../../src/forge/webfile.ts";
 
 type Held = Record<string, string>;
 type Kind = "page" | "layout" | "style" | "theme";

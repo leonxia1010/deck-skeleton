@@ -5,8 +5,9 @@ import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { CONFIG_FILE, type Json } from "./deck.ts";
 import { parseRaw, readHistory, sourceTexts } from "./edit.ts";
+import { folded, onDisk } from "./shelf.ts";
 import { caseless } from "./shown.ts";
-import { filesFrom, folded, onDisk } from "./webfile.ts";
+import { filesFrom } from "./webfile.ts";
 
 type File = { path: string; pages: number; stamp: string };
 

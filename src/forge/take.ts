@@ -31,6 +31,7 @@ import { everyLine, shown as plain } from "./shown.ts";
 import { landTree, still } from "./restore.ts";
 import { type Came, gather, type Gathered, NOTHING, unheardIn } from "./review.ts";
 import { list, maybe, object, oneOf, rawIn, text, textOrNull } from "./shape.ts";
+import { onDisk } from "./shelf.ts";
 import {
   alike,
   countingIn,
@@ -60,7 +61,6 @@ import {
 } from "./standing.ts";
 import { awaiting, onPages } from "./threads.ts";
 import { faultsIn } from "./uses.ts";
-import { onDisk } from "./webfile.ts";
 
 export type Standing = {
   id: string;
