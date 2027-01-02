@@ -17,7 +17,8 @@ import { elements, fillNode, find, findAll, inverted, make, sub, type Tag, walk 
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
-import { CHART, isMarked, unread, unreadFill } from "./unread.ts";
+import { CHART, isMarked } from "./slide-chart-unread.ts";
+import { unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
 type Cached = Readonly<{ count: number; format: string; values: ReadonlyMap<number, string> }>;
