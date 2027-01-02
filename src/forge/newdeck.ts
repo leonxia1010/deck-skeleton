@@ -15,18 +15,9 @@ import { parseArgs } from "node:util";
 import { gitBytes } from "../deck/archive.ts";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { FORGE_IGNORES, leavePagesOut, newIgnoreFile } from "../deck/history.ts";
-import {
-  askWhoCommits,
-  copySkeleton,
-  knowsWhoCommits,
-  makeRepo,
-  resolved,
-  run,
-  SKIP,
-  swapSkeleton,
-  versionOf,
-} from "../deck/newdeck.ts";
+import { copySkeleton, resolved, SKIP, swapSkeleton, versionOf } from "../deck/newdeck.ts";
 import { textAt } from "../deck/read.ts";
+import { askWhoCommits, knowsWhoCommits, makeRepo, run } from "../deck/repo.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { layOut } from "./archive.ts";
 import { build } from "./build.ts";
