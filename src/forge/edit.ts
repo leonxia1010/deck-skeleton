@@ -123,6 +123,7 @@ import {
   rawIn,
   rule,
   same,
+  type Shape,
   type Shaped,
   source,
   text,
@@ -413,6 +414,31 @@ const TAKEN = object({
   left: maybe(list(text)),
   patch: PATCH,
 });
+const SHEETED = object({ layout: text, sheet: SHEET });
+const BODIED = object({ pages: object({ body: text }) });
+const VARIANT_BODIED = object({ variants: object({ n: number, body: source }) });
+const ON_WEB = object({ web: WEB });
+const CARRIES = {
+  "rename": ["rename", object({ layout: text, rename: RENAMED })],
+  "layout-add": ["sheet", SHEETED],
+  "layout-copy": ["sheet", SHEETED],
+  "layout-del": ["sheet", SHEETED],
+  "page-add": ["pages", BODIED],
+  "page-copy": ["pages", object({ pages: object({ body: text, of: text }) })],
+  "page-del": ["pages", BODIED],
+  "page-order": ["pages", object({ pages: object({ moved: list(text) }) })],
+  "variant-add": ["variants", VARIANT_BODIED],
+  "variant-use": ["variants", object({ variants: object({ n: number, from: number }) })],
+  "variant-del": ["variants", VARIANT_BODIED],
+  "variant-note": ["variants", object({ variants: object({ n: number, note: text }) })],
+  "variant-order": ["variants", object({ variants: object({ n: number, order: list(number) }) })],
+  "paste": ["copied", object({ copied: maybe(COPIED) })],
+  "ai-undo": ["ask", object({ ask: TURNED_BACK })],
+  "restore": ["restore", object({ restore: RESTORED })],
+  "take": ["take", object({ take: TAKEN })],
+  "web-text": ["web", ON_WEB],
+  "web-source": ["web", ON_WEB],
+} as const satisfies Partial<Record<Recorded, readonly [part: string, shape: Shape<unknown>]>>;
 export const CHANGE = rule(
   object({
     file: leaf(
@@ -442,48 +468,16 @@ export const CHANGE = rule(
     flaws: maybe(list(text)),
   }),
   c => {
-    const ops = {
-      rename: ["rename"] as readonly Recorded[],
-      sheet: SHEETS,
-      pages: LISTS,
-      variants: VARIED,
-      copied: ["paste"] as readonly Recorded[],
-      ask: ["ai-undo"] as readonly Recorded[],
-      restore: ["restore"] as readonly Recorded[],
-      take: ["take"] as readonly Recorded[],
-      web: WEBBED,
-    };
-    const extra = (
-      ["rename", "sheet", "pages", "variants", "copied", "ask", "restore", "take", "web"] as const
-    ).find(k => c[k] !== undefined && !ops[k].includes(c.op));
-    if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
-    return c.op === "rename"
-      ? object({ layout: text, rename: RENAMED }).fault(c)
-      : c.op === "ai-undo"
-        ? object({ ask: TURNED_BACK }).fault(c)
-        : c.op === "restore"
-          ? object({ restore: RESTORED }).fault(c)
-          : c.op === "take"
-            ? object({ take: TAKEN }).fault(c)
-            : SHEETS.includes(c.op)
-              ? object({ layout: text, sheet: SHEET }).fault(c)
-              : c.op === "variant-use"
-                ? object({ variants: object({ n: number, from: number }) }).fault(c)
-                : c.op === "variant-note"
-                  ? object({ variants: object({ n: number, note: text }) }).fault(c)
-                  : c.op === "variant-order"
-                    ? object({ variants: object({ n: number, order: list(number) }) }).fault(c)
-                    : VARIED.includes(c.op)
-                      ? object({ variants: object({ n: number, body: source }) }).fault(c)
-                      : c.op === "page-order"
-                        ? object({ pages: object({ moved: list(text) }) }).fault(c)
-                        : c.op === "page-copy"
-                          ? object({ pages: object({ body: text, of: text }) }).fault(c)
-                          : LISTS.includes(c.op)
-                            ? object({ pages: object({ body: text }) }).fault(c)
-                            : WEBBED.includes(c.op)
-                              ? object({ web: WEB }).fault(c)
-                              : null;
+    const kinds = Object.entries(CARRIES),
+      own = kinds.find(([op]) => op === c.op)?.[1],
+      extra = kinds
+        .map(([, [part]]) => part)
+        .find(part => part !== own?.[0] && c[part] !== undefined);
+    if (extra) {
+      const ops = kinds.filter(([, [part]]) => part === extra).map(([op]) => op);
+      return { at: `的 ${extra} `, says: `多了，op 是 ${ops.join("、")} 时才写` };
+    }
+    return own?.[1].fault(c) ?? null;
   },
 );
 
