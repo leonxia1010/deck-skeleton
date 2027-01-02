@@ -21763,8 +21763,17 @@ function emit(text, n, old, next, like, path = []) {
 function patchForge(text, raw, like = () => {
   return;
 }) {
-  const root = scan(text);
-  return text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw, like) + text.slice(root.end);
+  const was = JSON.parse(text), root = scan(text);
+  return text.slice(0, root.start) + emit(text, root, was, raw, like) + text.slice(root.end);
+}
+function valueIn(text) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (e instanceof SyntaxError)
+      return;
+    throw e;
+  }
 }
 function likeIn(texts) {
   const found = new Map;
@@ -21782,8 +21791,11 @@ function likeIn(texts) {
         keep(text, item, v[name]);
       });
   };
-  for (const text of texts)
-    keep(text, scan(text), JSON.parse(text));
+  for (const text of texts) {
+    const value = valueIn(text);
+    if (value !== undefined)
+      keep(text, scan(text), value);
+  }
   return (v) => found.get(JSON.stringify(v));
 }
 function laidIn(text, other) {
@@ -55643,8 +55655,8 @@ async function upgrade(skill, argv) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync50, mkdirSync as mkdirSync23, readdirSync as readdirSync24, readFileSync as readFileSync33, statSync as statSync24 } from "fs";
-import { basename as basename28, join as join62, relative as relative7 } from "path";
+import { existsSync as existsSync49, mkdirSync as mkdirSync23, readdirSync as readdirSync23, readFileSync as readFileSync33, statSync as statSync24 } from "fs";
+import { basename as basename28, join as join61, relative as relative7 } from "path";
 
 // src/deck/service.ts
 import { isIP } from "net";
@@ -57533,488 +57545,12 @@ function decisionOn(root, id, item) {
 import { basename as basename27 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual22 } from "util";
 
-// src/forge/stayed.ts
-var stayed = (left) => recorded(STAYED, { names: left.join("\u3001") });
-
-// src/forge/worked.ts
-import { existsSync as existsSync49, readdirSync as readdirSync23 } from "fs";
-import { join as join61 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual21 } from "util";
-var JUST_AFTER = 0.5;
-var NOTHING2 = { lent: [], taken: [] };
+// src/forge/worked-book.ts
 var quiet2 = () => "";
-var textNow = (root, file) => textAt(join61(root, file));
-var besidePages = (root) => [HISTORY, CONFIG_FILE].filter((file) => existsSync49(join61(root, file)));
-var filesNow2 = (root) => [
-  ...sourceFiles(root),
-  ...recordFiles(root),
-  ...besidePages(root)
-];
-var snapshot2 = (root) => Object.fromEntries(filesNow2(root).map((file) => [file, textNow(root, file)]));
-function unreadAt(file, e, reason = reasonOf(e)) {
-  if (reason === null)
-    throw e;
-  return { file, why: `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A${reason}` };
-}
-function unreadFolder(root, folder) {
-  try {
-    readdirSync23(join61(root, folder));
-    return null;
-  } catch (e) {
-    const isFile = e instanceof Error && "code" in e && e.code === "ENOTDIR";
-    return unreadAt(folder, e, isFile ? "\u662F\u6587\u4EF6\uFF0C\u4E0D\u662F\u76EE\u5F55" : reasonOf(e));
-  }
-}
-function readable2(root) {
-  const texts = {}, pages = unreadFolder(root, "pages"), unread = pages ? [pages] : [];
-  for (const file of pages ? [DECK_FILE, ...besidePages(root)] : filesNow2(root))
-    try {
-      texts[file] = textNow(root, file);
-    } catch (e) {
-      unread.push(unreadAt(file, e));
-    }
-  return { texts, unread };
-}
-function unreadIn(texts) {
-  return Object.entries(texts).flatMap(([file, text]) => {
-    try {
-      if (isRecord(file))
-        usesIn(texts)(asideOf(file));
-      else if (file === HISTORY)
-        historyIn(text);
-      else
-        parseRaw(text, file);
-      return [];
-    } catch (e) {
-      if (!(e instanceof BrokenFile))
-        throw e;
-      return [{ file, why: e.message }];
-    }
-  });
-}
-var turnedFiles = (before, now) => Object.keys({ ...before, ...now }).filter((file) => file !== HISTORY && before[file] !== now[file]);
 var bookFrom = (texts) => bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))), usesIn(texts));
 var onPage2 = (doc) => doc.part.kind === "page" && !variantIn(doc.file);
 var pagesOn = (book) => [...book.values()].filter(onPage2);
 var copied = (book) => new Map([...book].map(([name, doc]) => [name, { ...doc, raw: structuredClone(doc.raw) }]));
-function arranged2(book, files) {
-  const pages = new Map(pagesOn(book).map((doc) => [pageName(doc.file), doc])), want = files.map(pageName).filter((name) => pages.has(name)), here = [...pages.keys()], order = [...want];
-  for (const [k, name] of here.entries()) {
-    if (order.includes(name))
-      continue;
-    order.splice(order.indexOf(here.slice(0, k).findLast((n) => order.includes(n)) ?? "") + 1, 0, name);
-  }
-  const docs = [
-    book.get(""),
-    ...order.map((name) => pages.get(name)),
-    ...[...book.values()].filter((doc) => variantIn(doc.file))
-  ];
-  book.clear();
-  for (const doc of docs)
-    book.set(doc.key, doc);
-}
-function patched(book, patch, trails, uses = () => 1) {
-  touch(book, patch.touches, quiet2, trails);
-  const { before, after, bodies } = patch.pages ?? { before: [], after: [], bodies: {} }, [was, now] = [before.map(pageName), after.map(pageName)];
-  for (const name of was)
-    if (!now.includes(name))
-      book.delete(pageIn(book, name)?.key ?? name);
-  for (const v of patch.variants ?? [])
-    vary(book, v, staysOn(patch.pages, v.page));
-  if (!patch.pages)
-    return;
-  for (const file of after)
-    if (!was.includes(pageName(file)))
-      addPage(book, file, bodies[pageName(file)], {
-        use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? uses(pageName(file)),
-        bodies: {}
-      });
-  arranged2(book, after);
-}
-function addPage(book, file, text, variants) {
-  const name = pageName(file);
-  put2(book, file, keyOf(name, variants?.use ?? 1), text);
-  for (const [n, body] of Object.entries(variants?.bodies ?? {}))
-    put2(book, variantFile(name, Number(n)), keyOf(name, Number(n)), body);
-}
-var wordsIn4 = (doc) => patchForge(doc.text, doc.raw);
-function turnVariant2(book, { op, file, variants }, forward, alone) {
-  if (fileless(op))
-    return;
-  const page = pageName(file), { n, from, body } = variants;
-  if (op !== "variant-use") {
-    const making = op === "variant-add" === forward;
-    if (making && book.has(keyOf(page, n)))
-      throw new Conflict("");
-    const source = forward && from !== undefined ? alone?.get(keyOf(page, from)) : undefined;
-    if (making)
-      put2(book, variantFile(page, n), keyOf(page, n), source ? wordsIn4(source) : body);
-    else if (!book.delete(keyOf(page, n)))
-      throw new Conflict("");
-    return;
-  }
-  const [was, now] = forward ? [from, n] : [n, from], [old, next] = [book.get(keyOf(page, was)), book.get(keyOf(page, now))];
-  if (!old || !next || !onPage2(old))
-    throw new Conflict("");
-  reseat(book, page, now);
-}
-var swapsOf = (patch, back) => ((back ? inverse(patch) : patch).files ?? []).filter((f) => isText(f.path));
-var listed9 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
-function laidOver(root, texts, files) {
-  const given = new Set(files.map((f) => f.path));
-  return {
-    ...Object.fromEntries(Object.entries(texts).filter(([file]) => !given.has(file))),
-    ...Object.fromEntries([...swappedIn(root, files)].map(([path, { bytes }]) => [path, Buffer.from(bytes).toString()]))
-  };
-}
-var pageAt = (path) => isPage(path) ? pageName(path) : asideOf(path);
-var orderIn3 = (texts) => Object.keys(texts).filter(isPage).sort(byCodePoint);
-function keysOf(texts, paths) {
-  return paths.flatMap((path) => path === DECK_FILE ? [""] : isPage(path) || variantIn(path) ? [keyAt(path, usesIn(texts))] : []);
-}
-function laid(book, then, keys, order) {
-  const given = bookFrom(then), homes = new Map(pagesOn(book).map((doc) => [pageName(doc.file), doc.file]));
-  const pages = new Set([...keys].flatMap((key) => [given.get(key), book.get(key)]).flatMap((doc) => doc?.key ? [pageOf(doc.file)] : []));
-  for (const key of keys) {
-    const doc = given.get(key);
-    if (doc)
-      book.set(key, { ...doc, raw: structuredClone(doc.raw) });
-    else
-      book.delete(key);
-  }
-  for (const page of pages) {
-    const use = usesIn(then)(page), home = homes.get(page) ?? pageIn(given, page)?.file;
-    if (!home || !book.has(keyOf(page, use)))
-      continue;
-    for (const doc of [...book.values()].filter((d) => d.key && pageOf(d.file) === page)) {
-      const file = variantOf(doc) === use ? home : variantFile(page, variantOf(doc));
-      book.set(doc.key, { ...doc, file, part: partOf({ file }) });
-    }
-  }
-  arranged2(book, order);
-}
-function textsOf3({ book, texts }) {
-  const pages = pagesOn(book), names = pages.map((doc) => pageName(doc.file)), homes = new Map(numberedPages(pages.map((doc) => doc.file)).map((file) => [pageName(file), file]));
-  const read = new Set([...bookFrom(texts).values()].map((doc) => doc.file));
-  return Object.fromEntries([
-    ...Object.entries(texts).filter(([file]) => !read.has(file) && !(isRecord(file) && names.includes(asideOf(file)))),
-    ...[...book.values()].map((doc) => [
-      onPage2(doc) && homes.get(pageName(doc.file)) || doc.file,
-      wordsIn4(doc)
-    ]),
-    ...pages.filter((doc) => variantOf(doc) !== 1).map((doc) => [recordOf(pageName(doc.file)), JSON.stringify({ use: variantOf(doc) })])
-  ]);
-}
-function meets2(a, b) {
-  return a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang && (a.step.key === b.step.key || a.step.key === undefined || b.step.key === undefined);
-}
-var takesOut = ({ step }) => step.key === undefined && step.new === undefined;
-function idsOn({ block, step }) {
-  const held = [step.old, step.new].flatMap((v) => step.key === undefined || step.key === "group" ? v ?? [] : []);
-  return new Set([block, ...walk3(held).map((b) => b.id)]);
-}
-function asideFrom(doc) {
-  const file = variantFile(pageOf(doc.file), variantOf(doc));
-  return { ...doc, file, part: partOf({ file }) };
-}
-var isDoc = (lent) => ("raw" in lent);
-var keyLent = (lent) => isDoc(lent) ? lent.key : lent.page ?? "";
-function near2(lent, t) {
-  if (isDoc(lent))
-    return lent.key === t.page;
-  if (t.block === PAGE)
-    return lent.block === PAGE && placeOfKey(lent.page ?? "").page === placeOfKey(t.page ?? "").page;
-  return lent.page === t.page && lent.layout === t.layout && lent.step.lang === t.step.lang && !idsOn(lent).isDisjointFrom(idsOn(t));
-}
-function asShown(book, lent) {
-  for (const one of lent) {
-    if (isDoc(one))
-      book.set(one.key, { ...one, raw: structuredClone(one.raw) });
-    else
-      tried(book, (next) => touch(next, [one], quiet2));
-  }
-}
-function claimed(lent, over, run) {
-  let taken = over ? lent.filter(over) : [], made = taken.length ? run(taken) : null;
-  for (const t of made ? taken : []) {
-    const fewer = taken.filter((other) => other !== t), next = run(fewer);
-    if (next)
-      [taken, made] = [fewer, next];
-  }
-  return made;
-}
-function reordered3(was, now) {
-  const blocks = changedIn(was, now).filter((t) => t.step.key === undefined);
-  return blocks.filter((t) => takesOut(t) && blocks.some((other) => !takesOut(other) && meets2(other, t)));
-}
-function restoring(ts, restore, today, trails, snapshotOf) {
-  const { page, patch } = restore, lists = page === undefined || patch.pages !== undefined, touched = new Set(patch.touches.map((t) => t.page ?? ""));
-  const then = () => snapshotOf(restore.id).texts, brought = (path) => page === undefined ? isText(path) : pageAt(path) === page;
-  const orderOn = (book) => {
-    const here = pagesOn(book).map((doc) => doc.file), list = orderIn3(then());
-    return page === undefined ? list : pageIn(book, page) ? here : placed5(here, list, list.find((file) => pageName(file) === page), "").map((p) => p.file);
-  };
-  const put = (deck, keys, alone, over = []) => {
-    const { book } = deck, here = new Map(book), held = (one) => keys.has(keyLent(one));
-    laid(book, then(), keys, orderOn(book));
-    for (const side of ["lent", "taken"])
-      deck[side] = [
-        ...deck[side].filter((one) => !held(one)),
-        ...snapshotOf(restore.id)[side].filter(held)
-      ];
-    for (const key of keys) {
-      const [was, now, own] = [here, book, alone].map((side) => side?.get(key)), late = was && own ? changedIn(own, was) : [];
-      if (!was || !now || !(late.length || over.length))
-        continue;
-      const turned = own ? changedIn(own, now) : [], met = (list, t) => list.some((other) => meets2(other, t));
-      touch(book, changedIn(now, was).filter((t) => met(over, t) || met(late, t) && !met(turned, t)), quiet2);
-    }
-  };
-  const uncover = (book, side, key, held = () => true) => {
-    const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
-    const places = covered?.places.filter((t) => (t.page ?? "") === key && held(t)) ?? [];
-    if (here && there && places.length)
-      touch(book, changedIn(here, there).filter((t) => places.some((other) => meets2(other, t))), quiet2);
-    return places.length > 0;
-  };
-  const changed = (t) => patch.touches.some((other) => meets2(other, t));
-  const whole = {
-    ts,
-    lists: false,
-    firm: true,
-    run: ({ book }, forward) => {
-      const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter((key) => !touched.has(key));
-      return keys.map((key) => uncover(book, forward ? "under" : "made", key)).includes(true);
-    }
-  };
-  const beside = {
-    ts,
-    lists,
-    run: (deck, forward, alone) => {
-      if (!forward)
-        throw new Conflict("");
-      const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
-      const swept = (path) => brought(path) && (page === undefined || isPage(path) || isRecord(path) || keys.has(keyInHistory(path)));
-      put(deck, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
-      deck.texts = Object.fromEntries([
-        ...Object.entries(texts).filter(([path]) => !swept(path)),
-        ...files.map((path) => [path, then()[path]])
-      ]);
-    }
-  };
-  return [
-    beside,
-    whole,
-    ...[...touched].map((key) => {
-      let over = [];
-      return {
-        ts,
-        lists,
-        firm: true,
-        force: (deck) => put(deck, new Set([key])),
-        run: (deck, forward, alone) => {
-          const { book, lent } = deck;
-          if (!forward) {
-            const back = inverse({
-              touches: today.touches.filter((_, k) => over.includes(patch.touches[k])),
-              cuts: []
-            }).touches, out = back.filter(takesOut);
-            const [given, here] = [
-              out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined,
-              book.get(key)
-            ];
-            if (given && here && reordered3(given, here).some((t) => out.some((other) => other.layout === t.layout && other.step.lang === t.step.lang)))
-              throw new Conflict("");
-            touch(book, back, quiet2, trails);
-            return void uncover(book, "made", key, changed);
-          }
-          const here = book.get(key), { theirs } = snapshotOf(restore.id);
-          let tries = copied(new Map(here ? [[key, here]] : []));
-          over = patch.touches.filter((t) => {
-            if (!here || (t.page ?? "") !== key || theirs.some((other) => meets2(other, t)))
-              return false;
-            const turned = (taken) => tried(copied(tries), (made) => {
-              asShown(made, taken);
-              touch(made, [t], quiet2, trails);
-            });
-            const next = turned([]) ?? claimed(lent, (other) => near2(other, t), turned);
-            if (next)
-              tries = next;
-            return !next;
-          });
-          put(deck, new Set([key]), alone, over);
-          return uncover(book, "under", key, changed) || over.length > 0;
-        }
-      };
-    })
-  ];
-}
-function unrestored(root, deck, { id, patch }, forward) {
-  const { book } = deck, files = swapsOf(patch, forward), paths = files.map((f) => f.path), now = textsIn(root, id);
-  const moved = new Set(paths.filter(isPage).map(pageName)), was = laidOver(root, Object.fromEntries(Object.entries(now).filter(([path]) => !isPage(path) || !moved.has(pageName(path)))), swapsOf(patch, true));
-  const then = forward ? was : now;
-  patched(book, forward ? inverse(patch) : patch, undefined, usesIn(then));
-  laid(book, then, new Set([was, now].flatMap((texts) => keysOf(texts, paths))), files.some(listed9) ? orderIn3(then) : pagesOn(book).map((doc) => doc.file));
-  deck.texts = laidOver(root, deck.texts, files);
-}
-function filesTaken2(root, deck, { take }, forward) {
-  const files = take ? swapsOf(take.patch, !forward) : [];
-  if (!files.length)
-    return;
-  const { book, texts } = deck, paths = files.map((f) => f.path), then = laidOver(root, texts, files);
-  laid(book, then, new Set([texts, then].flatMap((side) => keysOf(side, paths))), files.some(listed9) ? orderIn3(then) : pagesOn(book).map((doc) => doc.file));
-  deck.texts = then;
-}
-function copiedPage({ body, of, variants }, alone) {
-  const source = alone && of !== undefined ? pageIn(alone, of) : undefined;
-  if (!alone || !source)
-    return { body, ...variants ? { variants } : {} };
-  const words = (doc) => wordsIn4({ ...doc, raw: unmarked(doc.raw) }), asides = [...alone.values()].filter((doc) => variantIn(doc.file)?.page === of);
-  return {
-    body: words(source),
-    ...asides.length ? {
-      variants: {
-        use: variantOf(source),
-        bodies: Object.fromEntries(asides.map((doc) => [String(variantOf(doc)), words(doc)]))
-      }
-    } : {}
-  };
-}
-function replay2(book, c, forward, trails, alone) {
-  const deck = book.get(""), pages = [...book.values()].filter((d) => d !== deck);
-  const patch = patchIn(c);
-  if (patch)
-    return patched(book, forward ? patch : inverse(patch), trails);
-  if (c.rename) {
-    const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
-    renameIn([deck, ...pages], was, now, c.rename.from, forward, null);
-    return;
-  }
-  if (c.sheet)
-    return rewindSheet(deck, pages, forward && alone ? { ...c, sheet: { ...c.sheet, body: copiedSheet(book, c.sheet, alone) } } : c, forward, "");
-  if (c.pages) {
-    const marks = { touches: c.pages.marks ?? [], cuts: [] };
-    touch(book, (forward ? marks : inverse(marks)).touches, quiet2, trails);
-    if (c.pages.body !== undefined) {
-      const name = pageName(c.file);
-      if (c.op !== "page-del" === forward) {
-        const { body, variants } = copiedPage(c.pages, forward ? alone : undefined);
-        addPage(book, c.file, body, variants);
-      } else
-        for (const doc of book.values())
-          if (doc.key && pageOf(doc.file) === name)
-            book.delete(doc.key);
-    }
-    const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map((doc) => doc.file).filter((file) => !moved.includes(pageName(file)));
-    return arranged2(book, want.filter((file) => moved.includes(pageName(file))).reduce((list, file) => placed5(list, want, file, "").map((p) => p.file), here));
-  }
-  if (c.variants)
-    return turnVariant2(book, c, forward, alone);
-  apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet2, trails);
-}
-function docOf(book, c) {
-  const doc = docFor(book, {
-    ...c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) },
-    block: c.block,
-    step: c.steps[0] ?? { lang: c.lang }
-  });
-  if (!doc)
-    throw new Conflict("");
-  return { ...doc, part: partOf({ ...c, file: doc.file }) };
-}
-function forced(book, c, forward) {
-  if (!c.steps.length)
-    return;
-  const doc = docOf(book, c), steps = forward ? c.steps : inverse({ touches: c.steps.map((step) => ({ block: c.block, step })), cuts: [] }).touches.map((t) => t.step);
-  for (const step of steps) {
-    const next = onTop(doc, c.block, step);
-    if (next.old !== undefined || next.new !== undefined)
-      apply(doc, c.block, [next], true, quiet2);
-  }
-}
-var listsPages = (c) => (c.pages ?? patchIn(c)?.pages) !== undefined || c.take?.patch.files?.some(listed9) === true;
-function relaid(one, was, now) {
-  if (!isDoc(one))
-    return renamed3(one, was, now);
-  return one.raw.layout === was ? { ...one, raw: { ...one.raw, layout: now } } : one;
-}
-var asTouch = (one) => isDoc(one) ? wholeTouch({ page: one.key }, one.raw) : one;
-function lending(c, shown, typed, trails) {
-  const { rename, sheet, pages, variants } = c;
-  if (rename) {
-    const all = (list) => list.map((one) => relaid(one, rename.was, c.layout));
-    return ({ lent }, { taken }) => ({ lent: all(lent), taken: all(taken) });
-  }
-  if ((pages?.of ?? sheet?.of ?? variants?.from ?? c.copied) === undefined)
-    return;
-  return ({ book, lent }, now) => {
-    const real = tried(copied(book), (made) => replay2(made, { ...c, steps: shown }, true, trails));
-    const older = lent.filter((one) => isDoc(one) || book.has(keyLent(one)) && !(sheet && one.layout === c.layout));
-    return {
-      lent: [
-        ...older,
-        ...[...real ?? []].flatMap(([key, doc]) => now.book.has(key) ? changedIn(now.book.get(key), doc) : [asideFrom(doc)])
-      ],
-      taken: [
-        ...now.taken.filter((one) => isDoc(one) || !(sheet && one.layout === c.layout)),
-        ...typed,
-        ...copiedOver(now.taken.map(asTouch), { ...c, steps: shown })
-      ]
-    };
-  };
-}
-function reaches(c) {
-  const touched = touchesIn(c), seats = c.variants && !fileless(c.op) ? [c.variants.n, c.variants.from ?? c.variants.n].map((n) => keyOf(pageOf(c.file), n)) : [];
-  return (lent) => touched.some((t) => near2(lent, t)) || (isDoc(lent) ? seats.includes(lent.key) : c.op === "layout-del" && lent.layout === c.layout);
-}
-function byUser(root, was, now, since, at, theirs, snapshotOf, then) {
-  const key = (c) => JOINABLE.includes(c.op) ? c.id + JSON.stringify(c.steps) : c.id;
-  const before = new Set(was.applied.map(key)), after = new Set(now.applied.map(key)), trails = trailsIn(now.applied);
-  const undone = [];
-  let left = was.applied;
-  for (const c of was.applied.toReversed()) {
-    if (after.has(key(c)))
-      continue;
-    const { change, rest } = takeOut(left, left.findIndex((x) => x.id === c.id));
-    left = rest;
-    const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed9) === true;
-    undone.push({
-      ts: since,
-      lists,
-      run: (deck, forward) => {
-        if (restore)
-          return unrestored(root, deck, restore, forward);
-        replay2(deck.book, change, !forward);
-        filesTaken2(root, deck, change, !forward);
-      },
-      force: ({ book }) => forced(book, change, false)
-    });
-  }
-  return [
-    ...undone,
-    ...now.applied.flatMap((c, k) => {
-      if (before.has(key(c)) || theirs.has(c.id))
-        return [];
-      const { change } = takeOut(now.applied, k), ts = Math.max(since, at(c));
-      if (c.restore)
-        return restoring(ts, c.restore, change.restore.patch, trails(c.id), snapshotOf);
-      const { own: steps, shown, typed } = recopied(c, then), own = { ...c, steps };
-      return [
-        {
-          ts,
-          lists: listsPages(c),
-          run: (deck, forward, alone) => {
-            replay2(deck.book, forward ? own : change, forward, trails(c.id), alone);
-            filesTaken2(root, deck, change, forward);
-          },
-          force: ({ book }) => forced(book, own, true),
-          over: reaches(c),
-          lend: lending(own, shown, typed, trails(c.id))
-        }
-      ];
-    })
-  ];
-}
 function tried(next, run) {
   try {
     run(next);
@@ -58025,51 +57561,9 @@ function tried(next, run) {
     return null;
   }
 }
-var again = ({ book, ...deck }) => ({ ...deck, book: copied(book) });
-function byItself(alone, { run, force, firm }) {
-  return (firm ? null : tried(again(alone), (deck) => run(deck, true, alone.book))) ?? tried(again(alone), (deck) => force?.(deck)) ?? alone;
-}
-function without5(effects, first, last) {
-  let [before, after, alone] = [first, last, first];
-  const late = [];
-  for (const effect of effects) {
-    let rest = true;
-    const run = (taken) => tried({
-      ...again(before),
-      lent: before.lent.filter((t) => !taken.includes(t)),
-      taken: [...before.taken, ...taken]
-    }, (deck) => {
-      asShown(deck.book, taken);
-      rest = effect.run(deck, true, alone.book);
-    });
-    const clean = run([]), next = clean ?? claimed(before.lent, effect.over, run);
-    if (next && effect.lend)
-      Object.assign(next, effect.lend(before, next));
-    alone = before === alone && clean && !rest ? clean : byItself(alone, effect);
-    before = next ?? before;
-    if (rest)
-      late.unshift(effect);
-  }
-  const stuck = [];
-  for (const effect of late) {
-    const next = tried(again(after), (deck) => effect.run(deck, false, alone.book));
-    if (next)
-      after = next;
-    else if (effect.force)
-      stuck.push(effect);
-  }
-  return stuck.length ? without5(effects.map((effect) => stuck.includes(effect) ? pressed(effect) : effect), first, last) : { before, after, alone };
-}
-function pressed({ force, firm: _, ...effect }) {
-  return {
-    ...effect,
-    run: (deck, forward) => {
-      if (!forward)
-        throw new Conflict("");
-      force(deck);
-    }
-  };
-}
+
+// src/forge/difference.ts
+import { isDeepStrictEqual as isDeepStrictEqual21 } from "util";
 function changedIn(was, now) {
   if (isDeepStrictEqual21(was.raw, now.raw))
     return [];
@@ -58087,172 +57581,20 @@ function turnedPages(was, now, original, moved) {
   const bodies = (book, other) => pagesOn(book).flatMap((doc) => pageIn(other, pageName(doc.file)) ? [] : [[pageName(doc.file), patchForge(doc.text, doc.raw)]]);
   return { before, after, bodies: Object.fromEntries([...bodies(was, now), ...bodies(now, was)]) };
 }
-function resettled(was, now) {
-  if (variantOf(was) === variantOf(now))
-    return [];
-  const settings = ({ raw }) => Object.fromEntries(Object.entries(raw).filter(([key]) => isShared(key)));
-  return wholeKeys(keyOf(pageName(now.file), 1), settings(was), settings(now));
-}
-function variedIn(was, now, busy) {
-  const pages = new Set([was, now].flatMap((side) => pagesOn(side.book).map((doc) => pageName(doc.file))));
-  const files = new Set([was, now].flatMap((side) => Object.keys(side.texts))), hidden = ({ disk, texts }, file) => (file in texts) && ![...disk.values()].some((doc) => doc.file === file);
-  const unread = new Set([...files].filter((file) => variantIn(file) && was.texts[file] !== now.texts[file] && (hidden(was, file) || hidden(now, file))));
-  const loose = [was, now].flatMap((side, k) => [...side.book.values()].filter((doc) => variantIn(doc.file) && !pages.has(pageOf(doc.file)) && ![was, now][1 - k].book.has(doc.key)).map((doc) => doc.file));
-  const variants = [...pages].flatMap((page) => {
-    if (busy.has(page))
-      return [];
-    const [a, b] = [pageIn(was.book, page), pageIn(now.book, page)];
-    const held = ({ book }) => new Map([...book.values()].filter((doc) => doc.key && pageOf(doc.file) === page && (a && b || variantIn(doc.file)) && !unread.has(doc.file)).map((doc) => [variantOf(doc), doc]));
-    const [had, has] = [held(was), held(now)], bodies = (one, other) => Object.fromEntries([...one].flatMap(([n, doc]) => other.has(n) ? [] : [[String(n), patchForge(doc.text, doc.raw)]]));
-    const use = (seat, { disk, texts }) => seat ? variantOf(seat) : pageIn(disk, page) ? 1 : usesIn(texts)(page);
-    const [from, to, old, made] = [use(a, was), use(b, now), bodies(had, has), bodies(has, had)];
-    return from !== to || !(a && b) && to !== 1 || Object.keys(old).length || Object.keys(made).length ? [{ page, from, to, old, new: made }] : [];
+function differenceOf(was, now, original = was, moved = false) {
+  const pages = turnedPages(was, now, original, moved), stays = (page) => pageIn(was, page) !== undefined === (pageIn(now, page) !== undefined);
+  const shared = [...was].flatMap(([key, old]) => {
+    const doc = now.get(key);
+    return doc && (stays(pageOf(doc.file)) || variantIn(old.file) && variantIn(doc.file)) ? [[old, doc]] : [];
   });
-  return { variants, strays: [...new Set([...unread, ...loose])] };
-}
-function worked(root, before, now, since, finished, busy, by, kept = { of: () => {
-  return;
-}, beside: () => [] }) {
-  const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
-  const earlier = new Set(then.applied.map((c) => c.id)), others = finished.flatMap((f) => f.own ?? []);
-  const ownIn = (applied) => applied.filter((c) => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map((c) => c.id), own = ownIn(history.applied);
-  const done = finished.map((f) => ({
-    ts: Date.parse(f.ts),
-    lists: f.patch.pages !== undefined,
-    run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)),
-    force: ({ book }) => {
-      const touches = f.patch.touches.map((t) => ({ ...t, copy: true }));
-      patched(book, loosened(copied(book), { ...f.patch, touches }));
-    }
-  }));
-  const snapshots = new Map;
-  const moments = new Map;
-  const aloneAt = (moment, applied) => {
-    if (moment < Date.parse(since))
-      return;
-    const [last = { ts: since, applied: then.applied }, next] = kept.beside(moment), known = new Set(last.applied.map((c) => c.id));
-    const fresh = new Map([...applied, ...next?.applied ?? []].filter((c) => !known.has(c.id) && bornAt(c) >= Date.parse(last.ts)).map((c) => [c.id, c]));
-    const made = [
-      ...last.applied,
-      ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))
-    ].filter((c) => bornAt(c) < moment), key = JSON.stringify([made.map((c) => [c.id, c.ts]), done.filter((e) => e.ts <= moment).length]);
-    if (!moments.has(key))
-      moments.set(key, upTo(made, moment).reduce(byItself, { book: first, texts: before, ...NOTHING2 }).book);
-    return moments.get(key);
-  };
-  const upTo = (applied, end = Infinity) => {
-    const later = finished.flatMap((f) => f.seen ? [{ ts: Date.parse(f.ts), ids: new Set(addedSince(applied, f.seen).map((c) => c.id)) }] : []);
-    const at = (c) => Math.max(Date.parse(c.ts), ...later.flatMap(({ ts, ids }) => ids.has(c.id) ? [ts + JUST_AFTER] : []));
-    return [
-      ...byUser(root, then, { applied }, Date.parse(since), at, new Set([...ownIn(applied), ...others]), snapshotOf, (moment) => aloneAt(moment, applied)),
-      ...done.filter((e) => e.ts <= end)
-    ].sort((a, b) => a.ts - b.ts);
-  };
-  const snapshotOf = (id) => {
-    const known = snapshots.get(id);
-    if (known)
-      return known;
-    const real = textsIn(root, id), record = kept.of(id), made = {
-      real,
-      ...record ? unworked(real, record) : { texts: real, theirs: [], ...NOTHING2 }
-    };
-    snapshots.set(id, made);
-    return made;
-  };
-  const unworked = (texts, { ts, applied }) => {
-    const real = bookFrom(texts), {
-      before: under,
-      after: made,
-      alone
-    } = without5(upTo(applied, Date.parse(ts)), { book: first, texts: before, ...NOTHING2 }, { book: real, texts, ...NOTHING2 });
-    const places = [...under.book].flatMap(([key, doc]) => {
-      const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
-      return wrote.length ? changedIn(doc, after).filter((t) => wrote.some((other) => meets2(other, t))) : [];
-    });
-    return {
-      covered: { places, under: under.book, made: made.book },
-      texts: textsOf3(alone),
-      lent: under.lent,
-      taken: under.taken,
-      theirs: [...alone.book].flatMap(([key, doc]) => real.has(key) ? changedIn(doc, real.get(key)) : [])
-    };
-  };
-  const effects = upTo(history.applied);
-  const {
-    before: { book: was, texts: old, lent, taken },
-    after: { book: is, texts: made }
-  } = without5(effects, { book: first, texts: before, ...NOTHING2 }, { book: last, texts: now, ...NOTHING2 });
-  const stays = (page) => pageIn(was, page) !== undefined === (pageIn(is, page) !== undefined);
-  const shared = [...was.keys()].filter((name) => is.has(name) && (stays(pageOf(is.get(name).file)) || variantIn(was.get(name).file) && variantIn(is.get(name).file)));
-  const { variants, strays } = variedIn({ book: was, disk: bookFrom(old), texts: old }, { book: is, disk: bookFrom(made), texts: made }, busy);
-  const reseated = variants.flatMap(({ page }) => [[pageIn(was, page), pageIn(is, page)]]).flatMap(([a, b]) => a && b ? resettled(a, b) : []);
-  const users = history.applied.filter((c) => !earlier.has(c.id) && !own.includes(c.id) && !others.includes(c.id));
-  const pages = turnedPages(was, is, first, effects.some((e) => e.lists));
-  const echoed = echoesIn(was, is, lent), pagesOf = (list, op) => new Set(list.flatMap((c) => op && c.op !== op ? [] : [pageOf(c.file)])), twins = pagesOf(users, "page-copy").difference(pagesOf(history.applied.filter((c) => own.includes(c.id))));
-  const making = woven(users, history.unmade), rootOf = rootsIn(making), written = finished.flatMap((f) => wroteIn(f.patch)), inWork = (spot) => busy.has(placeOfKey(spot.page ?? "").page);
-  const varied = variants.flatMap((v) => !twins.has(v.page) ? [v] : inWork(rootOf({ page: v.page, block: PAGE })) ? [] : [{ ...v, copy: true }]), found = shared.flatMap((name) => {
-    const elsewhere = busy.has(pageOf(is.get(name).file));
-    return changedIn(was.get(name), is.get(name)).flatMap((t) => echoed(t) ? [{ ...t, copy: true }] : elsewhere ? [] : [t]);
-  }), beside = { cuts: [], ...pages ? { pages } : {} }, wrote = wroteIn({
-    ...beside,
-    touches: [...found, ...reseated],
-    variants: varied
-  }).filter((t) => !t.copy);
-  const mine = ({ page, layout, block, step }) => {
-    const root = rootOf({ page, layout, block, lang: step.lang }), own = wroteAt(wrote, root, step);
-    if (own === "same")
-      return true;
-    const theirs = wroteAt(written, root, step);
-    return !inWork(root) && theirs !== "same" && (own === "other" || theirs === "none");
-  };
-  const touches = [...found.filter((t) => !t.copy || mine(t)), ...reseated], names = new Set(touches.flatMap((t) => inWork(t) ? [] : [t.page]));
-  const cuts = [...names].flatMap((page = "") => {
-    const [a, b] = [first.get(page), last.get(page)];
-    return a && b ? [cutIn(page, a.text, b.text)] : [];
-  });
-  const patch = { ...beside, touches, cuts };
   return {
-    patch,
-    variants: varied,
-    own,
-    seen: lastIn(history),
-    taken: [
-      ...taken.map(asTouch).filter(mine),
-      ...copiesOf(wrote, making).filter((t) => !touches.some((other) => other.copy && meets2(other, t)))
-    ],
-    left: [...old[CONFIG_FILE] === made[CONFIG_FILE] ? [] : [CONFIG_FILE], ...strays]
+    ...pages ? { pages } : {},
+    touches: shared.flatMap(([old, doc]) => changedIn(old, doc))
   };
 }
-function echoesIn(was, is, lent) {
-  if (!lent.length)
-    return () => false;
-  const shown = copied(was), rest = new Map;
-  asShown(shown, lent);
-  const restOn = (key) => {
-    const [a, b] = [shown.get(key), is.get(key)];
-    if (!rest.has(key))
-      rest.set(key, a && b ? changedIn(a, b) : []);
-    return rest.get(key);
-  };
-  return (t) => lent.some((one) => near2(one, t)) && !restOn(t.page ?? "").some((other) => meets2(other, t));
-}
-function onTop(doc, id, step) {
-  const block = id === PAGE ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
-  const node = step.key === undefined ? undefined : id === PAGE && step.lang ? doc.raw[step.lang] : block;
-  const { old: _, ...rest } = step, old = step.key === undefined ? block : isRaw(node) ? node[step.key] : undefined;
-  return { ...rest, ...old === undefined ? {} : { old } };
-}
-function copiedSheet(book, { of, body }, alone) {
-  const source = of === undefined ? undefined : layoutMap(alone.get(""))[of];
-  if (!isRaw(source))
-    return body;
-  const ids = idsIn(body), taken = new Set([
-    ...ids,
-    ...[...book.values()].flatMap((doc) => doc.key ? doc.langs.map((l) => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))]).flatMap(idsIn)
-  ]);
-  const { from: _, ...copy } = renewed(source, taken, new Map(ids.map((id) => [id.replace(/_\d+$/, ""), id])));
-  return body.from === undefined ? copy : { from: body.from, ...copy };
-}
+
+// src/forge/stayed.ts
+var stayed = (left) => recorded(STAYED, { names: left.join("\u3001") });
 
 // src/forge/restore.ts
 var ASKED2 = object2({ id: text3, page: maybe(text3), by: maybe(text3) });
@@ -58261,7 +57603,7 @@ var WONT = {
   \u{6536}: { load: "\u6536\u4E86\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1\u6536", stand: "\u6536\u4E86\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1\u6536" }
 };
 var pagesOf2 = (texts) => Object.keys(texts).filter(isPage);
-var readable3 = (texts) => (DECK_FILE in texts) && !duplicates(pagesOf2(texts));
+var readable2 = (texts) => (DECK_FILE in texts) && !duplicates(pagesOf2(texts));
 function still3(unmoved, verb, again = "\u518D\u70B9\u4E00\u6B21") {
   if (!unmoved)
     throw new Conflict(`\u7A3F\u5B50\u5728\u8FD9\u671F\u95F4\u6539\u8FC7\u4E86\uFF0C\u6CA1${verb}\u3002${again}\uFF0C\u5C31\u4ECE\u73B0\u5728\u7684\u6837\u5B50${verb}`);
@@ -58275,19 +57617,21 @@ function cutsIn2(before, after) {
   });
 }
 function sameUse(before, after) {
-  const [was, now] = [usesIn(before), usesIn(after)], had = pagesOf2(before).map(pageName);
-  return pagesOf2(after).map(pageName).every((name) => !had.includes(name) || was(name) === now(name));
+  const [was, now] = [usesIn(before), usesIn(after)], had = pagesOf2(before).map(pageName), has = pagesOf2(after).map(pageName);
+  return [...had, ...has].every((name) => was(name) === now(name) || !had.includes(name) || !has.includes(name));
 }
 var pagesOnly = (texts) => Object.fromEntries(Object.entries(texts).filter(([file]) => !variantIn(file)));
 function patchOf(root, before, after, files) {
   const rest = files.filter((f) => f.path !== DECK_FILE && !isPage(f.path));
   try {
-    if (readable3(before) && readable3(after) && sameUse(before, after))
+    if (readable2(before) && readable2(after) && sameUse(before, after)) {
+      const difference = differenceOf(bookFrom(pagesOnly(before)), bookFrom(pagesOnly(after)));
       return {
-        ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch,
         cuts: cutsIn2(before, after),
+        ...difference,
         ...rest.length ? { files: rest } : {}
       };
+    }
   } catch (e) {
     if (!(e instanceof BrokenFile))
       throw e;
@@ -58746,11 +58090,11 @@ var inQuery = (url, key) => url.searchParams.get(key) ?? "";
 var inJson = (e) => json2(409, refusal2(e));
 var inWords = (e) => reply(409, e.message, "text/plain; charset=utf-8");
 function sources(root) {
-  const folder = join62(root, "pages");
-  const pages = existsSync50(folder) ? readdirSync24(folder).filter((f) => f.endsWith(".forge")).map((f) => join62(folder, f)) : [];
-  pages.push(...recordFiles(root).map((f) => join62(root, f)));
-  const assets = assetsIn(root).files.map((path) => join62(root, path));
-  return stamps([join62(root, CONFIG_FILE), join62(root, DECK_FILE), ...pages, ...assets]);
+  const folder = join61(root, "pages");
+  const pages = existsSync49(folder) ? readdirSync23(folder).filter((f) => f.endsWith(".forge")).map((f) => join61(folder, f)) : [];
+  pages.push(...recordFiles(root).map((f) => join61(root, f)));
+  const assets = assetsIn(root).files.map((path) => join61(root, path));
+  return stamps([join61(root, CONFIG_FILE), join61(root, DECK_FILE), ...pages, ...assets]);
 }
 function besideNow(root) {
   const groups = groupsShown(root), files = variantFiles(root);
@@ -58820,8 +58164,8 @@ class ForgeService {
     this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
-    this.review = join62(root, "review");
-    this.index = join62(root, "index.html");
+    this.review = join61(root, "review");
+    this.index = join61(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -58832,7 +58176,7 @@ class ForgeService {
     return String(statSync24(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join62(this.root, f));
+    const paths = files.map((f) => join61(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -58860,13 +58204,13 @@ class ForgeService {
       const { deck, info, written } = await build(this.root, quiet3, keptAt, this.filling ? checkWeb : withSomeStills);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join62(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join61(this.root, f))))
         before.set(p, v);
       const beside = besideNow(this.root), { fonts } = deck.config;
       if (beside.raws.size && fonts.length)
         this.fonts = await fontFaces(this.root, textAt(this.index) + JSON.stringify([...beside.raws.values()]), fonts);
       const whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
-      this.drawing = Drawing.of(deck, info, whole, (path) => this.contents.of(path, before.get(join62(this.root, path))), beside);
+      this.drawing = Drawing.of(deck, info, whole, (path) => this.contents.of(path, before.get(join61(this.root, path))), beside);
       if (!this.filling && stillsWaiting(deck))
         this.fill();
     } catch (e) {
@@ -58897,7 +58241,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync50(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync49(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -58922,14 +58266,14 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join62(this.review, "comments.json");
-    return existsSync50(f) ? sha1(readFileSync33(f)) : "";
+    const f = join61(this.review, "comments.json");
+    return existsSync49(f) ? sha1(readFileSync33(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
   }
   listRev() {
-    const records = [HISTORY, join62("review", "done.json")].map((f) => join62(this.root, f));
+    const records = [HISTORY, join61("review", "done.json")].map((f) => join61(this.root, f));
     return sha1(JSON.stringify([refsListed(this.root), [...stamps(records)], [...this.seen].sort()]));
   }
   reviewState() {
@@ -58977,9 +58321,9 @@ class ForgeService {
         throw new BadRequest("\u8981\u6709 state \u548C md");
       keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync23(this.review, { recursive: true });
-      write(join62(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      write(join61(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write(join62(this.review, "review.md"), body.md);
+      write(join61(this.review, "review.md"), body.md);
       return json2(200, {
         rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "")
       });
@@ -59269,7 +58613,7 @@ class ForgeService {
     if (isObj(body) && Array.isArray(body.drop))
       return this.takeBack(body.drop.filter((src) => typeof src === "string"));
     const from = Date.now(), { src } = storeAsset(this.root, body);
-    this.lent.hold(statSync24(join62(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
+    this.lent.hold(statSync24(join61(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
     this.wrote([src]);
     return { src };
   }
@@ -59491,7 +58835,7 @@ async function serve(root, port, lan) {
 }
 
 // src/forge/taking.ts
-import { existsSync as existsSync51, readFileSync as readFileSync34, realpathSync as realpathSync13, statSync as statSync25 } from "fs";
+import { existsSync as existsSync50, readFileSync as readFileSync34, realpathSync as realpathSync13, statSync as statSync25 } from "fs";
 
 // src/forge/variant.ts
 var OPS2 = {
@@ -59501,7 +58845,7 @@ var OPS2 = {
   note: "variant-note",
   move: "variant-order"
 };
-function pageAt2(root, wanted) {
+function pageAt(root, wanted) {
   const pages = readPages2(root), named = pages.findIndex((f) => pageName(f) === wanted || f === wanted || f === `pages/${wanted}`);
   const at = named >= 0 ? named : /^\d+$/.test(wanted) ? Number(wanted) - 1 : -1, file = pages[at];
   if (!file)
@@ -59519,7 +58863,7 @@ function countOf(wanted, group) {
   return n;
 }
 function variant(root, verb, wanted, which, by, say, { note, to } = {}) {
-  const { file, at } = pageAt2(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
+  const { file, at } = pageAt(root, wanted), page = `\u7B2C ${at + 1} \u9875\u300C${pageName(file)}\u300D`, before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}\u53EA\u6709\u4E00\u4E2A\u65B9\u6848` : `${page}\u6709 ${before.all.length} \u4E2A\u65B9\u6848`);
     const { applied } = readHistory(root), said = saidIn(applied)[pageName(file)] ?? {};
@@ -59667,7 +59011,7 @@ async function takes(root, id, rows, { side, scripts, by, after }) {
       id,
       items: rows.map(({ item, seen }) => ({ item, seen })),
       ...side ? { side } : {},
-      ...after === undefined ? {} : { after: pageName(pageAt2(root, after).file) },
+      ...after === undefined ? {} : { after: pageName(pageAt(root, after).file) },
       scripts,
       by: by ?? workerNow(root) ?? ""
     }, new Shown(root), BY_COMMAND);
@@ -59700,8 +59044,8 @@ async function taking(root, file, what, wanted, say) {
   mustBeDeck(root);
   if (file === undefined)
     return showsWaiting(waiting(root), say);
-  const folder = existsSync51(file) && statSync25(file).isDirectory();
-  if (!folder && !(existsSync51(file) && statSync25(file).isFile()))
+  const folder = existsSync50(file) && statSync25(file).isDirectory();
+  if (!folder && !(existsSync50(file) && statSync25(file).isFile()))
     throw new DeckError(`\u627E\u4E0D\u5230\u8981\u6536\u7684\u6587\u4EF6\uFF1A${file}`);
   if (folder && realpathSync13(file) === realpathSync13(root))
     throw new DeckError("\u8FD9\u5C31\u662F\u8FD9\u4EFD\u7A3F\u5B50\u81EA\u5DF1\uFF0C\u6CA1\u6709\u522B\u7684\u7A3F\u5B50\u7684\u9875\u53EF\u62FF\u3002\u8981\u591A\u4E00\u9875\u4E00\u6837\u7684\uFF0C\u5728\u7F51\u9875\u4E0A\u590D\u5236\u90A3\u4E00\u9875");
@@ -59762,6 +59106,684 @@ async function answered(root, file, what, wanted, { received, back }, packed, un
 // src/forge/wait.ts
 import { existsSync as existsSync52, lstatSync as lstatSync6 } from "fs";
 import { join as join63, relative as relative8 } from "path";
+
+// src/forge/worked.ts
+import { existsSync as existsSync51, readdirSync as readdirSync24 } from "fs";
+import { join as join62 } from "path";
+var JUST_AFTER = 0.5;
+var NOTHING2 = { lent: [], taken: [] };
+var textNow = (root, file) => textAt(join62(root, file));
+var besidePages = (root) => [HISTORY, CONFIG_FILE].filter((file) => existsSync51(join62(root, file)));
+var filesNow2 = (root) => [
+  ...sourceFiles(root),
+  ...recordFiles(root),
+  ...besidePages(root)
+];
+var snapshot2 = (root) => Object.fromEntries(filesNow2(root).map((file) => [file, textNow(root, file)]));
+function unreadAt(file, e, reason = reasonOf(e)) {
+  if (reason === null)
+    throw e;
+  return { file, why: `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A${reason}` };
+}
+function unreadFolder(root, folder) {
+  try {
+    readdirSync24(join62(root, folder));
+    return null;
+  } catch (e) {
+    const isFile = e instanceof Error && "code" in e && e.code === "ENOTDIR";
+    return unreadAt(folder, e, isFile ? "\u662F\u6587\u4EF6\uFF0C\u4E0D\u662F\u76EE\u5F55" : reasonOf(e));
+  }
+}
+function readable3(root) {
+  const texts = {}, pages = unreadFolder(root, "pages"), unread = pages ? [pages] : [];
+  for (const file of pages ? [DECK_FILE, ...besidePages(root)] : filesNow2(root))
+    try {
+      texts[file] = textNow(root, file);
+    } catch (e) {
+      unread.push(unreadAt(file, e));
+    }
+  return { texts, unread };
+}
+function unreadIn(texts) {
+  return Object.entries(texts).flatMap(([file, text]) => {
+    try {
+      if (isRecord(file))
+        usesIn(texts)(asideOf(file));
+      else if (file === HISTORY)
+        historyIn(text);
+      else
+        parseRaw(text, file);
+      return [];
+    } catch (e) {
+      if (!(e instanceof BrokenFile))
+        throw e;
+      return [{ file, why: e.message }];
+    }
+  });
+}
+var turnedFiles = (before, now) => Object.keys({ ...before, ...now }).filter((file) => file !== HISTORY && before[file] !== now[file]);
+function arranged2(book, files) {
+  const pages = new Map(pagesOn(book).map((doc) => [pageName(doc.file), doc])), want = files.map(pageName).filter((name) => pages.has(name)), here = [...pages.keys()], order = [...want];
+  for (const [k, name] of here.entries()) {
+    if (order.includes(name))
+      continue;
+    order.splice(order.indexOf(here.slice(0, k).findLast((n) => order.includes(n)) ?? "") + 1, 0, name);
+  }
+  const docs = [
+    book.get(""),
+    ...order.map((name) => pages.get(name)),
+    ...[...book.values()].filter((doc) => variantIn(doc.file))
+  ];
+  book.clear();
+  for (const doc of docs)
+    book.set(doc.key, doc);
+}
+function patched(book, patch, trails, uses = () => 1) {
+  touch(book, patch.touches, quiet2, trails);
+  const { before, after, bodies } = patch.pages ?? { before: [], after: [], bodies: {} }, [was, now] = [before.map(pageName), after.map(pageName)];
+  for (const name of was)
+    if (!now.includes(name))
+      book.delete(pageIn(book, name)?.key ?? name);
+  for (const v of patch.variants ?? [])
+    vary(book, v, staysOn(patch.pages, v.page));
+  if (!patch.pages)
+    return;
+  for (const file of after)
+    if (!was.includes(pageName(file)))
+      addPage(book, file, bodies[pageName(file)], {
+        use: patch.variants?.find((v) => v.page === pageName(file))?.to ?? uses(pageName(file)),
+        bodies: {}
+      });
+  arranged2(book, after);
+}
+function addPage(book, file, text, variants) {
+  const name = pageName(file);
+  put2(book, file, keyOf(name, variants?.use ?? 1), text);
+  for (const [n, body] of Object.entries(variants?.bodies ?? {}))
+    put2(book, variantFile(name, Number(n)), keyOf(name, Number(n)), body);
+}
+var wordsIn4 = (doc) => patchForge(doc.text, doc.raw);
+function turnVariant2(book, { op, file, variants }, forward, alone) {
+  if (fileless(op))
+    return;
+  const page = pageName(file), { n, from, body } = variants;
+  if (op !== "variant-use") {
+    const making = op === "variant-add" === forward;
+    if (making && book.has(keyOf(page, n)))
+      throw new Conflict("");
+    const source = forward && from !== undefined ? alone?.get(keyOf(page, from)) : undefined;
+    if (making)
+      put2(book, variantFile(page, n), keyOf(page, n), source ? wordsIn4(source) : body);
+    else if (!book.delete(keyOf(page, n)))
+      throw new Conflict("");
+    return;
+  }
+  const [was, now] = forward ? [from, n] : [n, from], [old, next] = [book.get(keyOf(page, was)), book.get(keyOf(page, now))];
+  if (!old || !next || !onPage2(old))
+    throw new Conflict("");
+  reseat(book, page, now);
+}
+var swapsOf = (patch, back) => ((back ? inverse(patch) : patch).files ?? []).filter((f) => isText(f.path));
+var listed9 = ({ path, old, new: now }) => isPage(path) && (old === null || now === null);
+function laidOver(root, texts, files) {
+  const given = new Set(files.map((f) => f.path));
+  return {
+    ...Object.fromEntries(Object.entries(texts).filter(([file]) => !given.has(file))),
+    ...Object.fromEntries([...swappedIn(root, files)].map(([path, { bytes }]) => [path, Buffer.from(bytes).toString()]))
+  };
+}
+var pageAt2 = (path) => isPage(path) ? pageName(path) : asideOf(path);
+var orderIn3 = (texts) => Object.keys(texts).filter(isPage).sort(byCodePoint);
+function keysOf(texts, paths) {
+  return paths.flatMap((path) => path === DECK_FILE ? [""] : isPage(path) || variantIn(path) ? [keyAt(path, usesIn(texts))] : []);
+}
+function laid(book, then, keys, order) {
+  const given = bookFrom(then), homes = new Map(pagesOn(book).map((doc) => [pageName(doc.file), doc.file]));
+  const pages = new Set([...keys].flatMap((key) => [given.get(key), book.get(key)]).flatMap((doc) => doc?.key ? [pageOf(doc.file)] : []));
+  for (const key of keys) {
+    const doc = given.get(key);
+    if (doc)
+      book.set(key, { ...doc, raw: structuredClone(doc.raw) });
+    else
+      book.delete(key);
+  }
+  for (const page of pages) {
+    const use = usesIn(then)(page), home = homes.get(page) ?? pageIn(given, page)?.file;
+    if (!home || !book.has(keyOf(page, use)))
+      continue;
+    for (const doc of [...book.values()].filter((d) => d.key && pageOf(d.file) === page)) {
+      const file = variantOf(doc) === use ? home : variantFile(page, variantOf(doc));
+      book.set(doc.key, { ...doc, file, part: partOf({ file }) });
+    }
+  }
+  arranged2(book, order);
+}
+function textsOf3({ book, texts }) {
+  const pages = pagesOn(book), names = pages.map((doc) => pageName(doc.file)), homes = new Map(numberedPages(pages.map((doc) => doc.file)).map((file) => [pageName(file), file]));
+  const read = new Set([...bookFrom(texts).values()].map((doc) => doc.file));
+  return Object.fromEntries([
+    ...Object.entries(texts).filter(([file]) => !read.has(file) && !(isRecord(file) && names.includes(asideOf(file)))),
+    ...[...book.values()].map((doc) => [
+      onPage2(doc) && homes.get(pageName(doc.file)) || doc.file,
+      wordsIn4(doc)
+    ]),
+    ...pages.filter((doc) => variantOf(doc) !== 1).map((doc) => [recordOf(pageName(doc.file)), JSON.stringify({ use: variantOf(doc) })])
+  ]);
+}
+function meets2(a, b) {
+  return a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang && (a.step.key === b.step.key || a.step.key === undefined || b.step.key === undefined);
+}
+var takesOut = ({ step }) => step.key === undefined && step.new === undefined;
+function idsOn({ block, step }) {
+  const held = [step.old, step.new].flatMap((v) => step.key === undefined || step.key === "group" ? v ?? [] : []);
+  return new Set([block, ...walk3(held).map((b) => b.id)]);
+}
+function asideFrom(doc) {
+  const file = variantFile(pageOf(doc.file), variantOf(doc));
+  return { ...doc, file, part: partOf({ file }) };
+}
+var isDoc = (lent) => ("raw" in lent);
+var keyLent = (lent) => isDoc(lent) ? lent.key : lent.page ?? "";
+function near2(lent, t) {
+  if (isDoc(lent))
+    return lent.key === t.page;
+  if (t.block === PAGE)
+    return lent.block === PAGE && placeOfKey(lent.page ?? "").page === placeOfKey(t.page ?? "").page;
+  return lent.page === t.page && lent.layout === t.layout && lent.step.lang === t.step.lang && !idsOn(lent).isDisjointFrom(idsOn(t));
+}
+function asShown(book, lent) {
+  for (const one of lent) {
+    if (isDoc(one))
+      book.set(one.key, { ...one, raw: structuredClone(one.raw) });
+    else
+      tried(book, (next) => touch(next, [one], quiet2));
+  }
+}
+function claimed(lent, over, run) {
+  let taken = over ? lent.filter(over) : [], made = taken.length ? run(taken) : null;
+  for (const t of made ? taken : []) {
+    const fewer = taken.filter((other) => other !== t), next = run(fewer);
+    if (next)
+      [taken, made] = [fewer, next];
+  }
+  return made;
+}
+function reordered3(was, now) {
+  const blocks = changedIn(was, now).filter((t) => t.step.key === undefined);
+  return blocks.filter((t) => takesOut(t) && blocks.some((other) => !takesOut(other) && meets2(other, t)));
+}
+function restoring(ts, restore, today, trails, snapshotOf) {
+  const { page, patch } = restore, lists = page === undefined || patch.pages !== undefined, touched = new Set(patch.touches.map((t) => t.page ?? ""));
+  const then = () => snapshotOf(restore.id).texts, brought = (path) => page === undefined ? isText(path) : pageAt2(path) === page;
+  const orderOn = (book) => {
+    const here = pagesOn(book).map((doc) => doc.file), list = orderIn3(then());
+    return page === undefined ? list : pageIn(book, page) ? here : placed5(here, list, list.find((file) => pageName(file) === page), "").map((p) => p.file);
+  };
+  const put = (deck, keys, alone, over = []) => {
+    const { book } = deck, here = new Map(book), held = (one) => keys.has(keyLent(one));
+    laid(book, then(), keys, orderOn(book));
+    for (const side of ["lent", "taken"])
+      deck[side] = [
+        ...deck[side].filter((one) => !held(one)),
+        ...snapshotOf(restore.id)[side].filter(held)
+      ];
+    for (const key of keys) {
+      const [was, now, own] = [here, book, alone].map((side) => side?.get(key)), late = was && own ? changedIn(own, was) : [];
+      if (!was || !now || !(late.length || over.length))
+        continue;
+      const turned = own ? changedIn(own, now) : [], met = (list, t) => list.some((other) => meets2(other, t));
+      touch(book, changedIn(now, was).filter((t) => met(over, t) || met(late, t) && !met(turned, t)), quiet2);
+    }
+  };
+  const uncover = (book, side, key, held = () => true) => {
+    const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
+    const places = covered?.places.filter((t) => (t.page ?? "") === key && held(t)) ?? [];
+    if (here && there && places.length)
+      touch(book, changedIn(here, there).filter((t) => places.some((other) => meets2(other, t))), quiet2);
+    return places.length > 0;
+  };
+  const changed = (t) => patch.touches.some((other) => meets2(other, t));
+  const whole = {
+    ts,
+    lists: false,
+    firm: true,
+    run: ({ book }, forward) => {
+      const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter((key) => !touched.has(key));
+      return keys.map((key) => uncover(book, forward ? "under" : "made", key)).includes(true);
+    }
+  };
+  const beside = {
+    ts,
+    lists,
+    run: (deck, forward, alone) => {
+      if (!forward)
+        throw new Conflict("");
+      const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
+      const swept = (path) => brought(path) && (page === undefined || isPage(path) || isRecord(path) || keys.has(keyInHistory(path)));
+      put(deck, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
+      deck.texts = Object.fromEntries([
+        ...Object.entries(texts).filter(([path]) => !swept(path)),
+        ...files.map((path) => [path, then()[path]])
+      ]);
+    }
+  };
+  return [
+    beside,
+    whole,
+    ...[...touched].map((key) => {
+      let over = [];
+      return {
+        ts,
+        lists,
+        firm: true,
+        force: (deck) => put(deck, new Set([key])),
+        run: (deck, forward, alone) => {
+          const { book, lent } = deck;
+          if (!forward) {
+            const back = inverse({
+              touches: today.touches.filter((_, k) => over.includes(patch.touches[k])),
+              cuts: []
+            }).touches, out = back.filter(takesOut);
+            const [given, here] = [
+              out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined,
+              book.get(key)
+            ];
+            if (given && here && reordered3(given, here).some((t) => out.some((other) => other.layout === t.layout && other.step.lang === t.step.lang)))
+              throw new Conflict("");
+            touch(book, back, quiet2, trails);
+            return void uncover(book, "made", key, changed);
+          }
+          const here = book.get(key), { theirs } = snapshotOf(restore.id);
+          let tries = copied(new Map(here ? [[key, here]] : []));
+          over = patch.touches.filter((t) => {
+            if (!here || (t.page ?? "") !== key || theirs.some((other) => meets2(other, t)))
+              return false;
+            const turned = (taken) => tried(copied(tries), (made) => {
+              asShown(made, taken);
+              touch(made, [t], quiet2, trails);
+            });
+            const next = turned([]) ?? claimed(lent, (other) => near2(other, t), turned);
+            if (next)
+              tries = next;
+            return !next;
+          });
+          put(deck, new Set([key]), alone, over);
+          return uncover(book, "under", key, changed) || over.length > 0;
+        }
+      };
+    })
+  ];
+}
+function unrestored(root, deck, { id, patch }, forward) {
+  const { book } = deck, files = swapsOf(patch, forward), paths = files.map((f) => f.path), now = textsIn(root, id);
+  const moved = new Set(paths.filter(isPage).map(pageName)), was = laidOver(root, Object.fromEntries(Object.entries(now).filter(([path]) => !isPage(path) || !moved.has(pageName(path)))), swapsOf(patch, true));
+  const then = forward ? was : now;
+  patched(book, forward ? inverse(patch) : patch, undefined, usesIn(then));
+  laid(book, then, new Set([was, now].flatMap((texts) => keysOf(texts, paths))), files.some(listed9) ? orderIn3(then) : pagesOn(book).map((doc) => doc.file));
+  deck.texts = laidOver(root, deck.texts, files);
+}
+function filesTaken2(root, deck, { take }, forward) {
+  const files = take ? swapsOf(take.patch, !forward) : [];
+  if (!files.length)
+    return;
+  const { book, texts } = deck, paths = files.map((f) => f.path), then = laidOver(root, texts, files);
+  laid(book, then, new Set([texts, then].flatMap((side) => keysOf(side, paths))), files.some(listed9) ? orderIn3(then) : pagesOn(book).map((doc) => doc.file));
+  deck.texts = then;
+}
+function copiedPage({ body, of, variants }, alone) {
+  const source = alone && of !== undefined ? pageIn(alone, of) : undefined;
+  if (!alone || !source)
+    return { body, ...variants ? { variants } : {} };
+  const words = (doc) => wordsIn4({ ...doc, raw: unmarked(doc.raw) }), asides = [...alone.values()].filter((doc) => variantIn(doc.file)?.page === of);
+  return {
+    body: words(source),
+    ...asides.length ? {
+      variants: {
+        use: variantOf(source),
+        bodies: Object.fromEntries(asides.map((doc) => [String(variantOf(doc)), words(doc)]))
+      }
+    } : {}
+  };
+}
+function replay2(book, c, forward, trails, alone) {
+  const deck = book.get(""), pages = [...book.values()].filter((d) => d !== deck);
+  const patch = patchIn(c);
+  if (patch)
+    return patched(book, forward ? patch : inverse(patch), trails);
+  if (c.rename) {
+    const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
+    renameIn([deck, ...pages], was, now, c.rename.from, forward, null);
+    return;
+  }
+  if (c.sheet)
+    return rewindSheet(deck, pages, forward && alone ? { ...c, sheet: { ...c.sheet, body: copiedSheet(book, c.sheet, alone) } } : c, forward, "");
+  if (c.pages) {
+    const marks = { touches: c.pages.marks ?? [], cuts: [] };
+    touch(book, (forward ? marks : inverse(marks)).touches, quiet2, trails);
+    if (c.pages.body !== undefined) {
+      const name = pageName(c.file);
+      if (c.op !== "page-del" === forward) {
+        const { body, variants } = copiedPage(c.pages, forward ? alone : undefined);
+        addPage(book, c.file, body, variants);
+      } else
+        for (const doc of book.values())
+          if (doc.key && pageOf(doc.file) === name)
+            book.delete(doc.key);
+    }
+    const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map((doc) => doc.file).filter((file) => !moved.includes(pageName(file)));
+    return arranged2(book, want.filter((file) => moved.includes(pageName(file))).reduce((list, file) => placed5(list, want, file, "").map((p) => p.file), here));
+  }
+  if (c.variants)
+    return turnVariant2(book, c, forward, alone);
+  apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet2, trails);
+}
+function docOf(book, c) {
+  const doc = docFor(book, {
+    ...c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) },
+    block: c.block,
+    step: c.steps[0] ?? { lang: c.lang }
+  });
+  if (!doc)
+    throw new Conflict("");
+  return { ...doc, part: partOf({ ...c, file: doc.file }) };
+}
+function forced(book, c, forward) {
+  if (!c.steps.length)
+    return;
+  const doc = docOf(book, c), steps = forward ? c.steps : inverse({ touches: c.steps.map((step) => ({ block: c.block, step })), cuts: [] }).touches.map((t) => t.step);
+  for (const step of steps) {
+    const next = onTop(doc, c.block, step);
+    if (next.old !== undefined || next.new !== undefined)
+      apply(doc, c.block, [next], true, quiet2);
+  }
+}
+var listsPages = (c) => (c.pages ?? patchIn(c)?.pages) !== undefined || c.take?.patch.files?.some(listed9) === true;
+function relaid(one, was, now) {
+  if (!isDoc(one))
+    return renamed3(one, was, now);
+  return one.raw.layout === was ? { ...one, raw: { ...one.raw, layout: now } } : one;
+}
+var asTouch = (one) => isDoc(one) ? wholeTouch({ page: one.key }, one.raw) : one;
+function lending(c, shown, typed, trails) {
+  const { rename, sheet, pages, variants } = c;
+  if (rename) {
+    const all = (list) => list.map((one) => relaid(one, rename.was, c.layout));
+    return ({ lent }, { taken }) => ({ lent: all(lent), taken: all(taken) });
+  }
+  if ((pages?.of ?? sheet?.of ?? variants?.from ?? c.copied) === undefined)
+    return;
+  return ({ book, lent }, now) => {
+    const real = tried(copied(book), (made) => replay2(made, { ...c, steps: shown }, true, trails));
+    const older = lent.filter((one) => isDoc(one) || book.has(keyLent(one)) && !(sheet && one.layout === c.layout));
+    return {
+      lent: [
+        ...older,
+        ...[...real ?? []].flatMap(([key, doc]) => now.book.has(key) ? changedIn(now.book.get(key), doc) : [asideFrom(doc)])
+      ],
+      taken: [
+        ...now.taken.filter((one) => isDoc(one) || !(sheet && one.layout === c.layout)),
+        ...typed,
+        ...copiedOver(now.taken.map(asTouch), { ...c, steps: shown })
+      ]
+    };
+  };
+}
+function reaches(c) {
+  const touched = touchesIn(c), seats = c.variants && !fileless(c.op) ? [c.variants.n, c.variants.from ?? c.variants.n].map((n) => keyOf(pageOf(c.file), n)) : [];
+  return (lent) => touched.some((t) => near2(lent, t)) || (isDoc(lent) ? seats.includes(lent.key) : c.op === "layout-del" && lent.layout === c.layout);
+}
+function byUser(root, was, now, since, at, theirs, snapshotOf, then) {
+  const key = (c) => JOINABLE.includes(c.op) ? c.id + JSON.stringify(c.steps) : c.id;
+  const before = new Set(was.applied.map(key)), after = new Set(now.applied.map(key)), trails = trailsIn(now.applied);
+  const undone = [];
+  let left = was.applied;
+  for (const c of was.applied.toReversed()) {
+    if (after.has(key(c)))
+      continue;
+    const { change, rest } = takeOut(left, left.findIndex((x) => x.id === c.id));
+    left = rest;
+    const { restore } = change, lists = listsPages(change) || restore?.patch.files?.some(listed9) === true;
+    undone.push({
+      ts: since,
+      lists,
+      run: (deck, forward) => {
+        if (restore)
+          return unrestored(root, deck, restore, forward);
+        replay2(deck.book, change, !forward);
+        filesTaken2(root, deck, change, !forward);
+      },
+      force: ({ book }) => forced(book, change, false)
+    });
+  }
+  return [
+    ...undone,
+    ...now.applied.flatMap((c, k) => {
+      if (before.has(key(c)) || theirs.has(c.id))
+        return [];
+      const { change } = takeOut(now.applied, k), ts = Math.max(since, at(c));
+      if (c.restore)
+        return restoring(ts, c.restore, change.restore.patch, trails(c.id), snapshotOf);
+      const { own: steps, shown, typed } = recopied(c, then), own = { ...c, steps };
+      return [
+        {
+          ts,
+          lists: listsPages(c),
+          run: (deck, forward, alone) => {
+            replay2(deck.book, forward ? own : change, forward, trails(c.id), alone);
+            filesTaken2(root, deck, change, forward);
+          },
+          force: ({ book }) => forced(book, own, true),
+          over: reaches(c),
+          lend: lending(own, shown, typed, trails(c.id))
+        }
+      ];
+    })
+  ];
+}
+var again = ({ book, ...deck }) => ({ ...deck, book: copied(book) });
+function byItself(alone, { run, force, firm }) {
+  return (firm ? null : tried(again(alone), (deck) => run(deck, true, alone.book))) ?? tried(again(alone), (deck) => force?.(deck)) ?? alone;
+}
+function without5(effects, first, last) {
+  let [before, after, alone] = [first, last, first];
+  const late = [];
+  for (const effect of effects) {
+    let rest = true;
+    const run = (taken) => tried({
+      ...again(before),
+      lent: before.lent.filter((t) => !taken.includes(t)),
+      taken: [...before.taken, ...taken]
+    }, (deck) => {
+      asShown(deck.book, taken);
+      rest = effect.run(deck, true, alone.book);
+    });
+    const clean = run([]), next = clean ?? claimed(before.lent, effect.over, run);
+    if (next && effect.lend)
+      Object.assign(next, effect.lend(before, next));
+    alone = before === alone && clean && !rest ? clean : byItself(alone, effect);
+    before = next ?? before;
+    if (rest)
+      late.unshift(effect);
+  }
+  const stuck = [];
+  for (const effect of late) {
+    const next = tried(again(after), (deck) => effect.run(deck, false, alone.book));
+    if (next)
+      after = next;
+    else if (effect.force)
+      stuck.push(effect);
+  }
+  return stuck.length ? without5(effects.map((effect) => stuck.includes(effect) ? pressed(effect) : effect), first, last) : { before, after, alone };
+}
+function pressed({ force, firm: _, ...effect }) {
+  return {
+    ...effect,
+    run: (deck, forward) => {
+      if (!forward)
+        throw new Conflict("");
+      force(deck);
+    }
+  };
+}
+function resettled(was, now) {
+  if (variantOf(was) === variantOf(now))
+    return [];
+  const settings = ({ raw }) => Object.fromEntries(Object.entries(raw).filter(([key]) => isShared(key)));
+  return wholeKeys(keyOf(pageName(now.file), 1), settings(was), settings(now));
+}
+function variedIn(was, now, busy) {
+  const pages = new Set([was, now].flatMap((side) => pagesOn(side.book).map((doc) => pageName(doc.file))));
+  const files = new Set([was, now].flatMap((side) => Object.keys(side.texts))), hidden = ({ disk, texts }, file) => (file in texts) && ![...disk.values()].some((doc) => doc.file === file);
+  const unread = new Set([...files].filter((file) => variantIn(file) && was.texts[file] !== now.texts[file] && (hidden(was, file) || hidden(now, file))));
+  const loose = [was, now].flatMap((side, k) => [...side.book.values()].filter((doc) => variantIn(doc.file) && !pages.has(pageOf(doc.file)) && ![was, now][1 - k].book.has(doc.key)).map((doc) => doc.file));
+  const variants = [...pages].flatMap((page) => {
+    if (busy.has(page))
+      return [];
+    const [a, b] = [pageIn(was.book, page), pageIn(now.book, page)];
+    const held = ({ book }) => new Map([...book.values()].filter((doc) => doc.key && pageOf(doc.file) === page && (a && b || variantIn(doc.file)) && !unread.has(doc.file)).map((doc) => [variantOf(doc), doc]));
+    const [had, has] = [held(was), held(now)], bodies = (one, other) => Object.fromEntries([...one].flatMap(([n, doc]) => other.has(n) ? [] : [[String(n), patchForge(doc.text, doc.raw)]]));
+    const use = (seat, { disk, texts }) => seat ? variantOf(seat) : pageIn(disk, page) ? 1 : usesIn(texts)(page);
+    const [from, to, old, made] = [use(a, was), use(b, now), bodies(had, has), bodies(has, had)];
+    return from !== to || !(a && b) && to !== 1 || Object.keys(old).length || Object.keys(made).length ? [{ page, from, to, old, new: made }] : [];
+  });
+  return { variants, strays: [...new Set([...unread, ...loose])] };
+}
+function worked(root, before, now, since, finished, busy, by, kept) {
+  const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
+  const earlier = new Set(then.applied.map((c) => c.id)), others = finished.flatMap((f) => f.own ?? []);
+  const ownIn = (applied) => applied.filter((c) => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map((c) => c.id), own = ownIn(history.applied);
+  const done = finished.map((f) => ({
+    ts: Date.parse(f.ts),
+    lists: f.patch.pages !== undefined,
+    run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)),
+    force: ({ book }) => {
+      const touches = f.patch.touches.map((t) => ({ ...t, copy: true }));
+      patched(book, loosened(copied(book), { ...f.patch, touches }));
+    }
+  }));
+  const snapshots = new Map;
+  const moments = new Map;
+  const aloneAt = (moment, applied) => {
+    if (moment < Date.parse(since))
+      return;
+    const [last = { ts: since, applied: then.applied }, next] = kept.beside(moment), known = new Set(last.applied.map((c) => c.id));
+    const fresh = new Map([...applied, ...next?.applied ?? []].filter((c) => !known.has(c.id) && bornAt(c) >= Date.parse(last.ts)).map((c) => [c.id, c]));
+    const made = [
+      ...last.applied,
+      ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))
+    ].filter((c) => bornAt(c) < moment), key = JSON.stringify([made.map((c) => [c.id, c.ts]), done.filter((e) => e.ts <= moment).length]);
+    if (!moments.has(key))
+      moments.set(key, upTo(made, moment).reduce(byItself, { book: first, texts: before, ...NOTHING2 }).book);
+    return moments.get(key);
+  };
+  const upTo = (applied, end = Infinity) => {
+    const later = finished.flatMap((f) => f.seen ? [{ ts: Date.parse(f.ts), ids: new Set(addedSince(applied, f.seen).map((c) => c.id)) }] : []);
+    const at = (c) => Math.max(Date.parse(c.ts), ...later.flatMap(({ ts, ids }) => ids.has(c.id) ? [ts + JUST_AFTER] : []));
+    return [
+      ...byUser(root, then, { applied }, Date.parse(since), at, new Set([...ownIn(applied), ...others]), snapshotOf, (moment) => aloneAt(moment, applied)),
+      ...done.filter((e) => e.ts <= end)
+    ].sort((a, b) => a.ts - b.ts);
+  };
+  const snapshotOf = (id) => {
+    const known = snapshots.get(id);
+    if (known)
+      return known;
+    const real = textsIn(root, id), record = kept.of(id), made = {
+      real,
+      ...record ? unworked(real, record) : { texts: real, theirs: [], ...NOTHING2 }
+    };
+    snapshots.set(id, made);
+    return made;
+  };
+  const unworked = (texts, { ts, applied }) => {
+    const real = bookFrom(texts), {
+      before: under,
+      after: made,
+      alone
+    } = without5(upTo(applied, Date.parse(ts)), { book: first, texts: before, ...NOTHING2 }, { book: real, texts, ...NOTHING2 });
+    const places = [...under.book].flatMap(([key, doc]) => {
+      const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
+      return wrote.length ? changedIn(doc, after).filter((t) => wrote.some((other) => meets2(other, t))) : [];
+    });
+    return {
+      covered: { places, under: under.book, made: made.book },
+      texts: textsOf3(alone),
+      lent: under.lent,
+      taken: under.taken,
+      theirs: [...alone.book].flatMap(([key, doc]) => real.has(key) ? changedIn(doc, real.get(key)) : [])
+    };
+  };
+  const effects = upTo(history.applied);
+  const {
+    before: { book: was, texts: old, lent, taken },
+    after: { book: is, texts: made }
+  } = without5(effects, { book: first, texts: before, ...NOTHING2 }, { book: last, texts: now, ...NOTHING2 });
+  const { variants, strays } = variedIn({ book: was, disk: bookFrom(old), texts: old }, { book: is, disk: bookFrom(made), texts: made }, busy);
+  const reseated = variants.flatMap(({ page }) => [[pageIn(was, page), pageIn(is, page)]]).flatMap(([a, b]) => a && b ? resettled(a, b) : []);
+  const users = history.applied.filter((c) => !earlier.has(c.id) && !own.includes(c.id) && !others.includes(c.id));
+  const { pages, touches: turned } = differenceOf(was, is, first, effects.some((e) => e.lists));
+  const echoed = echoesIn(was, is, lent), pagesOf = (list, op) => new Set(list.flatMap((c) => op && c.op !== op ? [] : [pageOf(c.file)])), twins = pagesOf(users, "page-copy").difference(pagesOf(history.applied.filter((c) => own.includes(c.id))));
+  const making = woven(users, history.unmade), rootOf = rootsIn(making), written = finished.flatMap((f) => wroteIn(f.patch)), inWork = (spot) => busy.has(placeOfKey(spot.page ?? "").page);
+  const varied = variants.flatMap((v) => !twins.has(v.page) ? [v] : inWork(rootOf({ page: v.page, block: PAGE })) ? [] : [{ ...v, copy: true }]), found = turned.flatMap((t) => echoed(t) ? [{ ...t, copy: true }] : busy.has(pageOf(is.get(t.page ?? "").file)) ? [] : [t]), beside = { cuts: [], ...pages ? { pages } : {} }, wrote = wroteIn({
+    ...beside,
+    touches: [...found, ...reseated],
+    variants: varied
+  }).filter((t) => !t.copy);
+  const mine = ({ page, layout, block, step }) => {
+    const root = rootOf({ page, layout, block, lang: step.lang }), own = wroteAt(wrote, root, step);
+    if (own === "same")
+      return true;
+    const theirs = wroteAt(written, root, step);
+    return !inWork(root) && theirs !== "same" && (own === "other" || theirs === "none");
+  };
+  const touches = [...found.filter((t) => !t.copy || mine(t)), ...reseated], names = new Set(touches.flatMap((t) => inWork(t) ? [] : [t.page]));
+  const cuts = [...names].flatMap((page = "") => {
+    const [a, b] = [first.get(page), last.get(page)];
+    return a && b ? [cutIn(page, a.text, b.text)] : [];
+  });
+  return {
+    patch: { ...beside, touches, cuts, ...varied.length ? { variants: varied } : {} },
+    own,
+    seen: lastIn(history),
+    taken: [
+      ...taken.map(asTouch).filter(mine),
+      ...copiesOf(wrote, making).filter((t) => !touches.some((other) => other.copy && meets2(other, t)))
+    ],
+    left: [...old[CONFIG_FILE] === made[CONFIG_FILE] ? [] : [CONFIG_FILE], ...strays]
+  };
+}
+function echoesIn(was, is, lent) {
+  if (!lent.length)
+    return () => false;
+  const shown = copied(was), rest = new Map;
+  asShown(shown, lent);
+  const restOn = (key) => {
+    const [a, b] = [shown.get(key), is.get(key)];
+    if (!rest.has(key))
+      rest.set(key, a && b ? changedIn(a, b) : []);
+    return rest.get(key);
+  };
+  return (t) => lent.some((one) => near2(one, t)) && !restOn(t.page ?? "").some((other) => meets2(other, t));
+}
+function onTop(doc, id, step) {
+  const block = id === PAGE ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
+  const node = step.key === undefined ? undefined : id === PAGE && step.lang ? doc.raw[step.lang] : block;
+  const { old: _, ...rest } = step, old = step.key === undefined ? block : isRaw(node) ? node[step.key] : undefined;
+  return { ...rest, ...old === undefined ? {} : { old } };
+}
+function copiedSheet(book, { of, body }, alone) {
+  const source = of === undefined ? undefined : layoutMap(alone.get(""))[of];
+  if (!isRaw(source))
+    return body;
+  const ids = idsIn(body), taken = new Set([
+    ...ids,
+    ...[...book.values()].flatMap((doc) => doc.key ? doc.langs.map((l) => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))]).flatMap(idsIn)
+  ]);
+  const { from: _, ...copy } = renewed(source, taken, new Map(ids.map((id) => [id.replace(/_\d+$/, ""), id])));
+  return body.from === undefined ? copy : { from: body.from, ...copy };
+}
+
+// src/forge/wait.ts
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -59918,7 +59940,7 @@ function changedLines(done) {
 }
 var leftLines = (left) => left.length ? [`\u64A4\u9500\u8FD9\u4E00\u53E5\u65F6\u9000\u4E0D\u56DE ${left.join("\u3001")}\u3002\u7528\u6237\u8981\u9000\u56DE\uFF0C\u5C31\u7531\u4F60\u6539\u56DE\u53BB`] : [];
 function brokenLines(root, left) {
-  const { texts, unread } = readable2(root);
+  const { texts, unread } = readable3(root);
   return [...unread, ...unreadIn(texts)].filter(({ file }) => left.includes(file) || [DECK_FILE, HISTORY].includes(file) || isPage(file)).map(({ file, why }) => {
     const said = isRecord(file) || texts[file] === undefined || rawIn(texts[file]) ? why : `${file} \u73B0\u5728\u8BFB\u4E0D\u51FA\u6765\uFF1A\u8981\u5199\u6210\u5408\u6CD5\u7684 JSON\uFF0C\u6700\u5916\u5C42\u662F {\u2026}`;
     return `${said}\u3002\u73B0\u5728\u5C31\u6539\u597D\uFF0C\u4E0D\u7528\u518D\u56DE\u8BDD${left.includes(file) ? "\u3002\u6539\u597D\u4EE5\u540E\uFF0C\u64A4\u9500\u8FD8\u662F\u9000\u4E0D\u56DE\u5B83" : ""}`;
@@ -59982,15 +60004,14 @@ function workOf(root, turn, failed) {
       left: [],
       lost: "\u8FD9\u4E00\u53E5\u4E0D\u662F\u7528 wait \u63A5\u7684\uFF0C\u6539\u4E86\u4EC0\u4E48\u6CA1\u8BB0\u4E0B\u6765\uFF0C\u7F51\u9875\u4E0A\u7684\u300C\u64A4\u9500\u8FD9\u5904\u300D\u7528\u4E0D\u4E86\u3002\u7528\u6237\u8981\u9000\u56DE\uFF0C\u5C31\u7531\u4F60\u6539\u56DE\u53BB"
     };
-  const { texts: now, unread } = readable2(root);
+  const { texts: now, unread } = readable3(root);
   try {
     if (unread[0])
       throw new BrokenFile(unread[0].why);
-    const { finished, busy, kept } = around2(root, turn), { patch, variants, own, seen, taken, left } = worked(root, before, now, ts, finished, busy, by, kept);
+    const { finished, busy, kept } = around2(root, turn), { patch, own, seen, taken, left } = worked(root, before, now, ts, finished, busy, by, kept);
     return {
       patch: {
         ...patch,
-        ...variants.length ? { variants } : {},
         ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now)))
       },
       ...own.length ? { own } : {},
