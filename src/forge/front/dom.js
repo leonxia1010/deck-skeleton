@@ -95,9 +95,6 @@ export function isBare(target) {
 export function onDesk(target) {
   return isBare(target) || stage.contains(target);
 }
-export function $(id) {
-  return document.getElementById(id);
-}
 export function has(c) {
   return document.body.classList.contains(c);
 }

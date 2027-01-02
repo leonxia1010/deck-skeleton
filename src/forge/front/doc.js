@@ -1926,8 +1926,6 @@ export function showClash(r, wrote) {
       yielding(t("没写成批注", "No comment was written"), function () {
         var n = nodeOf(r);
         return addMark(
-          "element",
-          "fix",
           norm(gone ? "" : plainOf(there)).slice(0, 40),
           n ? n.closest(".b[data-id]") : slide(r, r.lang),
           (isNotes(r)
@@ -2139,7 +2137,7 @@ function touches(r, o) {
   if (o.op === "text") return r.lang === o.lang && same(r.cell || null, o.cell || null);
   return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
 }
-export function act(list, keepGhost) {
+export function act(list) {
   commit();
   if (!list.length) return true;
   if (list.some(outOfReach)) {
@@ -2165,7 +2163,7 @@ export function act(list, keepGhost) {
     x.ops.push(o);
   });
   ops = before;
-  if (!keepGhost) ghostOps(list);
+  ghostOps(list);
   past.push(x);
   future = [];
   stageOps(x);

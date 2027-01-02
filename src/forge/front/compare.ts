@@ -182,7 +182,6 @@ export function flip(): void {
   if (typeof sight === "string") say(sight);
   else void showThen(sight);
 }
-export const showNow = (): void => see(null);
 export function showPage(name: string): void {
   const at = host.list().findIndex(section => section.dataset.page === name);
   see(null);
