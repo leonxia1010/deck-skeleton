@@ -19,7 +19,8 @@ import { reviewFile } from "../deck/store.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
 import { type Json, parseRaw } from "./deck.ts";
-import { type Asked, askStands, cellsOf, plain, SEEN, undoneAsks, wordsOf } from "./edit.ts";
+import { type Asked, askStands, SEEN, undoneAsks } from "./edit.ts";
+import { cellsOf, plain, wordsOf } from "./listing.ts";
 import { CHANGE, type Change, type History, HISTORY, historyIn, readHistory } from "./history.ts";
 import {
   PAGE,

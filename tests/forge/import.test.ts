@@ -5,7 +5,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { Shown } from "../../src/forge/book.ts";
-import { edit, editState } from "../../src/forge/edit.ts";
+import { edit } from "../../src/forge/edit.ts";
+import { editState } from "../../src/forge/store.ts";
 import { BRAND, editTemplate, emu, EXTRAS, makeTemplate, NIGHT, twoMasters } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");

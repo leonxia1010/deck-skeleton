@@ -1,26 +1,15 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileless, inOrder, placed } from "./lineup.ts";
-import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage } from "../deck/error.ts";
-import { keepIn, linkedOut } from "../deck/assets.ts";
-import { changesText } from "../deck/changes.ts";
+import { BadRequest, Conflict, DeckError } from "../deck/error.ts";
+import { keepIn } from "../deck/assets.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/stamps.ts";
-import { reviewFile, write } from "../deck/store.ts";
-import { SHAPES } from "../pptx/shape-kinds.ts";
+import { write } from "../deck/store.ts";
 import { readersOf, readerWords } from "./audience.ts";
-import { movedOn, swapFiles, whyNoArchive } from "./archive.ts";
+import { movedOn, whyNoArchive } from "./archive.ts";
 import {
   allThere,
   type Cell,
@@ -41,25 +30,21 @@ import {
   blocksOf,
   type Book,
   bookNow,
-  checkFile,
   deckRaw,
   type Doc,
   docFor,
   find,
-  forgeFiles,
   label,
   langsOf,
   layoutsIn,
   layoutThere,
   load,
   pageIn,
-  pageKey,
   pageRaw,
   type Part,
   partName,
   partOf,
   placeOn,
-  putAfter,
   putBack,
   putPages,
   rawAt,
@@ -72,23 +57,20 @@ import {
   type Trails,
   trailsIn,
   variantOf,
-  vary,
   type Where,
   whereOf,
 } from "./book.ts";
 import { type ChartEdit, chartWhat, malformed } from "./chart-edit.ts";
-import { CONFIG_FILE, DECK_FILE, idMaker, type Json, parseRaw, type Raw } from "./deck.ts";
+import { DECK_FILE, idMaker, type Json, parseRaw, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { reachOf } from "./frame.ts";
 import {
   bothWays,
   type Change,
   COUNTED,
-  groupsShown,
   heldBy,
   HIDES,
   type History,
-  HISTORY,
   isCopying,
   isSource,
   JOINABLE,
@@ -103,19 +85,26 @@ import {
   type Recorded,
   refile,
   relabelled,
-  type Said,
   saidIn,
   SHARING,
   type Sheet,
   SHEETS,
-  TEXT_OPS,
   VARIED,
   WEBBED,
   WHAT,
-  whole,
-  wholeId,
 } from "./history.ts";
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
+import {
+  idsIn,
+  layoutHere,
+  layoutMap,
+  nameFree,
+  renameIn,
+  renewed,
+  shiftSheet,
+  unused,
+} from "./layouts.ts";
+import { local, notesChanged, plain, textKeyOf, tookIn } from "./listing.ts";
 import { addedWhat, idsWithin, NEW, type New } from "./newblock.ts";
 import { seatsAt } from "./numbers.ts";
 import { TOO_FAR, tooFar } from "./offpage.ts";
@@ -123,10 +112,8 @@ import { idsFor, type Pasted, PASTED, slotsOf } from "./paste.ts";
 import {
   layoutIn,
   leftOver,
-  movedPages,
   namesUsed,
   newPage,
-  pagesLabel,
   pagesNow,
   pagesSeen,
   photoBack,
@@ -134,10 +121,8 @@ import {
   photoGone,
   readPages,
   rewindPages,
-  turnedList,
   type Pages,
   type Placed,
-  type Written,
 } from "./pages.ts";
 import {
   cutIn,
@@ -149,13 +134,11 @@ import {
   PAGE,
   type Patch,
   spliced,
-  staysOn,
   type Step,
   type Touch,
   turned as turnedCut,
   type Varied,
 } from "./patch.ts";
-import { isPage } from "./paths.ts";
 import {
   isRaw,
   leaf,
@@ -169,13 +152,41 @@ import {
   text,
   textOrNull,
 } from "./shape.ts";
-import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
+import { flawsOf, mustStand, stateNow } from "./stands.ts";
 import { movedWhole, remarked, sectionName } from "./sections.ts";
+import {
+  allOrNothing,
+  type Done,
+  done,
+  entry,
+  record,
+  remember,
+  type Undone,
+  writeHistory,
+} from "./store.ts";
 import { STYLES } from "./style.ts";
-import { transitionName } from "./transition.ts";
-import { LABELS, NONE, PARTS, PLACES, recorded, SAID, SOMEONE, TAKEN as TOOK } from "./recorded.ts";
+import { recorded, SAID } from "./recorded.ts";
 import { barTo, countAgain, revivedBy } from "./recount.ts";
-import { HTML, onDisk, withPage, wrongFile } from "./shelf.ts";
+import { onDisk, withPage } from "./shelf.ts";
+import {
+  allToday,
+  apart,
+  land,
+  rewindSheet,
+  type Rewound,
+  sameBodies,
+  sameVariant,
+  settle,
+  stolen,
+  takeOut,
+  today,
+  touch,
+  type Turn,
+  turnBack,
+  turnsLayout,
+  webFile,
+  websOn,
+} from "./turn.ts";
 import { blockFaults } from "./uses.ts";
 import {
   absent,
@@ -185,14 +196,10 @@ import {
   dropBodies,
   type Group,
   groupOf,
-  isShared,
   keyOf,
   pageOf,
   placeOfKey,
   putBodies,
-  recordFiles,
-  recordOf,
-  usesNow,
   variantFile,
   variantFiles,
   variantIn,
@@ -202,18 +209,14 @@ import { walk } from "./walk.ts";
 import {
   flipped,
   htmlAt,
-  lifted,
   lineCut,
   linesIn,
   takenBack,
   type Web,
   webState,
   type WebState,
-  wordsIn,
 } from "./webtext.ts";
 import { textsOf } from "./webline.ts";
-
-const NOTES = join("review", "changes.md");
 
 const NOTE_LIST = list(
   object({
@@ -438,115 +441,6 @@ function pagesOf(root: string, shown: Shown): Doc[] {
   ];
 }
 
-export function layoutMap(deck: Doc): Raw {
-  return isRaw(deck.raw.layouts) ? deck.raw.layouts : {};
-}
-
-function layoutHere(deck: Doc, name: string, verb: string | null): Raw {
-  const names = layoutsIn(deck.raw);
-  if (!names.includes(name))
-    throw new Conflict(
-      `${DECK_FILE} 里没有叫「${name}」的版式了，${verb ? `${verb}不了` : "等页面换上新内容再改"}。有的是：${names.join("、") || "（空）"}`,
-    );
-  return layoutMap(deck)[name] as Raw;
-}
-
-function nameFree(deck: Doc, name: string, verb: string | null): void {
-  if (layoutsIn(deck.raw).includes(name))
-    throw new Conflict(
-      `已经有叫「${name}」的版式了，${verb ? `${verb}不了。先把那个版式改个名` : "换一个名字"}`,
-    );
-}
-
-function unused(docs: readonly Doc[], name: string, verb: string): void {
-  const pages = docs.filter(d => !variantIn(d.file));
-  const used = pages.flatMap((p, k) => (p.raw.layout === name ? [k + 1] : []));
-  if (used.length)
-    throw new Conflict(
-      `第 ${used.join("、")} 页在用「${name}」，${verb}不了。先给${used.length > 1 ? "它们" : "它"}换版式`,
-    );
-  const aside = docs
-    .filter(d => variantIn(d.file) && d.raw.layout === name)
-    .map(d => partName(d.part));
-  if (aside.length)
-    throw new Conflict(
-      `${aside.join("、")}在用「${name}」，${verb}不了。先给${aside.length > 1 ? "它们" : "它"}换版式，或者删掉`,
-    );
-}
-
-export function idsIn(layer: Json | undefined): string[] {
-  return isRaw(layer)
-    ? Object.values(layer).flatMap(list =>
-        Array.isArray(list)
-          ? walk(list as Raw[]).flatMap(b => (typeof b.id === "string" ? [b.id] : []))
-          : [],
-      )
-    : [];
-}
-
-function idsFree(deck: Doc, name: string, body: Raw, verb: string): void {
-  const mine = idsIn(body);
-  for (const [where, layer] of [
-    ["母版", deck.raw.master],
-    ...Object.entries(layoutMap(deck)).map(([other, l]) => [`版式「${other}」`, l] as const),
-  ] as const) {
-    const taken = new Set(idsIn(layer)),
-      twin = mine.find(id => taken.has(id));
-    if (twin !== undefined)
-      throw new Conflict(
-        `版式「${name}」里的块 ${twin} 和${where}里的重名了，${verb}不了。先把那一块的 id 改掉`,
-      );
-  }
-}
-
-export function renewed(body: Raw, taken: Set<string>, made = new Map<string, string>()): Raw {
-  const rename = (id: string): string => {
-    if (made.has(id)) return made.get(id)!;
-    let n = 2;
-    while (taken.has(`${id}_${n}`)) n++;
-    taken.add(`${id}_${n}`);
-    made.set(id, `${id}_${n}`);
-    return made.get(id)!;
-  };
-  const block = (b: Json): Json =>
-    isRaw(b)
-      ? {
-          ...b,
-          ...(typeof b.id === "string" ? { id: rename(b.id) } : {}),
-          ...(Array.isArray(b.group) ? { group: b.group.map(block) } : {}),
-        }
-      : b;
-  return Object.fromEntries(
-    Object.entries(structuredClone(body)).map(([k, v]) => [k, Array.isArray(v) ? v.map(block) : v]),
-  );
-}
-
-function putSheet(deck: Doc, name: string, sheet: Omit<Sheet, "cut">): void {
-  const entries = Object.entries(layoutMap(deck)),
-    at = (other: string | null) => entries.findIndex(([n]) => n === other);
-  const slot =
-    at(sheet.next) >= 0
-      ? at(sheet.next)
-      : at(sheet.prev) >= 0
-        ? at(sheet.prev) + 1
-        : sheet.prev === null
-          ? 0
-          : entries.length;
-  entries.splice(slot, 0, [name, structuredClone(sheet.body)]);
-  deck.raw.layouts = Object.fromEntries(entries);
-}
-
-function pullSheet(deck: Doc, name: string, first: boolean): void {
-  const { [name]: _, ...rest } = layoutMap(deck);
-  if (first && !Object.keys(rest).length) delete deck.raw.layouts;
-  else deck.raw.layouts = rest;
-}
-
-function shiftSheet(deck: Doc, name: string, sheet: Omit<Sheet, "cut">, present: boolean): void {
-  if (present) putSheet(deck, name, sheet);
-  else pullSheet(deck, name, sheet.first === true);
-}
-
 function sheetFor(
   deck: Doc,
   pages: readonly Doc[],
@@ -633,112 +527,6 @@ function sheetEdit(
     ),
     files: [DECK_FILE],
   };
-}
-
-export function rewindSheet(
-  deck: Doc,
-  pages: readonly Doc[],
-  c: Change,
-  forward: boolean,
-  verb: string,
-): void {
-  const name = c.layout!,
-    sheet = c.sheet!,
-    present = (c.op !== "layout-del") === forward;
-  if (present) {
-    nameFree(deck, name, verb);
-    idsFree(deck, name, sheet.body, verb);
-  } else {
-    const now = layoutHere(deck, name, verb);
-    unused(pages, name, verb);
-    if (!same(now, sheet.body)) throw new Conflict(changedSince(`版式「${name}」`, verb));
-  }
-  shiftSheet(deck, name, sheet, present);
-}
-
-export function renameIn(
-  docs: readonly Doc[],
-  was: string,
-  now: string,
-  from: Json | undefined,
-  forward: boolean,
-  verb: string | null,
-): Doc[] {
-  const [deck, ...pages] = docs as [Doc, ...Doc[]];
-  const layouts = layoutMap(deck);
-  const names = Object.keys(layouts);
-  layoutHere(deck, was, verb);
-  nameFree(deck, now, verb);
-  const layer = layouts[was]!;
-  if (isRaw(layer) && from !== undefined && forward && layer.from === undefined)
-    putAfter(layer, null, "from", from);
-  if (isRaw(layer) && from !== undefined && !forward && same(layer.from, from)) delete layer.from;
-  deck.raw.layouts = Object.fromEntries(
-    names.map(name => (name === was ? [now, layer] : [name, layouts[name]!])),
-  );
-  const moved = pages.filter(p => p.raw.layout === was);
-  for (const p of moved) p.raw.layout = now;
-  return [deck, ...moved];
-}
-
-const turnsLayout = (c: Change) => c.op === "rename" || c.op === "layout-del";
-
-function fate(
-  name: string,
-  turns: readonly Change[],
-): { name: string; turned: boolean; dead: boolean } {
-  let turned = false;
-  for (const c of turns) {
-    if (c.op === "layout-del" && c.layout === name) return { name, turned: true, dead: true };
-    if (c.op !== "rename" || c.rename!.was !== name) continue;
-    [name, turned] = [c.layout!, true];
-  }
-  return { name, turned, dead: false };
-}
-
-type Today = { change: Change; lost: string[] };
-
-function today(c: Change, turns: readonly Change[]): Today {
-  if (!turns.length) return { change: c, lost: [] };
-  if (c.op === "rename")
-    return { change: c, lost: fate(c.layout!, turns).turned ? [c.layout!] : [] };
-  const lost: string[] = [],
-    change = relabelled(
-      c,
-      name => {
-        const now = fate(name, turns);
-        if (now.dead) lost.push(now.name);
-        return now.name;
-      },
-      name => fate(name, turns).name,
-    );
-  return { change, lost };
-}
-
-function allToday(changes: readonly Change[]): Today[] {
-  const turns: Change[] = [];
-  return changes
-    .toReversed()
-    .map(c => {
-      const now = today(c, turns);
-      if (turnsLayout(c)) turns.unshift(c);
-      return now;
-    })
-    .reverse();
-}
-
-function stolen(deck: Raw, lost: readonly string[]): string | undefined {
-  return lost.find(name => layoutsIn(deck).includes(name));
-}
-
-export function takeOut(changes: readonly Change[], at: number): Today & { rest: Change[] } {
-  const c = changes[at]!,
-    later = changes.slice(at + 1);
-  const rest =
-    c.op === "rename"
-      ? later.map(x => relabelled(x, name => (name === c.layout ? c.rename!.was : name)))
-      : later;
-  return { ...today(c, later.filter(turnsLayout)), rest: [...changes.slice(0, at), ...rest] };
 }
 
 function renameEdit(
@@ -1019,188 +807,6 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
   return seen;
 }
 
-export const takesTold = (root: string): Pick<ReturnType<typeof listing>, "said"> => ({
-  said: saidIn(readHistory(root).applied),
-});
-
-function remember(
-  root: string,
-  was: ReadonlySet<string>,
-  history: History,
-  change: Change,
-  into: Change | null,
-  wanted = true,
-): void {
-  const { flaws } = flawsTurned(
-    new Set(into?.flaws).symmetricDifference(was),
-    flawsOf(stateNow(root)),
-  );
-  if (flaws) change.flaws = flaws;
-  if (into) history.applied.pop();
-  record(root, history, wanted ? change : null);
-}
-
-function record(root: string, history: History, change: Change | null): void {
-  if (change) history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
-}
-
-function writeHistory(root: string, history: History): void {
-  keepIn(root, [HISTORY, NOTES]);
-  mkdirSync(join(root, "review"), { recursive: true });
-  write(join(root, HISTORY), JSON.stringify(history, null, 2) + "\n");
-  write(join(root, NOTES), changesMd(root, reckoned(root, history)));
-}
-
-function returned(path: string, was: Buffer | null, now: Buffer | null): boolean {
-  const spare = `${path}.tmp`;
-  try {
-    rmSync(spare, { force: true });
-    if (was === null) {
-      if (now) rmSync(path);
-    } else if (!now?.equals(was)) {
-      writeFileSync(spare, was);
-      renameSync(spare, path);
-    }
-    return true;
-  } catch (e) {
-    if (plainMessage(e) === null) throw e;
-    return false;
-  }
-}
-
-export function allOrNothing<T>(
-  root: string,
-  shown: Shown,
-  files: readonly Pick<Files[number], "path">[],
-  job: () => T,
-): T {
-  keepIn(root, [HISTORY, NOTES]);
-  const review = join(root, "review"),
-    probe = join(existsSync(review) ? review : root, ".changes.json.tmp");
-  const paths = () =>
-    new Set([
-      ...forgeFiles(root),
-      ...variantFiles(root),
-      ...recordFiles(root),
-      HISTORY,
-      NOTES,
-      ...files.map(f => f.path),
-    ]);
-  const bytesOf = (path: string) =>
-    statSync(join(root, path), { throwIfNoEntry: false })?.isFile()
-      ? readFileSync(join(root, path))
-      : null;
-  const before = new Map([...paths()].map(path => [path, bytesOf(path)])),
-    back = shown.held();
-  try {
-    writeFileSync(probe, before.get(HISTORY) ?? "");
-    rmSync(probe);
-    return job();
-  } catch (e) {
-    back();
-    const stuck = [...new Set([...before.keys(), ...paths()])].filter(
-      path => !returned(join(root, path), before.get(path) ?? null, bytesOf(path)),
-    );
-    if (stuck.length)
-      throw new DeckError(
-        `${plainMessage(e) ?? String(e)}；${stuck.join("、")} 也没能退回改之前的样子。先看磁盘是不是满了、文件夹能不能写，再从存档里退回`,
-      );
-    throw e;
-  }
-}
-
-let seq = 0;
-
-function changeId(): string {
-  return "c" + Date.now().toString(36) + (seq++ % 1296).toString(36).padStart(2, "0");
-}
-
-const stamp = () => new Date().toISOString().slice(0, 19) + "Z";
-
-const entry = (
-  by: string,
-  op: Recorded,
-  at: Where,
-  more: Partial<Omit<Change, "id" | "ts" | "by" | "op" | keyof Where>>,
-  id = changeId(),
-): Change => ({ id, ts: stamp(), by, op, ...at, lang: "", block: PAGE, steps: [], ...more });
-
-export type Done = {
-  file: string;
-  rev: string;
-  change: Change | null;
-  undo: Change | null;
-  redo: Change | null;
-  files?: string[];
-  made?: string[];
-  revs?: Record<string, string>;
-  pages?: string[];
-  moves?: Record<string, string>;
-  stays?: string;
-  web?: WebState;
-};
-export type Undone = {
-  files: string[];
-  undone: number;
-  left: number;
-  gone: { page: string; variant?: number; n: number }[];
-};
-
-function done(file: string, rev: string, change: Change | null, history: History): Done {
-  return {
-    file,
-    rev,
-    change,
-    undo: history.applied.at(-1) ?? null,
-    redo: history.undone.at(-1) ?? null,
-  };
-}
-
-export function editState(
-  root: string,
-  shown: Shown,
-): {
-  revs: Record<string, string>;
-  raws: Record<string, Raw>;
-  pages: string[];
-  taken: string[];
-  variants: Record<string, Group>;
-  undo: Change | null;
-  redo: Change | null;
-} {
-  const history = readHistory(root),
-    aside = variantFiles(root).filter(file => rawAt(root, file) !== null);
-  const texts = [...forgeFiles(root), ...aside].map(f => [f, textAt(join(root, f))] as const);
-  const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
-  const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
-  return {
-    revs,
-    raws,
-    pages: pagesNow(root),
-    variants: groupsShown(root, orderIn(history.applied)),
-    taken: namesUsed(root, [...history.applied, ...history.undone]),
-    undo: history.applied.at(-1) ?? null,
-    redo: history.undone.at(-1) ?? null,
-  };
-}
-
-export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<string, Raw> {
-  const texts = Object.entries({ [file]: rev, ...revs }).map(
-    ([f, r]) => [f, shown.text(f, r)] as const,
-  );
-  return Object.fromEntries(
-    texts.flatMap(([f, text]) => (text === undefined ? [] : [[f, parseRaw(text, f)] as const])),
-  );
-}
-
-export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
-  checkFile(root, file);
-  const text = textAt(join(root, file));
-  return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
-}
-
 function withId(
   root: string,
   e: Edit,
@@ -1247,22 +853,6 @@ function withinReach(doc: Doc, e: Edit, steps: readonly Step[], deck: Raw): void
       .some(lang => blocksOf(doc.raw, doc.part, lang)?.some(far))
   )
     throw new Conflict(TOO_FAR);
-}
-
-function notesChanged(s: Step): [Raw[], Raw[]] {
-  const [was, now] = [s.old, s.new].map(v => (Array.isArray(v) ? (v as Raw[]) : [])) as [
-    Raw[],
-    Raw[],
-  ];
-  let top = 0,
-    tail = 0;
-  while (top < Math.min(was.length, now.length) && same(was[top], now[top])) top++;
-  while (
-    tail < Math.min(was.length, now.length) - top &&
-    same(was.at(-1 - tail), now.at(-1 - tail))
-  )
-    tail++;
-  return [was.slice(top, was.length - tail), now.slice(top, now.length - tail)];
 }
 
 function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string | undefined {
@@ -1420,17 +1010,6 @@ function written(root: string, given: Edit, shown: Shown): Done {
   return beside.length ? { ...said, files: [e.file, ...Object.keys(revs)], revs } : said;
 }
 
-function webFile(root: string, path: Json | undefined): string {
-  refuse(
-    [wrongFile(onDisk(root), path, "html", "assets/web/demo.html", HTML, " HTML 文件")].filter(
-      why => why !== null,
-    ),
-  );
-  if (lstatSync(join(root, path as string)).isSymbolicLink())
-    throw new Conflict(`${path} 是指向另一份文件的链接，在这里改不了。去改它指向的那一份`);
-  return path as string;
-}
-
 function webCut(root: string, doc: Doc, e: Edit, read: (path: string) => string) {
   const block = blockIn(doc, e.lang, e.id),
     late = (what: string) => new Conflict(`${what}在外面改过了，没写。等页面换上新内容再改`);
@@ -1484,11 +1063,6 @@ function webEdit(
   });
 }
 
-const websOn = (path: string, changes: readonly Change[]): Change[] =>
-  changes.filter(c => c.web?.path === path);
-const apart = (c: Change, later: readonly Change[]) =>
-  !later.length || [c, ...later].every(({ op }) => op === "web-text");
-
 function webTurned(
   root: string,
   c: Change,
@@ -1515,27 +1089,6 @@ function webTurned(
     made: [path],
     web: putWeb(root, path, turn.html),
   };
-}
-
-function webStands(
-  root: string,
-  c: Change,
-  web: Web,
-  since: readonly Change[],
-  read: Map<string, string | null>,
-): boolean {
-  const after = websOn(web.path, since),
-    later = after.map(x => x.web!);
-  if (!apart(c, after)) return false;
-  if (!read.has(web.path)) {
-    try {
-      read.set(web.path, sha1(htmlAt(root, webFile(root, web.path))));
-    } catch (e) {
-      if (!(e instanceof Conflict)) throw e;
-      read.set(web.path, null);
-    }
-  }
-  return lifted(web, later) !== null && (later.at(-1) ?? web).now === read.get(web.path);
 }
 
 function seatIn(group: Group, page: string, n: number): string {
@@ -1639,12 +1192,6 @@ function turnVariant(
     throw new Conflict(changedSince(`${page} 的方案 ${n} `, verb));
   rmSync(join(root, file));
   return { rev: doc.rev, files: [c.file, file] };
-}
-
-function sameVariant(now: Raw, then: string): boolean {
-  const own = (raw: Raw) =>
-    Object.fromEntries(Object.entries(raw).filter(([key]) => !isShared(key)));
-  return isDeepStrictEqual(own(now), own(JSON.parse(then) as Raw));
 }
 
 function putInUse(
@@ -1869,243 +1416,6 @@ function rewind(
   if (c.op === "layout")
     for (const s of c.steps) layoutThere(deckRaw(root), forward ? s.new : s.old);
   return apply(doc, c.block, c.steps, forward, blocked(c, verb), trails);
-}
-
-type Rewound = {
-  rev: string;
-  files: string[];
-  made?: string[];
-  revs?: Record<string, string>;
-  web?: WebState;
-} & Partial<Written>;
-
-export function touch(
-  book: Book,
-  touches: readonly Touch[],
-  why: (t: Touch) => string,
-  trails?: Trails,
-  redoing = false,
-): Touch[] {
-  return touches.map(t => {
-    const doc = docFor(book, t);
-    if (!doc) throw new Conflict(why(t));
-    const [step] = apply(
-      t.page === undefined ? { ...doc, part: partOf({ file: DECK_FILE, layout: t.layout }) } : doc,
-      t.block,
-      [structuredClone(t.step)],
-      true,
-      () => why(t),
-      trails,
-      redoing,
-    );
-    return { ...t, step: step! };
-  });
-}
-
-function clashOf(book: Book, verb: string): (t: Touch) => string {
-  return t => {
-    const doc = docFor(book, t),
-      { page, n } = placeOfKey(t.page ?? "");
-    if (!doc) return `${absent(page, pageIn(book, page) && n)}，${verb}不了`;
-    const at = { file: doc.file, layout: t.layout };
-    return changedSince(
-      `${t.block === PAGE ? `${at.file} 的${t.step.key === "section" ? "节" : ` ${t.step.key}`}` : label(partOf(at), t.step.lang, t.block)} `,
-      verb,
-    );
-  };
-}
-
-type Beside = { made: ReadonlySet<string>; gone: string[]; uses: [page: string, n: number][] };
-type Turn = {
-  home: string;
-  docs?: Doc[];
-  beside?: Beside;
-  exact?: (doc: Doc) => string;
-  list?: readonly Placed[];
-  names?: readonly string[];
-  files?: Files;
-  touches?: Touch[];
-};
-
-function land(
-  root: string,
-  shown: Shown,
-  history: History,
-  {
-    home,
-    docs = [],
-    beside = { made: new Set(), gone: [], uses: [] },
-    exact = d => patchForge(d.text, d.raw),
-    list,
-    names,
-    files = [],
-  }: Turn,
-  known: readonly string[] | undefined,
-  verb: string,
-  held: Json = [],
-): Rewound & { cuts: Cuts } {
-  const again = (path: string) => new Conflict(changedSince(`${path} `, verb));
-  const late = movedOn(root, files);
-  if (late) throw again(late);
-  const now = stateNow(root),
-    made = (list ?? []).filter(p => p.text !== undefined),
-    next = swapped(now, files);
-  docs = [
-    ...docs,
-    ...aligned(root, docs, shown).filter(
-      d => !files.some(f => f.path === d.file) && !beside.gone.includes(d.file),
-    ),
-  ];
-  const raws = new Map([
-    ...next.raws,
-    ...docs.map(d => [d.file, d.raw] as const),
-    ...made.map(p => [p.file, parseRaw(p.text!, p.file)] as const),
-  ]);
-  mustStand(
-    now,
-    { ...next, raws, pages: list?.map(p => p.file) ?? next.pages },
-    known ?? [],
-    verb,
-    held,
-  );
-  const later = swapFiles(root, files);
-  if (later) throw again(later);
-  const texts = docs.map(exact),
-    revs = Object.fromEntries(docs.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
-  keepIn(root, [...beside.gone, ...beside.uses.map(([page]) => recordOf(page))]);
-  for (const file of beside.gone) rmSync(join(root, file));
-  const records = beside.uses.map(([page, n]) => writeUse(root, page, n));
-  const wrote = list
-    ? putPages(root, shown, history, list, names)
-    : files.some(f => isPage(f.path))
-      ? repaged(root, shown, history, now.pages)
-      : undefined;
-  const at = (file: string) => wrote?.moves[file] ?? file,
-    moved = Object.fromEntries(Object.entries(revs).map(([file, rev]) => [at(file), rev]));
-  return {
-    rev: moved[at(home)] ?? "",
-    files: [
-      ...Object.keys(moved),
-      ...made.map(p => at(p.file)),
-      ...beside.gone,
-      ...records,
-      ...files.map(f => f.path),
-    ],
-    revs: moved,
-    cuts: docs.flatMap((d, k) => (beside.made.has(d.key) ? [] : [cutIn(d.key, d.text, texts[k]!)])),
-    ...wrote,
-  };
-}
-
-function settle(
-  c: Change,
-  forward: boolean,
-  before: string[],
-  { cuts, pages: after }: { cuts: Cuts; pages?: string[] },
-): void {
-  const patch = patchIn(c),
-    lists = c.pages ?? patch?.pages,
-    own = forward ? cuts : cuts.map(({ cut, ...at }) => ({ ...at, cut: turnedCut(cut) }));
-  if (lists && after)
-    Object.assign(lists, forward ? { before, after } : { before: after, after: before });
-  if (!own.length) return;
-  if (c.sheet) c.sheet.cut = own[0]!.cut;
-  else (patch ?? c).cuts = own;
-}
-
-function repaged(root: string, shown: Shown, history: History, before: readonly string[]): Written {
-  const pages = pagesNow(root),
-    moves = movedPages(before, pages);
-  refile(history, moves);
-  return { pages, moves };
-}
-
-function turnBack(
-  root: string,
-  home: string,
-  patch: Patch,
-  verb: string,
-  trails?: Trails,
-  redoing = false,
-): Turn {
-  const files = patch.files ?? [];
-  if (!patch.pages && !patch.touches.length && !patch.cuts.length && !patch.variants)
-    return { home, files };
-  const book = bookNow(root),
-    why = clashOf(book, verb),
-    turn =
-      patch.pages &&
-      turnedList(readPages(root), patch.pages, name => pageIn(book, name)!.raw, verb);
-  const touches = touch(book, patch.touches, why, trails, redoing);
-  const keys = new Set([
-    ...patch.touches.map(t => docFor(book, t)!.key),
-    ...patch.cuts.map(({ page = "" }) => {
-      const name = placeOfKey(page).page;
-      if (!book.has(page) && !pageIn(book, name))
-        throw new Conflict(`${absent(name)}，${verb}不了`);
-      return page;
-    }),
-  ]);
-  const { moved, ...beside } = turnBeside(root, book, patch, verb),
-    docs = [...new Set([...keys, ...moved])].flatMap(key => book.get(key) ?? []);
-  return {
-    home,
-    docs,
-    beside,
-    exact: putBack(patch.cuts, true),
-    files,
-    touches,
-    ...(turn ? { list: turn.list, names: turn.files } : {}),
-  };
-}
-
-function turnBeside(
-  root: string,
-  book: Book,
-  { pages, variants = [] }: Patch,
-  verb: string,
-): Beside & { moved: string[] } {
-  const was = new Map([...book].map(([key, doc]) => [key, doc.file]));
-  for (const v of variants) {
-    const { page, from, to } = v,
-      stays = staysOn(pages, page),
-      seat = pageIn(book, page),
-      use = seat && variantOf(seat);
-    if (!seat && stays) throw new Conflict(`${absent(page)}，${verb}不了`);
-    if (seat && from !== to && use !== from)
-      throw new Conflict(
-        `${page} 这一页后来又换过方案，现在用的是方案 ${use}，${verb}不了。先换回方案 ${from}`,
-      );
-    if (seat && stays && from !== to && !(to in v.new) && !book.has(keyOf(page, to)))
-      throw new Conflict(`${absent(page, to)}，${verb}不了`);
-    for (const n of Object.keys(v.new))
-      if (book.has(keyOf(page, Number(n))) && (stays || book.get(keyOf(page, Number(n))) !== seat))
-        throw new Conflict(`${page} 这一页已经有方案 ${n} 了，${verb}不了`);
-    for (const [n, text] of Object.entries(v.old)) {
-      const doc = book.get(keyOf(page, Number(n)));
-      if (!doc) throw new Conflict(`${absent(page, Number(n))}，${verb}不了`);
-      if (stays && Number(n) === (from === to ? use : to))
-        throw new Conflict(`${page} 现在用的就是方案 ${n}，${verb}不了。先换成别的方案`);
-      if (!sameVariant(doc.raw, text))
-        throw new Conflict(changedSince(`${page} 的方案 ${n} `, verb));
-    }
-    vary(book, v, stays);
-    const now = pageIn(book, page);
-    for (const n of Object.keys(v.new)) {
-      const { raw } = book.get(keyOf(page, Number(n)))!;
-      layoutThere(book.get("")!.raw, raw.layout);
-      if (now) align(now.raw, raw);
-    }
-  }
-  const files = new Set([...book.values()].map(doc => doc.file));
-  return {
-    moved: [...book].flatMap(([key, doc]) => (was.get(key) === doc.file ? [] : [key])),
-    made: new Set([...book.keys()].filter(key => !was.has(key))),
-    gone: [...was.values()].filter(file => variantIn(file) && !files.has(file)),
-    uses: variants.flatMap(({ page, from, to }): Beside["uses"] =>
-      from === to ? [] : [[page, to]],
-    ),
-  };
 }
 
 export const SEEN = object({ id: textOrNull });
@@ -2350,21 +1660,6 @@ function photoLeft(root: string, history: History, c: Change, photo: string): bo
     delete c.pages!.photo;
   }
   return false;
-}
-
-function sameBodies(root: string, c: Change, verb: string): void {
-  const name = pageName(c.file),
-    now = bodiesOf(root, name),
-    then = c.pages!.variants ?? null;
-  const read = (held: typeof then) =>
-    held && {
-      use: held.use,
-      bodies: Object.fromEntries(
-        Object.entries(held.bodies).map(([n, text]) => [n, rawIn(text) ?? text]),
-      ),
-    };
-  if (!isDeepStrictEqual(read(now), read(then)))
-    throw new Conflict(changedSince(`${name} 这一页的方案`, verb, "它们"));
 }
 
 const filesOf = (c: Change): Files => [
@@ -2621,461 +1916,6 @@ export function undo(root: string, shown: Shown, body: Json = null): Done | Undo
 
 export const redo = (root: string, shown: Shown) => replay(root, shown, true);
 
-export function plain(v: Json | undefined): string {
-  if (typeof v === "string") return v;
-  if (Array.isArray(v)) return v.map(plain).join("\n");
-  if (!isRaw(v)) return "";
-  if (Array.isArray(v.runs))
-    return v.runs
-      .map(r => (typeof r === "string" ? r : isRaw(r) && typeof r.text === "string" ? r.text : ""))
-      .join("");
-  return typeof v.text === "string" ? v.text : "";
-}
-
-export function cellsOf(table: Json | undefined): Json[][] {
-  return Array.isArray(table)
-    ? table.map(row =>
-        Array.isArray(row) ? row : isRaw(row) && Array.isArray(row.tr) ? row.tr : [],
-      )
-    : [];
-}
-
-function cellChange(
-  old: Json | undefined,
-  now: Json | undefined,
-): { at: string; old: string; new: string } {
-  const [a, b] = [cellsOf(old), cellsOf(now)];
-  for (const [r, row] of b.entries()) {
-    for (const [c, cell] of row.entries()) {
-      if (!same(a[r]?.[c], cell))
-        return { at: `第 ${r + 1} 行第 ${c + 1} 格`, old: plain(a[r]?.[c]), new: plain(cell) };
-    }
-  }
-  return { at: "", old: "", new: "" };
-}
-
-export type Listed = Where & {
-  id: string;
-  ts: string;
-  by: string;
-  op: Recorded;
-  what: string;
-  label: string;
-  page: string;
-  lang: string;
-  block: string;
-  batch: string | null;
-  old: string;
-  new: string;
-  sync: string[];
-  ask: string | null;
-  variant: number | null;
-  note: string;
-};
-
-function variantLabel({ op, variants }: Change): string {
-  const { n, from, note, order } = variants!;
-  return op === "variant-use"
-    ? recorded(LABELS.variantUsed, { from: from!, n })
-    : op === "variant-note"
-      ? recorded(note ? LABELS.variantNoted : LABELS.variantUnnoted, { n, note: note ?? "" })
-      : op === "variant-order"
-        ? recorded(LABELS.variantMoved, { n, at: order!.indexOf(n) + 1 })
-        : op === "variant-add"
-          ? recorded(LABELS.variantAdded, { n, from: from! })
-          : recorded(LABELS.variantDeleted, { n });
-}
-
-function tookIn({ item, how, side, by, number, title, deck }: NonNullable<Change["take"]>): string {
-  const who = by || recorded(SOMEONE),
-    [kind, name = ""] = /^([^/]*)(?:\/(.*))?$/s.exec(item)!.slice(1) as [string, string?];
-  if (kind !== "page") {
-    const known = Object.hasOwn(PARTS, kind) ? PARTS[kind as keyof typeof PARTS] : null,
-      part =
-        (kind === "order" ? title : undefined) ??
-        (known ? recorded(known, { name: title ?? name }) : item);
-    return side === "mine" ? recorded(TOOK.keptPart, { part }) : recorded(TOOK.part, { who, part });
-  }
-  const called = title ?? name,
-    n = number ?? called;
-  if (deck !== undefined) return recorded(TOOK.other, { deck, n });
-  if (how === "added")
-    return recorded(side === "mine" ? TOOK.declined : TOOK.added, { who, name: called });
-  return side === "mine" ? recorded(TOOK.kept, { n }) : recorded(TOOK[how], { who, n });
-}
-
-function restoredTo({ ts, left }: NonNullable<Change["restore"]>): string {
-  const label = recorded(LABELS.restored, { time: local(ts) });
-  return left ? recorded(LABELS.stayed, { before: label, names: left.join("、") }) : label;
-}
-
-const oneLine = (name: string) => name.replace(/\s*\n\s*/g, " ");
-
-function listed(c: Change, langs: readonly string[], applied: readonly Change[]): Listed {
-  const step =
-    c.steps.find(s => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ??
-    c.steps[0];
-  const textual = TEXT_OPS.includes(c.op);
-  const spoken =
-      c.op === "notes" && step ? (notesChanged(step).map(plain) as [string, string]) : null,
-    onlyMarked = spoken !== null && spoken[0] === spoken[1];
-  const cell =
-    textual && step?.key === "table"
-      ? cellChange(step.old, step.new)
-      : spoken
-        ? { at: "", old: spoken[0], new: spoken[1] }
-        : c.op === "web-text"
-          ? { at: "", old: wordsIn(c.web!.cut.old), new: wordsIn(c.web!.cut.new) }
-          : null;
-  const touched = new Set(c.steps.map(s => s.lang));
-  if (c.batch)
-    for (const x of applied)
-      if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block)
-        touched.add(x.lang);
-  const named =
-    c.op === "transition"
-      ? transitionName
-      : (v: Json | undefined) => (typeof v === "string" ? v : recorded(NONE));
-  return {
-    id: c.id,
-    ts: c.ts,
-    by: c.by,
-    op: c.op,
-    what: c.what ?? WHAT[c.op],
-    label: oneLine(
-      c.ask
-        ? recorded(LABELS.named, { name: clip(c.ask.said) })
-        : c.variants
-          ? variantLabel(c)
-          : c.restore
-            ? restoredTo(c.restore)
-            : c.take
-              ? tookIn(c.take)
-              : c.rename
-                ? recorded(LABELS.swapped, { was: c.rename.was, now: c.layout! })
-                : c.sheet
-                  ? c.sheet.of === undefined
-                    ? recorded(LABELS.named, { name: c.layout! })
-                    : recorded(LABELS.swapped, { was: c.sheet.of, now: c.layout! })
-                  : c.pages
-                    ? pagesLabel(c.op, c.pages)
-                    : c.op === "page-hide"
-                      ? recorded(LABELS.pageHidden)
-                      : c.op === "page-show"
-                        ? recorded(LABELS.pageShown)
-                        : c.op === "page-section" &&
-                            (step?.old === undefined || step.new === undefined)
-                          ? step?.old === undefined
-                            ? recorded(LABELS.sectionStarted, { name: plain(step?.new) })
-                            : recorded(LABELS.sectionEnded, { name: plain(step.old) })
-                          : c.op === "page-for"
-                            ? recorded(LABELS.page)
-                            : c.op === "look"
-                              ? recorded(LABELS.colours)
-                              : spoken
-                                ? onlyMarked
-                                  ? recorded(LABELS.notes, { name: clip(spoken[1]) })
-                                  : ""
-                                : c.block === PAGE
-                                  ? recorded(LABELS.swapped, {
-                                      was: named(step?.old),
-                                      now: named(step?.new),
-                                    })
-                                  : textual || c.op === "web-text"
-                                    ? ""
-                                    : recorded(LABELS.blocks, {
-                                        names:
-                                          c.op === "paste"
-                                            ? c.steps
-                                                .filter(s => s.lang === c.lang)
-                                                .map(wholeId)
-                                                .join("、")
-                                            : c.block,
-                                      }),
-    ),
-    ...whereOf(partOf(c)),
-    page: whole(c) ? recorded(PLACES.deck) : partName(partOf(c)),
-    lang: c.lang,
-    block: cell?.at ? `${c.block} ${cell.at}` : c.block,
-    batch: c.batch ?? null,
-    old: cell ? cell.old : textual ? plain(step?.old) : "",
-    new: cell ? cell.new : textual ? plain(step?.new) : "",
-    sync:
-      textual ||
-      spoken ||
-      (c.op === "chart" && !same((step!.old as Raw).data, (step!.new as Raw).data))
-        ? langs.filter(l => !touched.has(l))
-        : [],
-    ask: c.ask?.id ?? null,
-    variant: c.variants?.n ?? null,
-    note: c.variants?.note ?? "",
-  };
-}
-
-function lostIds(root: string, all: readonly Today[], langs: string[]): Set<string> {
-  const docs = new Map<string, Doc | null>();
-  const out = new Set<string>(),
-    here = pagesNow(root),
-    seats = seatsNow(root),
-    uses = usesNow(root),
-    deck = deckRaw(root),
-    trails = trailsIn(all.map(x => x.change)),
-    changes = all.map(x => x.change),
-    read = new Map<string, string | null>();
-  for (const [k, { change: c, lost }] of all.entries()) {
-    if (stolen(deck, lost) !== undefined) {
-      out.add(c.id);
-      continue;
-    }
-    if (c.web) {
-      if (!webStands(root, c, c.web, changes.slice(k + 1), read)) out.add(c.id);
-      continue;
-    }
-    if (c.pages) {
-      try {
-        rewindPages(root, here, { file: c.file, pages: c.pages }, c.op, false, "");
-        if (c.op !== "page-order" && c.op !== "page-del") sameBodies(root, c, "");
-        if (c.pages.marks)
-          touch(bookNow(root), inverse({ touches: c.pages.marks, cuts: [] }).touches, () => "");
-      } catch (e) {
-        if (!(e instanceof Conflict || e instanceof BrokenFile)) throw e;
-        out.add(c.id);
-      }
-      continue;
-    }
-    const patch = patchIn(c);
-    if (patch) {
-      try {
-        const back = inverse(patch),
-          late = movedOn(root, back.files ?? []);
-        if (late) throw new Conflict("");
-        const book = back.touches.length || back.variants ? bookNow(root) : null;
-        if (book) touch(book, back.touches, () => "", trails(c.id));
-        if (book) turnBeside(root, book, back, "");
-      } catch (e) {
-        if (!(e instanceof Conflict || e instanceof BrokenFile)) throw e;
-        out.add(c.id);
-      }
-      continue;
-    }
-    if (c.variants) {
-      if (stuckVariant(root, c, here)) out.add(c.id);
-      continue;
-    }
-    const file = seats.of(c);
-    if (!docs.has(file)) {
-      const path = join(root, file);
-      try {
-        const text = existsSync(path) ? textAt(path) : null;
-        docs.set(
-          file,
-          text === null
-            ? null
-            : {
-                file,
-                key: pageKey(file, uses),
-                part: partOf({ file }),
-                rev: "",
-                text,
-                raw: parseRaw(text, file),
-                langs,
-              },
-        );
-      } catch (e) {
-        if (!(e instanceof BrokenFile)) throw e;
-        docs.set(file, null);
-      }
-    }
-    const doc = docs.get(file);
-    try {
-      if (!doc) throw new Conflict("");
-      if (c.rename) {
-        const names = layoutsIn(doc.raw);
-        if (!names.includes(c.layout!) || names.includes(c.rename.was)) throw new Conflict("");
-        continue;
-      }
-      if (c.sheet) {
-        rewindSheet({ ...doc, raw: structuredClone(doc.raw) }, [], c, false, "");
-        continue;
-      }
-      apply(
-        { ...doc, part: partOf({ ...c, file }), raw: structuredClone(doc.raw) },
-        c.block,
-        c.steps,
-        false,
-        () => "",
-        trails(c.id),
-      );
-    } catch (e) {
-      if (!(e instanceof Conflict)) throw e;
-      out.add(c.id);
-    }
-  }
-  return out;
-}
-
-function stuckVariant(root: string, c: Change, here: readonly string[]): boolean {
-  if (!here.includes(c.file)) return true;
-  const { n, from } = c.variants!,
-    group = groupOf(root, c.file),
-    there = (k: number) => group.all.some(v => v.n === k);
-  return c.op === "variant-use"
-    ? group.use !== n || !there(from!)
-    : fileless(c.op)
-      ? !there(n)
-      : c.op === "variant-add"
-        ? group.use === n || !there(n)
-        : there(n);
-}
-
-function finished(root: string): string[] {
-  try {
-    return (reviewFile(root, "done.json") as Json[]).filter(
-      (x): x is string => typeof x === "string",
-    );
-  } catch (e) {
-    if (!(e instanceof BrokenFile)) throw e;
-    return [];
-  }
-}
-
-function deckTitle(root: string): string {
-  const path = join(root, CONFIG_FILE);
-  if (!existsSync(path)) return "";
-  try {
-    const title = parseRaw(textAt(path), CONFIG_FILE).title;
-    if (typeof title === "string") return title;
-    if (isRaw(title))
-      return Object.values(title).find((t): t is string => typeof t === "string") ?? "";
-  } catch (e) {
-    if (!(e instanceof BrokenFile)) throw e;
-  }
-  return "";
-}
-
-function local(ts: string): string {
-  const d = new Date(ts),
-    p = (n: number) => String(n).padStart(2, "0");
-  return Number.isNaN(d.getTime())
-    ? ts
-    : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-export function wordsOf(block: Raw): string {
-  return walk([block])
-    .map(b => {
-      const key = textKeyOf(b);
-      return key === null
-        ? cellsOf(b.table)
-            .map(row => row.map(plain).join(" | "))
-            .join("\n")
-        : plain(b[key]);
-    })
-    .filter(Boolean)
-    .join("\n");
-}
-
-export function clip(text: string, n = 60): string {
-  const one = text.replace(/\s+/g, " ").trim();
-  return one.length > n ? one.slice(0, n) + "…" : one;
-}
-
-function reckoned(root: string, history: History) {
-  const langs = langsOf(root),
-    all = allToday(history.applied),
-    seats = seatsNow(root);
-  return {
-    langs,
-    applied: all.map(x => ({ ...x.change, file: seats.of(x.change) })),
-    lost: lostIds(root, all, langs),
-    done: finished(root),
-  };
-}
-
-function changesMd(
-  root: string,
-  { langs, applied, lost, done }: ReturnType<typeof reckoned>,
-): string {
-  const files = forgeFiles(root),
-    layouts = layoutsIn(deckRaw(root)),
-    seen = new Set(done);
-  const todo = applied.filter(c => !seen.has(c.id)).map(c => ({ c, l: listed(c, langs, applied) }));
-  const sync = todo.filter(x => x.l.sync.length && !lost.has(x.c.id));
-  const lines = (items: typeof todo) => {
-    const out: string[] = [];
-    const key = (c: Change) => JSON.stringify(whole(c) ? [] : [c.file, c.layout ?? null]);
-    const known = [
-      JSON.stringify([]),
-      JSON.stringify([DECK_FILE, null]),
-      ...layouts.map(name => JSON.stringify([DECK_FILE, name])),
-      ...files.filter(f => f !== DECK_FILE).map(f => JSON.stringify([f, null])),
-    ];
-    const order = [...known, ...new Set(items.map(x => key(x.c)).filter(k => !known.includes(k)))];
-    const head = (c: Change) => {
-      const part = partOf(c);
-      if (whole(c)) return "### 整份稿子";
-      if (part.kind === "master") return `### 母版（${DECK_FILE}）`;
-      if (part.kind === "layout")
-        return layouts.includes(part.name)
-          ? `### 版式 ${oneLine(part.name)}（${DECK_FILE}）`
-          : `### 现在稿子里没有的版式 ${oneLine(part.name)}（${DECK_FILE}）`;
-      return files.includes(c.file)
-        ? `### 第 ${files.indexOf(c.file)} 页 ${pageName(c.file)}（${c.file}）`
-        : variantIn(c.file) && existsSync(join(root, c.file))
-          ? `### ${partName(part)}（${c.file}）`
-          : `### 现在稿子里没有的页面（${c.file}）`;
-    };
-    for (const k of order) {
-      const mine = items.filter(x => key(x.c) === k);
-      if (!mine.length) continue;
-      out.push(head(mine[0]!.c), "");
-      for (const { c, l } of mine) {
-        const wait = lost.has(c.id)
-          ? "这一块后来又改过，以文件里现在的为准，"
-          : l.sync.length
-            ? `待同步：${l.sync.join("、")}，`
-            : "";
-        const did = l.label
-          ? ` ${l.label}`
-          : `${c.op !== "notes" ? ` 块 ${l.block}` : c.batch ? " 讲稿" : ""}「${clip(l.old) || "（空）"}」→「${clip(l.new) || "（空）"}」`;
-        out.push(
-          `- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}（${wait}编号 ${c.id}${c.by ? `，${c.by} 改` : ""}，${local(c.ts)}）`,
-        );
-      }
-      out.push("");
-    }
-    return out;
-  };
-  const title = deckTitle(root);
-  return changesText({
-    title: title ? `：${title}` : "",
-    intro: "在页面上直接改的地方，已经写进 forge 文件了，不用再改一遍。「块」后面是块的 id。",
-    example: "c1a2b3",
-    todo,
-    sync,
-    lines,
-  });
-}
-
-export function listing(root: string): {
-  changes: Listed[];
-  said: Record<string, Record<number, Said>>;
-  done: string[];
-  gone: string[];
-} {
-  const history = readHistory(root),
-    now = reckoned(root, history),
-    { langs, applied, lost, done } = now;
-  if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES))
-    write(join(root, NOTES), changesMd(root, now));
-  return {
-    changes: applied.map(c => listed(c, langs, applied)),
-    said: saidIn(applied),
-    done,
-    gone: [...lost],
-  };
-}
-
 function swapRuns(runs: Json[], find: string, to: string): Json[] {
   const texts = runs.map(r =>
     typeof r === "string"
@@ -3119,12 +1959,6 @@ function swapText(v: Json | undefined, find: string, to: string): Json | undefin
   if (!isRaw(v)) return v;
   if (Array.isArray(v.runs)) return { ...v, runs: swapRuns(v.runs, find, to) };
   return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
-}
-
-export function textKeyOf(block: Raw): string | null {
-  if ("tbox" in block) return "tbox";
-  if ("preset" in block) return "text" in block ? "text" : null;
-  return SHAPES.find(k => k in block) ?? null;
 }
 
 type Found = Where & {
