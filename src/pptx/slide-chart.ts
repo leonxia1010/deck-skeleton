@@ -17,7 +17,7 @@ import { elements, fillNode, find, findAll, inverted, make, sub, type Tag, walk 
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
-import { CHART, isMarked } from "./slide-chart-unread.ts";
+import { CHART, isMarked, value } from "./slide-chart-unread.ts";
 import { unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
@@ -75,8 +75,6 @@ const CLEAR = "#00FFFFFF";
 const DAY_MS = 86400000;
 const EPOCH_1904 = 1462;
 
-const value = (parent: Element | undefined, tag: Tag, fallback: string) =>
-  (parent && find(parent, tag))?.getAttribute("val") ?? fallback;
 const flag = (parent: Element | undefined, tag: Tag) => {
   const node = parent && find(parent, tag);
   return !!node && !["0", "false"].includes(node.getAttribute("val") ?? "1");

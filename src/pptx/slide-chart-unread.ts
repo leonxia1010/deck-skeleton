@@ -16,7 +16,7 @@ const LINE_SERIES_EMU = 28575;
 const AXIS_EMU = 9525;
 const AUTO_TILT = "-60000000";
 const PLAIN_STYLES = new Set(["2", "102"]);
-const value = (parent: Element | undefined, tag: Tag, fallback: string) =>
+export const value = (parent: Element | undefined, tag: Tag, fallback: string) =>
   (parent && find(parent, tag))?.getAttribute("val") ?? fallback;
 const flag = (node: Element | undefined) =>
   !!node && !["0", "false"].includes(node.getAttribute("val") ?? "1");
