@@ -190,16 +190,17 @@ export function arrived(
 }
 
 export function writtenSince(now: Json, then: Json): number {
-  const said = (message: Json | undefined) =>
-      raw.fits(message) ? JSON.stringify([message.ts, message.by, message.text]) : "",
-    keyOf = ({ id, msgs }: Raw) => JSON.stringify([id, said(listIn(msgs)[0])]),
+  const keyOf = ({ id, msgs }: Raw) => JSON.stringify([id, wordsOf(listIn(msgs)[0])]),
     had = new Map(
-      threadsOf(then).map(({ thread }) => [keyOf(thread), new Set(listIn(thread.msgs).map(said))]),
+      threadsOf(then).map(({ thread }) => [
+        keyOf(thread),
+        new Set(listIn(thread.msgs).map(wordsOf)),
+      ]),
     );
   return threadsOf(now)
     .map(({ thread }) => {
       const known = had.get(keyOf(thread));
-      return known ? listIn(thread.msgs).filter(message => !known.has(said(message))).length : 1;
+      return known ? listIn(thread.msgs).filter(message => !known.has(wordsOf(message))).length : 1;
     })
     .reduce((sum, count) => sum + count, 0);
 }
