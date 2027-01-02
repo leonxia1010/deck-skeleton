@@ -18,6 +18,7 @@ import { type Deck, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { numbersRead } from "./kept.ts";
 import { pagesNow } from "./pages.ts";
 import {
+  type Delivery,
   isOld,
   joined,
   type ReviewGiven,
@@ -25,6 +26,7 @@ import {
   type ReviewState,
   seated,
   shed,
+  threadsOf,
 } from "./threads.ts";
 import { walk } from "./walk.ts";
 
@@ -32,14 +34,6 @@ const COMMENTS = "review/comments.json",
   REVIEW = "review/review.md";
 export const REVIEW_FILES = [COMMENTS, REVIEW] as const;
 
-export type Coming = {
-  theirs: Json;
-  known: readonly Json[];
-  by: string;
-  nameOf: (page: string) => string | null;
-  only?: readonly string[];
-  here?: readonly string[];
-};
 export type Came = { added: number; pages: string[]; dropped: number };
 export type Gathered = { came: Came; back: () => boolean };
 
@@ -51,7 +45,7 @@ export const NOTHING: Gathered = {
 const plain = (read: Loose) => JSON.parse(dump(read)) as Json;
 const stateIn = (comments: Json): ReviewState => (isRaw(comments) ? comments : {});
 
-function blocksAt(deck: Deck, name: string | null, lang: string): ReadonlySet<string> {
+export function blocksAt(deck: Deck, name: string | null, lang: string): ReadonlySet<string> {
   const page = deck.pages.find(one => one.name === name),
     side = page?.sides.get(lang),
     layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
@@ -84,11 +78,7 @@ function factsOf(root: string): Facts {
 }
 
 function lostIn(deck: Deck | null, state: ReviewState): (thread: Raw) => boolean {
-  const pageOf = new Map(
-    Object.entries(isRaw(state.pages) ? state.pages : {}).flatMap(([name, page]) =>
-      (isRaw(page) && Array.isArray(page.marks) ? page.marks : []).map(thread => [thread, name]),
-    ),
-  );
+  const pageOf = new Map(threadsOf(state).map(({ page, thread }) => [thread, page]));
   return thread =>
     deck !== null &&
     isRaw(thread.at) &&
@@ -112,9 +102,9 @@ function restored(files: readonly File[], made: string | null): void {
 
 const mineIn = (root: string) => stateIn(plain(reviewFile(root, "comments.json")));
 
-export function unheardIn(root: string, { theirs, known, by, nameOf, only }: Coming): number {
-  const his = shed(stateIn(theirs), plain(repliesNow(root)) as Raw);
-  return joined(mineIn(root), his, known.map(stateIn), by, nameOf, only).added;
+export function unheardIn(root: string, coming: Delivery<Json>): number {
+  const his = shed(stateIn(coming.theirs), plain(repliesNow(root)) as Raw);
+  return joined(mineIn(root), { ...coming, theirs: his, known: coming.known.map(stateIn) }).added;
 }
 
 function textsOf(root: string, state: ReviewState, replies = plain(repliesNow(root)) as Raw) {
@@ -134,12 +124,11 @@ export function reseat(root: string, seated: (state: ReviewState) => ReviewState
     write(inside(root, REVIEW_FILES[k]!), text);
 }
 
-export function gather(root: string, coming: Coming): Gathered {
-  const { theirs, known, by, nameOf, only, here } = coming,
-    his = stateIn(theirs),
-    before = known.map(stateIn),
+export function gather(root: string, coming: Delivery<Json>): Gathered {
+  const his = stateIn(coming.theirs),
+    known = coming.known.map(stateIn),
     join = (mine: ReviewState, from: ReviewState) =>
-      joined(mine, from, before, by, nameOf, only, here),
+      joined(mine, { ...coming, theirs: from, known }),
     { state: _, moved: _m, ...brings } = join({}, his);
   if (!brings.added) return { came: brings, back: () => true };
   keepIn(root, REVIEW_FILES);
@@ -155,7 +144,7 @@ export function gather(root: string, coming: Coming): Gathered {
   if (!came.added && !moved) return { came, back: () => true };
   if (isOld(mine))
     throw new DeckError(
-      `这份稿子的批注还是旧格式，${by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,
+      `这份稿子的批注还是旧格式，${coming.by}带来的批注加不进去。先在网页上打开这份稿子，批注会换成新格式，再收一次`,
     );
   const now = numbersRead(root),
     texts = textsOf(root, seated(state, now, now) ?? state, replies);

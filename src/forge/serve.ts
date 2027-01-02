@@ -34,6 +34,7 @@ import { staysOf } from "./copies.ts";
 import {
   CONFIG_FILE,
   DECK_FILE,
+  isRaw,
   loadDeck,
   type Deck,
   type Json as ForgeJson,
@@ -79,6 +80,7 @@ import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
+import { blocksAt } from "./review.ts";
 import { sentFrom } from "./sent.ts";
 import {
   isOpen,
@@ -89,8 +91,8 @@ import {
   treeSent,
   waiting,
 } from "./take.ts";
+import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
-import { walk } from "./walk.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
@@ -158,23 +160,11 @@ function besideNow(root: string): Beside {
 
 function where(deck: Deck, state: Json): Record<string, string | null> {
   const out: Record<string, string | null> = {};
-  const pages = isObj(state) && isObj(state.pages) ? state.pages : {};
-  for (const [name, p] of Object.entries(pages)) {
-    const page = deck.pages.find(x => x.name === name);
-    for (const m of isObj(p) && Array.isArray(p.marks) ? p.marks : []) {
-      if (!isObj(m) || !isObj(m.at) || typeof m.id !== "string") continue;
-      const lang = typeof m.lang === "string" ? m.lang : "";
-      const side = page?.sides.get(lang);
-      const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
-      const under = page?.master
-        ? [
-            ...(layout?.master === false ? [] : (deck.master.blocks.get(lang) ?? [])),
-            ...(layout?.blocks.get(lang) ?? []),
-          ]
-        : [];
-      const ids = new Set(side ? walk([...under, ...side.blocks]).map(b => b.id) : []);
-      out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
-    }
+  for (const { page, thread } of threadsOf(state as ForgeJson)) {
+    const { id, at, lang } = thread;
+    if (page === null || !isRaw(at) || typeof id !== "string") continue;
+    const ids = blocksAt(deck, page, typeof lang === "string" ? lang : "");
+    out[id] = typeof at.e === "string" && ids.has(at.e) ? at.e : null;
   }
   return out;
 }

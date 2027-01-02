@@ -19,7 +19,7 @@ import { textAt } from "../deck/read.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
-import type { Json, Raw } from "./deck.ts";
+import type { Json } from "./deck.ts";
 import {
   type Asked,
   askStands,
@@ -58,7 +58,7 @@ import {
   text,
   textOrNull,
 } from "./shape.ts";
-import { SAID, THREAD } from "./threads.ts";
+import { SAID, THREAD, threadsOf } from "./threads.ts";
 import { keyInHistory, placeOfKey } from "./variants.ts";
 import type { Finished, Kept, Records, Texts } from "./worked.ts";
 
@@ -260,17 +260,9 @@ export function sweep(root: string): void {
 
 type Thread = Shaped<typeof THREAD>;
 
-function threadsIn(root: string): { page: string | null; thread: Raw }[] {
+function threadsIn(root: string): ReturnType<typeof threadsOf> {
   const path = join(root, COMMENTS);
-  if (!existsSync(path)) return [];
-  const state = parseRaw(textAt(path), COMMENTS);
-  const some = (v: Json | undefined) => (Array.isArray(v) ? v.filter(raw.fits) : []);
-  return [
-    ...some(state.all).map(thread => ({ page: null, thread })),
-    ...Object.entries(raw.fits(state.pages) ? state.pages : {}).flatMap(([page, p]) =>
-      some(raw.fits(p) ? p.marks : undefined).map(thread => ({ page, thread })),
-    ),
-  ];
+  return existsSync(path) ? threadsOf(parseRaw(textAt(path), COMMENTS)) : [];
 }
 
 export function hand(root: string, body: Json): View {
