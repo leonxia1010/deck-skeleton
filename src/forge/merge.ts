@@ -28,6 +28,7 @@ import { rawIn } from "./shape.ts";
 import { folded, onDisk, type Shelf, walked } from "./shelf.ts";
 import {
   alike,
+  type Compared,
   type Decision,
   iconsIn,
   idsIn,
@@ -44,7 +45,8 @@ import {
   type Place,
   placesOf,
   type Seat,
-  seatsOf,
+  type Side,
+  sideOf,
   type Src,
 } from "./standing.ts";
 import { filesUsed, named, ORIGINAL } from "./uses.ts";
@@ -81,11 +83,11 @@ const FOLDER = "pages/",
   AT_ONCE = 200,
   SHARED = ["theme", "st", "styles", "master", "guides", "layouts"];
 
-export function srcNow(root: string, tree: string): Src {
-  return { texts: textsIn(root, tree), files: filesIn(root, tree), shelf: onDisk(root) };
+export function srcNow(root: string, tree: string): Side {
+  return sideOf({ texts: textsIn(root, tree), files: filesIn(root, tree), shelf: onDisk(root) });
 }
 
-export function srcIn(root: string, tree: string, known = new Map<string, Uint8Array>()): Src {
+export function srcIn(root: string, tree: string, known = new Map<string, Uint8Array>()): Side {
   const files = filesIn(root, tree),
     idOf = idsIn({ files });
   const ahead = [...new Set([...files].flatMap(([path, id]) => (LOADING.test(path) ? [id] : [])))];
@@ -109,7 +111,7 @@ export function srcIn(root: string, tree: string, known = new Map<string, Uint8A
     strays: () => false,
     walked: walked(),
   };
-  return { texts: textsIn(root, tree), files, shelf, tree };
+  return sideOf({ texts: textsIn(root, tree), files, shelf, tree });
 }
 
 export function landingName({
@@ -267,9 +269,9 @@ export function withPart(to: Raw, from: Raw, item: Item): Raw {
 const withParts = (to: Raw, from: Raw, items: readonly Item[]): Raw =>
   items.reduce((raw, item) => withPart(raw, from, item), to);
 
-export function usedIn(src: Src, item: Item): Item[] {
+export function usedIn(src: Side, item: Item): Item[] {
   const deck = deckOf(src),
-    seat = seatsOf(src).find(one => isPageItem(item) && alike(one.name, nameIn(item)));
+    seat = src.seats.find(one => isPageItem(item) && alike(one.name, nameIn(item)));
   return needsOf(
     deck,
     isPageItem(item)
@@ -325,7 +327,7 @@ function bodiesOf({ texts }: Src, name: string, seat: Seat | undefined, own: boo
 
 function settled(
   root: string,
-  { files, texts }: Src,
+  { files, texts, seats }: Side,
   draft: Draft,
 ): { tree: string; list: string[] } {
   const next = new Map(files),
@@ -340,7 +342,7 @@ function settled(
   for (const path of draft.texts.keys()) next.set(path, fresh.get(path) ?? files.get(path)!);
   const same = isDeepStrictEqual(
       draft.list,
-      seatsOf({ texts }).map(seat => seat.file),
+      seats.map(seat => seat.file),
     ),
     list = same ? draft.list : numberedPages(draft.list),
     pages = draft.list.map(file => next.get(file)!);
@@ -375,13 +377,10 @@ function repointed(config: Raw, to: ReadonlyMap<string, string>): Raw {
 
 function partPlanned(
   root: string,
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
+  { base, theirs, mine, counting }: Compared,
   item: Item,
-  counting: readonly Decision[],
 ): Planned {
-  const draft = draftOf(seatsOf(mine)),
+  const draft = draftOf(mine.seats),
     [deck, own] = [theirs, mine].map(deckOf) as [Raw, Raw],
     setting = item === "settings",
     config = setting ? rawIn(theirs.texts[CONFIG_FILE]) : null,
@@ -429,16 +428,11 @@ export function reordered(theirs: readonly Place[], mine: readonly Place[]): Pla
   ].map(([name, section]) => [name, (now = section ?? now)]);
 }
 
-function orderPlanned(
-  root: string,
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
-  counting: readonly Decision[],
-): Planned {
-  const own = seatsOf(mine),
+function orderPlanned(root: string, compared: Compared): Planned {
+  const { mine } = compared,
+    own = mine.seats,
     draft = draftOf(own),
-    lists = listsIn(base, theirs, mine, counting),
+    lists = listsIn(compared),
     next = reordered(lists.theirs, lists.mine),
     seats = new Map(own.map(seat => [seat.name, seat])),
     keys = new Map(markedIn(own).map(({ file, section }) => [file, section])),
@@ -482,17 +476,15 @@ const draftOf = (own: readonly Seat[]): Draft => ({
 
 export function planned(
   root: string,
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
+  compared: Compared,
   item: Item,
-  counting: readonly Decision[],
   chain: Chain,
   at: Spot = {},
 ): Planned {
-  if (item === "order") return orderPlanned(root, base, theirs, mine, counting);
-  if (!isPageItem(item)) return partPlanned(root, base, theirs, mine, item, counting);
-  const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
+  if (item === "order") return orderPlanned(root, compared);
+  if (!isPageItem(item)) return partPlanned(root, compared, item);
+  const { base, theirs, mine, counting } = compared,
+    [was, his, own] = [base?.seats ?? [], theirs.seats, mine.seats],
     name = nameIn(item),
     seated = mapped(was, own, counting),
     here = seated(name),

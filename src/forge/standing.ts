@@ -22,6 +22,13 @@ export type Src = {
   shelf: Shelf;
   tree?: string;
 };
+export type Side = Src & { seats: readonly Seat[]; readonly marks: Marks };
+export type Compared = {
+  base: Side | null;
+  theirs: Side;
+  mine: Side;
+  counting: readonly Decision[];
+};
 export type Item =
   | `page/${string}`
   | "order"
@@ -218,7 +225,7 @@ const isUnset = ([item, node]: Part): boolean =>
 
 const marked = new Recent<Marks>(MOST_MARKED);
 
-export function marksIn(src: Src, seats = seatsOf(src)): Marks {
+function marksIn(src: Src, seats: readonly Seat[]): Marks {
   const known = src.tree === undefined ? undefined : marked.get(src.tree);
   if (known) return known;
   const mark = markOf(src),
@@ -230,6 +237,18 @@ export function marksIn(src: Src, seats = seatsOf(src)): Marks {
         .map(([item, node, files]): [Item, string] => [item, mark(node, files)]),
     ]);
   return src.tree === undefined ? marks : marked.set(src.tree, marks, marks.size);
+}
+
+export function sideOf(src: Src): Side {
+  const seats = seatsOf(src);
+  let marks: Marks | undefined;
+  return {
+    ...src,
+    seats,
+    get marks() {
+      return (marks ??= marksIn(src, seats));
+    },
+  };
 }
 
 export function isBefore(line: ReadonlyMap<string, number>, id: string, kept: string): boolean {
@@ -338,27 +357,16 @@ export function mapped(
   };
 }
 
-function listsFrom(
-  was: readonly Seat[],
-  his: readonly Seat[],
-  own: readonly Seat[],
-  counting: readonly Decision[],
-): Lists {
-  const at = mapped(was, own, counting),
+export function listsIn({ base, theirs, mine, counting }: Compared): Lists {
+  const was = base?.seats ?? [],
+    at = mapped(was, mine.seats, counting),
     renamed = (seats: readonly Seat[]) =>
       placesOf(seats).flatMap(([page, section]): Place[] => {
         const here = at(page);
         return here ? [[here.name, section]] : [];
       });
-  return { base: renamed(was), theirs: renamed(his), mine: placesOf(own) };
+  return { base: renamed(was), theirs: renamed(theirs.seats), mine: placesOf(mine.seats) };
 }
-
-export const listsIn = (
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
-  counting: readonly Decision[],
-): Lists => listsFrom(base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine), counting);
 
 export function onlyIn(places: readonly Place[], others: readonly Place[]): Place[] {
   const names = new Set(others.map(([name]) => name));
@@ -424,39 +432,16 @@ function standingNow(
 
 const faces = new Recent<string>(MOST_MARKED);
 
-function twinsFrom(
-  was: readonly Seat[],
-  his: readonly Seat[],
-  own: readonly Seat[],
-  t: Marks,
-  m: Marks,
-  counting: readonly Decision[],
-): ReadonlyMap<string, string> {
-  const same = Map.groupBy(own, seat => m.get(pageItem(seat.name))!);
+export function twinsOf({ base, theirs, mine, counting }: Compared): ReadonlyMap<string, string> {
+  const was = base?.seats ?? [],
+    same = Map.groupBy(mine.seats, seat => mine.marks.get(pageItem(seat.name))!);
   return new Map(
-    his.flatMap(({ name }) => {
+    theirs.seats.flatMap(({ name }) => {
       if (seatOf(was, name) || lastTaken(pageItem(name), counting)) return [];
-      const twins = same.get(t.get(pageItem(name))!) ?? [],
+      const twins = same.get(theirs.marks.get(pageItem(name))!) ?? [],
         twin = seatOf(twins, name) ?? twins[0];
       return twin ? [[name, twin.name] as const] : [];
     }),
-  );
-}
-
-export function twinsOf(
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
-  counting: readonly Decision[],
-): ReadonlyMap<string, string> {
-  const [his, own] = [seatsOf(theirs), seatsOf(mine)];
-  return twinsFrom(
-    base ? seatsOf(base) : [],
-    his,
-    own,
-    marksIn(theirs, his),
-    marksIn(mine, own),
-    counting,
   );
 }
 
@@ -516,22 +501,13 @@ export function scriptsOf({ raw, asides }: Pick<Seat, "raw" | "asides">): string
   ];
 }
 
-export function rowsOf(
-  base: Src | null,
-  theirs: Src,
-  mine: Src,
-  counting: readonly Decision[],
-  by: string,
-): Row[] {
-  const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
-    [b, t, m] = [
-      base ? marksIn(base, was) : (new Map() as Marks),
-      marksIn(theirs, his),
-      marksIn(mine, own),
-    ];
+function pageRows(compared: Compared, by: string): Row[] {
+  const { base, theirs, mine, counting } = compared,
+    [was, his, own] = [base?.seats ?? [], theirs.seats, mine.seats],
+    [b, t, m] = [base?.marks ?? (new Map() as Marks), theirs.marks, mine.marks];
   const at = mapped(was, own, counting),
     [faceThen, faceNow, faceHere] = [base, theirs, mine].map(faceOf) as [Face, Face, Face],
-    twins = twinsFrom(was, his, own, t, m, counting);
+    twins = twinsOf(compared);
   const [ids, ownIds] = [theirs, mine].map(idsIn) as [Ids, Ids],
     runs = new Set(own.flatMap(scriptsOf).map(ownIds));
   const firsts = new Set<string>();
@@ -576,64 +552,82 @@ export function rowsOf(
       },
     ];
   };
-  const pages = names.flatMap(rowOf),
-    gone = (row: Row) => !seatOf(his, nameIn(row.item));
-  const parts = [
-    ...new Set([...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)]),
-  ].filter(item => base && !isPageItem(item) && item !== "order");
+  return names.flatMap(rowOf);
+}
+
+function orderRow(compared: Compared, by: string): Row[] {
+  const { base, mine, counting } = compared,
+    order = base && orderTold(listsIn(compared), counting);
+  return order
+    ? [
+        {
+          item: "order",
+          ...order,
+          page: null,
+          number: null,
+          label: partLabel(order, by),
+          seen: mine.marks.get("order")!,
+          scripts: [],
+          wont: null,
+        },
+      ]
+    : [];
+}
+
+function partRows({ base, theirs, mine, counting }: Compared, by: string): Row[] {
+  if (!base) return [];
+  const [b, t, m] = [base.marks, theirs.marks, mine.marks],
+    parts = [
+      ...new Set([...t.keys(), ...b.keys(), ...counting.map(one => one.item as Item)]),
+    ].filter(item => !isPageItem(item) && item !== "order");
   const deck = rawIn(theirs.texts[DECK_FILE]) ?? {},
     needed = new Set(
       needsOf(
         deck,
         [
           { ...deck, styles: null },
-          ...his.flatMap(({ raw, asides }) => [raw, ...[...asides.values()].map(one => one.raw)]),
+          ...theirs.seats.flatMap(({ raw, asides }) => [
+            raw,
+            ...[...asides.values()].map(one => one.raw),
+          ]),
         ].filter(raw => raw !== null),
       ),
     );
-  const order = base && orderTold(listsFrom(was, his, own, counting), counting);
-  return [
-    ...pages.filter(row => !gone(row)),
-    ...pages.filter(gone).sort((x, y) => (x.number ?? 0) - (y.number ?? 0)),
-    ...(order
+  return parts.flatMap((item): Row[] => {
+    const [old, now, seen] = [b, t, m].map(marks => marks.get(item) ?? null) as [
+        string | null,
+        string | null,
+        string | null,
+      ],
+      read = readingOf(old, about(item, counting)),
+      fresh = old === null && seen === null && read.last === null,
+      told = standingNow(now, seen, read, fresh && needed.has(item));
+    return told
       ? [
           {
-            item: "order" as const,
-            ...order,
+            item,
+            ...told,
             page: null,
             number: null,
-            label: partLabel(order, by),
-            seen: m.get("order")!,
+            label: partLabel(told, by),
+            title: item.includes("/") ? shown(nameIn(item)) : null,
+            seen,
             scripts: [],
             wont: null,
           },
         ]
-      : []),
-    ...parts.flatMap((item): Row[] => {
-      const [old, now, seen] = [b, t, m].map(marks => marks.get(item) ?? null) as [
-          string | null,
-          string | null,
-          string | null,
-        ],
-        read = readingOf(old, about(item, counting)),
-        fresh = old === null && seen === null && read.last === null,
-        told = standingNow(now, seen, read, fresh && needed.has(item));
-      return told
-        ? [
-            {
-              item,
-              ...told,
-              page: null,
-              number: null,
-              label: partLabel(told, by),
-              title: item.includes("/") ? shown(nameIn(item)) : null,
-              seen,
-              scripts: [],
-              wont: null,
-            },
-          ]
-        : [];
-    }),
+      : [];
+  });
+}
+
+export function rowsOf(compared: Compared, by: string): Row[] {
+  const pages = pageRows(compared, by),
+    gone = (row: Row) => !seatOf(compared.theirs.seats, nameIn(row.item));
+  return [
+    ...pages.filter(row => !gone(row)),
+    ...pages.filter(gone).sort((x, y) => (x.number ?? 0) - (y.number ?? 0)),
+    ...orderRow(compared, by),
+    ...partRows(compared, by),
   ];
 }
 
