@@ -1,5 +1,4 @@
 import { sameStamps, sha1, type Stamp, stamps } from "./stamps.ts";
-import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
