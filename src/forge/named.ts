@@ -1,9 +1,16 @@
-import { ArchiveError, gitBytes, idLength, isWholeId, onTheLine } from "../deck/archive.ts";
+import {
+  ARCHIVE_LINE,
+  ArchiveError,
+  gitBytes,
+  GitError,
+  idLength,
+  isWholeId,
+  onTheLine,
+} from "../deck/archive.ts";
 import {
   type Kept,
   keptOn,
   keptTimes,
-  LINE,
   newest,
   timeline,
   treeNow,
@@ -60,7 +67,7 @@ function refsNow(root: string): Ref[] {
 }
 
 export function refsListed(root: string): string {
-  const under = [LINE, NAMES, ...Object.values(REFS)];
+  const under = [ARCHIVE_LINE, NAMES, ...Object.values(REFS)];
   try {
     return gitBytes(root, [
       "for-each-ref",
@@ -99,12 +106,11 @@ const taken = (root: string, { id, name }: Ref) =>
   );
 
 const moved = (root: string, commands: string[]): boolean =>
-  Bun.spawnSync(["git", "-C", root, "update-ref", "--stdin"], {
-    env: process.env,
-    stdin: Buffer.from(commands.join("\n") + "\n"),
-    stdout: "ignore",
-    stderr: "ignore",
-  }).exitCode === 0;
+  gitBytes(root, ["update-ref", "--stdin"], {
+    stdin: commands.join("\n") + "\n",
+    tolerate: "any",
+    who: {},
+  }) !== null;
 const drop = ({ ref, id }: Ref) => `delete ${ref} ${id}`;
 
 function settle(root: string, id: string, name: string, believed?: Believed): string {
@@ -143,9 +149,7 @@ function plainly<T>(job: () => T): T {
   try {
     return job();
   } catch (e) {
-    throw e instanceof ArchiveError && e.message.startsWith("git ")
-      ? new ArchiveError(NOT_DONE)
-      : e;
+    throw e instanceof GitError ? new ArchiveError(NOT_DONE) : e;
   }
 }
 

@@ -1,7 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { SPACE, splitWhitespace, strip } from "../python.ts";
-import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
+import {
+  ArchiveError,
+  comparing,
+  gitBytes,
+  GitError,
+  KEPT_AT_BUILD,
+  keepIfAvailable,
+} from "./archive.ts";
 import { linkedOut, linkLine } from "./assets.ts";
 import { byCodePoint, codePoints, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { parseArgs } from "./args.ts";
@@ -159,10 +166,11 @@ function gridCss(cfg: Config): string {
 }
 
 function git(root: string, args: string[]): Buffer {
-  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0)
-    throw new DeckError(`git ${args.join(" ")} 失败：${strip(r.stderr.toString())}`);
-  return r.stdout;
+  try {
+    return gitBytes(root, args)!;
+  } catch (e) {
+    throw e instanceof GitError ? new DeckError(e.message) : e;
+  }
 }
 
 export function pageFiles(root: string, ref: string | null = null): [string, string][] {

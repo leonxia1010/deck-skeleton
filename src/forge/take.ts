@@ -1,4 +1,4 @@
-import { KEPT_BEFORE_TAKE } from "../deck/archive.ts";
+import { GitError, KEPT_BEFORE_TAKE } from "../deck/archive.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
@@ -255,7 +255,7 @@ const UNREAD = "这一份现在读不出来，看不到改了什么";
 function whyStuck(error: unknown): string {
   if (error instanceof BrokenFile) throw error;
   const said = plainMessage(error);
-  return said === null || said.startsWith("git ") ? UNREAD : everyLine(said);
+  return said === null || error instanceof GitError ? UNREAD : everyLine(said);
 }
 function legible<T>(job: () => T): T {
   try {
