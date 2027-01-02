@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Layer, readPart } from "../src/pptx/layer.ts";
-import { firstMaster } from "../src/pptx/masters.ts";
+import { firstMaster } from "../src/pptx/presentation.ts";
 import { findLayout, openTemplate } from "../src/pptx/template.ts";
 import { readTheme } from "../src/pptx/theme.ts";
 import { tempDir } from "./harness.ts";

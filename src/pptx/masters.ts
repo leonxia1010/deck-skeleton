@@ -23,7 +23,7 @@ import {
   walk,
 } from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
-import type { Layout, Presentation } from "./presentation.ts";
+import { firstMaster, type Layout, type Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
 import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
 import { hiddenShapes, nonVisual, shapeId, shapeTree, topShapes } from "./shape-tree.ts";
@@ -42,13 +42,6 @@ const BARE: Layer = {
   blocks: [],
 };
 const PAGE_MARK = "‹#›";
-
-export function firstMaster(presentation: Presentation): PartName {
-  const list = find(presentation.root, "p:sldMasterIdLst");
-  const entry = list && find(list, "p:sldMasterId");
-  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "")
-    .target as PartName;
-}
 
 export function drawLayers(
   presentation: Presentation,

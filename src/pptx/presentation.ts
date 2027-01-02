@@ -252,6 +252,13 @@ export class Presentation {
   }
 }
 
+export function firstMaster(presentation: Presentation): PartName {
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  const entry = list && find(list, "p:sldMasterId");
+  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "")
+    .target as PartName;
+}
+
 export const COORDINATE = [-27273042329600n, 27273042316900n] as const;
 export const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
 const TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";

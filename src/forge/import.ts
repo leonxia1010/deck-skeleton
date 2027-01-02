@@ -23,10 +23,10 @@ import {
   type Slot,
   WEB_IMAGES,
 } from "../pptx/layer.ts";
-import { firstMaster, swapOn } from "../pptx/masters.ts";
+import { swapOn } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
-import type { Layout, Presentation } from "../pptx/presentation.ts";
+import { firstMaster, type Layout, type Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { nonVisual, topShapes } from "../pptx/shape-tree.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";

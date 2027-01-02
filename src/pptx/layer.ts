@@ -15,11 +15,10 @@ import { DEFAULT_SIZE, LINE_FACTOR } from "./defaults.ts";
 import type { MetafileKind } from "./image-file.ts";
 import { elements, EMU_PER_PT, fillNode, find, findAll, inverted, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import { firstMaster } from "./masters.ts";
 import { ALIGN, ANCHOR, VERTICAL } from "./text.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
-import type { Presentation } from "./presentation.ts";
+import { firstMaster, type Presentation } from "./presentation.ts";
 import { lookup } from "../python.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import {
