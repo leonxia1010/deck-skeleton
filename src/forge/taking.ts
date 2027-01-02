@@ -5,6 +5,7 @@ import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { mustBeDeck } from "./deck.ts";
 import { type Change, Shown } from "./edit.ts";
+import { placesOf, tornIn } from "./heard.ts";
 import { drop } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { minute } from "./named.ts";
@@ -12,29 +13,28 @@ import { packOf, writtenIn } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
 import { readParcel } from "./parcel.ts";
 import { Past } from "./past.ts";
-import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
 import {
   arrive,
-  BY_COMMAND,
-  checked,
-  EVERY,
-  isOpen,
   laterSaid,
   newWords,
-  placeOf,
-  placesOf,
-  quoted,
   type Received,
   type Standing,
-  take,
-  tornIn,
-  type Took,
-  typedAs,
-  typedOf,
   type Waiting,
   waiting,
-} from "./take.ts";
+} from "./receive.ts";
+import {
+  isOpen,
+  isPageItem,
+  type Item,
+  nameIn,
+  nameOf,
+  type Row,
+  type Taken,
+  wordOf,
+} from "./standing.ts";
+import { checked, take, type Took } from "./take.ts";
 import { pageAt } from "./variant.ts";
+import { BY_COMMAND, EVERY, placeOf, quoted, typedAs, typedOf } from "./voice.ts";
 
 type Wanted = {
   side: Taken["side"] | undefined;

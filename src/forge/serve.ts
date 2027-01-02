@@ -78,22 +78,16 @@ import { noteDiff } from "./note-diff.ts";
 import type { Packing } from "./order.ts";
 import { changedHere, originOf, signed } from "./pack.ts";
 import { fontsIn, nothing, Past } from "./past.ts";
+import { receive, standingOf, treeSent, waiting } from "./receive.ts";
 import { restore } from "./restore.ts";
 import { blocksAt } from "./review.ts";
 import { sentFrom } from "./sent.ts";
 import { htmlIn } from "./shelf.ts";
-import {
-  isOpen,
-  preview as previewTheirs,
-  receive,
-  standingOf,
-  take,
-  treeSent,
-  waiting,
-} from "./take.ts";
+import { isOpen } from "./standing.ts";
 import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
+import { preview as previewTheirs, take } from "./take.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
 import { htmlAt, webState } from "./webtext.ts";
 

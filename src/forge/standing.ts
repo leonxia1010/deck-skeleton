@@ -457,6 +457,7 @@ function faceOf(src: Src | null): Face {
 }
 
 const verdict = ({ side }: Told) => (side === "theirs" ? "收了" : "没收");
+export const isOpen = ({ state }: Row): boolean => state !== "settled";
 export const isGone = ({ state, how, side }: Told): boolean =>
   state === "settled" && how === "added" && side === "theirs";
 

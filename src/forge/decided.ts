@@ -2,8 +2,8 @@ import { Conflict } from "../deck/error.ts";
 import { lineOf } from "./archive.ts";
 import { readHistory } from "./edit.ts";
 import { allHeld } from "./held.ts";
+import { treeSent } from "./receive.ts";
 import { alike, countingIn, earlierOf } from "./standing.ts";
-import { treeSent } from "./take.ts";
 
 export function decisionOn(root: string, id: string, item: string): string {
   treeSent(root, id);

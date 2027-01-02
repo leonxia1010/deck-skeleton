@@ -1,6 +1,7 @@
 import { PARTS, recorded, toldInEnglish } from "../recorded.ts";
+import type { Received, Standing } from "../receive.ts";
 import type { Row } from "../standing.ts";
-import type { Received, Standing, Took } from "../take.ts";
+import type { Took } from "../take.ts";
 import {
   type Against,
   comparing,
