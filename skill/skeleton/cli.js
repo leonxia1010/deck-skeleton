@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/cli.ts
-import { existsSync as existsSync17, realpathSync as realpathSync9 } from "fs";
-import { basename as basename10, dirname as dirname9, join as join20 } from "path";
+import { existsSync as existsSync18, realpathSync as realpathSync9 } from "fs";
+import { basename as basename10, dirname as dirname9, join as join22 } from "path";
 import { isMainThread } from "worker_threads";
 
 // src/deck/build.ts
@@ -13744,6 +13744,18 @@ function stem(fileName) {
 }
 function pageName(fileName) {
   return stem(basename2(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
+}
+function splitext(path) {
+  const dot = path.lastIndexOf("."), sep = path.lastIndexOf("/");
+  if (dot > sep && path.slice(sep + 1, dot).replace(/^\.+/, "") !== "")
+    return [path.slice(0, dot), path.slice(dot)];
+  return [path, ""];
+}
+function posixParts(path) {
+  return path.split("/").filter((p) => p && p !== ".");
+}
+function posixName(path) {
+  return posixParts(path).at(-1) ?? "";
 }
 
 // src/deck/archive.ts
@@ -17047,6 +17059,10 @@ function textAt(path) {
     throw e instanceof Error ? Object.assign(e, { path }) : e;
   }
 }
+function readText(path) {
+  return textAt(path).replace(/\r\n?/g, `
+`);
+}
 
 // src/deck/config.ts
 var GRID_KEYS = [
@@ -17239,18 +17255,19 @@ function readConfig(root, raw = readRaw(root)) {
 function versionName(id, name) {
   return truthy(name.zh) ? asText(name.zh) : id;
 }
-function outputName(root, cfg, vid) {
+function stemOf(root, cfg, vid) {
   if (cfg.output && !FILE_NAME.test(cfg.output))
     bad('\u7684 output \u8981\u5199\u6210\u6587\u4EF6\u540D\uFF0C\u4E0D\u5E26\u6587\u4EF6\u5939\uFF0C\u5982 "store-plan"\u3002\u6539\u597D\u518D\u5BFC\u51FA');
   const base = cfg.output || basename3(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
-  return stem + (vid === "external" ? "" : "-" + vid) + ".html";
+  return stem + (vid === "external" ? "" : "-" + vid);
 }
+var outputName = (root, cfg, vid) => stemOf(root, cfg, vid) + ".html";
 function exportName(root, cfg, vid, lang, ext) {
-  return outputName(root, cfg, "external").slice(0, -5) + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
+  return stemOf(root, cfg, "external") + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
 }
 function isBuiltPage(root, cfg, file) {
-  const page = file.normalize(), stem = outputName(root, cfg, "external").slice(0, -5).normalize();
+  const page = file.normalize(), stem = stemOf(root, cfg, "external").normalize();
   return page === "index.html" || page === `${stem}.html` || page.startsWith(`${stem}-`) && page.endsWith(".html");
 }
 
@@ -18547,6 +18564,40 @@ function writeOutput(output, bytes) {
       throw e;
     }
   });
+}
+
+// src/deck/report.ts
+var CJK = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
+function versionsLine(versions, picked, leftOut) {
+  if (picked)
+    return `\u7248\u672C\uFF1A${versionName(picked.id, picked.name)}` + (picked.notes ? "\uFF0C\u5E26\u8BB2\u7A3F" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F") + (leftOut.length ? "\u3002\u522B\u7684\u7248\u672C\u624D\u6709\u7684\u9875\u6CA1\u8FDB\u6765\uFF1A" + leftOut.join("  ") : "");
+  const groups = new Map;
+  for (const v of versions)
+    groups.set(v.same, [...groups.get(v.same) ?? [], v]);
+  return "\u7248\u672C\uFF1A" + [...groups.values()].map((g) => g.map((v) => versionName(v.id, v.name)).join("\u3001") + ` ${g[0].count} \u9875` + (g[0].notes ? "" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F")).join("\uFF1B") + (groups.size < versions.length ? "\u3002\u540D\u5B57\u5199\u5728\u4E00\u8D77\u7684\u51E0\u79CD\u73B0\u5728\u62FC\u51FA\u6765\u4E00\u6A21\u4E00\u6837" : "");
+}
+function chineseLeft({ langs, names, bodies, notes, keepCJK }) {
+  const out = [];
+  for (const l of langs) {
+    if (!l.toLowerCase().startsWith("en"))
+      continue;
+    for (const [k, sec] of bodies(l).entries()) {
+      let body = sec.replace(/<[^>]+>/g, " ");
+      for (const keep of keepCJK)
+        body = body.replaceAll(keep, "");
+      const left = body.match(CJK);
+      if (left)
+        out.push(`\u6CE8\u610F\uFF0C\u82F1\u6587\u7B2C ${k + 1} \u9875\uFF08${names[k]}\uFF09\u8FD8\u6709\u4E2D\u6587\uFF1A${left.join(" ")}`);
+    }
+    if (!notes)
+      continue;
+    for (const [k, n] of names.entries()) {
+      const left = (notes.get(n)?.get(l) ?? "").replace(/<[^>]+>/g, " ").match(CJK);
+      if (left)
+        out.push(`\u6CE8\u610F\uFF0C\u82F1\u6587\u7B2C ${k + 1} \u9875\uFF08${n}\uFF09\u7684\u8BB2\u8005\u5907\u6CE8\u91CC\u6709\u4E2D\u6587\uFF1A${left.join(" ")}`);
+    }
+  }
+  return out;
 }
 
 // src/deck/tokens.ts
@@ -20377,10 +20428,35 @@ function main(root, argv) {
   console.log("\u8DD1 bun skeleton/cli.js build \u770B\u7F51\u9875\uFF0Cpptx \u8F6C\u51FA\u6765\u7684\u4E3B\u9898\u5C31\u662F\u8FD9\u4E00\u5957");
 }
 
+// src/deck/versions.ts
+function listVersions(versions, draw) {
+  const out = [], seenBody = new Map, seenAll = new Map;
+  const first = (seen, key, vid) => {
+    if (!seen.has(key))
+      seen.set(key, vid);
+    return seen.get(key);
+  };
+  for (const [vid, v] of versions) {
+    const { count, keys } = draw(v);
+    if (!count)
+      throw new DeckError(`\u7248\u672C ${vid} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B`);
+    const { body, whole } = keys();
+    out.push({
+      id: vid,
+      name: v.name,
+      audience: v.audience,
+      notes: v.notes,
+      count,
+      body: first(seenBody, body, vid),
+      same: first(seenAll, whole, vid)
+    });
+  }
+  return out;
+}
+
 // src/deck/build.ts
 var PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 var FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-var CJK = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 var NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
 var SECTION = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
@@ -20400,10 +20476,6 @@ var NAMED_ASSETS = new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPAC
 var DUP_SCRIPT = `<script>
 (function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});` + `document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();
 `;
-function readText(path) {
-  return textAt(path).replace(/\r\n?/g, `
-`);
-}
 function isFile(path) {
   return existsSync7(path) && statSync5(path).isFile();
 }
@@ -20661,32 +20733,20 @@ function dressPages(pages, langs, pageNumber, master, work) {
 }
 function compareVersions(versions, pages, master, langs) {
   const canonical = (x) => dump(x, { sortKeys: true });
-  const out = [], seenBody = new Map, seenAll = new Map;
-  const first = (seen, key, vid) => {
-    if (!seen.has(key))
-      seen.set(key, vid);
-    return seen.get(key);
-  };
-  for (const [vid, v] of versions) {
+  return listVersions(versions, (v) => {
     const sel = select(pages, v);
-    if (!sel.length)
-      throw new DeckError(`\u7248\u672C ${vid} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B`);
-    const body = canonical([
-      ...sel.map((p) => [p.name, p.secs]),
-      ...langs.map((l) => onlyFor(master.get(l) ?? "", v.audience, "master.html"))
-    ]);
-    const whole = canonical([body, sel.filter((p) => p.notes.size).map((p) => [p.name, p.notes])]);
-    out.push({
-      id: vid,
-      name: v.name,
-      audience: v.audience,
-      notes: v.notes,
-      count: BigInt(sel.length),
-      body: first(seenBody, body, vid),
-      same: first(seenAll, whole, vid)
-    });
-  }
-  return out;
+    return {
+      count: sel.length,
+      keys: () => {
+        const body = canonical([
+          ...sel.map((p) => [p.name, p.secs]),
+          ...langs.map((l) => onlyFor(master.get(l) ?? "", v.audience, "master.html"))
+        ]);
+        const whole = canonical([body, sel.filter((p) => p.notes.size).map((p) => [p.name, p.notes])]);
+        return { body, whole };
+      }
+    };
+  });
 }
 function oldPages(root, ref, langs, raw, master) {
   const out = [], names = [];
@@ -20777,12 +20837,6 @@ function lintPage(fileName, text) {
     go(sec.top, false);
   }
   return out;
-}
-function splitext(path) {
-  const dot = path.lastIndexOf("."), sep = path.lastIndexOf("/");
-  if (dot > sep && path.slice(sep + 1, dot).replace(/^\.+/, "") !== "")
-    return [path.slice(0, dot), path.slice(dot)];
-  return [path, ""];
 }
 function guessType(name) {
   let [base, ext] = splitext(name);
@@ -20880,7 +20934,7 @@ async function assemble(root, cfg, how = {}) {
     config.notes = notes;
   if (work) {
     config.files = pages.map((p) => p.file);
-    config.versions = listing.map((v) => ({ ...v }));
+    config.versions = listing.map((v) => ({ ...v, count: BigInt(v.count) }));
     config.colors = themeColors(root);
   }
   const configJson = dump(config).replaceAll("</", "<\\/");
@@ -20965,15 +21019,7 @@ function report(root, name, out, cfg, info, say) {
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shown.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${strip(textAt(join6(root, "skeleton", "VERSION")))}`);
   const listing = info.versions;
-  if (info.view === null) {
-    const groups = new Map;
-    for (const v of listing)
-      groups.set(v.same, [...groups.get(v.same) ?? [], v]);
-    say("\u7248\u672C\uFF1A" + [...groups.values()].map((g) => g.map((v) => versionName(v.id, v.name)).join("\u3001") + ` ${g[0].count} \u9875` + (g[0].notes ? "" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F")).join("\uFF1B") + (groups.size < listing.length ? "\u3002\u540D\u5B57\u5199\u5728\u4E00\u8D77\u7684\u51E0\u79CD\u73B0\u5728\u62FC\u51FA\u6765\u4E00\u6A21\u4E00\u6837" : ""));
-  } else {
-    const self2 = listing.find((v) => v.id === info.vid);
-    say(`\u7248\u672C\uFF1A${versionName(self2.id, self2.name)}` + (info.view.notes ? "\uFF0C\u5E26\u8BB2\u7A3F" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F") + (info.leftOut.length ? "\u3002\u522B\u7684\u7248\u672C\u624D\u6709\u7684\u9875\u6CA1\u8FDB\u6765\uFF1A" + info.leftOut.join("  ") : ""));
-  }
+  say(versionsLine(listing, info.view === null ? null : listing.find((v) => v.id === info.vid), info.leftOut));
   const known = new Set([
     ...listing.map((v) => v.audience),
     ...listing.flatMap((v) => v.notes ? [v.notes] : [])
@@ -21004,25 +21050,14 @@ function report(root, name, out, cfg, info, say) {
   const urls = new Set([...out.replace(EMBEDDED_DATA, "").matchAll(remote)].flatMap((m) => m.slice(1).filter((u) => !!u)));
   for (const url of [...urls].sort(byCodePoint))
     say(`\u6CE8\u610F\uFF0C\u65AD\u7F51\u65F6\u52A0\u8F7D\u4E0D\u4E86\uFF1A${url}`);
-  for (const l of langs) {
-    if (!l.toLowerCase().startsWith("en"))
-      continue;
-    byLang.get(l).forEach((sec, k) => {
-      let body = sec.replace(/<[^>]+>/g, " ");
-      for (const keep of cfg.keepCJK)
-        body = body.replaceAll(keep, "");
-      const left = body.match(CJK);
-      if (left)
-        say(`\u6CE8\u610F\uFF0C\u82F1\u6587\u7B2C ${k + 1} \u9875\uFF08${shown[k]}\uFF09\u8FD8\u6709\u4E2D\u6587\uFF1A${left.join(" ")}`);
-    });
-    if (withNotes) {
-      shown.forEach((n, k) => {
-        const left = (notes.get(n)?.get(l) ?? "").replace(/<[^>]+>/g, " ").match(CJK);
-        if (left)
-          say(`\u6CE8\u610F\uFF0C\u82F1\u6587\u7B2C ${k + 1} \u9875\uFF08${n}\uFF09\u7684\u8BB2\u8005\u5907\u6CE8\u91CC\u6709\u4E2D\u6587\uFF1A${left.join(" ")}`);
-      });
-    }
-  }
+  for (const line of chineseLeft({
+    langs,
+    names: shown,
+    bodies: (lang) => byLang.get(lang),
+    notes: withNotes ? notes : null,
+    keepCJK: cfg.keepCJK
+  }))
+    say(line);
 }
 var HELP3 = `usage: build [-h] [--version VERSION] [--final] [--presenter]
 
@@ -21344,16 +21379,15 @@ async function main3(root, argv) {
 import {
   cpSync,
   existsSync as existsSync10,
-  mkdirSync as mkdirSync4,
   readdirSync as readdirSync6,
   readFileSync as readFileSync6,
   realpathSync as realpathSync4,
-  rmSync as rmSync4,
+  rmSync as rmSync5,
   statSync as statSync7,
   writeFileSync as writeFileSync7
 } from "fs";
 import { homedir as homedir2 } from "os";
-import { basename as basename6, dirname as dirname4, join as join10, resolve as resolve4 } from "path";
+import { basename as basename6, dirname as dirname4, join as join11, resolve as resolve4 } from "path";
 
 // src/deck/history.ts
 import { existsSync as existsSync9, writeFileSync as writeFileSync6 } from "fs";
@@ -21437,6 +21471,29 @@ function leavePagesOut(deck, ignores, cfg) {
   packOnce(deck);
 }
 
+// src/deck/repo.ts
+import { mkdirSync as mkdirSync4, rmSync as rmSync4 } from "fs";
+import { join as join10 } from "path";
+function run(args, cwd, env = process.env) {
+  const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
+  if (done.exitCode !== 0)
+    throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
+}
+var knowsWhoCommits = (deck) => ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
+var makeRepo = (deck) => run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
+function askWhoCommits(deck) {
+  const made = mkdirSync4(deck, { recursive: true }) ?? join10(deck, ".git");
+  try {
+    makeRepo(deck);
+    if (!knowsWhoCommits(deck))
+      throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
+  git config --global user.name "\u540D\u5B57"
+  git config --global user.email "\u90AE\u7BB1"`);
+  } finally {
+    rmSync4(made, { recursive: true, force: true });
+  }
+}
+
 // src/deck/newdeck.ts
 var NEW_HELP = `usage: new [-h] [--title TITLE] [--langs LANGS] deck
 
@@ -21465,44 +21522,40 @@ function resolved(raw) {
   let known = full;
   while (!existsSync10(known))
     known = dirname4(known);
-  return join10(realpathSync4(known), full.slice(known.length));
+  return join11(realpathSync4(known), full.slice(known.length));
 }
 function versionOf(skill) {
-  const file = join10(skill, "VERSION");
+  const file = join11(skill, "VERSION");
   return existsSync10(file) ? strip(textAt(file)) : "dev";
 }
-function run(args, cwd, env = process.env) {
-  const done = Bun.spawnSync(args, { cwd, env, stdout: "inherit", stderr: "inherit" });
-  if (done.exitCode !== 0)
-    throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
-}
-var knowsWhoCommits = (deck) => ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((who) => Bun.spawnSync(["git", "var", who], { cwd: deck, stderr: "ignore" }).exitCode === 0);
-var makeRepo = (deck) => run(["git", "init", "-q"], deck, { ...process.env, GIT_DEFAULT_HASH: "sha1" });
-function askWhoCommits(deck) {
-  const made = mkdirSync4(deck, { recursive: true }) ?? join10(deck, ".git");
-  try {
-    makeRepo(deck);
-    if (!knowsWhoCommits(deck))
-      throw new DeckError(`git \u8FD8\u4E0D\u77E5\u9053\u4F60\u7684\u540D\u5B57\u548C\u90AE\u7BB1\uFF0C\u65B0\u7A3F\u5B50\u7684\u7B2C\u4E00\u6B21\u63D0\u4EA4\u505A\u4E0D\u6210\uFF0C\u6240\u4EE5\u6CA1\u6709\u5EFA\u3002\u5148\u8DD1\u4E0B\u9762\u4E24\u6761\uFF0C\u628A\u5F15\u53F7\u91CC\u7684\u6362\u6210\u4F60\u81EA\u5DF1\u7684\uFF0C\u518D\u65B0\u5EFA\u4E00\u6B21\uFF1A
-  git config --global user.name "\u540D\u5B57"
-  git config --global user.email "\u90AE\u7BB1"`);
-  } finally {
-    rmSync4(made, { recursive: true, force: true });
-  }
-}
 function copySkeleton(skill, deck) {
-  cpSync(join10(skill, "skeleton"), join10(deck, "skeleton"), {
+  cpSync(join11(skill, "skeleton"), join11(deck, "skeleton"), {
     recursive: true,
     filter: (src) => !SKIP.has(basename6(src))
   });
-  writeFileSync7(join10(deck, "skeleton", "VERSION"), versionOf(skill) + `
+  writeFileSync7(join11(deck, "skeleton", "VERSION"), versionOf(skill) + `
 `);
 }
 function hasSkeletonOf(skill, deck) {
-  const from = join10(skill, "skeleton"), to = join10(deck, "skeleton");
-  const files = (dir) => readdirSync6(dir, { recursive: true, encoding: "utf8" }).filter((f) => !SKIP.has(basename6(f)) && statSync7(join10(dir, f)).isFile()).sort();
+  const from = join11(skill, "skeleton"), to = join11(deck, "skeleton");
+  const files = (dir) => readdirSync6(dir, { recursive: true, encoding: "utf8" }).filter((f) => !SKIP.has(basename6(f)) && statSync7(join11(dir, f)).isFile()).sort();
   const ours = files(from);
-  return versionOf(skill) === versionOf(to) && files(to).filter((f) => f !== "VERSION").join("\x00") === ours.join("\x00") && ours.every((f) => readFileSync6(join10(from, f)).equals(readFileSync6(join10(to, f))));
+  return versionOf(skill) === versionOf(to) && files(to).filter((f) => f !== "VERSION").join("\x00") === ours.join("\x00") && ours.every((f) => readFileSync6(join11(from, f)).equals(readFileSync6(join11(to, f))));
+}
+function swapSkeleton(skill, deck) {
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
+    cwd: deck,
+    stderr: "pipe"
+  });
+  if (status.exitCode !== 0)
+    throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
+  if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck))
+    throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
+` + status.stdout.toString());
+  const skel = join11(deck, "skeleton"), old = textAt(join11(skel, "VERSION"));
+  rmSync5(skel, { recursive: true, force: true });
+  copySkeleton(skill, deck);
+  return old;
 }
 async function create(skill, argv) {
   const a = parseArgs(NEW_HELP, [
@@ -21521,12 +21574,12 @@ async function create(skill, argv) {
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
   askWhoCommits(deck);
-  cpSync(join10(skill, "template"), deck, {
+  cpSync(join11(skill, "template"), deck, {
     recursive: true,
     filter: (src) => !SKIP.has(basename6(src))
   });
   copySkeleton(skill, deck);
-  const cfgPath = join10(deck, "deck.json");
+  const cfgPath = join11(deck, "deck.json");
   const cfg = parse(textAt(cfgPath));
   if (!isObj(cfg))
     throw new DeckError(`${cfgPath} \u4E0D\u662F\u4E00\u4E2A\u5BF9\u8C61`);
@@ -21534,73 +21587,190 @@ async function create(skill, argv) {
   cfg.langs = langs;
   writeFileSync7(cfgPath, dump(cfg, { indent: 2 }) + `
 `);
-  writeFileSync7(join10(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
+  writeFileSync7(join11(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
   makeRepo(deck);
   await main2(deck, []);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf(skill)}\uFF0C\u5E26\u793A\u8303\u9875`], deck);
   console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join10(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/page-conventions.md\u3002`);
+\u6253\u5F00 ${join11(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/page-conventions.md\u3002`);
 }
 async function upgrade(skill, argv) {
   const a = parseArgs(UPGRADE_HELP, [], argv, "deck");
   if (a === null)
     return console.log(UPGRADE_HELP);
   const deck = resolved(a.get("deck"));
-  const skel = join10(deck, "skeleton");
-  if (!existsSync10(join10(skel, "VERSION")))
+  if (!existsSync10(join11(deck, "skeleton", "VERSION")))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528\u672C\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION\uFF09\uFF1A${deck}`);
-  if (existsSync10(join10(deck, FORGE_DECK_FILE)))
+  if (existsSync10(join11(deck, FORGE_DECK_FILE)))
     throw new DeckError(`\u8FD9\u662F forge \u7248\u7684\u7A3F\u5B50\uFF0C\u8FD9\u91CC\u53EA\u5347\u7EA7 HTML \u7248\u7684\uFF0C\u7A3F\u5B50\u6CA1\u6709\u52A8\u3002\u5347\u7EA7\u5B83\u7528 deck-forge \u6280\u80FD\u7684 upgrade\uFF1A${deck}`);
-  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], {
-    cwd: deck,
-    stderr: "pipe"
-  });
-  if (status.exitCode !== 0)
-    throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
-  if (strip(status.stdout.toString()) && !hasSkeletonOf(skill, deck))
-    throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
-` + status.stdout.toString());
-  const old = strip(textAt(join10(skel, "VERSION")));
-  rmSync4(skel, { recursive: true, force: true });
-  copySkeleton(skill, deck);
+  const old = strip(swapSkeleton(skill, deck));
   await main2(deck, []);
   leavePagesOut(deck, DECK_IGNORES, readConfig(deck));
   console.log(`\u9AA8\u67B6 ${old} \u2192 ${versionOf(skill)}\uFF0Cindex.html \u5DF2\u91CD\u62FC\u3002\u6253\u5F00\u770B\u4E00\u773C\uFF0C\u6CA1\u95EE\u9898\u518D\u63D0\u4EA4\u3002`);
 }
 
-// src/deck/serve.ts
+// src/deck/stamps.ts
 import { createHash as createHash2 } from "crypto";
+import { statSync as statSync8 } from "fs";
+function sha1(data) {
+  return createHash2("sha1").update(data).digest("hex").slice(0, 12);
+}
+function stamps(paths) {
+  const out = new Map;
+  for (const p of paths) {
+    try {
+      const st = statSync8(p, { bigint: true });
+      out.set(p, `${st.mtimeNs} ${st.size}`);
+    } catch {}
+  }
+  return out;
+}
+function sameStamps(a, b) {
+  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+}
+
+// src/deck/store.ts
+import { existsSync as existsSync11, mkdirSync as mkdirSync5, readFileSync as readFileSync7, renameSync as renameSync3, writeFileSync as writeFileSync8 } from "fs";
+import { dirname as dirname5, join as join12, posix as posix3 } from "path";
+var STEM_BAD = new RegExp(`[^${WORD_CHARS}\\u4e00-\\u9fff.\\-]+`, "gu");
+var IMAGE_TYPES = new Map([
+  ["image/png", [".png"]],
+  ["image/jpeg", [".jpg", ".jpeg"]],
+  ["image/gif", [".gif"]],
+  ["image/webp", [".webp"]],
+  ["image/svg+xml", [".svg"]]
+]);
+function strictBase64(text) {
+  let quad = 0, pads = 0, padding = false;
+  for (let i = 0;i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "=") {
+      padding = true;
+      if (quad === 0 && i === 0)
+        return null;
+      if (quad >= 2 && quad + ++pads >= 4) {
+        if (i + 1 < text.length)
+          return null;
+        quad = 0;
+        break;
+      }
+      continue;
+    }
+    if (!/[A-Za-z0-9+/]/.test(ch) || padding)
+      return null;
+    pads = 0;
+    quad = (quad + 1) % 4;
+  }
+  return quad === 0 ? Buffer.from(text.replace(/=+$/, ""), "base64") : null;
+}
+function write(path, text) {
+  const tmp = path + ".tmp";
+  writeFileSync8(tmp, text);
+  renameSync3(tmp, path);
+}
+var REVIEW_FILES = {
+  "changes.json": {
+    empty: () => [],
+    fits: (v) => Array.isArray(v) && v.every(isObj),
+    shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]"
+  },
+  "done.json": {
+    empty: () => [],
+    fits: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+    shape: '\u7F16\u53F7\u7684\u5217\u8868\uFF0C\u5982 ["e1a2b3"]'
+  },
+  "comments.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" },
+  "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
+};
+function reviewFile(root, name) {
+  const f = join12(root, "review", name);
+  const { empty, fits, shape } = REVIEW_FILES[name];
+  if (!existsSync11(f))
+    return empty();
+  let data;
+  try {
+    data = parse(readText(f));
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    throw new BrokenFile(`review/${name} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
+  }
+  if (!fits(data))
+    throw new BrokenFile(`review/${name} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210${shape}\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
+  return data;
+}
+function storedImage(root, oldSrc, name, kind, data) {
+  let [stem, ext] = splitext(posixName(name));
+  stem = stem.replace(STEM_BAD, "-").replace(/^[-.]+|[-.]+$/g, "") || "image";
+  const exts = IMAGE_TYPES.get(kind);
+  if (!exts)
+    throw new Conflict("\u56FE\u7247\u53EA\u80FD\u662F png\u3001jpg\u3001gif\u3001webp\u3001svg");
+  ext = exts.includes(ext.toLowerCase()) ? ext : exts[0];
+  const folder = inAssets(oldSrc) ? posix3.dirname(oldSrc) : "assets";
+  if (strays(root, folder))
+    throw new Conflict(`\u56FE\u6CA1\u5B58\uFF1A${folder} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u5939\uFF0C\u518D\u9009\u4E00\u6B21\u56FE`);
+  for (let n = 1;; n++) {
+    const rel = `${folder}/${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
+    if (strays(root, rel))
+      continue;
+    const full = join12(root, rel);
+    if (!existsSync11(full)) {
+      mkdirSync5(dirname5(full), { recursive: true });
+      writeFileSync8(full, data);
+      return rel;
+    }
+    if (readFileSync7(full).equals(data))
+      return rel;
+  }
+}
+
+// src/deck/serve.ts
 import {
   copyFileSync,
   cpSync as cpSync2,
-  existsSync as existsSync13,
-  mkdirSync as mkdirSync6,
+  existsSync as existsSync14,
+  mkdirSync as mkdirSync7,
   mkdtempSync as mkdtempSync2,
   readdirSync as readdirSync8,
   readFileSync as readFileSync9,
   renameSync as renameSync5,
-  rmSync as rmSync5,
-  statSync as statSync8,
+  rmSync as rmSync6,
+  statSync as statSync9,
   writeFileSync as writeFileSync10
 } from "fs";
 import { tmpdir as tmpdir4 } from "os";
-import { basename as basename9, dirname as dirname6, join as join13, relative as relative2 } from "path";
+import { basename as basename9, dirname as dirname6, join as join15, relative as relative2 } from "path";
 
 // src/deck/edit.ts
-import { existsSync as existsSync12, mkdirSync as mkdirSync5, readFileSync as readFileSync8, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
-import { basename as basename8, dirname as dirname5, join as join12, posix as posix3 } from "path";
+import { existsSync as existsSync13, mkdirSync as mkdirSync6 } from "fs";
+import { basename as basename8, join as join14 } from "path";
+
+// src/deck/changes.ts
+function changesText({ title, intro, example, todo, sync, lines }) {
+  const rest = todo.filter((c) => !sync.includes(c)).slice(-20);
+  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8${title}`, "", intro, ""];
+  if (sync.length)
+    out.push("## \u5F85\u540C\u6B65", "", `\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["${example}"]\uFF09\u3002`, "", ...lines(sync));
+  if (rest.length)
+    out.push("## \u522B\u7684\u6539\u52A8", "", "\u53EA\u662F\u544A\u8BC9\u4F60\u6539\u8FC7\u4EC0\u4E48\uFF0C\u4E0D\u7528\u5904\u7406\u3002\u6700\u591A\u5217\u6700\u8FD1 20 \u6761\u3002", "", ...lines(rest));
+  if (!todo.length)
+    out.push("\uFF08\u6CA1\u6709\u8981\u770B\u7684\u6539\u52A8\uFF09");
+  return out.join(`
+`).replace(/\n+$/, "") + `
+`;
+}
 
 // src/deck/pages.ts
 import {
-  existsSync as existsSync11,
+  existsSync as existsSync12,
   readdirSync as readdirSync7,
-  readFileSync as readFileSync7,
-  renameSync as renameSync3,
+  readFileSync as readFileSync8,
+  renameSync as renameSync4,
   unlinkSync as unlinkSync2,
-  writeFileSync as writeFileSync8
+  writeFileSync as writeFileSync9
 } from "fs";
-import { basename as basename7, join as join11 } from "path";
+import { basename as basename7, join as join13 } from "path";
 import { getSystemErrorMessage } from "util";
 var HIDDEN = "<!-- hidden -->";
 var STEPS = ["\u5EFA\u65B0\u9875", "\u6539\u9690\u85CF\u548C\u6574\u9875\u6807\u8BB0", "\u5220\u9875", "\u6539\u6587\u4EF6\u540D\u7684\u6570\u5B57"];
@@ -21624,13 +21794,13 @@ var LEADING_BLANK = /^[ \t]*\n?/;
 var LEFT_OVER = /^\.[\s\S]*\.(?:moving|tmp)$/;
 var isPageKind = (kind) => typeof kind === "string" && Object.hasOwn(WHAT, kind);
 function listed(dir) {
-  return existsSync11(dir) ? readdirSync7(dir) : [];
+  return existsSync12(dir) ? readdirSync7(dir) : [];
 }
 function filesNow(root) {
-  return listed(join11(root, "pages")).filter((n) => n.endsWith(".html")).sort(byCodePoint);
+  return listed(join13(root, "pages")).filter((n) => n.endsWith(".html")).sort(byCodePoint);
 }
 function read(root, fileName) {
-  return textAt(join11(root, "pages", fileName));
+  return textAt(join13(root, "pages", fileName));
 }
 function head(text) {
   return text.split("<section", 1)[0];
@@ -21698,29 +21868,29 @@ function renumber(order, files, ext) {
   }));
 }
 function writePage(dir, fileName, text) {
-  const tmp = join11(dir, `.${fileName}.tmp`);
-  writeFileSync8(tmp, text);
-  renameSync3(tmp, join11(dir, fileName));
+  const tmp = join13(dir, `.${fileName}.tmp`);
+  writeFileSync9(tmp, text);
+  renameSync4(tmp, join13(dir, fileName));
 }
 function renameFiles(dir, moves) {
   const parked = [];
   for (const [old, now] of moves) {
-    const tmp = join11(dir, `.${old}.moving`);
-    renameSync3(join11(dir, old), tmp);
+    const tmp = join13(dir, `.${old}.moving`);
+    renameSync4(join13(dir, old), tmp);
     parked.push([tmp, now]);
   }
   for (const [tmp, now] of parked)
-    renameSync3(tmp, join11(dir, now));
+    renameSync4(tmp, join13(dir, now));
 }
 function putBack(dir, snap, mine) {
   for (const name of listed(dir)) {
     if ((mine(name) || LEFT_OVER.test(name)) && !snap.has(name))
-      unlinkSync2(join11(dir, name));
+      unlinkSync2(join13(dir, name));
   }
   for (const [name, data] of snap) {
-    const path = join11(dir, name);
-    if (!existsSync11(path) || !readFileSync7(path).equals(data))
-      writeFileSync8(path, data);
+    const path = join13(dir, name);
+    if (!existsSync12(path) || !readFileSync8(path).equals(data))
+      writeFileSync9(path, data);
   }
 }
 function isSystemError2(e) {
@@ -21735,8 +21905,8 @@ function numbered2(items, ext) {
 }
 function writeList(root, items, ext = ".html", target = numbered2(items, ext), mine = (name) => name.endsWith(ext)) {
   keepIn(root, ["pages"]);
-  const dir = join11(root, "pages");
-  const snap = new Map(listed(dir).filter(mine).map((n) => [n, readFileSync7(join11(dir, n))]));
+  const dir = join13(root, "pages");
+  const snap = new Map(listed(dir).filter(mine).map((n) => [n, readFileSync8(join13(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
   let step = STEPS[0];
@@ -21751,7 +21921,7 @@ function writeList(root, items, ext = ".html", target = numbered2(items, ext), m
     step = STEPS[2];
     for (const f of snap.keys())
       if (!keep.has(f))
-        unlinkSync2(join11(dir, f));
+        unlinkSync2(join13(dir, f));
     step = STEPS[3];
     renameFiles(dir, onDisk.flatMap((i) => i.file !== target.get(i.name) ? [[i.file, target.get(i.name)]] : []));
   } catch (e) {
@@ -21828,10 +21998,10 @@ function checkShown(root, cfg, items) {
       checkShowable(root, cfg, i);
 }
 function commentNames(root) {
-  const f = join11(root, "review", "comments.json");
+  const f = join13(root, "review", "comments.json");
   let state = {};
   try {
-    if (existsSync11(f))
+    if (existsSync12(f))
       state = parse(textAt(f));
   } catch (e) {
     if (!(e instanceof SyntaxError))
@@ -22067,7 +22237,7 @@ function deletedIn(root, sha, changes) {
   const then = new Map(pageFilesIn(root, sha).map((p) => [pageName(p), p]));
   const now = new Map(filesNow(root).map((f) => [pageName(f), f]));
   const dropped = new Set(changes.filter((c) => c.kind === "delete").map((c) => c.page));
-  return [...then].filter(([n, p]) => !now.has(n) || dropped.has(n) && !readFileSync7(join11(root, "pages", now.get(n))).equals(gitBytes(root, ["show", `${sha}:${p}`]))).map(([n]) => n);
+  return [...then].filter(([n, p]) => !now.has(n) || dropped.has(n) && !readFileSync8(join13(root, "pages", now.get(n))).equals(gitBytes(root, ["show", `${sha}:${p}`]))).map(([n]) => n);
 }
 function bringBack(root, sha, page) {
   const then = pageFilesIn(root, sha);
@@ -22122,7 +22292,6 @@ var BR_TAIL = new RegExp(`<br>${S}*$`, "u");
 var SECTION2 = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
 var LANG_ATTR = new RegExp(`${STARTS}lang="([^"]+)"`, "u");
 var ATTRIBUTE = new RegExp(`${S}+([^${SPACE}=>/]+)(?:${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+))?`, "dgu");
-var STEM_BAD = new RegExp(`[^${WORD_CHARS}\\u4e00-\\u9fff.\\-]+`, "gu");
 var SIZE = [
   new RegExp(`^-?${DIGIT2}+(?:\\.${DIGIT2}+)?(?:px|%)$`, "u"),
   "\u4F4D\u7F6E\u548C\u5927\u5C0F\u8981\u5199\u6210\u50CF\u7D20\u6216\u767E\u5206\u6BD4"
@@ -22153,13 +22322,6 @@ var BOX_NAMES = new Map([
   ["height", "\u9AD8"],
   ["background", "\u586B\u5145"]
 ]);
-var IMAGE_TYPES = new Map([
-  ["image/png", [".png"]],
-  ["image/jpeg", [".jpg", ".jpeg"]],
-  ["image/gif", [".gif"]],
-  ["image/webp", [".webp"]],
-  ["image/svg+xml", [".svg"]]
-]);
 var seq = 0;
 var esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 var escAttr = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
@@ -22172,38 +22334,9 @@ function rfindNewline(text, before) {
   return before > 0 ? text.lastIndexOf(`
 `, before - 1) : -1;
 }
-function posixParts(path) {
-  return path.split("/").filter((p) => p && p !== ".");
-}
-function posixName(path) {
-  return posixParts(path).at(-1) ?? "";
-}
 function isoSeconds(d) {
   const p = (n, w = 2) => String(n).padStart(w, "0");
   return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-function strictBase64(text) {
-  let quad = 0, pads = 0, padding = false;
-  for (let i = 0;i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "=") {
-      padding = true;
-      if (quad === 0 && i === 0)
-        return null;
-      if (quad >= 2 && quad + ++pads >= 4) {
-        if (i + 1 < text.length)
-          return null;
-        quad = 0;
-        break;
-      }
-      continue;
-    }
-    if (!/[A-Za-z0-9+/]/.test(ch) || padding)
-      return null;
-    pads = 0;
-    quad = (quad + 1) % 4;
-  }
-  return quad === 0 ? Buffer.from(text.replace(/=+$/, ""), "base64") : null;
 }
 function plain(source) {
   return norm(unescape(source.replace(TAGS, "")));
@@ -22307,7 +22440,7 @@ function pageFile(root, page) {
   if (found.length > 1)
     throw new Conflict(`\u7B2C ${found[0]} \u9875\u548C\u7B2C ${found[1]} \u9875\u90FD\u53EB ${page}\uFF0C\u5148\u6539\u6389\u4E00\u4E2A\u540D\u5B57`);
   if (found.length)
-    return join12(root, "pages", files[found[0] - 1]);
+    return join14(root, "pages", files[found[0] - 1]);
   throw new Conflict(`\u7A3F\u5B50\u91CC\u6CA1\u6709\u53EB ${page} \u7684\u9875\u9762\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B`);
 }
 function sectionSpan(text, lang, langs, where) {
@@ -22345,42 +22478,6 @@ function locate(sec, at) {
   const near = all.filter((k) => sec.els[k].tag === tag && fits(sec, k, at) === 2);
   const guess = near.length === 1 ? near[0] : inRange && sec.els[k0].tag === tag && fits(sec, k0, at) ? k0 : null;
   throw new Conflict("\u8FD9\u4E00\u6BB5\u5728\u6587\u4EF6\u91CC\u5DF2\u7ECF\u53D8\u4E86\uFF08\u53EF\u80FD AI \u521A\u6539\u8FC7\uFF09\uFF0C\u6CA1\u5199", guess !== null ? current2(sec, guess) : null);
-}
-function write(path, text) {
-  const tmp = path + ".tmp";
-  writeFileSync9(tmp, text);
-  renameSync4(tmp, path);
-}
-var REVIEW_FILES = {
-  "changes.json": {
-    empty: () => [],
-    fits: (v) => Array.isArray(v) && v.every(isObj),
-    shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]"
-  },
-  "done.json": {
-    empty: () => [],
-    fits: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
-    shape: '\u7F16\u53F7\u7684\u5217\u8868\uFF0C\u5982 ["e1a2b3"]'
-  },
-  "comments.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" },
-  "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
-};
-function reviewFile(root, name) {
-  const f = join12(root, "review", name);
-  const { empty, fits, shape } = REVIEW_FILES[name];
-  if (!existsSync12(f))
-    return empty();
-  let data;
-  try {
-    data = parse(readText(f));
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    throw new BrokenFile(`review/${name} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
-  }
-  if (!fits(data))
-    throw new BrokenFile(`review/${name} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210${shape}\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
-  return data;
 }
 function records(root) {
   return reviewFile(root, "changes.json");
@@ -22424,7 +22521,6 @@ function changesMd(root, changes, cfg) {
   const order = pageFiles(root).map(([name]) => pageName(name));
   const todo = changes.filter((c) => !doneIds.has(c.id));
   const sync = todo.filter((c) => truthy(c.sync) && (!lost.has(c.id) || c.kind === "kids"));
-  const rest = todo.filter((c) => !sync.includes(c)).slice(-20);
   const place = (p) => order.includes(p) ? order.indexOf(p) : order.length;
   const lines = (items) => {
     const out = [];
@@ -22444,28 +22540,21 @@ function changesMd(root, changes, cfg) {
     }
     return out;
   };
-  const out = [
-    `# \u9875\u9762\u4E0A\u7684\u6539\u52A8\uFF1A${asText(title)}`,
-    "",
-    "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB pages/ \u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002",
-    ""
-  ];
-  if (sync.length)
-    out.push("## \u5F85\u540C\u6B65", "", '\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["e1a2b3"]\uFF09\u3002', "", ...lines(sync));
-  if (rest.length)
-    out.push("## \u522B\u7684\u6539\u52A8", "", "\u53EA\u662F\u544A\u8BC9\u4F60\u6539\u8FC7\u4EC0\u4E48\uFF0C\u4E0D\u7528\u5904\u7406\u3002\u6700\u591A\u5217\u6700\u8FD1 20 \u6761\u3002", "", ...lines(rest));
-  if (!todo.length)
-    out.push("\uFF08\u6CA1\u6709\u8981\u770B\u7684\u6539\u52A8\uFF09");
-  return out.join(`
-`).replace(/\n+$/, "") + `
-`;
+  return changesText({
+    title: `\uFF1A${asText(title)}`,
+    intro: "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB pages/ \u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002",
+    example: "e1a2b3",
+    todo,
+    sync,
+    lines
+  });
 }
 function save2(root, changes, cfg) {
-  const review = join12(root, "review");
-  mkdirSync5(review, { recursive: true });
-  write(join12(review, "changes.json"), dump(changes, { indent: 2 }) + `
+  const review = join14(root, "review");
+  mkdirSync6(review, { recursive: true });
+  write(join14(review, "changes.json"), dump(changes, { indent: 2 }) + `
 `);
-  write(join12(review, "changes.md"), changesMd(root, changes, cfg));
+  write(join14(review, "changes.md"), changesMd(root, changes, cfg));
 }
 function opened(root) {
   keepIn(root, ["review/changes.json", "review/changes.md"]);
@@ -22900,30 +22989,6 @@ function moveBox(ctx, src, lang, at, raw, synced) {
   };
   return retag(ctx, src, lang, at, "box", what, rewrite, fillOnly ? synced : []);
 }
-function storedImage(root, oldSrc, name, kind, data) {
-  let [stem, ext] = splitext(posixName(name));
-  stem = stem.replace(STEM_BAD, "-").replace(/^[-.]+|[-.]+$/g, "") || "image";
-  const exts = IMAGE_TYPES.get(kind);
-  if (!exts)
-    throw new Conflict("\u56FE\u7247\u53EA\u80FD\u662F png\u3001jpg\u3001gif\u3001webp\u3001svg");
-  ext = exts.includes(ext.toLowerCase()) ? ext : exts[0];
-  const folder = inAssets(oldSrc) ? posix3.dirname(oldSrc) : "assets";
-  if (strays(root, folder))
-    throw new Conflict(`\u56FE\u6CA1\u5B58\uFF1A${folder} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u5939\uFF0C\u518D\u9009\u4E00\u6B21\u56FE`);
-  for (let n = 1;; n++) {
-    const rel = `${folder}/${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
-    if (strays(root, rel))
-      continue;
-    const full = join12(root, rel);
-    if (!existsSync12(full)) {
-      mkdirSync5(dirname5(full), { recursive: true });
-      writeFileSync9(full, data);
-      return rel;
-    }
-    if (readFileSync8(full).equals(data))
-      return rel;
-  }
-}
 function swapImage(ctx, src, lang, at, image) {
   const raw = image.data;
   const comma = typeof raw === "string" ? raw.indexOf(",") : -1;
@@ -22939,7 +23004,7 @@ function swapImage(ctx, src, lang, at, image) {
       throw new Conflict("\u8FD9\u91CC\u4E0D\u662F\u4E00\u5F20\u56FE\uFF0C\u6362\u4E0D\u4E86");
     const oldSrc = attributeValue(old, "src");
     const rel = storedImage(ctx.root, oldSrc, truthy(image.name) ? image.name : "image.png", head.slice(5).split(";")[0], data);
-    stored.push(join12(ctx.root, rel));
+    stored.push(join14(ctx.root, rel));
     return [
       withAttribute(old, "src", rel),
       `${posixName(oldSrc) || "\uFF08\u6CA1\u6709\u56FE\uFF09"} \u2192 ${posixName(rel)}`
@@ -23006,7 +23071,7 @@ function markBlock(ctx, src, lang, at, raw, synced, batch) {
 }
 function styledById(root, src, ident) {
   const pattern = new RegExp("#" + escapeRegExp(ident) + `(?![${WORD_CHARS}-])`, "u");
-  return pattern.test(readText(join12(root, "theme.css"))) || pattern.test(src.replace(COMMENT2, ""));
+  return pattern.test(readText(join14(root, "theme.css"))) || pattern.test(src.replace(COMMENT2, ""));
 }
 function splitBlock(ctx, src, lang, at, keep, synced, moved, batch) {
   const kinds = audiences(ctx.cfg);
@@ -23046,8 +23111,8 @@ function splitBlock(ctx, src, lang, at, keep, synced, moved, batch) {
   return out;
 }
 function marksAfterSplits(root, moved) {
-  const f = join12(root, "review", "comments.json");
-  if (!moved.length || !existsSync12(f))
+  const f = join14(root, "review", "comments.json");
+  if (!moved.length || !existsSync13(f))
     return;
   const state = parse(readText(f));
   let touched = false;
@@ -23375,7 +23440,7 @@ function replaceAll(root, cfg, find, to, wanted, by, dry) {
   if (!dry)
     keepIn(root, filesNow(root).map((name) => `pages/${name}`));
   for (const [fileName, src] of pageFiles(root)) {
-    const page = pageName(fileName), path = join12(root, "pages", fileName);
+    const page = pageName(fileName), path = join14(root, "pages", fileName);
     const ctx = { root, cfg, page, file: fileName, by, changes, done: finished };
     let out = src;
     for (const lang of langs) {
@@ -23590,31 +23655,15 @@ function failed(e) {
     return json(500, { error: `\u5199\u8FDB\u53BB\u4E86\uFF0C\u4F46\u91CD\u62FC\u5931\u8D25\uFF1A${e.message}` });
   throw e;
 }
-function sha1(data) {
-  return createHash2("sha1").update(data).digest("hex").slice(0, 12);
-}
-function stamps(paths) {
-  const out = new Map;
-  for (const p of paths) {
-    try {
-      const st = statSync8(p, { bigint: true });
-      out.set(p, `${st.mtimeNs} ${st.size}`);
-    } catch {}
-  }
-  return out;
-}
-function sameStamps(a, b) {
-  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
-}
 function sources(root) {
-  const folder = join13(root, "pages");
-  const pages = existsSync13(folder) ? readdirSync8(folder).filter((f) => f.endsWith(".html")).map((f) => join13(folder, f)) : [];
-  const assets = assetsIn(root).files.map((path) => join13(root, path));
+  const folder = join15(root, "pages");
+  const pages = existsSync14(folder) ? readdirSync8(folder).filter((f) => f.endsWith(".html")).map((f) => join15(folder, f)) : [];
+  const assets = assetsIn(root).files.map((path) => join15(root, path));
   return stamps([
-    join13(root, "deck.json"),
-    join13(root, "tokens.css"),
-    join13(root, "theme.css"),
-    join13(root, "master.html"),
+    join15(root, "deck.json"),
+    join15(root, "tokens.css"),
+    join15(root, "theme.css"),
+    join15(root, "master.html"),
     ...pages,
     ...assets
   ]);
@@ -23751,17 +23800,17 @@ function topHtml(dir) {
   return readdirSync8(dir).filter((f) => f.endsWith(".html"));
 }
 async function rendered2(root, sha) {
-  const cache = join13(tmpdir4(), "deck-skeleton-archive");
-  const skeleton = strip(textAt(join13(root, "skeleton", "VERSION")));
-  const out = join13(cache, `${onTheLine(root, sha)}-${skeleton}.html`);
-  if (existsSync13(out) && statSync8(out).isFile())
+  const cache = join15(tmpdir4(), "deck-skeleton-archive");
+  const skeleton = strip(textAt(join15(root, "skeleton", "VERSION")));
+  const out = join15(cache, `${onTheLine(root, sha)}-${skeleton}.html`);
+  if (existsSync14(out) && statSync9(out).isFile())
     return out;
-  const tmp = mkdtempSync2(join13(tmpdir4(), "tmp"));
+  const tmp = mkdtempSync2(join15(tmpdir4(), "tmp"));
   try {
-    const deck = join13(tmp, "deck"), index = join13(tmp, "index");
-    mkdirSync6(deck);
+    const deck = join15(tmp, "deck"), index = join15(tmp, "index");
+    mkdirSync7(deck);
     checkout(root, sha, deck, index);
-    cpSync2(join13(root, "skeleton"), join13(deck, "skeleton"), { recursive: true });
+    cpSync2(join15(root, "skeleton"), join15(deck, "skeleton"), { recursive: true });
     let cfg;
     try {
       cfg = readConfig(deck);
@@ -23771,9 +23820,9 @@ async function rendered2(root, sha) {
       throw new ArchiveError("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765\uFF1A" + e.message);
     }
     for (const font of cfg.fonts) {
-      const there = join13(deck, font.file), here = join13(root, font.file);
-      if (!existsSync13(there) && existsSync13(here) && statSync8(here).isFile() && !linkedOut(root, font.file)) {
-        mkdirSync6(dirname6(there), { recursive: true });
+      const there = join15(deck, font.file), here = join15(root, font.file);
+      if (!existsSync14(there) && existsSync14(here) && statSync9(here).isFile() && !linkedOut(root, font.file)) {
+        mkdirSync7(dirname6(there), { recursive: true });
         copyFileSync(here, there);
       }
     }
@@ -23795,10 +23844,10 @@ async function rendered2(root, sha) {
 `).filter(Boolean);
       throw new ArchiveError("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765\uFF1A" + (lines.at(-1) ?? "\u6CA1\u6709\u8F93\u51FA"));
     }
-    mkdirSync6(cache, { recursive: true });
-    renameSync5(join13(deck, made[0]), out);
+    mkdirSync7(cache, { recursive: true });
+    renameSync5(join15(deck, made[0]), out);
   } finally {
-    rmSync5(tmp, { recursive: true, force: true });
+    rmSync6(tmp, { recursive: true, force: true });
   }
   return out;
 }
@@ -23822,9 +23871,9 @@ class Service {
   index;
   constructor(root) {
     this.root = root;
-    this.review = join13(root, "review");
-    this.index = join13(root, "index.html");
-    const indexNs = statSync8(this.index, { bigint: true }).mtimeNs;
+    this.review = join15(root, "review");
+    this.index = join15(root, "index.html");
+    const indexNs = statSync9(this.index, { bigint: true }).mtimeNs;
     const now = sources(root);
     this.state.builds.set(String(indexNs), null);
     this.state.seen = [...now.values()].every((v) => BigInt(v.split(" ")[0]) <= indexNs) ? now : new Map;
@@ -23833,11 +23882,11 @@ class Service {
     stopComparing(root);
   }
   indexMtime() {
-    return String(statSync8(this.index, { bigint: true }).mtimeNs);
+    return String(statSync9(this.index, { bigint: true }).mtimeNs);
   }
   reviewRev() {
-    const f = join13(this.review, "comments.json");
-    return existsSync13(f) ? sha1(readFileSync9(f)) : "";
+    const f = join15(this.review, "comments.json");
+    return existsSync14(f) ? sha1(readFileSync9(f)) : "";
   }
   rebuild(tokens, keptAt = KEPT_AT_PAGE_SAVE, say = quiet) {
     return this.builds.run(() => this.rebuildNow(tokens, keptAt, say));
@@ -23981,7 +24030,7 @@ class Service {
       const job = this.job;
       if (!job || job.state !== "done")
         throw new ExportRefused("\u8FD8\u6CA1\u6709\u5BFC\u51FA\u597D\u7684\u6587\u4EF6");
-      if (!existsSync13(job.file))
+      if (!existsSync14(job.file))
         throw new ExportRefused(`${basename9(job.file)} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u4E86`);
       if (await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited !== 0)
         throw new ExportRefused(`\u8BBF\u8FBE\u6CA1\u6253\u5F00 ${basename9(job.file)}`);
@@ -24029,7 +24078,7 @@ class Service {
       started: Date.now(),
       state: "running",
       error: "",
-      file: join13(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
+      file: join15(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
       onlyOurs: view.audience !== "external" || format !== "pdf" && view.notes !== false
     };
     this.runExport(this.job, html ? ["build", "--version", version] : [format, "--version", version, "--lang", lang]);
@@ -24042,7 +24091,7 @@ class Service {
       stderr: "pipe"
     });
     const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
-    if (code === 0 && existsSync13(job.file))
+    if (code === 0 && existsSync14(job.file))
       job.state = "done";
     else {
       job.state = "failed";
@@ -24213,17 +24262,17 @@ class Service {
     if (typeof md !== "string")
       throw new BadRequest("md \u8981\u662F\u6587\u5B57");
     keepIn(this.root, ["review/comments.json", "review/comments.v1.json", "review/review.md"]);
-    mkdirSync6(this.review, { recursive: true });
+    mkdirSync7(this.review, { recursive: true });
     this.keepOldComments(state);
-    writeFileSync10(join13(this.review, "comments.json"), dump(state, { indent: 2 }) + `
+    writeFileSync10(join15(this.review, "comments.json"), dump(state, { indent: 2 }) + `
 `);
-    writeFileSync10(join13(this.review, "review.md"), md);
+    writeFileSync10(join15(this.review, "review.md"), md);
     return json(200, { rev: this.reviewRev() });
   }
   keepOldComments(next) {
-    const now = join13(this.review, "comments.json"), kept = join13(this.review, "comments.v1.json");
+    const now = join15(this.review, "comments.json"), kept = join15(this.review, "comments.v1.json");
     const isV2 = (v) => isObj(v) && isNumber(v.v) && Number(v.v) === 2;
-    if (existsSync13(kept) || !existsSync13(now) || !isV2(next))
+    if (existsSync14(kept) || !existsSync14(now) || !isV2(next))
       return;
     let old = null;
     try {
@@ -24251,7 +24300,7 @@ class Service {
   }
   putSetting(key, name, value) {
     return this.writes.run(async () => {
-      const file = join13(this.root, "deck.json");
+      const file = join15(this.root, "deck.json");
       keepIn(this.root, ["deck.json"]);
       const cfg = readRaw(this.root);
       const group = isObj(cfg[key]) && truthy(cfg[key]) ? cfg[key] : {};
@@ -24299,7 +24348,7 @@ async function serve(root, argv) {
     return;
   }
   const port = Number(a.get("--port") ?? 8765), lan = a.has("--lan");
-  if (!existsSync13(join13(root, "index.html")))
+  if (!existsSync14(join15(root, "index.html")))
     throw new DeckError("\u8FD8\u6CA1\u6709 index.html\uFF0C\u5148\u8DD1 bun skeleton/cli.js build");
   const service = new Service(root);
   await listen(service, port, lan);
@@ -24309,11 +24358,11 @@ async function serve(root, argv) {
 
 // src/deck/topdf.ts
 import { writeFileSync as writeFileSync13 } from "fs";
-import { join as join18 } from "path";
+import { join as join20 } from "path";
 
 // src/deck/topptx.ts
-import { existsSync as existsSync15, realpathSync as realpathSync7, statSync as statSync11, writeFileSync as writeFileSync12 } from "fs";
-import { join as join17, resolve as resolve6 } from "path";
+import { existsSync as existsSync16, realpathSync as realpathSync7, statSync as statSync12, writeFileSync as writeFileSync12 } from "fs";
+import { join as join19, resolve as resolve6 } from "path";
 
 // src/pptx/parser.ts
 import { readFileSync as readFileSync10 } from "fs";
@@ -24779,9 +24828,9 @@ function loadDocument(paths) {
 }
 
 // src/pptx/renderer.ts
-import { existsSync as existsSync14, readFileSync as readFileSync14, realpathSync as realpathSync6, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync15, readFileSync as readFileSync14, realpathSync as realpathSync6, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname7, isAbsolute as isAbsolute3, join as join16 } from "path";
+import { dirname as dirname7, isAbsolute as isAbsolute3, join as join18 } from "path";
 
 // src/pptx/animation.ts
 var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
@@ -25229,7 +25278,7 @@ function record2(ctx, bbox, hasText, id) {
 }
 
 // src/pptx/presentation.ts
-import { join as join14 } from "path";
+import { join as join16 } from "path";
 
 // src/pptx/shape-tree.ts
 var SHAPES2 = new Set([
@@ -25291,10 +25340,10 @@ function hiddenShapes(root) {
 }
 
 // src/pptx/presentation.ts
-var DEFAULTS = join14(import.meta.dir, "pptx-defaults");
-var DEFAULT_TEMPLATE = join14(DEFAULTS, "default.pptx");
+var DEFAULTS = join16(import.meta.dir, "pptx-defaults");
+var DEFAULT_TEMPLATE = join16(DEFAULTS, "default.pptx");
 var DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"];
-var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join14(DEFAULTS, name))];
+var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join16(DEFAULTS, name))];
 var MAIN_TYPES = [
   CONTENT_TYPE.presentation,
   "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
@@ -25319,7 +25368,7 @@ var TEXT_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "body", "obj"]
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  const doc = parseXml(textAt(join14(DEFAULTS, name)));
+  const doc = parseXml(textAt(join16(DEFAULTS, name)));
   dropBlankText(doc.documentElement);
   return doc;
 }
@@ -27862,7 +27911,7 @@ function renderGroup(shapes, block, ctx) {
 
 // src/pptx/blocks/image.ts
 import { createHash as createHash3 } from "crypto";
-import { readFileSync as readFileSync12, statSync as statSync10 } from "fs";
+import { readFileSync as readFileSync12, statSync as statSync11 } from "fs";
 import { homedir as homedir4 } from "os";
 
 // src/pptx/image-file.ts
@@ -28272,10 +28321,10 @@ function scaledSize(info, width, height) {
 }
 
 // src/pptx/raster.ts
-import { readdirSync as readdirSync9, readFileSync as readFileSync11, realpathSync as realpathSync5, statSync as statSync9 } from "fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync11, realpathSync as realpathSync5, statSync as statSync10 } from "fs";
 import { homedir as homedir3 } from "os";
-import { join as join15 } from "path";
-var WASM = join15(import.meta.dir, "raster.wasm");
+import { join as join17 } from "path";
+var WASM = join17(import.meta.dir, "raster.wasm");
 var FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 var MAX_WIDTH = 2 ** 32 - 1;
 var loaded = null;
@@ -28285,7 +28334,7 @@ function wasm() {
     return loaded;
   const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync11(WASM)), {
     env: {
-      font_size: (id) => statSync9(fontFiles[id]).size,
+      font_size: (id) => statSync10(fontFiles[id]).size,
       font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync11(fontFiles[id]), pointer)
     }
   });
@@ -28311,7 +28360,7 @@ function entries(dir) {
 }
 function collectFonts(dir, seen, found) {
   for (const entry of entries(dir)) {
-    const path = join15(dir, entry.name);
+    const path = join17(dir, entry.name);
     if (entry.isFile()) {
       if (FONT_FILE.test(entry.name))
         found.push(path);
@@ -28327,7 +28376,7 @@ function collectFonts(dir, seen, found) {
       if (seen.has(real))
         continue;
       seen.add(real);
-      const kind = statSync9(real, { throwIfNoEntry: false });
+      const kind = statSync10(real, { throwIfNoEntry: false });
       if (kind?.isFile() && FONT_FILE.test(real))
         found.push(real);
       else if (kind?.isDirectory())
@@ -28338,20 +28387,20 @@ function collectFonts(dir, seen, found) {
 function systemFontDirs() {
   if (process.platform === "darwin") {
     const assets = "/System/Library/AssetsV2";
-    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join15(assets, entry.name));
+    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join17(assets, entry.name));
     return [
       "/Library/Fonts",
       "/System/Library/Fonts",
       ...mobile,
       "/Network/Library/Fonts",
-      join15(homedir3(), "Library", "Fonts")
+      join17(homedir3(), "Library", "Fonts")
     ];
   }
   return [
     "/usr/share/fonts",
     "/usr/local/share/fonts",
-    join15(homedir3(), ".fonts"),
-    join15(homedir3(), ".local", "share", "fonts")
+    join17(homedir3(), ".fonts"),
+    join17(homedir3(), ".local", "share", "fonts")
   ];
 }
 function loadFonts() {
@@ -28518,7 +28567,7 @@ function expandUser2(text) {
 }
 function isFile2(path) {
   try {
-    return statSync10(path).isFile();
+    return statSync11(path).isFile();
   } catch (error) {
     if (IGNORED_STAT_ERRORS.has(error.code ?? ""))
       return false;
@@ -29939,7 +29988,7 @@ function renderFiles(inputs, output, assetDirs = []) {
   checkOutput(file);
   const { document: document2, raw } = loadDocument(inputs);
   const baseDir = dirname7(realpathSync6(inputs[0]));
-  const mergedPath = join16(baseDir, MERGED_NAME);
+  const mergedPath = join18(baseDir, MERGED_NAME);
   const notes = inputs.length > 1 && !inputs.some((path) => realpathSync6(path) === mergedPath) ? keepMerged(mergedPath, raw) : [];
   const { bytes, slideCount, warnings } = renderDocument(document2, baseDir, assetDirs);
   writeOutput(file, bytes);
@@ -29957,7 +30006,7 @@ function keepMerged(path, raw) {
   }
 }
 function renderDocument(given, baseDir, assetDirs = [], deckRoot = null) {
-  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync14(path));
+  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync15(path));
   if (missing)
     throw new ForgeError(`${missing} \u4E0D\u5728\uFF0C\u91CD\u88C5\u6280\u80FD`);
   const warnings = [];
@@ -30062,7 +30111,7 @@ function scheme(presentation, theme) {
 }
 function templatePath(value, baseDir) {
   const path = value.replace(/^~(?=\/|$)/, homedir5());
-  return isAbsolute3(path) ? path : join16(baseDir, path);
+  return isAbsolute3(path) ? path : join18(baseDir, path);
 }
 function prepareTemplate(presentation) {
   find(presentation.root, "p:sldSz").removeAttribute("type");
@@ -30155,7 +30204,7 @@ function unquote(text) {
   return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
 }
 function isFile3(path) {
-  return existsSync15(path) && statSync11(path).isFile();
+  return existsSync16(path) && statSync12(path).isFile();
 }
 var pt = (v) => round(v * PT, 3);
 async function measure(root, cfg, langs, work, template, audience, notes, tokens) {
@@ -30164,9 +30213,9 @@ async function measure(root, cfg, langs, work, template, audience, notes, tokens
     inline: false,
     notesUi: false
   });
-  const page = join17(work, "measure.html");
+  const page = join19(work, "measure.html");
   writeFileSync12(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
-  const script = readText(join17(root, "skeleton", "measure.js"));
+  const script = readText(join19(root, "skeleton", "measure.js"));
   const chrome = Chrome.within(work);
   const out = new Map;
   try {
@@ -30182,7 +30231,7 @@ async function measure(root, cfg, langs, work, template, audience, notes, tokens
           await evaluate(chrome, s, `window.__deckIsolate(${r.page}, ${r.id}, ${JSON.stringify(r.mode)})`);
           const b = r.box;
           const shot = await chrome.call("Page.captureScreenshot", { format: "png", clip: { x: b.x, y: b.y, width: b.w, height: b.h, scale: 2 } }, s);
-          const f = join17(work, `${lang}-raster-${r.id}.png`);
+          const f = join19(work, `${lang}-raster-${r.id}.png`);
           writeFileSync12(f, Buffer.from(shot.data, "base64"));
           shots.set(r.id, f);
         }
@@ -30248,7 +30297,7 @@ class Writer {
       const mime = head.slice(5).split(";")[0];
       const ext = Object.hasOwn(IMAGE_EXT, mime) ? IMAGE_EXT[mime] : ".png";
       this.n += 1;
-      const f = join17(this.work, `${this.lang}-inline-${this.n}${ext}`);
+      const f = join19(this.work, `${this.lang}-inline-${this.n}${ext}`);
       writeFileSync12(f, head.includes(";base64") ? Buffer.from(data, "base64") : Buffer.from(unquote(data), "utf8"));
       return f;
     }
@@ -30670,7 +30719,7 @@ async function main4(root, argv) {
     const own = exportName(root, cfg, vid, l, ".pptx");
     if (outArg === undefined)
       keepIn(root, [own]);
-    return outputOf(outArg, join17(root, own));
+    return outputOf(outArg, join19(root, own));
   });
   outs.forEach(checkOutput);
   const scratch = workDir("deck-pptx-");
@@ -30683,7 +30732,7 @@ async function main4(root, argv) {
       const notes = [];
       const doc = forgeDoc(root, cfg, l, data, work, (m) => notes.push(m), withNotes, declared === null ? null : palette(data.tokens));
       if (keep)
-        writeFileSync12(join17(work, `${l}.forge`), JSON.stringify(doc, null, 1));
+        writeFileSync12(join19(work, `${l}.forge`), JSON.stringify(doc, null, 1));
       const out = purePath2(outs[k].path), { bytes, warnings } = render3(root, doc, work);
       writeOutput(outs[k], bytes);
       const panels = doc.panels;
@@ -30759,13 +30808,13 @@ async function main5(root, argv) {
   const langs = lang ? [lang] : cfg.langs;
   if (outArg !== undefined && langs.length > 1)
     throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
-  const outs = langs.map((l) => outputOf(outArg, join18(root, exportName(root, cfg, vid, l, ".pdf"))));
+  const outs = langs.map((l) => outputOf(outArg, join20(root, exportName(root, cfg, vid, l, ".pdf"))));
   outs.forEach(checkOutput);
   const scratch = workDir("deck-pdf-");
   const work = scratch.path;
   try {
     const [html] = await assemble(root, cfg, { vid, inline: false, notesUi: false });
-    const page = join18(work, "print.html");
+    const page = join20(work, "print.html");
     writeFileSync13(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
     const chrome = Chrome.within(work);
     try {
@@ -30891,13 +30940,13 @@ ${args}`);
 }
 
 // src/program.ts
-import { existsSync as existsSync16 } from "fs";
-import { dirname as dirname8, join as join19 } from "path";
+import { existsSync as existsSync17 } from "fs";
+import { dirname as dirname8, join as join21 } from "path";
 var MIN_BUN = "1.4.5";
 function version(home) {
   for (const dir of [home, dirname8(home)]) {
-    const file = join19(dir, "VERSION");
-    if (existsSync16(file))
+    const file = join21(dir, "VERSION");
+    if (existsSync17(file))
       return textAt(file).trim();
   }
   return "dev";
@@ -30911,8 +30960,8 @@ function requireBun() {
 
 // src/cli.ts
 function skillRoot() {
-  const skill = basename10(import.meta.dir) === "skeleton" ? dirname9(import.meta.dir) : join20(dirname9(import.meta.dir), "skill");
-  if (!existsSync17(join20(skill, "template")))
+  const skill = basename10(import.meta.dir) === "skeleton" ? dirname9(import.meta.dir) : join22(dirname9(import.meta.dir), "skill");
+  if (!existsSync18(join22(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new \u6216 upgrade\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -30920,7 +30969,7 @@ function deckRoot(command) {
   if (basename10(import.meta.dir) !== "skeleton")
     return realpathSync9(process.cwd());
   const deck = dirname9(import.meta.dir);
-  if (existsSync17(join20(deck, "template")))
+  if (existsSync18(join22(deck, "template")))
     throw new DeckError(`\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002${command} \u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js ${command}`);
   return realpathSync9(deck);
 }
