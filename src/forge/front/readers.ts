@@ -7,7 +7,7 @@ import { act, indexIn, opFor, pagesNow, rawOf, raws, work } from "./doc.js";
 import { same } from "./dom.js";
 import { held } from "./held.ts";
 import * as host from "./host.ts";
-import { type Choice, openMenu, type Spot } from "./menu.ts";
+import { type Choice, openMenu, pick, type Spot } from "./menu.ts";
 import { versionName } from "./menus.ts";
 import { say } from "./notice.ts";
 import { chosen, langName, layOut } from "./pages.js";
@@ -110,16 +110,9 @@ export const readerChoices = (
   now: Readers | undefined,
   run: (who: Readers) => void,
 ): Choice[] =>
-  [null, ...known.map(one => [one])].map(who => {
-    const on = now !== undefined && same(now, who);
-    return {
-      ...(id ? { id } : {}),
-      label: who ? words(who) : EVERYONE,
-      ticked: on,
-      on,
-      run: () => on || run(who),
-    };
-  });
+  [null, ...known.map(one => [one])].map(who =>
+    pick(id, who ? words(who) : EVERYONE, now !== undefined && same(now, who), () => run(who)),
+  );
 const choicesFor = (at: Goal) =>
   readerChoices("audience-mark", audiences(host.versions()), readersAt(at), who => mark(at, who));
 export const readersMenu = (at: Spot) => openMenu(at, choicesFor(goal()));

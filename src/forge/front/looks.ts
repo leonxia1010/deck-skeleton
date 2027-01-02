@@ -3,11 +3,10 @@ import { DEFAULT_SIZE } from "../../pptx/defaults.ts";
 import { regionsAt } from "../../pptx/table-style.ts";
 import { cellsOf, refKey, refOf, textKey } from "./address.js";
 import { fills, frame, kindOf, rowsOf } from "./canvas.js";
-import type { CommandId } from "./commands.ts";
 import { act, blockOf, deckNow, opAt, opFor, pend, rawOf, whenDrawn } from "./doc.js";
 import { copy, isObj, same, without } from "./dom.js";
 import * as host from "./host.ts";
-import { type Choice, openMenu, type Spot } from "./menu.ts";
+import { type Choice, openMenu, pick, type Spot } from "./menu.ts";
 import { paintOfFill } from "./paint.ts";
 import { LISTS, recorded, SAID } from "../recorded.ts";
 import { commit } from "./text.js";
@@ -248,13 +247,6 @@ export function setList(node: Element, list: Listed): void {
   });
 }
 
-const pick = (
-  id: CommandId,
-  label: string,
-  on: boolean,
-  run: () => void,
-  more: Partial<Choice> = {},
-): Choice => ({ id, label, ticked: on, on, run: () => on || run(), ...more });
 export function styleMenu(at: Spot, node: Element): void {
   const now = lookOf(node).style;
   openMenu(

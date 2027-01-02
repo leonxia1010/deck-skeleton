@@ -26,6 +26,14 @@ export type Item =
   | { readonly swatches: readonly Choice[] }
   | Choice;
 
+export const pick = (
+  id: CommandId | undefined,
+  label: string,
+  chosen: boolean,
+  run: () => void,
+  more: Partial<Choice> = {},
+): Choice => ({ id, label, ticked: chosen, on: chosen, run: () => chosen || run(), ...more });
+
 const EDGE = 8;
 const popup: HTMLElement = el("div", "fe-menu"),
   sub: HTMLElement = el("div", "fe-menu");
