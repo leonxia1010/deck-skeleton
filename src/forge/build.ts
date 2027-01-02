@@ -41,6 +41,7 @@ import { drift, keptLine, requireImported } from "./import.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
+import { pageOnly } from "./pageonly.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems, sectionProblems, turnProblems, variantProblems } from "./stands.ts";
 import { align, variantFiles, variantIn } from "./variants.ts";
@@ -114,6 +115,7 @@ async function pack(): Promise<{ js: string; css: string }> {
     target: "browser",
     format: "esm",
     minify: { whitespace: true },
+    plugins: [pageOnly],
   });
   const output = (ext: string) =>
     outputs
