@@ -1,28 +1,16 @@
-:root{--sh-line:#e5e5e5;--sh-ink:#191919;--sh-dim:#6b6b6b;--sh-accent:#407bd9}
+:root{--sh-line:#e5e5e5;--sh-ink:#191919;--sh-dim:#6b6b6b}
 body.sh #rv{position:static;width:auto;flex:1;min-height:0;z-index:auto;background:none;color:var(--sh-ink);box-shadow:none;scrollbar-width:thin;scrollbar-color:#c4c4c4 transparent}
-body.sh #rv .rv-x{color:var(--sh-dim)}
-body.sh #rv .rv-x:hover{background:rgba(0,0,0,.08);color:var(--sh-ink)}
-body.sh #rv,body.sh #rv-card{--rv-card:#fff;--rv-ink:#1f1f1f;--rv-dim:#6b6b6b;--rv-line:#d9d9d9;--rv-on:#ececec;--rv-accent:#407bd9}
-body.sh #rv .rv-chips button{border-color:#c4c4c4;color:#444}
-body.sh #rv .rv-chips button.on{background:#333;border-color:#333;color:#fff}
+body.sh #rv{--rv-card:#fff;--rv-ink:#1f1f1f;--rv-dim:#6b6b6b;--rv-line:#d9d9d9;--rv-on:#ececec;--rv-accent:#407bd9}
 body.sh #rv textarea,body.sh #rv input{border-color:#c9c9c9;background:#fff;color:var(--sh-ink)}
 body.sh #rv textarea:focus,body.sh #rv input:focus{border-color:#888}
-body.sh #rv .rv-btn{border-color:#c4c4c4}
-body.sh #rv .rv-btn:hover{background:rgba(0,0,0,.06)}
-body.sh #rv .rv-btn.rv-main{background:var(--sh-accent);border-color:var(--sh-accent);color:#fff}
 body.sh #rv .rv-hint{color:var(--sh-dim)}
-body.sh #rv .rv-sub{color:#555}
 
 body.sh .slide.on [data-t]{cursor:text}
 body.sh:not(.ed-on) .slide.on [data-t]:hover{outline:1px solid rgba(64,123,217,.5);outline-offset:3px}
-body.sh .slide.on .sh-sel{outline:2px solid #8a8a8a !important;outline-offset:3px}
 
 body.sh #rv{gap:8px;padding:10px 12px 16px}
 
-body.sh .slide.on .sh-sel{outline-color:transparent !important}
 body.sh-dragging,body.sh-dragging *{user-select:none !important;cursor:move !important}
 body.sh-movable #stage,body.sh-movable #stage .slide.on *{cursor:move}
-body.sh-oversel .slide.on,body.sh-oversel .slide.on *{cursor:move !important}
 body.sh-paging,body.sh-paging *{cursor:grabbing !important}
 body:not(.sh) #sh-marks{display:none}
-#sh-marks .sh-for{position:fixed;z-index:17;pointer-events:none;padding:0 4px;border-radius:3px 3px 0 0;transform:translateY(-100%);background:rgba(217,138,0,.88);color:#fff;font:600 10px/14px -apple-system,"PingFang SC",sans-serif}

@@ -19,9 +19,6 @@ body.ed-can #nt .nt-body{cursor:text}
 #ed-bar input{display:block;width:320px}
 body.bare #ed-bar{display:none}
 
-#rv .rv-tabs{display:flex;gap:4px}
-#rv .rv-tabs button{padding:3px 12px;border-radius:7px;color:#aaa}
-#rv .rv-tabs button.on{background:#333336;color:#fff;font-weight:600}
 .slide [data-gone]{display:none !important}
 .slide :is(li,p,tr)[data-add]{box-shadow:-5px 0 0 0 #d98a00}
 .ed-cur:empty::before{content:"\200b"}
