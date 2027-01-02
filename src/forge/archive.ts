@@ -370,7 +370,7 @@ function touched(root: string, steps: readonly Step[]): Touched[] {
       else if (isAside(m.path)) other.add("没在用的方案");
       else if (m.path === DECK_FILE) known.get(key(m))!.forEach(part => other.add(part));
       else
-        other.add(m.path.startsWith("assets/") ? "图" : m.path === "deck.json" ? "设置" : m.path);
+        other.add(m.path.startsWith("assets/") ? "图" : m.path === CONFIG_FILE ? "设置" : m.path);
     }
     return {
       pages: [...pages],
