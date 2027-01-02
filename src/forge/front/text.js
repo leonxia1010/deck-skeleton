@@ -221,31 +221,15 @@ function underOf(n, unit) {
     if (n.tagName === "U" || /underline/.test(n.style.textDecorationLine)) return true;
   return false;
 }
-function unders(unit) {
-  var m = {};
-  [].forEach.call(unit.querySelectorAll("[data-r]"), function (s) {
-    var k = s.getAttribute("data-r");
-    if (!(k in m)) m[k] = underOf(s, unit);
-  });
-  return m;
-}
 function slant(n) {
   var f = getComputedStyle(n).fontStyle;
   return f === "italic" || f.indexOf("oblique") === 0;
 }
-function slants(unit) {
+function perRun(unit, read) {
   var m = {};
   [].forEach.call(unit.querySelectorAll("[data-r]"), function (s) {
     var k = s.getAttribute("data-r");
-    if (!(k in m)) m[k] = slant(s);
-  });
-  return m;
-}
-function weights(unit) {
-  var m = {};
-  [].forEach.call(unit.querySelectorAll("[data-r]"), function (s) {
-    var k = s.getAttribute("data-r");
-    if (!(k in m)) m[k] = weight(s);
+    if (!(k in m)) m[k] = read(s, unit);
   });
   return m;
 }
@@ -307,9 +291,9 @@ export function start(unit, x, y) {
         value: src,
         drawn: src,
         html: unit.innerHTML,
-        weights: weights(unit),
-        unders: unders(unit),
-        slants: slants(unit),
+        weights: perRun(unit, weight),
+        unders: perRun(unit, underOf),
+        slants: perRun(unit, slant),
       }),
     );
   } else unbreak(unit);
