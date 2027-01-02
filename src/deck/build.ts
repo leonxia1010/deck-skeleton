@@ -13,14 +13,7 @@ import { linkedOut, linkLine } from "./assets.ts";
 import { byCodePoint, codePoints, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { parseArgs } from "./args.ts";
 import { escape, render } from "./charts.ts";
-import {
-  outputName,
-  readConfig,
-  versionName,
-  type Config,
-  type Version,
-  type View,
-} from "./config.ts";
+import { outputName, readConfig, type Config, type Version, type View } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { fontFaces } from "./fonts.ts";
 import {
@@ -43,6 +36,7 @@ import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
 import { checkOutput, outputOf, writeOutput } from "./output.ts";
 import { textAt } from "./read.ts";
+import { chineseLeft, versionsLine } from "./report.ts";
 import { norm } from "./text.ts";
 import { tokensText } from "./tokens.ts";
 import { type Listing, listVersions } from "./versions.ts";
@@ -83,7 +77,6 @@ type Parsed = {
 
 export const PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 export const FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-const CJK = /[　-〿一-鿿＀-￯]+/g;
 const EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 const NOTES = new RegExp(
   `<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`,
@@ -782,29 +775,13 @@ function report(
     `已拼好 ${name}：${shown.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${strip(textAt(join(root, "skeleton", "VERSION")))}`,
   );
   const listing = info.versions;
-  if (info.view === null) {
-    const groups = new Map<string, Listing[]>();
-    for (const v of listing) groups.set(v.same, [...(groups.get(v.same) ?? []), v]);
-    say(
-      "版本：" +
-        [...groups.values()]
-          .map(
-            g =>
-              g.map(v => versionName(v.id, v.name)).join("、") +
-              ` ${g[0]!.count} 页` +
-              (g[0]!.notes ? "" : "，不带讲稿"),
-          )
-          .join("；") +
-        (groups.size < listing.length ? "。名字写在一起的几种现在拼出来一模一样" : ""),
-    );
-  } else {
-    const self = listing.find(v => v.id === info.vid)!;
-    say(
-      `版本：${versionName(self.id, self.name)}` +
-        (info.view.notes ? "，带讲稿" : "，不带讲稿") +
-        (info.leftOut.length ? "。别的版本才有的页没进来：" + info.leftOut.join("  ") : ""),
-    );
-  }
+  say(
+    versionsLine(
+      listing,
+      info.view === null ? null : listing.find(v => v.id === info.vid)!,
+      info.leftOut,
+    ),
+  );
   const known = new Set([
     ...listing.map(v => v.audience),
     ...listing.flatMap(v => (v.notes ? [v.notes] : [])),
@@ -857,21 +834,14 @@ function report(
     ),
   );
   for (const url of [...urls].sort(byCodePoint)) say(`注意，断网时加载不了：${url}`);
-  for (const l of langs) {
-    if (!l.toLowerCase().startsWith("en")) continue;
-    byLang.get(l)!.forEach((sec, k) => {
-      let body = sec.replace(/<[^>]+>/g, " ");
-      for (const keep of cfg.keepCJK) body = body.replaceAll(keep, "");
-      const left = body.match(CJK);
-      if (left) say(`注意，英文第 ${k + 1} 页（${shown[k]}）还有中文：${left.join(" ")}`);
-    });
-    if (withNotes) {
-      shown.forEach((n, k) => {
-        const left = (notes.get(n)?.get(l) ?? "").replace(/<[^>]+>/g, " ").match(CJK);
-        if (left) say(`注意，英文第 ${k + 1} 页（${n}）的讲者备注里有中文：${left.join(" ")}`);
-      });
-    }
-  }
+  for (const line of chineseLeft({
+    langs,
+    names: shown,
+    bodies: lang => byLang.get(lang)!,
+    notes: withNotes ? notes : null,
+    keepCJK: cfg.keepCJK,
+  }))
+    say(line);
 }
 
 const HELP = `usage: build [-h] [--version VERSION] [--final] [--presenter]

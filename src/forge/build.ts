@@ -5,12 +5,13 @@ import { inAssets } from "../deck/assets.ts";
 import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
-import { outputName, versionName, type View } from "../deck/config.ts";
+import { outputName, type View } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { pageName } from "../deck/names.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { textAt } from "../deck/read.ts";
+import { chineseLeft, versionsLine } from "../deck/report.ts";
 import { sha1 } from "../deck/serve.ts";
 import { type Listing, listVersions } from "../deck/versions.ts";
 import { validateDocument } from "../pptx/parser.ts";
@@ -90,7 +91,6 @@ export const FRONT = BUNDLED
   : join(import.meta.dir, "..", "..", "skill", "skeleton");
 const FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
 const NOWHERE = /<a href="#(?!\d+[/"])[^"]*"/g;
-const CJK = /[　-〿一-鿿＀-￯]+/g;
 const AWAY = new HTMLRewriter().on("[data-off]", { element: el => void el.remove() });
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
@@ -558,28 +558,7 @@ export function report(
   say(
     `已拼好 ${name}：${shownNames.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${skeletonVersion(deck.home)}`,
   );
-  if (info.view === null) {
-    const groups = new Map<string, Listing[]>();
-    for (const v of info.versions) groups.set(v.same, [...(groups.get(v.same) ?? []), v]);
-    say(
-      "版本：" +
-        [...groups.values()]
-          .map(
-            g =>
-              g.map(v => versionName(v.id, v.name)).join("、") +
-              ` ${g[0]!.count} 页` +
-              (g[0]!.notes ? "" : "，不带讲稿"),
-          )
-          .join("；") +
-        (groups.size < info.versions.length ? "。名字写在一起的几种现在拼出来一模一样" : ""),
-    );
-  } else {
-    say(
-      `版本：${versionName(info.view.id, info.view.name)}` +
-        (info.view.notes ? "，带讲稿" : "，不带讲稿") +
-        (info.leftOut.length ? "。别的版本才有的页没进来：" + info.leftOut.join("  ") : ""),
-    );
-  }
+  say(versionsLine(info.versions, info.view, info.leftOut));
   const known = new Set(
     [...deck.config.versions.values()].flatMap(v => [v.audience, ...(v.notes ? [v.notes] : [])]),
   );
@@ -613,22 +592,15 @@ export function report(
   if (kept) say(kept);
   const hidden = info.pages.filter(p => p.hidden).map(p => p.name);
   if (hidden.length) say("隐藏：" + hidden.join("  "));
-  for (const l of langs) {
-    if (!l.toLowerCase().startsWith("en")) continue;
-    info.byLang.get(l)!.forEach((sec, k) => {
-      let body = AWAY.transform(sec)
-        .replace(PLACEHOLDER_LABEL, " ")
-        .replace(/<[^>]+>/g, " ");
-      for (const keep of deck.config.keepCJK) body = body.replaceAll(keep, "");
-      const left = body.match(CJK);
-      if (left) say(`注意，英文第 ${k + 1} 页（${shownNames[k]}）还有中文：${left.join(" ")}`);
-    });
-    if (info.withNotes)
-      shownNames.forEach((n, k) => {
-        const left = (info.notes.get(n)?.get(l) ?? "").replace(/<[^>]+>/g, " ").match(CJK);
-        if (left) say(`注意，英文第 ${k + 1} 页（${n}）的讲者备注里有中文：${left.join(" ")}`);
-      });
-  }
+  for (const line of chineseLeft({
+    langs,
+    names: shownNames,
+    bodies: lang =>
+      info.byLang.get(lang)!.map(sec => AWAY.transform(sec).replace(PLACEHOLDER_LABEL, " ")),
+    notes: info.withNotes ? info.notes : null,
+    keepCJK: deck.config.keepCJK,
+  }))
+    say(line);
 }
 
 export function stampIds(deck: Deck, say: (line: string) => void): string[] {
