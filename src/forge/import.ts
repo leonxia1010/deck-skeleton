@@ -39,14 +39,7 @@ import {
   THEME_FONTS,
   type Typefaces,
 } from "../pptx/theme.ts";
-import {
-  type Compared,
-  compareTemplate,
-  findOffice,
-  LONG_WAIT,
-  secondsFor,
-  spoken,
-} from "./compare.ts";
+import { type Compared, compareTemplate, secondsFor } from "./compare.ts";
 import {
   CONFIG_FILE,
   DECK_FILE,
@@ -63,6 +56,7 @@ import {
   save,
 } from "./deck.ts";
 import { formatForge } from "./format.ts";
+import { findOffice, LONG_WAIT, spoken } from "./office.ts";
 import { CONVERTED, converting, type Pictures } from "./pictures.ts";
 import { pageOf, variantIn } from "./variants.ts";
 import { without } from "./walk.ts";

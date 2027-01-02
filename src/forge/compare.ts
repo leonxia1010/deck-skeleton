@@ -1,11 +1,8 @@
 import type { Element } from "@xmldom/xmldom";
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { keepIn } from "../deck/assets.ts";
 import { WORD_CHARS } from "../deck/chars.ts";
-import { workDir } from "../deck/chrome.ts";
 import { elements, find, iter } from "../pptx/oxml.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
@@ -15,7 +12,8 @@ import { openTemplate } from "../pptx/template.ts";
 import { type Block, deckWithoutPages, type Layer, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import { fromTemplate, listed, refKey } from "./import.ts";
-import { type Picture, readPng, writePng } from "./png.ts";
+import { draw, drawn, inWorkDir, type Size, USUAL_START } from "./office.ts";
+import { type Picture, writePng } from "./png.ts";
 import { without } from "./walk.ts";
 
 const LINE_THICK = 400;
@@ -29,13 +27,10 @@ const IMAGES = "review/template";
 const OURS = /^\d+-.*\.png$/;
 const UNNAMED = new RegExp(`[^${WORD_CHARS}]+`, "gu");
 const NAME_LENGTH = 40;
-const OFFICE_APP = "/Applications/LibreOffice.app/Contents/MacOS/soffice";
 const START_SECONDS = 60;
 const FILE_SECONDS = 3;
-const USUAL_START = 8;
 const USUAL_LAYOUT = 0.9;
 const USUAL_MASTER = 0.04;
-export const LONG_WAIT = 90;
 
 const GAP = 12;
 const GAP_GREY = 96;
@@ -44,7 +39,6 @@ const FRAME = [255, 0, 128] as const;
 const FRAME_WIDTH = 4;
 const PALE = 0.3;
 
-type Size = readonly [width: number, height: number];
 type Box = readonly [left: number, top: number, right: number, bottom: number];
 type Difference = Readonly<{ thick: number; patch: number; area: Box | null; steps: Uint8Array }>;
 export type Compared = Readonly<
@@ -54,15 +48,6 @@ export type Compared = Readonly<
   )
 >;
 
-export function findOffice(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): string | null {
-  if (env.SOFFICE) return Bun.which(env.SOFFICE);
-  return Bun.which("soffice") ?? (existsSync(OFFICE_APP) ? OFFICE_APP : null);
-}
-
-export const spoken = (seconds: number) =>
-  seconds > LONG_WAIT ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 10) * 10} 秒`;
 export const secondsFor = (layouts: number, masters: number) =>
   USUAL_START + layouts * (USUAL_LAYOUT + USUAL_MASTER * masters);
 
@@ -78,86 +63,6 @@ function original(template: string, nth: number): Uint8Array {
     }
   }
   return presentation.save();
-}
-
-export async function draw(
-  office: string,
-  work: string,
-  files: readonly string[],
-  [width, height]: Size,
-  seconds: number,
-  made: () => number = () => 0,
-): Promise<string | null> {
-  const size = JSON.stringify({
-    PixelWidth: { type: "long", value: String(width) },
-    PixelHeight: { type: "long", value: String(height) },
-  });
-  const profile = pathToFileURL(join(work, "profile")).href;
-  let proc: ChildProcess;
-  try {
-    proc = spawn(
-      office,
-      [
-        `-env:UserInstallation=${profile}`,
-        "--headless",
-        "--convert-to",
-        `png:impress_png_Export:${size}`,
-        "--outdir",
-        work,
-        ...files,
-      ],
-      { cwd: work, detached: true, stdio: "ignore" },
-    );
-  } catch (error) {
-    return unstarted(error);
-  }
-  const stop = () => {
-    try {
-      process.kill(-proc.pid!, "SIGKILL");
-    } catch {}
-  };
-  process.prependOnceListener("SIGINT", stop);
-  process.prependOnceListener("SIGTERM", stop);
-  let late = false,
-    count = made(),
-    since = performance.now();
-  const timer = setInterval(() => {
-    if (made() !== count) [count, since] = [made(), performance.now()];
-    if (performance.now() - since < seconds * 1000) return;
-    late = true;
-    stop();
-  }, 200);
-  try {
-    return await new Promise(resolve => {
-      proc.once("error", error => resolve(unstarted(error)));
-      proc.once("exit", code =>
-        resolve(
-          late
-            ? `等了 ${seconds} 秒还没画完，停掉了`
-            : code === 0
-              ? null
-              : `程序中途退出，退出码 ${code}`,
-        ),
-      );
-    });
-  } finally {
-    clearInterval(timer);
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
-  }
-}
-
-const unstarted = (error: unknown) =>
-  `启动不了：${(error as NodeJS.ErrnoException).code ?? String(error)}`;
-
-export function drawn(path: string, [width, height]: Size): Picture | null {
-  if (!existsSync(path)) return null;
-  try {
-    const picture = readPng(readFileSync(path));
-    return picture.width === width && picture.height === height ? picture : null;
-  } catch {
-    return null;
-  }
 }
 
 function addSteps(
@@ -284,18 +189,6 @@ function panels(before: Picture, after: Picture, { area, steps }: Difference): P
         for (const panel of [0, 1]) rgb.set(FRAME, at(panel, x, y));
     }
   return { width: full, height, rgb };
-}
-
-export async function inWorkDir<T>(prefix: string, run: (path: string) => Promise<T>): Promise<T> {
-  const work = workDir(prefix),
-    closed = () => process.emit("SIGTERM");
-  process.once("SIGHUP", closed);
-  try {
-    return await run(work.path);
-  } finally {
-    process.off("SIGHUP", closed);
-    work.close(false);
-  }
 }
 
 function emptied(root: string): string {

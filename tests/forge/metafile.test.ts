@@ -11,8 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, extname, join, posix } from "node:path";
-import { draw } from "../../src/forge/compare.ts";
 import { fromPair, PAIR_SIZE } from "../../src/forge/metafile.ts";
+import { draw } from "../../src/forge/office.ts";
 import { writePng } from "../../src/forge/png.ts";
 import {
   type Done,

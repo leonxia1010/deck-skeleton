@@ -20,7 +20,7 @@ import { type Chrome, findChrome, openPage } from "../src/deck/chrome.ts";
 import { DeckError } from "../src/deck/error.ts";
 import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
-import { findOffice } from "../src/forge/compare.ts";
+import { findOffice } from "../src/forge/office.ts";
 import { closeAll } from "../src/forge/past.ts";
 import { folderOf } from "../src/forge/stills.ts";
 
