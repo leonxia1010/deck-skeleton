@@ -15,13 +15,23 @@ import { DEFAULT_SIZE, LINE_FACTOR } from "./defaults.ts";
 import type { MetafileKind } from "./image-file.ts";
 import { elements, EMU_PER_PT, fillNode, find, findAll, inverted, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
+import { firstMaster } from "./masters.ts";
 import { ALIGN, ANCHOR, VERTICAL } from "./text.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import { lookup } from "../python.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
+import {
+  core,
+  findShapeTree,
+  hiddenShapes,
+  holderOf,
+  nonVisual,
+  shapeId,
+  shapesIn,
+  shapeTree,
+} from "./shape-tree.ts";
 import {
   colorsIn,
   SCHEME_COLORS,
@@ -255,23 +265,18 @@ export function seenOn(reader: Reader, root: Element): Reader {
 }
 
 function tree(root: Element, scope: Scope, reader: Reader): Block[] {
-  const data = find(root, "p:cSld");
-  const shapes = data && find(data, "p:spTree");
+  const shapes = findShapeTree(root);
   return shapes ? elements(shapes).flatMap(element => top(element, scope, reader)) : [];
 }
 
 function animations(root: Element, blocks: readonly Block[], scope: Scope, reader: Reader): void {
-  const shapes = find(find(root, "p:cSld")!, "p:spTree")!;
+  const shapes = shapeTree(root);
   const named = new Map(
     [...walk(shapes)]
       .filter(node => node.localName === "cNvPr")
       .map(node => [Number(node.getAttribute("id")), node.getAttribute("name") ?? ""] as const),
   );
-  const tops = new Map(
-    elements(shapes)
-      .filter(shape => READERS[shape.localName ?? ""])
-      .map(shape => [shapeId(shape), nonVisual(core(shape))] as const),
-  );
+  const tops = new Map(shapesIn(shapes).map(shape => [shapeId(shape), nonVisual(shape)] as const));
   const ids = new Set(timingTargets(root).map(target => Number(target.getAttribute("spid"))));
   for (const id of ids) {
     const at = tops.get(id);
@@ -293,8 +298,7 @@ function animations(root: Element, blocks: readonly Block[], scope: Scope, reade
 
 function top(element: Element, scope: Scope, reader: Reader): Block[] {
   const shape = core(element);
-  const { name, hidden, placeholder } = nonVisual(shape);
-  const id = shapeId(element);
+  const { id, name, hidden, placeholder } = nonVisual(element);
   if (placeholder) {
     slot(shape, scope, reader);
     return [];
@@ -315,8 +319,7 @@ export function boxOf(shape: Element, scope: Scope): number[] {
 }
 
 function slot(shape: Element, scope: Scope, reader: Reader): void {
-  const visual = find(elements(shape)[0]!, "p:nvPr")!;
-  if (find(visual, "p:ph")!.getAttribute("type") !== "sldNum") return;
+  if (holderOf(shape)!.getAttribute("type") !== "sldNum") return;
   const properties = find(shape, "p:spPr");
   const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round) ?? null;
   const sized = [...walk(shape)].find(
@@ -336,9 +339,13 @@ export function readShape(element: Element, scope: Scope, reader: Reader): Block
   if (!read) return [];
   const blocks = read(element, scope, reader),
     shape = core(element),
-    { hidden, placeholder } = nonVisual(shape);
+    { hidden, placeholder } = nonVisual(element);
   if (!hidden && !placeholder)
-    lose(reader, label(shape, scope), element === shape ? unreadShape(element) : replaced(element));
+    lose(
+      reader,
+      label(element, scope),
+      element === shape ? unreadShape(element) : replaced(element),
+    );
   return blocks;
 }
 
@@ -360,10 +367,10 @@ export function lose(reader: Reader, where: string, items: readonly string[]): v
 
 export function unseen(root: Element): string[] {
   const hidden = new Map(
-    hiddenShapes(root).map(
-      shape =>
-        [`${shapeId(shape)} ${nonVisual(core(shape)).name}`, nonVisual(core(shape)).name] as const,
-    ),
+    hiddenShapes(root).map(shape => {
+      const { id, name } = nonVisual(shape);
+      return [`${id} ${name}`, name] as const;
+    }),
   );
   const names = [...hidden.values()]
     .filter(Boolean)
@@ -396,19 +403,6 @@ const READERS: Readonly<Record<string, ShapeReader>> = {
     return pick ? children(pick, scope, reader) : [];
   },
 };
-
-export function nonVisual(
-  element: Element,
-): Readonly<{ name: string; hidden: boolean; placeholder: boolean }> {
-  const info = elements(element)[0];
-  const properties = info && find(info, "p:cNvPr");
-  const visual = info && find(info, "p:nvPr");
-  return {
-    name: properties?.getAttribute("name") ?? "",
-    hidden: yes(properties, "hidden"),
-    placeholder: !!(visual && find(visual, "p:ph")),
-  };
-}
 
 export function label(element: Element, scope: Scope): string {
   const { name } = nonVisual(element);

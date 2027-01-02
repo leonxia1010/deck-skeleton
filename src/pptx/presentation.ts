@@ -22,6 +22,7 @@ import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./packa
 import type { Convert } from "./layer.ts";
 import { formatG, PythonTypeError, ValueError } from "../python.ts";
 import { ForgeError } from "./schema.ts";
+import { holderOf, shapeTree } from "./shape-tree.ts";
 import { textAt } from "../deck/read.ts";
 
 export type Layout = Readonly<{ part: PartName; name: string }>;
@@ -81,12 +82,6 @@ function escapeControls(text: string): string {
     /[\x00-\x08\x0b-\x1f]/g,
     char => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`,
   );
-}
-
-function placeholder(shape: Element): Element | undefined {
-  const first = elements(shape)[0];
-  const properties = first && find(first, "p:nvPr");
-  return properties && find(properties, "p:ph");
 }
 
 function setParagraphs(body: Element, text: string): void {
@@ -189,9 +184,9 @@ export class Presentation {
 
   setNotes(slide: Slide, text: string): void {
     const notes = this.notes(slide) ?? this.addNotes(slide);
-    const tree = find(find(notes, "p:cSld")!, "p:spTree")!;
+    const tree = shapeTree(notes);
     const body = elements(tree).find(
-      shape => isShape(shape) && placeholder(shape)?.getAttribute("type") === "body",
+      shape => isShape(shape) && holderOf(shape)?.getAttribute("type") === "body",
     );
     if (!body) throw new PythonTypeError("'NoneType' object has no attribute 'text'");
     const txBody =
@@ -246,9 +241,9 @@ export class Presentation {
     this.pkg.relate(part, REL.notesMaster, master);
     this.pkg.relate(part, REL.slide, slide.part);
     const notes = this.pkg.xml(part).documentElement!;
-    const masterTree = find(find(this.pkg.xml(master).documentElement!, "p:cSld")!, "p:spTree")!;
+    const masterTree = shapeTree(this.pkg.xml(master).documentElement!);
     for (const shape of elements(masterTree)) {
-      const ph = isShape(shape) ? placeholder(shape) : undefined;
+      const ph = isShape(shape) ? holderOf(shape) : undefined;
       if (ph && Object.hasOwn(NOTES_PLACEHOLDER_NAMES, ph.getAttribute("type") ?? "obj"))
         clonePlaceholder(notes, ph);
     }
@@ -502,7 +497,7 @@ function clonePlaceholder(notes: Element, ph: Element): void {
     if (value !== fallback) added.setAttribute(name, value);
   if (TEXT_PLACEHOLDERS.has(type))
     append(shape, fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
-  insertBefore(find(find(notes, "p:cSld")!, "p:spTree")!, shape, ["p:extLst"]);
+  insertBefore(shapeTree(notes), shape, ["p:extLst"]);
 }
 
 function allIds(root: Element): number[] {

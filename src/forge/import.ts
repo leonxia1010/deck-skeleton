@@ -19,16 +19,16 @@ import {
   type Kept,
   type Layer as Read,
   type LayerImage,
-  nonVisual as labelOf,
   readPart,
   type Slot,
   WEB_IMAGES,
 } from "../pptx/layer.ts";
-import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
+import { firstMaster, swapOn } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
 import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
+import { nonVisual, topShapes } from "../pptx/shape-tree.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
 import {
   type ColorMap,
@@ -267,10 +267,10 @@ function fixedNames(
   swapped: Read,
 ): string[] {
   const names = new Map(
-    topShapes(presentation.pkg.xml(master).documentElement!).map(shape => [
-      shapeId(shape),
-      labelOf(core(shape)).name || "没有名字的形状",
-    ]),
+    topShapes(presentation.pkg.xml(master).documentElement!).map(shape => {
+      const { id, name } = nonVisual(shape);
+      return [id, name || "没有名字的形状"];
+    }),
   );
   return [
     ...new Set(

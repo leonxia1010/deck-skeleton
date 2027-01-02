@@ -9,6 +9,7 @@ import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
 import { readSections } from "../pptx/sections.ts";
+import { findShapeTree } from "../pptx/shape-tree.ts";
 import { morphed, type Names, readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
@@ -104,8 +105,7 @@ export function openSource(path: string, given: string, convert: Convert): Prese
 }
 
 function hasShapes({ pkg }: Presentation, part: PartName): boolean {
-  const data = find(pkg.xml(part).documentElement!, "p:cSld");
-  return !!data && !!find(data, "p:spTree");
+  return !!findShapeTree(pkg.xml(part).documentElement!);
 }
 
 function checkShell(presentation: Presentation): void {

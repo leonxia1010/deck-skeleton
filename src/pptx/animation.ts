@@ -82,12 +82,12 @@ export function animate(
     const motion = readMotion(block, message => warn(index, message));
     if (!motion) return;
     const { step, enter } = motion;
-    const shapes = drawn[index]!.filter(shape => shapeId(shape) !== null);
+    const shapes = drawn[index]!.filter(shape => spidOf(shape) !== null);
     const text = motion.paragraphs
       ? shapes.find(shape => is(shape, "p:sp") && filledParagraphs(shape).length)
       : undefined;
     for (const shape of shapes) {
-      const spid = shapeId(shape)!;
+      const spid = spidOf(shape)!;
       if (shape === text) {
         const bg = hasBackground(shape);
         if (bg) at(step, { target: { spid, paragraph: null, bg }, enter });
@@ -127,7 +127,7 @@ export function readEnter(value: Json | undefined): Enter | null {
   return { kind, from: from ?? (DIRECTED.has(kind) ? "bottom" : null) };
 }
 
-export function shapeId(shape: Element): string | null {
+function spidOf(shape: Element): string | null {
   const properties = elements(shape)[0];
   const named = properties && elements(properties)[0];
   return named?.getAttribute("id") ?? null;
