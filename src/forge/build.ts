@@ -41,13 +41,13 @@ import {
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
-import { drift, keptLine, requireImported } from "./import.ts";
 import { keepMoment, moment } from "./kept.ts";
 import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { pageOnly } from "./pageonly.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems, sectionProblems, turnProblems, variantProblems } from "./stands.ts";
+import { drift, keptLine, requireImported } from "./template-state.ts";
 import { align, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";

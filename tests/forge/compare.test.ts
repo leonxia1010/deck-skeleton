@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { compareTemplate, draw } from "../../src/forge/compare.ts";
+import { compareTemplate } from "../../src/forge/compare.ts";
+import { draw } from "../../src/forge/office.ts";
 import { readPng, writePng } from "../../src/forge/png.ts";
 import { office, running, skipping, spawn, tempDir } from "../harness.ts";
 import { pixels } from "../png.ts";

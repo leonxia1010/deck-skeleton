@@ -7,9 +7,9 @@ import { type Convert, type LayerImage, metafileKind } from "../pptx/image-file.
 import { markOf, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
 import { ValueError } from "../python.ts";
-import { draw, drawn, findOffice, inWorkDir, LONG_WAIT, spoken } from "./compare.ts";
 import { DECK_FILE, isRaw, type Json } from "./deck.ts";
 import { type Drawing, fromPair, PAIR_SIZE, pairOf, readMetafile } from "./metafile.ts";
+import { draw, drawn, findOffice, inWorkDir, LONG_WAIT, spoken, USUAL_START } from "./office.ts";
 import { bled } from "./png.ts";
 import { ORIGINAL } from "./uses.ts";
 
@@ -25,7 +25,6 @@ const LARGEST = 32 * 1024 * 1024;
 const QUIET_SECONDS = 90;
 const MOST_FAILURES = 9;
 const DEAD_AFTER = 2;
-const USUAL_START = 8;
 const USUAL_FILE = 1;
 
 type Say = (line: string) => void;

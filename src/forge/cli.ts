@@ -12,7 +12,7 @@ import { type Deck, DECK_FILE, deckFiles, deckWithoutPages, loadDeck, save } fro
 import { answerExport, failure } from "./export.ts";
 import { cutOf } from "./flatten.ts";
 import { formatForge } from "./format.ts";
-import { importTemplate, requireImported, slimDeck } from "./import.ts";
+import { importTemplate, slimDeck } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { keptMinute, listedNames, nameNow } from "./named.ts";
@@ -28,6 +28,7 @@ import { reviewPage } from "./reviewpage.ts";
 import { requireCut, sentFrom } from "./sent.ts";
 import { serve } from "./serve.ts";
 import { taking } from "./taking.ts";
+import { requireImported } from "./template-state.ts";
 import { variant } from "./variant.ts";
 import { variantFiles } from "./variants.ts";
 import { reply, selfIn, wait } from "./wait.ts";

@@ -13,10 +13,10 @@ import { findShapeTree } from "../pptx/shape-tree.ts";
 import { morphed, type Names, readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
-import { listed, refKey, themeOf } from "./import.ts";
 import { TRANSITIONS } from "./motion.ts";
 import { writePages } from "./pages.ts";
 import { startsIn } from "./sections.ts";
+import { listed, refKey, themeOf } from "./template-read.ts";
 
 const NAME_LENGTH = 24;
 const UNNAMED = new RegExp(`[^${WORD_CHARS}]+`, "gu");

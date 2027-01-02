@@ -68,7 +68,6 @@ import { followed } from "./follow.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { drop, eachHeld, heldIds } from "./held.ts";
-import { NotImported, requireImported } from "./import.ts";
 import { numbersRead } from "./kept.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
@@ -91,6 +90,7 @@ import {
   treeSent,
   waiting,
 } from "./take.ts";
+import { NotImported, requireImported } from "./template-state.ts";
 import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
