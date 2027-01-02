@@ -90,10 +90,14 @@ const listIn = (v: Json | undefined): Json[] => (Array.isArray(v) ? v : []);
 const marksIn = (page: Json): Json[] => (raw.fits(page) ? listIn(page.marks) : []);
 const pagesIn = ({ pages }: ReviewState): [name: string, page: Json][] =>
   raw.fits(pages) ? Object.entries(pages) : [];
-const threadsIn = (state: Json): Raw[] =>
+const listsIn = (state: ReviewState): [page: string | null, threads: Json[]][] => [
+  [null, listIn(state.all)],
+  ...pagesIn(state).map(([name, page]): [string, Json[]] => [name, marksIn(page)]),
+];
+export const threadsOf = (state: Json): { page: string | null; thread: Raw }[] =>
   raw.fits(state)
-    ? [...listIn(state.all), ...pagesIn(state).flatMap(([, page]) => marksIn(page))].filter(
-        raw.fits,
+    ? listsIn(state).flatMap(([page, threads]) =>
+        threads.filter(raw.fits).map(thread => ({ page, thread })),
       )
     : [];
 const timeOf = (said: Json) =>
@@ -174,7 +178,7 @@ export function arrived(
     all: noted(listIn(state.all)),
     choices: {},
   };
-  return { state: whole, torn: threadsIn(state).length > threadsIn(whole).length };
+  return { state: whole, torn: threadsOf(state).length > threadsOf(whole).length };
 }
 
 export function writtenSince(now: Json, then: Json): number {
@@ -182,10 +186,10 @@ export function writtenSince(now: Json, then: Json): number {
       raw.fits(message) ? JSON.stringify([message.ts, message.by, message.text]) : "",
     keyOf = ({ id, msgs }: Raw) => JSON.stringify([id, said(listIn(msgs)[0])]),
     had = new Map(
-      threadsIn(then).map(thread => [keyOf(thread), new Set(listIn(thread.msgs).map(said))]),
+      threadsOf(then).map(({ thread }) => [keyOf(thread), new Set(listIn(thread.msgs).map(said))]),
     );
-  return threadsIn(now)
-    .map(thread => {
+  return threadsOf(now)
+    .map(({ thread }) => {
       const known = had.get(keyOf(thread));
       return known ? listIn(thread.msgs).filter(message => !known.has(said(message))).length : 1;
     })
@@ -299,10 +303,7 @@ export function joined(
   only?: readonly string[],
   here?: readonly string[],
 ): Joined {
-  const now = new Map<string | null, Json[]>([
-      [null, [...listIn(mine.all)]],
-      ...pagesIn(mine).map(([name, page]): [string, Json[]] => [name, [...marksIn(page)]]),
-    ]),
+  const now = new Map(listsIn(mine).map(([page, threads]) => [page, [...threads]])),
     touched = new Set<string>(),
     left = new Map<string, string>(),
     told = new Map<string, Raw[]>(),
@@ -312,7 +313,7 @@ export function joined(
   let added = 0,
     dropped = 0;
 
-  for (const thread of known.flatMap(threadsIn))
+  for (const { thread } of known.flatMap(threadsOf))
     if (typeof thread.id === "string") filed(told, thread.id, thread);
   const seated = (page: string | null, threads: Json[], k: number): void => {
     const thread = threads[k];
@@ -389,10 +390,7 @@ export function joined(
     if (page !== null) touched.add(page);
   };
 
-  for (const [page, threads] of [
-    [null, listIn(theirs.all)] as const,
-    ...pagesIn(theirs).map(([name, one]) => [name, marksIn(one)] as const),
-  ]) {
+  for (const [page, threads] of listsIn(theirs)) {
     if (only && (page === null || !only.includes(page))) continue;
     const to = page === null ? null : nameOf(page);
     for (const thread of threads) {

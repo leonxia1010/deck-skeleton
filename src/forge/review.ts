@@ -25,6 +25,7 @@ import {
   type ReviewState,
   seated,
   shed,
+  threadsOf,
 } from "./threads.ts";
 import { walk } from "./walk.ts";
 
@@ -51,7 +52,7 @@ export const NOTHING: Gathered = {
 const plain = (read: Loose) => JSON.parse(dump(read)) as Json;
 const stateIn = (comments: Json): ReviewState => (isRaw(comments) ? comments : {});
 
-function blocksAt(deck: Deck, name: string | null, lang: string): ReadonlySet<string> {
+export function blocksAt(deck: Deck, name: string | null, lang: string): ReadonlySet<string> {
   const page = deck.pages.find(one => one.name === name),
     side = page?.sides.get(lang),
     layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
@@ -84,11 +85,7 @@ function factsOf(root: string): Facts {
 }
 
 function lostIn(deck: Deck | null, state: ReviewState): (thread: Raw) => boolean {
-  const pageOf = new Map(
-    Object.entries(isRaw(state.pages) ? state.pages : {}).flatMap(([name, page]) =>
-      (isRaw(page) && Array.isArray(page.marks) ? page.marks : []).map(thread => [thread, name]),
-    ),
-  );
+  const pageOf = new Map(threadsOf(state).map(({ page, thread }) => [thread, page]));
   return thread =>
     deck !== null &&
     isRaw(thread.at) &&
