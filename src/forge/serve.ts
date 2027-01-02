@@ -109,36 +109,27 @@ const refusal = (e: DeckError) => ({
   ...(e instanceof UnreadableArchive && { git: e.git }),
 });
 const PAUSE = 300;
-const WRITES = [
-  "/api/edit",
-  "/api/undo",
-  "/api/redo",
-  "/api/find",
-  "/api/preview",
-  "/api/asset",
-  "/api/bring",
-  "/api/ask",
-  "/api/archive/restore",
-  "/api/archive/name",
-  "/api/receive",
-  "/api/take",
-  "/api/received/drop",
-];
-const EXPORTS = ["/api/export", "/api/export/reveal", "/api/export/changes"];
-const ARCHIVED = [
-  "/api/archives",
-  "/api/archive/view",
-  "/api/archive/page",
-  "/api/archive/compare",
-  "/api/archive/cuts",
-];
-const RECEIVED = [
-  "/api/received",
-  "/api/received/page",
-  "/api/received/view",
-  "/api/received/decision",
-];
-const NOT_NEAR = { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" };
+type Who = "anyone" | "here" | "here to change" | "here to export" | "here to lend";
+type Served = {
+  readonly who?: Who;
+  readonly run: (req: Request, url: URL, near: boolean) => Response | Promise<Response>;
+};
+type Asking = `${"GET" | "POST" | "PUT" | "ANY"} /${string}`;
+const REFUSALS: Record<Exclude<Who, "anyone">, (local: boolean) => string> = {
+  here: () => "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看",
+  "here to change": local =>
+    local
+      ? "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见"
+      : "只能在开着这个服务的那台电脑上改。这里能看、能提意见",
+  "here to export": () => "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出",
+  "here to lend": () => "只在这台电脑上能拿",
+};
+const nothingThere = () => reply(404, "not found", "text/plain");
+const UNKNOWN: Served = { who: "anyone", run: nothingThere };
+
+const inQuery = (url: URL, key: string) => url.searchParams.get(key) ?? "";
+const inJson = (e: DeckError) => json(409, refusal(e));
+const inWords = (e: DeckError) => reply(409, e.message, "text/plain; charset=utf-8");
 
 function sources(root: string): Stamp {
   const folder = join(root, "pages");
@@ -547,35 +538,23 @@ export class ForgeService {
     return { ...done, reload: true };
   }
 
-  private async archived(url: URL): Promise<Response> {
-    const id = url.searchParams.get("id") ?? "",
-      path = url.pathname,
-      page = url.searchParams.get("name") ?? "";
-    let rev = {};
+  private async archived(
+    job: () => Promise<Response>,
+    failed: (e: DeckError) => Response = inJson,
+  ): Promise<Response> {
     try {
       await this.rested();
-      return await this.serial(async () => {
-        if (path === "/api/archive/view")
-          return sealed(
-            reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"),
-          );
-        if (path === "/api/archive/page")
-          return json(200, await this.past.apart(snapshot(this.root, id), page));
-        if (path === "/api/archive/compare") {
-          const tree = snapshot(this.root, id),
-            found = differs(this.root, tree);
-          return json(200, {
-            id,
-            ts: keptOn(this.root, id),
-            ...found,
-            notes: noteDiff(this.root, tree, found.pages),
-          });
-        }
-        if (path === "/api/archive/cuts") {
-          const at = snapshotOf(this.root, id),
-            { config, langs } = await this.past.deck(snapshot(this.root, at.id));
-          return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
-        }
+      return await this.serial(job);
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return failed(e);
+    }
+  }
+
+  private archives(): Promise<Response> {
+    let rev = {};
+    return this.archived(
+      async () => {
         rev = { listed: this.listRev() };
         const kept = await legibly(() => {
           const unavailable = whyNoArchive(this.root);
@@ -586,13 +565,40 @@ export class ForgeService {
           };
         });
         return json(200, { ...rev, ...kept } as Obj);
+      },
+      e => json(409, { ...refusal(e), ...rev }),
+    );
+  }
+
+  private archiveView(id: string): Promise<Response> {
+    return this.archived(
+      async () =>
+        sealed(
+          reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"),
+        ),
+      inWords,
+    );
+  }
+
+  private archiveCompare(id: string): Promise<Response> {
+    return this.archived(async () => {
+      const tree = snapshot(this.root, id),
+        found = differs(this.root, tree);
+      return json(200, {
+        id,
+        ts: keptOn(this.root, id),
+        ...found,
+        notes: noteDiff(this.root, tree, found.pages),
       });
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      return path === "/api/archive/view"
-        ? reply(409, e.message, "text/plain; charset=utf-8")
-        : json(409, { ...refusal(e), ...rev });
-    }
+    });
+  }
+
+  private archiveCuts(id: string): Promise<Response> {
+    return this.archived(async () => {
+      const at = snapshotOf(this.root, id),
+        { config, langs } = await this.past.deck(snapshot(this.root, at.id));
+      return json(200, { at, versions: versionList(config.versions), langs } as unknown as Obj);
+    });
   }
 
   private waiting(): object[] {
@@ -635,23 +641,25 @@ export class ForgeService {
     return { ...took, reload: true };
   }
 
-  private async received(url: URL): Promise<Response> {
-    const id = url.searchParams.get("id") ?? "",
-      item = url.searchParams.get("item") ?? "",
-      after = url.searchParams.get("after") ?? undefined;
-    if (url.pathname === "/api/received")
-      return this.told(() => this.serial(() => standingOf(this.root, id)));
-    if (url.pathname === "/api/received/page")
-      return sealed(
-        await this.told(() =>
-          this.serial(async () => ({
-            ...(await previewTheirs(this.root, this.joined, id, item, after)),
-            pages: this.joined.names(),
-          })),
-        ),
-      );
-    if (url.pathname === "/api/received/decision")
-      return this.told(() => this.serial(() => ({ id: decisionOn(this.root, id, item) })));
+  private async receivedPage(url: URL): Promise<Response> {
+    const after = url.searchParams.get("after") ?? undefined;
+    return sealed(
+      await this.told(() =>
+        this.serial(async () => ({
+          ...(await previewTheirs(
+            this.root,
+            this.joined,
+            inQuery(url, "id"),
+            inQuery(url, "item"),
+            after,
+          )),
+          pages: this.joined.names(),
+        })),
+      ),
+    );
+  }
+
+  private async receivedView(id: string): Promise<Response> {
     try {
       return sealed(
         reply(
@@ -662,7 +670,7 @@ export class ForgeService {
       );
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
-      return reply(409, e.message, "text/plain; charset=utf-8");
+      return inWords(e);
     }
   }
 
@@ -783,6 +791,277 @@ export class ForgeService {
     return { blocks, size: frameOf(Object.values(blocks)[0]![0]!)!.slice(2) };
   }
 
+  private edits(body: ForgeJson): object {
+    const done = edit(this.root, body, this.shown);
+    if (done.change?.op === "page-copy")
+      Object.assign(
+        done.revs!,
+        Object.fromEntries(
+          variantFiles(this.root, pageName(done.file)).map(file => [
+            file,
+            pageState(this.root, file, this.shown).rev,
+          ]),
+        ),
+      );
+    return {
+      ...(done.change === null ? done : this.written(done)),
+      raws: seenRaws(this.shown, done),
+    };
+  }
+
+  private previews(body: ForgeJson): object {
+    const { given, pages, spare, webs, ...seen } = preview(this.root, body, this.shown);
+    const drawn = seen.failed
+      ? {}
+      : fileHtml(
+          this.root,
+          seen.file,
+          given,
+          pages.map(f => basename(f)),
+          spare,
+        );
+    const web = Object.fromEntries(
+      [...webs].map(([path, html]) => [path, webSourceOf(this.root, path, html)]),
+    );
+    return { ...drawn, ...seen, raws: Object.fromEntries(given), web };
+  }
+
+  private stores(body: ForgeJson): object {
+    if (isObj(body) && Array.isArray(body.drop))
+      return this.takeBack(body.drop.filter(src => typeof src === "string"));
+    const from = Date.now(),
+      { src } = storeAsset(this.root, body);
+    this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
+    this.wrote([src]);
+    return { src };
+  }
+
+  private async brings(body: ForgeJson): Promise<object> {
+    const haul = await gather(this.root, body);
+    return this.serial(() => {
+      const { blocks, made, used } = unload(this.root, haul);
+      if (made.length) this.wrote(made);
+      return { blocks, files: this.lent.hold(made, used) };
+    });
+  }
+
+  private front(): Response {
+    return reply(
+      200,
+      Buffer.concat([
+        readFileSync(this.index),
+        Buffer.from(
+          `<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`,
+        ),
+      ]),
+      "text/html; charset=utf-8",
+    );
+  }
+
+  private async webs(url: URL): Promise<Response> {
+    const files = htmlIn(this.root),
+      file = url.searchParams.get("file");
+    if (file === null) return json(200, { files });
+    if (!files.includes(file)) return json(404, { error: `找不到 ${file}` });
+    return this.told(() => {
+      if (!url.searchParams.has("raw")) return { source: webSource(this.root, file) };
+      const html = htmlAt(this.root, file);
+      return { ...webState(file, html), html };
+    });
+  }
+
+  private async mtime(url: URL, near: boolean): Promise<Response> {
+    await this.fresh();
+    void this.lookOver();
+    const mtime = this.indexMtime();
+    return json(200, {
+      mtime,
+      error: this.error,
+      fonts: sha1(this.fonts),
+      review: this.reviewRev(),
+      ...(near && url.searchParams.has("listed") && { listed: this.listRev() }),
+    });
+  }
+
+  private readonly functions: Record<string, Served> = {
+    "GET /": { who: "anyone", run: () => this.front() },
+    "GET /index.html": { who: "anyone", run: () => this.front() },
+    "GET /api/fonts": {
+      who: "anyone",
+      run: () => reply(200, this.fonts, "text/css; charset=utf-8"),
+    },
+    "GET /api/mtime": { who: "anyone", run: (_, url, near) => this.mtime(url, near) },
+    "GET /api/review": { who: "anyone", run: () => this.reviewState() },
+    "PUT /api/review": { who: "anyone", run: req => this.putReview(req) },
+    "POST /api/since": {
+      who: "anyone",
+      run: async req => {
+        await this.fresh();
+        return this.changeSource(req, body => this.since(body));
+      },
+    },
+    "GET /api/page": {
+      who: "anyone",
+      run: (req, url) => this.onceRebuilt(req, () => this.page(inQuery(url, "file"))),
+    },
+    "GET /api/kit": {
+      who: "anyone",
+      run: (req, url) => this.answer(req, () => this.kit(url.searchParams.get("component"))),
+    },
+    "GET /api/takes": {
+      who: "anyone",
+      run: req => this.changeSource(req, () => takesTold(this.root)),
+    },
+    "GET /api/changes": {
+      who: "anyone",
+      run: (req, _, near) => this.changeSource(req, () => ({ ...listing(this.root), local: near })),
+    },
+    "GET /api/edit": {
+      who: "anyone",
+      run: (req, _, near) =>
+        this.changeSource(req, () =>
+          legibly(() => ({
+            ...editState(this.root, this.shown),
+            local: near,
+            mustKeep: near ? whyNotDelete(this.root) : "",
+            copy: near ? this.copyOf() : null,
+          })),
+        ),
+    },
+
+    "POST /api/edit": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => this.edits(body)),
+    },
+    "POST /api/undo": {
+      who: "here to change",
+      run: req => this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body))),
+    },
+    "POST /api/redo": {
+      who: "here to change",
+      run: req => this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown))),
+    },
+    "POST /api/find": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => findAll(this.root, body, this.shown)),
+    },
+    "POST /api/preview": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => this.previews(body)),
+    },
+    "POST /api/asset": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => this.stores(body)),
+    },
+    "POST /api/bring": {
+      who: "here to change",
+      run: req => this.answer(req, body => this.brings(body)),
+    },
+    "POST /api/ask": {
+      who: "here to change",
+      run: req =>
+        this.onceRebuilt(req, body => ({
+          ask: hand(this.root, body),
+          ...overview(this.root),
+        })),
+    },
+    "POST /api/archive/restore": {
+      who: "here to change",
+      run: req =>
+        this.onceRebuilt(req, async body =>
+          this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
+        ),
+    },
+    "POST /api/archive/name": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => this.called(body)),
+    },
+    "POST /api/receive": {
+      who: "here to change",
+      run: async req => {
+        const file = new Uint8Array(await req.arrayBuffer());
+        return this.told(() => this.serial(() => receive(this.root, file)));
+      },
+    },
+    "POST /api/take": {
+      who: "here to change",
+      run: req => this.onceRebuilt(req, body => this.takes(body)),
+    },
+    "POST /api/received/drop": {
+      who: "here to change",
+      run: req => this.changeSource(req, body => this.drops(body)),
+    },
+
+    "GET /api/export": {
+      who: "here to export",
+      run: () => json(200, this.exporter.now() as Obj),
+    },
+    "POST /api/export": {
+      who: "here to export",
+      run: req => this.answer(req, body => this.export(body)),
+    },
+    "ANY /api/export": { who: "here to export", run: nothingThere },
+    "POST /api/export/reveal": {
+      who: "here to export",
+      run: req => this.answer(req, () => this.exporter.reveal()),
+    },
+    "ANY /api/export/reveal": { who: "here to export", run: nothingThere },
+    "GET /api/export/changes": {
+      who: "here to export",
+      run: () => this.told(() => this.serial(() => changedHere(this.root))),
+    },
+    "ANY /api/export/changes": { who: "here to export", run: nothingThere },
+
+    "GET /api/lend": {
+      who: "here to lend",
+      run: (req, url) => this.answer(req, () => lend(this.root, inQuery(url, "file"))),
+    },
+
+    "GET /api/webs": { who: "here", run: (_, url) => this.webs(url) },
+    "GET /api/archives": { who: "here", run: () => this.archives() },
+    "GET /api/archive/view": {
+      who: "here",
+      run: (_, url) => this.archiveView(inQuery(url, "id")),
+    },
+    "GET /api/archive/page": {
+      who: "here",
+      run: (_, url) =>
+        this.archived(async () =>
+          json(
+            200,
+            await this.past.apart(snapshot(this.root, inQuery(url, "id")), inQuery(url, "name")),
+          ),
+        ),
+    },
+    "GET /api/archive/compare": {
+      who: "here",
+      run: (_, url) => this.archiveCompare(inQuery(url, "id")),
+    },
+    "GET /api/archive/cuts": {
+      who: "here",
+      run: (_, url) => this.archiveCuts(inQuery(url, "id")),
+    },
+    "GET /api/received": {
+      who: "here",
+      run: (_, url) =>
+        this.told(() => this.serial(() => standingOf(this.root, inQuery(url, "id")))),
+    },
+    "GET /api/received/page": { who: "here", run: (_, url) => this.receivedPage(url) },
+    "GET /api/received/view": {
+      who: "here",
+      run: (_, url) => this.receivedView(inQuery(url, "id")),
+    },
+    "GET /api/received/decision": {
+      who: "here",
+      run: (_, url) =>
+        this.told(() =>
+          this.serial(() => ({
+            id: decisionOn(this.root, inQuery(url, "id"), inQuery(url, "item")),
+          })),
+        ),
+    },
+  } satisfies Record<Asking, Served>;
+
   async handle(req: Request, ip: string, lan = false): Promise<Response> {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url),
@@ -793,166 +1072,10 @@ export class ForgeService {
       near = local && asked === "loopback";
     if (req.method !== "GET" && foreign(req))
       return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
-    if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
-    if (req.method === "POST" && !local && WRITES.includes(path))
-      return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
-    if (req.method === "POST" && WRITES.includes(path) && !near)
-      return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
-    if (EXPORTS.includes(path) && !near)
-      return json(403, {
-        error: "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出",
-      });
-    if (req.method === "POST" && path === "/api/export")
-      return this.answer(req, body => this.export(body));
-    if (req.method === "POST" && path === "/api/export/reveal")
-      return this.answer(req, () => this.exporter.reveal());
-    if (req.method === "POST" && path === "/api/edit")
-      return this.changeSource(req, body => {
-        const done = edit(this.root, body, this.shown);
-        if (done.change?.op === "page-copy")
-          Object.assign(
-            done.revs!,
-            Object.fromEntries(
-              variantFiles(this.root, pageName(done.file)).map(file => [
-                file,
-                pageState(this.root, file, this.shown).rev,
-              ]),
-            ),
-          );
-        return {
-          ...(done.change === null ? done : this.written(done)),
-          raws: seenRaws(this.shown, done),
-        };
-      });
-    if (req.method === "POST" && path === "/api/preview")
-      return this.changeSource(req, body => {
-        const { given, pages, spare, webs, ...seen } = preview(this.root, body, this.shown);
-        const drawn = seen.failed
-          ? {}
-          : fileHtml(
-              this.root,
-              seen.file,
-              given,
-              pages.map(f => basename(f)),
-              spare,
-            );
-        const web = Object.fromEntries(
-          [...webs].map(([path, html]) => [path, webSourceOf(this.root, path, html)]),
-        );
-        return { ...drawn, ...seen, raws: Object.fromEntries(given), web };
-      });
-    if (req.method === "POST" && path === "/api/asset")
-      return this.changeSource(req, body => {
-        if (isObj(body) && Array.isArray(body.drop))
-          return this.takeBack(body.drop.filter(src => typeof src === "string"));
-        const from = Date.now(),
-          { src } = storeAsset(this.root, body);
-        this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
-        this.wrote([src]);
-        return { src };
-      });
-    if (req.method === "POST" && path === "/api/bring")
-      return this.answer(req, async body => {
-        const haul = await gather(this.root, body);
-        return this.serial(() => {
-          const { blocks, made, used } = unload(this.root, haul);
-          if (made.length) this.wrote(made);
-          return { blocks, files: this.lent.hold(made, used) };
-        });
-      });
-    if (req.method === "POST" && path === "/api/ask")
-      return this.onceRebuilt(req, body => ({
-        ask: hand(this.root, body),
-        ...overview(this.root),
-      }));
-    if (req.method === "POST" && path === "/api/undo")
-      return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
-    if (req.method === "POST" && path === "/api/redo")
-      return this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown)));
-    if (req.method === "POST" && path === "/api/archive/restore")
-      return this.onceRebuilt(req, async body =>
-        this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE),
-      );
-    if (req.method === "POST" && path === "/api/receive") {
-      const file = new Uint8Array(await req.arrayBuffer());
-      return this.told(() => this.serial(() => receive(this.root, file)));
-    }
-    if (req.method === "POST" && path === "/api/take")
-      return this.onceRebuilt(req, body => this.takes(body));
-    if (req.method === "POST" && path === "/api/received/drop")
-      return this.changeSource(req, body => this.drops(body));
-    if (req.method === "POST" && path === "/api/archive/name")
-      return this.changeSource(req, body => this.called(body));
-    if (req.method === "POST" && path === "/api/find")
-      return this.changeSource(req, body => findAll(this.root, body, this.shown));
-    if (req.method === "POST" && path === "/api/since") {
-      await this.fresh();
-      return this.changeSource(req, body => this.since(body));
-    }
-    if (req.method !== "GET") return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html")
-      return reply(
-        200,
-        Buffer.concat([
-          readFileSync(this.index),
-          Buffer.from(
-            `<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`,
-          ),
-        ]),
-        "text/html; charset=utf-8",
-      );
-    if (path === "/api/review") return this.reviewState();
-    if (path === "/api/edit")
-      return this.changeSource(req, () =>
-        legibly(() => ({
-          ...editState(this.root, this.shown),
-          local: near,
-          mustKeep: near ? whyNotDelete(this.root) : "",
-          copy: near ? this.copyOf() : null,
-        })),
-      );
-    if (path === "/api/webs") {
-      if (!near) return json(403, NOT_NEAR);
-      const files = htmlIn(this.root),
-        file = url.searchParams.get("file");
-      if (file === null) return json(200, { files });
-      if (!files.includes(file)) return json(404, { error: `找不到 ${file}` });
-      return this.told(() => {
-        if (!url.searchParams.has("raw")) return { source: webSource(this.root, file) };
-        const html = htmlAt(this.root, file);
-        return { ...webState(file, html), html };
-      });
-    }
-    if (path === "/api/export") return json(200, this.exporter.now() as Obj);
-    if (path === "/api/export/changes")
-      return this.told(() => this.serial(() => changedHere(this.root)));
-    if (path === "/api/kit")
-      return this.answer(req, () => this.kit(url.searchParams.get("component")));
-    if (path === "/api/lend")
-      return near
-        ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? ""))
-        : json(403, { error: "只在这台电脑上能拿" });
-    if (path === "/api/changes")
-      return this.changeSource(req, () => ({ ...listing(this.root), local: near }));
-    if (path === "/api/takes") return this.changeSource(req, () => takesTold(this.root));
-    if (ARCHIVED.includes(path)) return near ? this.archived(url) : json(403, NOT_NEAR);
-    if (RECEIVED.includes(path)) return near ? this.received(url) : json(403, NOT_NEAR);
-    if (path === "/api/page")
-      return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
-    if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
-    if (path === "/api/mtime") {
-      await this.fresh();
-      void this.lookOver();
-      const mtime = this.indexMtime();
-      return json(200, {
-        mtime,
-        error: this.error,
-        fonts: sha1(this.fonts),
-        review: this.reviewRev(),
-        ...(near && url.searchParams.has("listed") && { listed: this.listRev() }),
-      });
-    }
-    return reply(404, "not found", "text/plain");
+    const { who = "here", run } =
+      this.functions[`${req.method} ${path}`] ?? this.functions[`ANY ${path}`] ?? UNKNOWN;
+    if (who !== "anyone" && !near) return json(403, { error: REFUSALS[who](local) });
+    return run(req, url, near);
   }
 }
 
