@@ -5,7 +5,7 @@ import { isMainThread, workerData } from "node:worker_threads";
 import { oneShot } from "../deck/archive.ts";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
-import { textAt } from "../deck/read.ts";
+import { requireBun, version } from "../program.ts";
 import { build, stampIds, web } from "./build.ts";
 import { check } from "./check.ts";
 import { type Deck, DECK_FILE, deckFiles, loadDeck, save } from "./deck.ts";
@@ -32,7 +32,6 @@ import { variant } from "./variant.ts";
 import { variantFiles } from "./variants.ts";
 import { reply, selfIn, wait } from "./wait.ts";
 
-const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
@@ -114,14 +113,6 @@ function deckRoot(positionals: string[]): string {
       "技能目录里的 cli.js 只管新建和升级。别的命令用稿子里的：bun <稿子目录>/skeleton/cli.js",
     );
   return realpathSync(deck);
-}
-
-function version(): string {
-  for (const dir of [import.meta.dir, dirname(import.meta.dir)]) {
-    const file = join(dir, "VERSION");
-    if (existsSync(file)) return textAt(file).trim();
-  }
-  return "dev";
 }
 
 function opened(positionals: string[]): Deck {
@@ -253,7 +244,7 @@ async function name(argv: string[]): Promise<void> {
 async function run(command: string | undefined, rest: string[]): Promise<number> {
   if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter"))
     throw new UsageError(NO_PRESENTER[command]!);
-  if (command === "--version") console.log(version());
+  if (command === "--version") console.log(version(import.meta.dir));
   else if (command === "new") await create(skillRoot(), rest);
   else if (command === "upgrade") await upgrade(skillRoot(), rest);
   else if (command === "build") {
@@ -466,12 +457,7 @@ export async function main(argv: string[]): Promise<number> {
 if (!isMainThread) await (workerData ? answerExport() : answerSubsets());
 else if (import.meta.main) {
   subsetInHelper(import.meta.path);
-  if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
-    console.error(
-      `Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`,
-    );
-    process.exit(1);
-  }
+  requireBun();
   const argv = process.argv.slice(2);
   if (argv[0] !== "serve" && argv[0] !== "wait") oneShot();
   process.exitCode = await main(argv);

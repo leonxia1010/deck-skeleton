@@ -6,22 +6,12 @@ import { main as check } from "./deck/check.ts";
 import { DeckError, plainMessage, UsageError } from "./deck/error.ts";
 import { answerSubsets, subsetInHelper } from "./deck/fonts.ts";
 import { create, upgrade } from "./deck/newdeck.ts";
-import { textAt } from "./deck/read.ts";
 import { serve } from "./deck/serve.ts";
 import { main as pdf } from "./deck/topdf.ts";
 import { main as tokens } from "./deck/tokens.ts";
 import { main as pptx } from "./deck/topptx.ts";
 import { main as forge } from "./pptx/cli.ts";
-
-const MIN_BUN = "1.4.5";
-
-function version(): string {
-  for (const dir of [import.meta.dir, dirname(import.meta.dir)]) {
-    const file = join(dir, "VERSION");
-    if (existsSync(file)) return textAt(file).trim();
-  }
-  return "dev";
-}
+import { requireBun, version } from "./program.ts";
 
 function skillRoot(): string {
   const skill =
@@ -48,16 +38,11 @@ function deckRoot(command: string): string {
 if (!isMainThread) answerSubsets();
 else {
   subsetInHelper(import.meta.path);
-  if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
-    console.error(
-      `Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`,
-    );
-    process.exit(1);
-  }
+  requireBun();
 
   const [command, ...args] = process.argv.slice(2);
   try {
-    if (command === "--version") console.log(version());
+    if (command === "--version") console.log(version(import.meta.dir));
     else if (command === "build") await build(deckRoot(command), args);
     else if (command === "serve") await serve(deckRoot(command), args);
     else if (command === "check") await check(deckRoot(command), args);
