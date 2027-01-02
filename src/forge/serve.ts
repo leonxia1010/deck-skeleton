@@ -50,7 +50,6 @@ import {
   preview,
   readHistory,
   redo,
-  replaceAll,
   seenRaws,
   Shown,
   storeAsset,
@@ -107,7 +106,6 @@ const WRITES = [
   "/api/edit",
   "/api/undo",
   "/api/redo",
-  "/api/replace",
   "/api/find",
   "/api/preview",
   "/api/asset",
@@ -878,11 +876,6 @@ export class ForgeService {
       return this.changeSource(req, body => this.drops(body));
     if (req.method === "POST" && path === "/api/archive/name")
       return this.changeSource(req, body => this.called(body));
-    if (req.method === "POST" && path === "/api/replace")
-      return this.onceRebuilt(req, body => {
-        const done = replaceAll(this.root, body, this.shown);
-        return done.files.length ? this.written(done) : done;
-      });
     if (req.method === "POST" && path === "/api/find")
       return this.changeSource(req, body => findAll(this.root, body, this.shown));
     if (req.method === "POST" && path === "/api/since") {
