@@ -17,6 +17,7 @@ import {
 } from "./deck.ts";
 import { onPage } from "./frame.ts";
 import { sectionsFor } from "./sections.ts";
+import { without } from "./walk.ts";
 import { asPicture } from "./webblock.ts";
 
 export type Flat = { doc: Raw; pages: Page[]; held: Held };
@@ -33,10 +34,6 @@ function seenBy(blocks: readonly Raw[], audience: string): Raw[] {
     .filter(b => shown(b.for as Audience, audience))
     .map(b => (Array.isArray(b.group) ? { ...b, group: seenBy(b.group as Raw[], audience) } : b));
 }
-const bare = (blocks: readonly Raw[]): Raw[] =>
-  blocks.map(({ for: _, ...b }) =>
-    Array.isArray(b.group) ? { ...b, group: bare(b.group as Raw[]) } : b,
-  );
 
 export function cutOf(deck: Deck, { vid, withNotes }: Pick): Cut {
   const version = deck.config.versions.get(vid);
@@ -101,8 +98,9 @@ export function flatten(deck: Deck, lang: string, view: Seen | null, editing = f
   const blocks = (list: readonly Block[], file: string, within: Readers, into: Set<string>) => {
     const left = placed(view ? seenBy(list, view.audience) : list);
     note(left, within, into);
-    return (expandTree(view ? bare(left) : left, deck.styles, blockWhere(file, lang)) as Raw[]).map(
-      b => asPicture(deck, b, editing),
+    const seen = view ? left.map(b => without(b, "for")) : left;
+    return (expandTree(seen, deck.styles, blockWhere(file, lang)) as Raw[]).map(b =>
+      asPicture(deck, b, editing),
     );
   };
   const layer = (l: Layer, where: string, name: string | null): Raw => ({

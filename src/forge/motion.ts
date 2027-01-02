@@ -10,6 +10,7 @@ import {
   type Page,
   type Raw,
 } from "./deck.ts";
+import { without } from "./walk.ts";
 
 export const TRANSITIONS = ["fade", "push", "morph"] as const;
 const MOTION = ["step", "enter", "build"] as const;
@@ -36,10 +37,7 @@ export function transitionOf(deck: Deck, page: Page): string | null {
   return named(own) ? (own as string) : null;
 }
 
-export function still(block: Raw): Raw {
-  const { step: _, enter: __, build: ___, ...rest } = block;
-  return Array.isArray(rest.group) ? { ...rest, group: (rest.group as Raw[]).map(still) } : rest;
-}
+export const still = (block: Raw): Raw => without(block, ...MOTION);
 
 export function moving(deck: Deck, page: Page, lang: string, blocks: readonly Raw[]): Raw[] {
   const sides = [lang, ...deck.langs.filter(l => l !== lang)].map(

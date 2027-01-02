@@ -12,10 +12,11 @@ import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { shellParts } from "../pptx/shell.ts";
 import { openTemplate } from "../pptx/template.ts";
-import { type Layer, loadDeck, type Raw } from "./deck.ts";
+import { type Block, type Layer, loadDeck, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
-import { fromTemplate, listed, refKey, withoutOriginals } from "./import.ts";
+import { fromTemplate, listed, refKey } from "./import.ts";
 import { type Picture, readPng, writePng } from "./png.ts";
+import { without } from "./walk.ts";
 
 const LINE_THICK = 400;
 const LINE_PATCH = 2000;
@@ -321,7 +322,10 @@ export async function compareTemplate(
   const imported = (layer: Layer): Layer => ({
     ...layer,
     blocks: new Map(
-      [...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))]),
+      [...layer.blocks].map(([l, blocks]) => [
+        l,
+        blocks.filter(fromTemplate).map(b => without(b, "vector") as Block),
+      ]),
     ),
   });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {

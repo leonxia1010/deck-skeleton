@@ -63,6 +63,7 @@ import {
 import { formatForge } from "./format.ts";
 import { CONVERTED, converting, type Pictures } from "./pictures.ts";
 import { pageOf, variantFiles, variantIn } from "./variants.ts";
+import { without } from "./walk.ts";
 
 const NEEDED = "母版、版式和它们用的图、字体";
 const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类信息";
@@ -337,28 +338,6 @@ function layoutPiece(
   return out;
 }
 
-function bareIds(blocks: Json): Json {
-  return Array.isArray(blocks)
-    ? blocks.map(b =>
-        isRaw(b)
-          ? Object.fromEntries(
-              Object.entries(b)
-                .filter(([k]) => k !== "id")
-                .map(([k, v]) => [k, k === "group" ? bareIds(v) : v]),
-            )
-          : b,
-      )
-    : blocks;
-}
-
-export const withoutOriginals = <T extends Raw>(blocks: readonly T[]): T[] =>
-  blocks.map(
-    ({ vector: _, ...b }) =>
-      (Array.isArray(b.group)
-        ? { ...b, group: withoutOriginals(b.group as Raw[]) }
-        : b) as Raw as T,
-  );
-
 export function untouched(deck: Deck, template: string): string[] {
   const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
@@ -376,6 +355,7 @@ export function untouched(deck: Deck, template: string): string[] {
           .filter(p => !p.repainted),
       ]),
   );
+  const bare = (blocks: readonly Raw[]) => blocks.map(b => without(b, "id"));
   const same = (layer: Layer, p: Piece) =>
     isDeepStrictEqual(
       [
@@ -383,9 +363,9 @@ export function untouched(deck: Deck, template: string): string[] {
         layer.bg,
         layer.bgImage,
         layer.master,
-        ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[])),
+        ...deck.langs.map(l => bare(layer.blocks.get(l)!)),
       ],
-      [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))],
+      [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bare(p.blocks))],
     );
   const onDisk = (p: Piece) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
   return [...deck.layouts].flatMap(([name, layer]) =>
