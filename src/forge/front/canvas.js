@@ -297,13 +297,13 @@ function turn(n) {
   var m = /rotate\(([-\d.]+)deg\)/.exec(n.style.transform || "");
   return m ? +m[1] : 0;
 }
-function zoom() {
+function scale() {
   var page = host.current().el;
-  return page.getBoundingClientRect().width / page.offsetWidth;
+  return (page.getBoundingClientRect().width / page.offsetWidth) * SCALE;
 }
 function slideOf(r) {
   var s = host.current().el.getBoundingClientRect(),
-    k = zoom() * SCALE;
+    k = scale();
   return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k];
 }
 function put(node, r) {
@@ -323,7 +323,7 @@ export function screenBox(n) {
 }
 function onScreen(f) {
   var s = host.current().el.getBoundingClientRect(),
-    k = zoom() * SCALE;
+    k = scale();
   return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k };
 }
 function seen(n) {
@@ -426,7 +426,7 @@ function toggle(list) {
 
 function guide(gx, gy) {
   var o = host.current().el.getBoundingClientRect(),
-    k = zoom() * SCALE;
+    k = scale();
   guideX.style.cssText =
     gx == null
       ? ""
@@ -451,7 +451,7 @@ function guide(gx, gy) {
 function nearest(start, size, lines) {
   if (!snapOn || loose) return null;
   var best = null,
-    lim = SNAP / (zoom() * SCALE);
+    lim = SNAP / scale();
   lines.forEach(function (line) {
     (size ? [0, size / 2, size] : [0]).forEach(function (off) {
       var d = line - (start + off);
@@ -608,7 +608,7 @@ export function isKeep(n) {
   return kindOf(n) === "keep";
 }
 function carry(e, nodes, handle) {
-  var k = zoom() * SCALE,
+  var k = scale(),
     sx = e.clientX,
     sy = e.clientY,
     dropped = false,
@@ -675,14 +675,7 @@ function carry(e, nodes, handle) {
         gx = nx && nx.at;
         gy = ny && ny.at;
         bend(nodes[0], stands[0], ends);
-        result = [
-          [
-            Math.min(ends[0], ends[2]),
-            Math.min(ends[1], ends[3]),
-            Math.abs(ends[2] - ends[0]),
-            Math.abs(ends[3] - ends[1]),
-          ],
-        ];
+        result = [around(ends)];
       } else if (!handle) {
         dx = half(dx);
         dy = half(dy);

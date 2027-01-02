@@ -30,12 +30,12 @@ import {
   pageFile,
   pageFileOf,
   pageSecs,
-  refKey,
   refOf,
   sameWhere,
   setGroups,
   slide,
   textKey,
+  typedKey,
   variants,
   whereOf,
 } from "./address.js";
@@ -565,7 +565,7 @@ function refile(moves, inside) {
   ).forEach(function (r) {
     var was = r.key;
     r.file = to(r.file);
-    r.key = keys[was] = refKey(r) + was.slice(was.lastIndexOf("|"));
+    r.key = keys[was] = typedKey(r);
   });
   rekey(pend, function (k) {
     return keys[k];
@@ -879,7 +879,7 @@ function freshIds(o) {
       e.id = to[e.id];
       if (e.key && !e.op) {
         var was = e.key;
-        e.key = keys[was] = refKey(e) + was.slice(was.lastIndexOf("|"));
+        e.key = keys[was] = typedKey(e);
       }
     });
     rekey(pend, function (k) {
@@ -953,7 +953,7 @@ function relink(o, to) {
       if (!isLayer(r) || r.layout !== was) return;
       delete pend[k];
       r.layout = to;
-      r.key = refKey(r) + k.slice(k.lastIndexOf("|"));
+      r.key = typedKey(r);
       pend[r.key] = r;
       past.concat(future).forEach(function (x) {
         if (x.key === k) x.key = r.key;
@@ -1105,6 +1105,9 @@ var savedOnce = false,
   unpainted = {};
 function onceSaved(run) {
   if (run !== saveHere || next.indexOf(run) < 0) next.push(run);
+}
+function afterSave(run) {
+  return new Promise(onceSaved).then(run);
 }
 function resume(again) {
   var files = Object.keys(held);
@@ -1845,9 +1848,7 @@ export function reload(file) {
 }
 function readFirst(wanted) {
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       return readFirst(wanted);
     });
   function files() {
@@ -2022,26 +2023,25 @@ function drop(r, first) {
     }, stopped);
   });
 }
+function takeOut(o) {
+  function others(x) {
+    return x !== o;
+  }
+  ops = ops.filter(others);
+  past.concat(future).forEach(function (x) {
+    if (x.ops) x.ops = x.ops.filter(others);
+  });
+  past = past.filter(function (x) {
+    return !x.ops || x.ops.length;
+  });
+  future = future.filter(function (x) {
+    return !x.ops || x.ops.length;
+  });
+}
 function forget(r) {
   if (ops.indexOf(r) >= 0) {
-    ops = ops.filter(function (o) {
-      return o !== r;
-    });
+    takeOut(r);
     refused.delete(r);
-    [past, future].forEach(function (list) {
-      list.forEach(function (x) {
-        if (x.ops)
-          x.ops = x.ops.filter(function (o) {
-            return o !== r;
-          });
-      });
-    });
-    past = past.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
-    future = future.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
   } else {
     delete pend[r.key];
     past = past.filter(function (x) {
@@ -2321,21 +2321,7 @@ export function preview(file, again) {
       });
     if (isRename(bad)) relink(bad, bad.layout);
     aim = null;
-    ops = ops.filter(function (o) {
-      return o !== bad;
-    });
-    past.concat(future).forEach(function (x) {
-      if (x.ops)
-        x.ops = x.ops.filter(function (o) {
-          return o !== bad;
-        });
-    });
-    past = past.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
-    future = future.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
+    takeOut(bad);
     say(res.body.failed.error);
     layPages();
     emit();
@@ -2375,9 +2361,7 @@ export function preview(file, again) {
 }
 export function tryOut(o, lang) {
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       return tryOut(o, lang);
     });
   var sent = shownOn(o.file) || { ops: [], texts: [] };
@@ -2399,9 +2383,7 @@ function probed(value) {
 export function seatWords(node) {
   var r = refOf(node);
   if (sending)
-    return new Promise(function (done) {
-      onceSaved(done);
-    }).then(function () {
+    return afterSave(function () {
       var n = nodeAt(r);
       return n && seatWords(n);
     });

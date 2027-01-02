@@ -1,7 +1,7 @@
 import type { Json } from "../deck.ts";
 import { DEFAULT_SIZE } from "../../pptx/defaults.ts";
 import { regionsAt } from "../../pptx/table-style.ts";
-import { cellsOf, refKey, refOf, textKey } from "./address.js";
+import { cellsOf, refOf, textKey, typedKey } from "./address.js";
 import { fills, frame, kindOf, rowsOf } from "./canvas.js";
 import { act, blockOf, deckNow, opAt, opFor, pend, rawOf, whenDrawn } from "./doc.js";
 import { copy, isObj, same, without } from "./dom.js";
@@ -55,7 +55,7 @@ const nameOf = (st: unknown): string | null =>
     .trim() ?? null;
 
 function wordsAt(ref: Ref, block: Raw): unknown {
-  const typed = (pend as Record<string, { value: unknown }>)[`${refKey(ref)}|`];
+  const typed = (pend as Record<string, { value: unknown }>)[typedKey(ref)];
   return typed ? typed.value : block[textKey(block)!];
 }
 const parasIn = (value: unknown): unknown[] =>

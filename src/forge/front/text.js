@@ -1,5 +1,5 @@
 import { copy, el, isObj, norm, same, t, without } from "./dom.js";
-import { DECK_FILE, isLayer, nodeAt, nodeOf, refKey, refOf, SHAPES } from "./address.js";
+import { DECK_FILE, isLayer, nodeAt, nodeOf, refOf, SHAPES, typedKey } from "./address.js";
 import { kindOf, one, rowOp, whyNot } from "./canvas.js";
 import { marks } from "./buttons.ts";
 import { refresh } from "./chrome.ts";
@@ -208,8 +208,8 @@ export function wordsOf(block) {
 function metaOf(unit) {
   var r = refOf(unit.closest(".b[data-id]")),
     at = unit.getAttribute("data-cell");
-  r.key = refKey(r) + "|" + (at || "");
   r.cell = at ? at.split(",").map(Number) : null;
+  r.key = typedKey(r);
   return r;
 }
 function weight(n) {
@@ -321,7 +321,7 @@ export function typeIn(n) {
     getSelection().selectAllChildren(unit);
     return;
   }
-  seatWords(n).then(function (box) {
+  void seatWords(n).then(function (box) {
     if (box && one() === box.parentNode) start(box);
   });
 }
