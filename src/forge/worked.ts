@@ -1,13 +1,13 @@
 import { fileless } from "./lineup.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
-import { ArchiveError } from "../deck/archive.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { BrokenFile, Conflict, reasonOf } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { swappedIn, textsIn } from "./archive.ts";
+import { bookFrom, copied, onPage, pagesOn, quiet, tried } from "./worked-book.ts";
+import { changedIn, differenceOf } from "./difference.ts";
 import {
   copiedOver,
   copiesOf,
@@ -24,7 +24,6 @@ import {
   blockIn,
   blocksOf,
   type Book,
-  bookOf,
   type Doc,
   docFor,
   pageIn,
@@ -65,7 +64,6 @@ import {
   staysOn,
   type Step,
   type Touch,
-  touchesOf,
   type Varied,
   wholeKeys,
   wholeTouch,
@@ -123,8 +121,6 @@ type Restored = NonNullable<Change["restore"]>;
 const JUST_AFTER = 0.5;
 const NOTHING: Carried = { lent: [], taken: [] };
 
-const quiet = () => "";
-
 const textNow = (root: string, file: string) => textAt(join(root, file));
 const besidePages = (root: string): string[] =>
   [HISTORY, CONFIG_FILE].filter(file => existsSync(join(root, file)));
@@ -181,13 +177,6 @@ export function unreadIn(texts: Texts): Unread[] {
 
 export const turnedFiles = (before: Texts, now: Texts): string[] =>
   Object.keys({ ...before, ...now }).filter(file => file !== HISTORY && before[file] !== now[file]);
-
-const bookFrom = (texts: Texts) =>
-  bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))), usesIn(texts));
-const onPage = (doc: Doc) => doc.part.kind === "page" && !variantIn(doc.file);
-const pagesOn = (book: Book) => [...book.values()].filter(onPage);
-const copied = (book: Book): Book =>
-  new Map([...book].map(([name, doc]) => [name, { ...doc, raw: structuredClone(doc.raw) }]));
 
 function arranged(book: Book, files: readonly string[]): void {
   const pages = new Map(pagesOn(book).map(doc => [pageName(doc.file), doc])),
@@ -807,16 +796,6 @@ function byUser(
   ];
 }
 
-function tried<T>(next: T, run: (next: T) => void): T | null {
-  try {
-    run(next);
-    return next;
-  } catch (e) {
-    if (!(e instanceof Conflict || e instanceof BrokenFile || e instanceof ArchiveError)) throw e;
-    return null;
-  }
-}
-
 const again = ({ book, ...deck }: Deck): Deck => ({ ...deck, book: copied(book) });
 
 function byItself(alone: Deck, { run, force, firm }: Effect): Deck {
@@ -878,40 +857,6 @@ function pressed({ force, firm: _, ...effect }: Effect): Effect {
       force!(deck);
     },
   };
-}
-
-function changedIn(was: Doc, now: Doc): Touch[] {
-  if (isDeepStrictEqual(was.raw, now.raw)) return [];
-  const page = was.key || undefined,
-    langs = [...new Set([...was.langs, ...now.langs])];
-  const own = (list: Touch[]) =>
-    variantIn(was.file) || variantIn(now.file)
-      ? list.filter(t => t.block !== PAGE || t.step.lang || !isShared(t.step.key))
-      : list;
-  const touches = touchesOf(page, was.raw, now.raw, langs),
-    key = page ?? "";
-  const made = tried(copied(new Map([[key, { ...was, langs }]])), book =>
-    touch(book, touches, quiet),
-  );
-  return made && isDeepStrictEqual(made.get(key)!.raw, now.raw)
-    ? own(touches)
-    : own(wholeKeys(page, was.raw, now.raw));
-}
-
-function turnedPages(was: Book, now: Book, original: Book, moved: boolean): Patch["pages"] {
-  const files = (book: Book) => pagesOn(book).map(d => d.file);
-  const after = files(now),
-    names = after.map(pageName),
-    before = moved ? numberedPages(files(was)) : files(original);
-  if (isDeepStrictEqual(moved ? before.map(pageName) : before, moved ? names : after))
-    return undefined;
-  const bodies = (book: Book, other: Book) =>
-    pagesOn(book).flatMap(doc =>
-      pageIn(other, pageName(doc.file))
-        ? []
-        : [[pageName(doc.file), patchForge(doc.text, doc.raw)]],
-    );
-  return { before, after, bodies: Object.fromEntries([...bodies(was, now), ...bodies(now, was)]) };
 }
 
 function resettled(was: Doc, now: Doc): Touch[] {
@@ -994,11 +939,10 @@ export function worked(
   since: string,
   finished: readonly Finished[],
   busy: ReadonlySet<string>,
-  by?: string,
-  kept: Records = { of: () => undefined, beside: () => [] },
+  by: string,
+  kept: Records,
 ): {
   patch: Patch;
-  variants: Varied[];
   own: string[];
   seen: Seen;
   taken: Touch[];
@@ -1127,14 +1071,6 @@ export function worked(
     { book: first, texts: before, ...NOTHING },
     { book: last, texts: now, ...NOTHING },
   );
-  const stays = (page: string) =>
-    (pageIn(was, page) !== undefined) === (pageIn(is, page) !== undefined);
-  const shared = [...was.keys()].filter(
-    name =>
-      is.has(name) &&
-      (stays(pageOf(is.get(name)!.file)) ||
-        (variantIn(was.get(name)!.file) && variantIn(is.get(name)!.file))),
-  );
   const { variants, strays } = variedIn(
     { book: was, disk: bookFrom(old), texts: old },
     { book: is, disk: bookFrom(made), texts: made },
@@ -1146,7 +1082,7 @@ export function worked(
   const users = history.applied.filter(
     c => !earlier.has(c.id) && !own.includes(c.id) && !others.includes(c.id),
   );
-  const pages = turnedPages(
+  const { pages, touches: turned } = differenceOf(
     was,
     is,
     first,
@@ -1169,12 +1105,13 @@ export function worked(
           ? []
           : [{ ...v, copy: true as const }],
     ),
-    found = shared.flatMap(name => {
-      const elsewhere = busy.has(pageOf(is.get(name)!.file));
-      return changedIn(was.get(name)!, is.get(name)!).flatMap(t =>
-        echoed(t) ? [{ ...t, copy: true as const }] : elsewhere ? [] : [t],
-      );
-    }),
+    found = turned.flatMap(t =>
+      echoed(t)
+        ? [{ ...t, copy: true as const }]
+        : busy.has(pageOf(is.get(t.page ?? "")!.file))
+          ? []
+          : [t],
+    ),
     beside = { cuts: [], ...(pages ? { pages } : {}) },
     wrote = wroteIn({
       ...beside,
@@ -1194,10 +1131,8 @@ export function worked(
     const [a, b] = [first.get(page), last.get(page)];
     return a && b ? [cutIn(page, a.text, b.text)] : [];
   });
-  const patch: Patch = { ...beside, touches, cuts };
   return {
-    patch,
-    variants: varied,
+    patch: { ...beside, touches, cuts, ...(varied.length ? { variants: varied } : {}) },
     own,
     seen: lastIn(history),
     taken: [
