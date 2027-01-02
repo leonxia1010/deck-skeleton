@@ -236,6 +236,7 @@ describe("打开同事打包的稿子", () => {
       env: Env = {
         ...globally(""),
         HOME: home,
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
         GIT_CONFIG_NOSYSTEM: "1",
         EMAIL: undefined,
         ...Object.fromEntries(
