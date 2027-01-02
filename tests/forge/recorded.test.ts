@@ -36,7 +36,10 @@ const HOLES = {
   part: PARTS.theme[0],
   before: recorded(LABELS.restored, { time: "2026-01-02 03:04" }),
   ...Object.fromEntries(
-    ["name", "to", "was", "now", "row", "from", "n", "time", "page"].map(hole => [hole, hole]),
+    ["name", "to", "was", "now", "row", "from", "n", "time", "page", "note", "at"].map(hole => [
+      hole,
+      hole,
+    ]),
   ),
 };
 const words = (...tables: Readonly<Record<string, Words>>[]) =>
