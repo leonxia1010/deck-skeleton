@@ -19,8 +19,7 @@ import {
 import { assemble } from "./build.ts";
 import { DECK_FILE, type Json, loadDeck, parseRaw, type Raw } from "./deck.ts";
 import type { Shown } from "./book.ts";
-import { recordTurn } from "./edit.ts";
-import { type Done, allOrNothing } from "./store.ts";
+import { allOrNothing, type Done, recordTurn } from "./store.ts";
 import { follow, numbersNow, REVIEWED } from "./follow.ts";
 import { readHistory } from "./history.ts";
 import { keepMoment, moment, numbersAt } from "./kept.ts";

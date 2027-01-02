@@ -5,8 +5,7 @@ import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Shown } from "./book.ts";
-import { recordTurn } from "./edit.ts";
-import { allOrNothing } from "./store.ts";
+import { allOrNothing, recordTurn } from "./store.ts";
 import { type Change, type History, numbersIn, readHistory } from "./history.ts";
 import { follow, type Origins, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {

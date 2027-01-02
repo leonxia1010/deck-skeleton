@@ -37,18 +37,21 @@ import {
   variantOf,
   vary,
 } from "./book.ts";
-import { addedSince, lastIn, loosened, type Seen, wholeTouch } from "./edit.ts";
+import { loosened } from "./edit.ts";
 import { rewindSheet, takeOut, touch } from "./turn.ts";
 import { idsIn, layoutMap, renameIn, renewed } from "./layouts.ts";
 import { patchForge } from "./format.ts";
 import {
+  addedSince,
   bornAt,
   type Change,
   type History,
   HISTORY,
   historyIn,
   JOINABLE,
+  lastIn,
   patchIn,
+  type Seen,
   type Sheet,
   touchesIn,
   wholeId,
@@ -66,6 +69,7 @@ import {
   touchesOf,
   type Varied,
   wholeKeys,
+  wholeTouch,
 } from "./patch.ts";
 import { isPage, isText, type Texts } from "./paths.ts";
 import { unmarked } from "./sections.ts";

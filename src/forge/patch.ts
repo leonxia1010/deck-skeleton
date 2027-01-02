@@ -96,6 +96,12 @@ export type Touch = Shaped<typeof TOUCH>;
 export type Turned = Shaped<typeof TURNED>;
 export type Varied = Shaped<typeof VARIED>;
 export type Files = Shaped<typeof FILES>;
+
+export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch => ({
+  ...at,
+  block: PAGE,
+  step: { lang: "", new: body },
+});
 export type Patch = Shaped<typeof PATCH>;
 export type Spot = { page?: string; layout?: string };
 type Side = { spot: Spot; lang: string; blocks: Raw[] };

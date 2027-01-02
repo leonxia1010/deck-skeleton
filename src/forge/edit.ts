@@ -12,6 +12,7 @@ import {
   type Edit,
   lookNamed,
   notesIn,
+  pagePart,
   stepsFor,
   storeData,
   versionsOf,
@@ -57,6 +58,7 @@ import { DECK_FILE, idMaker, type Json, parseRaw, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
 import { reachOf } from "./frame.ts";
 import {
+  addedSince,
   bothWays,
   type Change,
   COUNTED,
@@ -73,11 +75,11 @@ import {
   PAGED,
   patchIn,
   readHistory,
-  type Recorded,
-  refile,
   relabelled,
+  type Seen,
   SHARING,
   SHEETS,
+  undoneAsks,
   VARIED,
   WEBBED,
   WHAT,
@@ -115,19 +117,7 @@ import {
   turned as turnedCut,
   type Varied,
 } from "./patch.ts";
-import {
-  isRaw,
-  leaf,
-  list,
-  maybe,
-  object,
-  rawIn,
-  rule,
-  same,
-  type Shaped,
-  text,
-  textOrNull,
-} from "./shape.ts";
+import { isRaw, leaf, list, maybe, object, rawIn, rule, same, text } from "./shape.ts";
 import { flawsOf, stateNow } from "./stands.ts";
 import { unmarked } from "./sections.ts";
 import {
@@ -383,20 +373,6 @@ function parseEdit(body: Json): Edit {
     ...(paged ? { lang: "", id: PAGE } : body.op === "notes" ? { id: PAGE } : {}),
     by: (body.by as string | undefined) ?? "",
   };
-}
-
-function pagePart(
-  op: Recorded,
-  lang: string,
-): { name: string; read: (raw: Raw) => Json | undefined } {
-  if (HIDES.includes(op)) return { name: "隐藏", read: raw => raw.hidden };
-  if (op === "page-section") return { name: "节", read: raw => raw.section };
-  if (op === "transition") return { name: "切换", read: raw => raw.transition };
-  if (op === "page-for") return { name: "「给谁看」", read: raw => raw.for };
-  if (op === "notes") return { name: "讲稿", read: raw => notesIn(raw, lang) };
-  if (op === "look")
-    return { name: "主题色和文字样式", read: raw => [raw.theme ?? null, raw.styles ?? null] };
-  return { name: "版式", read: raw => raw.layout };
 }
 
 function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
@@ -808,10 +784,6 @@ function rewind(
   return apply(doc, c.block, c.steps, forward, blocked(c, verb), trails);
 }
 
-export const SEEN = object({ id: textOrNull });
-
-export type Seen = Shaped<typeof SEEN>;
-
 export type Asked = {
   id: string;
   ts: string;
@@ -822,20 +794,6 @@ export type Asked = {
   seen?: Seen;
   taken?: readonly Touch[];
 };
-
-export function lastIn({ applied }: Pick<History, "applied">): Seen {
-  return { id: applied.at(-1)?.id ?? null };
-}
-
-export function addedSince(applied: readonly Change[], { id }: Seen): readonly Change[] {
-  const at = applied.findIndex(c => c.id === id);
-  if (at >= 0) return applied.slice(at + 1);
-  return id === null ? applied : applied.filter(c => c.id > id);
-}
-
-export function undoneAsks(history: History): Set<string> {
-  return new Set(history.applied.flatMap(c => (c.ask ? [c.ask.id] : [])));
-}
 
 function editedSince(
   root: string,
@@ -887,12 +845,6 @@ function variantLeft(book: Book, v: Varied): Varied[] {
     ? [{ ...v, from: use, to: now, old, new: made }]
     : [];
 }
-
-export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch => ({
-  ...at,
-  block: PAGE,
-  step: { lang: "", new: body },
-});
 
 export function loosened(book: Book, back: Patch, trails?: Trails): Patch {
   const loose = back.touches.filter(t => t.copy);
@@ -1004,23 +956,6 @@ function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): D
   change.file = wrote.moves?.[file] ?? file;
   record(root, history, change);
   return { ...done(change.file, rev, change, history), ...wrote };
-}
-
-export function recordTurn(
-  root: string,
-  shown: Shown,
-  by: string,
-  file: string,
-  op: Recorded,
-  what: string,
-  more: Pick<Change, "restore" | "take">,
-  moves: Record<string, string>,
-): Done {
-  const history = readHistory(root);
-  refile(history, moves);
-  const change = entry(by, op, { file }, { what, ...more });
-  record(root, history, change);
-  return done(file, "", change, history);
 }
 
 function rewound(
