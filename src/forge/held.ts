@@ -8,7 +8,7 @@ import {
   whyUnavailable,
 } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
-import { makeRepo } from "../deck/newdeck.ts";
+import { makeRepo } from "../deck/repo.ts";
 import { blobs, filesIn, GONE, putBlobs, textsIn, treeFrom, treeNow } from "./archive.ts";
 import type { Json } from "./deck.ts";
 import { Recent } from "./recent.ts";

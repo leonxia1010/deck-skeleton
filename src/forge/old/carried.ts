@@ -1,11 +1,13 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { loadMaster, onlyFor, type Page as OldPage, readText } from "../../deck/build.ts";
+import { loadMaster, onlyFor, type Page as OldPage } from "../../deck/build.ts";
 import { DEFAULT_VERSIONS, type Version } from "../../deck/config.ts";
 import { strays } from "../../deck/assets.ts";
-import { resolveMarks, reviewFile } from "../../deck/edit.ts";
+import { resolveMarks } from "../../deck/edit.ts";
 import { BrokenFile } from "../../deck/error.ts";
 import { dump, type Obj } from "../../deck/json.ts";
+import { readText } from "../../deck/read.ts";
+import { reviewFile } from "../../deck/store.ts";
 import { noteText } from "../../deck/topptx.ts";
 import { truthy } from "../../python.ts";
 import { isRaw, type Json, type Raw } from "../deck.ts";

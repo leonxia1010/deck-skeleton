@@ -9,10 +9,10 @@ import {
 } from "node:fs";
 import { join as inside } from "node:path";
 import { keepIn } from "../deck/assets.ts";
-import { reviewFile, write } from "../deck/edit.ts";
 import { DeckError } from "../deck/error.ts";
 import { dump, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
+import { reviewFile, write } from "../deck/store.ts";
 import { repliesNow } from "./asks.ts";
 import { type Deck, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { numbersRead } from "./kept.ts";

@@ -33,9 +33,9 @@ import {
 } from "./html.ts";
 import { asText, dump } from "./json.ts";
 import mimeTypes from "./mime.json";
-import { pageName } from "./names.ts";
+import { pageName, splitext } from "./names.ts";
 import { checkOutput, outputOf, writeOutput } from "./output.ts";
-import { textAt } from "./read.ts";
+import { readText, textAt } from "./read.ts";
 import { chineseLeft, versionsLine } from "./report.ts";
 import { norm } from "./text.ts";
 import { tokensText } from "./tokens.ts";
@@ -99,10 +99,6 @@ const NAMED_ASSETS = new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SP
 const DUP_SCRIPT =
   "<script>\n(function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});" +
   "document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();\n";
-
-export function readText(path: string): string {
-  return textAt(path).replace(/\r\n?/g, "\n");
-}
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
@@ -557,14 +553,6 @@ export function lintPage(fileName: string, text: string): [number, string][] {
     go(sec.top, false);
   }
   return out;
-}
-
-export function splitext(path: string): [string, string] {
-  const dot = path.lastIndexOf("."),
-    sep = path.lastIndexOf("/");
-  if (dot > sep && path.slice(sep + 1, dot).replace(/^\.+/, "") !== "")
-    return [path.slice(0, dot), path.slice(dot)];
-  return [path, ""];
 }
 
 function guessType(name: string): string | null {

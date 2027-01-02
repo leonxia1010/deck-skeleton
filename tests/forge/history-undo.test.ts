@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Conflict } from "../../src/deck/error.ts";
 import { pageName } from "../../src/deck/names.ts";
-import { Conflict } from "../../src/deck/pages.ts";
 import { edit, editState, listing, redo, Shown, undo } from "../../src/forge/edit.ts";
 import { cleanUp, copyDemo, spawn, tempDir } from "../harness.ts";
 import { patchForge } from "../../src/forge/format.ts";

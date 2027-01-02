@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "./args.ts";
-import { assemble, readText } from "./build.ts";
+import { assemble } from "./build.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
 import { readConfig, type Config } from "./config.ts";
 import { DeckError } from "./error.ts";
+import { readText } from "./read.ts";
 
 export const KINDS = ["cut", "canvas", "overlap", "small", "number", "layout"] as const;
 export type Kind = (typeof KINDS)[number];

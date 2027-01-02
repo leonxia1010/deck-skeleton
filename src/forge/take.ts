@@ -1,7 +1,6 @@
 import { GitError, KEPT_BEFORE_TAKE } from "../deck/archive.ts";
-import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
-import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";

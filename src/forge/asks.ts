@@ -9,14 +9,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { reviewFile } from "../deck/edit.ts";
 import { keepIn } from "../deck/assets.ts";
-import { BadRequest, BrokenFile } from "../deck/error.ts";
+import { BadRequest, BrokenFile, Conflict } from "../deck/error.ts";
 import { dump, isObj, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
-import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
-import { sha1, stamps } from "../deck/serve.ts";
+import { sha1, stamps } from "../deck/stamps.ts";
+import { reviewFile } from "../deck/store.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
 import type { Json } from "./deck.ts";

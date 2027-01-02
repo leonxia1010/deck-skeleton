@@ -19,8 +19,6 @@ import { isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
 import { textAt } from "./read.ts";
 
-export { Conflict };
-
 export type From = { copy: string } | { blank: true };
 export type Want = { name: string; hidden: boolean; for: string[] | null; from: From | null };
 export type PageOps = { base: string[]; was: Want[]; want: Want[] };

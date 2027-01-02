@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { sameStamps, sha1, type Stamp, stamps } from "./stamps.ts";
+import { reviewFile } from "./store.ts";
 import {
   copyFileSync,
   cpSync,
@@ -19,26 +20,17 @@ import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { assetsIn, keepIn, linkedOut } from "./assets.ts";
-import { main as build, readText, workPage } from "./build.ts";
+import { main as build, workPage } from "./build.ts";
 import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
 import { exportName, GRID_KEYS, outputName, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
-import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage, UsageError } from "./error.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
-import {
-  bringBack,
-  Conflict,
-  deletedIn,
-  namesTaken,
-  type From,
-  type PageOps,
-  type Want,
-} from "./pages.ts";
-import { textAt } from "./read.ts";
+import { bringBack, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
+import { readText, textAt } from "./read.ts";
 import { admit, json, listen, reply } from "./service.ts";
 
-type Stamp = Map<string, string>;
 type Token = string;
 type State = {
   seen: Stamp;
@@ -90,25 +82,6 @@ function failed(e: unknown): Response {
   if (e instanceof DeckError && !(e instanceof UsageError))
     return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
-}
-
-export function sha1(data: string | Uint8Array): string {
-  return createHash("sha1").update(data).digest("hex").slice(0, 12);
-}
-
-export function stamps(paths: string[]): Stamp {
-  const out: Stamp = new Map();
-  for (const p of paths) {
-    try {
-      const st = statSync(p, { bigint: true });
-      out.set(p, `${st.mtimeNs} ${st.size}`);
-    } catch {}
-  }
-  return out;
-}
-
-export function sameStamps(a: Stamp, b: Stamp): boolean {
-  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
 
 function sources(root: string): Stamp {
@@ -650,12 +623,12 @@ export class Service {
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
       try {
-        const state = edit.reviewFile(this.root, "comments.json") as Obj;
+        const state = reviewFile(this.root, "comments.json") as Obj;
         return json(200, {
           state,
           rev: this.reviewRev(),
-          done: edit.reviewFile(this.root, "done.json"),
-          replies: edit.reviewFile(this.root, "replies.json"),
+          done: reviewFile(this.root, "done.json"),
+          replies: reviewFile(this.root, "replies.json"),
           where: edit.resolveMarks(this.root, readConfig(this.root), state),
         });
       } catch (e) {
