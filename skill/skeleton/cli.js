@@ -19608,17 +19608,6 @@ function parseXml(text) {
 function serializeXml(doc) {
   return DECLARATION + new $XMLSerializer().serializeToString(doc.documentElement).replaceAll("\r", "&#13;");
 }
-function children(parent, ns, localName) {
-  const found = [];
-  for (let node = parent.firstChild;node; node = node.nextSibling) {
-    if (node.nodeType === node.ELEMENT_NODE) {
-      const element = node;
-      if (element.namespaceURI === ns && element.localName === localName)
-        found.push(element);
-    }
-  }
-  return found;
-}
 function escapeXml(text) {
   return text.replace(/[<>&"\t\n\r]/g, (ch) => ({
     "<": "&lt;",
@@ -19651,7 +19640,7 @@ function resolve2(source, target) {
 }
 function parseRels(source, text) {
   const root = parseXml(text).documentElement;
-  return children(root, NS.rels, "Relationship").map((node) => {
+  return findAll(root, "rels:Relationship").map((node) => {
     const external = node.getAttribute("TargetMode") === "External";
     const target = node.getAttribute("Target") ?? "";
     return {
@@ -19696,11 +19685,11 @@ class Package {
     if (!typesEntry)
       throw new Error(`not an OPC package: ${TYPES_ENTRY} is missing`);
     const types = parseXml(strFromU8(typesEntry)).documentElement;
-    const defaults = new Map(children(types, NS.types, "Default").map((node) => [
+    const defaults = new Map(findAll(types, "types:Default").map((node) => [
       (node.getAttribute("Extension") ?? "").toLowerCase(),
       node.getAttribute("ContentType") ?? ""
     ]));
-    const overrides = new Map(children(types, NS.types, "Override").map((node) => [
+    const overrides = new Map(findAll(types, "types:Override").map((node) => [
       (node.getAttribute("PartName") ?? "").toLowerCase(),
       node.getAttribute("ContentType") ?? ""
     ]));
@@ -25428,7 +25417,6 @@ var POSITIVE_COORDINATE = [0n, 27273042316900n];
 var TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
 var CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 var DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
-var SHAPE_STYLE = (line, fill, effect, font) => `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` + `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;
 function int2(value) {
   return BigInt(value).toString();
 }
@@ -25496,18 +25484,18 @@ function addShapeXml(tree, xml) {
 }
 function addTextbox(tree, [x, y, cx, cy]) {
   const id = nextShapeId(tree);
-  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id - 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` + `<p:txBody><a:bodyPr wrap="none"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`);
+  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id - 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` + `<p:txBody><a:bodyPr/><a:lstStyle/></p:txBody></p:sp>`);
 }
 function addRectangle(tree, [x, y, cx, cy]) {
   const id = nextShapeId(tree);
-  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="Rectangle ${id - 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` + `${SHAPE_STYLE(1, 3, 2, "lt1")}<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/></a:p></p:txBody></p:sp>`);
+  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="Rectangle ${id - 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` + `<p:txBody><a:bodyPr/><a:lstStyle/></p:txBody></p:sp>`);
 }
 function addConnector(tree, beginX, beginY, endX, endY) {
   const id = nextShapeId(tree);
   const flip = (beginX > endX ? ' flipH="1"' : "") + (beginY > endY ? ' flipV="1"' : "");
   const [x, y] = [Math.min(beginX, endX), Math.min(beginY, endY)];
   const [cx, cy] = [BigInt(endX) - BigInt(beginX), BigInt(endY) - BigInt(beginY)].map((value) => value < 0n ? -value : value);
-  return addShapeXml(tree, `<p:cxnSp ${DECLARE}><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id - 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` + `<p:spPr><a:xfrm${flip}><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr>` + `${SHAPE_STYLE(2, 0, 1, "tx1")}</p:cxnSp>`);
+  return addShapeXml(tree, `<p:cxnSp ${DECLARE}><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id - 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` + `<p:spPr><a:xfrm${flip}><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>`);
 }
 function floorDiv(value, divisor) {
   const quotient = value / divisor;
@@ -25531,7 +25519,7 @@ function addTable(tree, rows, columns, box) {
     const h = index === rows - 1 ? height - (rowCount - 1n) * rowHeight : rowHeight;
     return `<a:tr h="${inRange(h, COORDINATE)}">${cell.repeat(columns)}</a:tr>`;
   });
-  const table = `<a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${DEFAULT_TABLE_STYLE}</a:tableStyleId></a:tblPr><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
+  const table = `<a:tbl><a:tblPr/><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
   return insertBefore(tree, fragment(tree.ownerDocument, graphicFrame(id, `Table ${id - 1}`, box, TABLE_URI, table)), ["p:extLst"]);
 }
 function addChartFrame(tree, relationshipId, box) {
@@ -26346,7 +26334,6 @@ function configureBody(txBody, options) {
     body = make(txBody.ownerDocument, "a:bodyPr");
     insert(txBody, 0, body);
   }
-  clear(body);
   if (options.margin !== null)
     ["lIns", "rIns", "tIns", "bIns"].forEach((name, index) => body.setAttribute(name, xmlValue(emu(options.margin[index]))));
   body.setAttribute("wrap", options.wordWrap === false ? "none" : "square");
@@ -26942,7 +26929,6 @@ function renderShape(shapes, block, kind, ctx) {
   const [left, top, width, height] = bbox;
   const box = [emu(left), emu(top), emu(width), emu(height)];
   const element = kind === "tbox" ? addTextbox(shapes.tree, box) : addRectangle(shapes.tree, box);
-  stripThemeStyle(element);
   const spPr = find(element, "p:spPr");
   const radius = number2(block, "corner_radius") || 0;
   const partial = kind === "rect" && radius > 0 ? roundedCorners(block) : null;
@@ -26962,16 +26948,12 @@ function renderShape(shapes, block, kind, ctx) {
 function drawPlaceholder(shapes, block, kind, bbox, label, ctx) {
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
-  stripThemeStyle(element);
   const plain = child(ctx, PLACEHOLDER);
   applyAppearance(find(element, "p:spPr"), {}, plain);
   const txBody = find(element, "p:txBody");
   configureBody(txBody, { margin: [2, 2, 2, 2], vAlignment: "center" });
   writeText(txBody, label, { ...PLACEHOLDER_TEXT, style: plain.style });
   finish(element, block, kind, bbox, ctx);
-}
-function stripThemeStyle(element) {
-  removeChildren(element, ["p:style"]);
 }
 function setPresetGeometry(spPr, preset, adjustments) {
   let geometry = find(spPr, "a:prstGeom");
@@ -26986,7 +26968,6 @@ function setPresetGeometry(spPr, preset, adjustments) {
     sub(guides, "a:gd", { name, fmla: `val ${BigInt(value)}` });
 }
 function applyAppearance(spPr, block, ctx, fill = true) {
-  removeChildren(spPr, [...FILL_TAGS, "a:ln", "a:effectLst"]);
   const opacity = opacityOf(block);
   const slot = geometrySlot(spPr);
   const parts = [lineElement(spPr, block, ctx, opacity)];
@@ -27771,7 +27752,7 @@ function setTypeface(properties, tag, typeface, anchors) {
 }
 
 // src/pptx/blocks/group.ts
-function children2(value) {
+function children(value) {
   if (!Array.isArray(value))
     throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
   return value;
@@ -27780,18 +27761,18 @@ function renderGroup(shapes, block, ctx) {
   const members = block.group;
   const childCtx = { ...ctx, path: `${ctx.path}/group` };
   if (!truthy(block.local_coord ?? null)) {
-    renderBlocks(shapes, children2(members), childCtx);
+    renderBlocks(shapes, children(members), childCtx);
     return;
   }
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
-    renderBlocks(shapes, children2(members), childCtx);
+    renderBlocks(shapes, children(members), childCtx);
     return;
   }
   const group = addGroupShape(shapes.tree);
   const origin = [ctx.offset[0] + bbox[0], ctx.offset[1] + bbox[1]];
-  renderBlocks({ ...shapes, tree: group }, children2(members), {
+  renderBlocks({ ...shapes, tree: group }, children(members), {
     ...childCtx,
     offset: origin,
     grouped: true
@@ -28608,7 +28589,6 @@ function renderLine(shapes, block, ctx) {
   const [beginX, beginY] = [originX + start[0], originY + start[1]];
   const [endX, endY] = [originX + end[0], originY + end[1]];
   const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
-  stripThemeStyle(connector);
   const spPr = find(connector, "p:spPr");
   applyAppearance(spPr, block, stroked(ctx), false);
   applyRotation(spPr, block);
@@ -28644,7 +28624,6 @@ function renderFreeform(shapes, block, kind, segments, ctx, filled) {
   const bbox = resolveBbox(block) ?? extent(segments);
   const [left, top, width, height] = bbox;
   const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
-  stripThemeStyle(element);
   const spPr = find(element, "p:spPr");
   spPr.replaceChild(customGeometry(spPr.ownerDocument, segments, width, height, filled), find(spPr, "a:prstGeom"));
   applyAppearance(spPr, block, ctx);
@@ -28833,7 +28812,6 @@ function renderTable(shapes, block, ctx) {
     emu(height)
   ]);
   const table = find(find(find(frame, "a:graphic"), "a:graphicData"), "a:tbl");
-  clear(find(table, "a:tblPr"));
   const extent = find(find(frame, "p:xfrm"), "a:ext");
   const gridColumns = findAll(find(table, "a:tblGrid"), "a:gridCol");
   widths.forEach((size, index) => {
