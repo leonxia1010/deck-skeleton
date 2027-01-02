@@ -51,7 +51,7 @@ import {
 } from "./canvas.js";
 import { openClash } from "./clash.ts";
 import { clearWarning, say, warn } from "./notice.ts";
-import { addMark, redrawSide } from "./comments.js";
+import { addMark, redrawSide } from "./comments.ts";
 import { land, layerName, layerTitle, movePicks, naming, newPage, paint, rows } from "./pages.js";
 import { wear } from "./worn.ts";
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from "./text.js";
