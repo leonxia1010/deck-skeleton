@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { replaceAll } from "./replacing.ts";
 import { editing, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
@@ -84,7 +85,7 @@ async function everyAction(): Promise<Record<string, { status: number; error: un
         op: "fill",
         value: "#accent2",
       }),
-    全部替换: () => call("POST", "/api/replace", { find: "改过的", to: "换掉的", write: true }),
+    全部替换: () => replaceAll({ call }, { find: "改过的", to: "换掉的" }),
   };
   const out: Record<string, { status: number; error: unknown }> = {};
   for (const [name, ask] of Object.entries(asks)) {

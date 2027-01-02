@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, tempDir, until } from "../harness.ts";
+import { replaceAll } from "./replacing.ts";
 
 afterAll(cleanUp);
 
@@ -439,11 +440,7 @@ test("文件不是 fmt 排的：改字、删块、撤销、重做、全部替换
     expect(moved("zh c1-body", "zh c2", "en c2")).toEqual([]);
     expect((await deck.call("POST", "/api/redo")).status).toBe(200);
     expect(moved("zh c1-body", "zh c2", "en c2")).toEqual([]);
-    const replaced = await deck.call("POST", "/api/replace", {
-      find: "华东",
-      to: "东部",
-      write: true,
-    });
+    const replaced = await replaceAll(deck, { find: "华东", to: "东部" });
     expect(replaced.body.files).toContain(SUMMARY);
     expect(moved("zh c1-body", "zh c2", "en c2", "zh title")).toEqual([]);
     expect((await deck.call("POST", "/api/undo", { batch: replaced.body.batch })).status).toBe(200);
@@ -600,7 +597,7 @@ test("别的电脑连进来：能看、能写批注，改稿、撤销、重做�
     expect(text(deck.dir, "review/review.md")).toBe("# 批注\n");
   }, "192.168.1.20"));
 
-test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、重做、全部替换、写批注都回 403，文件不动；本页发的照常", () =>
+test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、重做、查找替换、写批注都回 403，文件不动；本页发的照常", () =>
   withDeck(async deck => {
     const state = await deck.call("GET", "/api/edit");
     const before = text(deck.dir, SUMMARY);
@@ -625,9 +622,7 @@ test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、�
     ];
     for (const headers of sites) {
       expect(await send("POST", "/api/edit", edit, headers)).toBe(403);
-      expect(
-        await send("POST", "/api/replace", { find: "华东", to: "XX", write: true }, headers),
-      ).toBe(403);
+      expect(await send("POST", "/api/find", { find: "华东", to: "XX" }, headers)).toBe(403);
       expect(await send("POST", "/api/undo", null, headers)).toBe(403);
       expect(await send("POST", "/api/redo", null, headers)).toBe(403);
       expect(await send("PUT", "/api/review", { state: {}, md: "x" }, headers)).toBe(403);
@@ -647,7 +642,7 @@ test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、�
     ).toBe(200);
   }));
 
-test("网址不是 127.0.0.1、localhost、[::1]：改稿、撤销、重做、全部替换、写批注回 403，文件不动", () =>
+test("网址不是 127.0.0.1、localhost、[::1]：改稿、撤销、重做、查找替换、写批注回 403，文件不动", () =>
   withDeck(async deck => {
     const state = await deck.call("GET", "/api/edit");
     const before = text(deck.dir, SUMMARY);
@@ -668,9 +663,7 @@ test("网址不是 127.0.0.1、localhost、[::1]：改稿、撤销、重做、�
     };
     for (const host of [`evil.example:${port}`, `notes.local:${port}`, "evil.example"]) {
       expect(await send("POST", "/api/edit", edit, host)).toBe(403);
-      expect(
-        await send("POST", "/api/replace", { find: "华东", to: "XX", write: true }, host),
-      ).toBe(403);
+      expect(await send("POST", "/api/find", { find: "华东", to: "XX" }, host)).toBe(403);
       expect(await send("POST", "/api/undo", null, host)).toBe(403);
       expect(await send("POST", "/api/redo", null, host)).toBe(403);
       expect(await send("PUT", "/api/review", { state: {}, md: "# 批注\n" }, host)).toBe(403);
@@ -790,7 +783,7 @@ describe("forge 版的改动历史", () => {
 });
 
 describe("forge 版全部替换", () => {
-  test("先看命中不写文件；写的时候一块记一条、记成一批；跨 run 的字也能换", () =>
+  test("先看命中不写文件；写的时候一处记一条、记成一批；跨 run 的字也能换", () =>
     withDeck(async deck => {
       const r = raw(deck.dir, SUMMARY);
       r.zh.blocks.find((b: { id: string }) => b.id === "sub").tbox = {
@@ -798,7 +791,7 @@ describe("forge 版全部替换", () => {
       };
       writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r));
       const before = text(deck.dir, SUMMARY);
-      const dry = await deck.call("POST", "/api/replace", {
+      const dry = await deck.call("POST", "/api/find", {
         find: "要定",
         to: "得定",
         langs: ["zh"],
@@ -817,11 +810,10 @@ describe("forge 版全部替换", () => {
         ["summary", "zh", "sub", "今天要定的三件事", "今天得定的三件事"],
       ]);
       expect(text(deck.dir, SUMMARY)).toBe(before);
-      const done = await deck.call("POST", "/api/replace", {
+      const done = await replaceAll(deck, {
         find: "上海",
         to: "沪",
         langs: null,
-        write: true,
         by: "Leon",
       });
       expect(done.status).toBe(200);
@@ -838,30 +830,28 @@ describe("forge 版全部替换", () => {
       );
       expect(
         (
-          await deck.call("POST", "/api/replace", {
+          await replaceAll(deck, {
             find: "要定",
             to: "得定",
             langs: ["zh"],
-            write: true,
           })
         ).status,
       ).toBe(200);
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toEqual({
         runs: [{ text: "今天得定", st: "bold" }, { text: "的三件事" }],
       });
-      expect((await deck.call("POST", "/api/replace", { find: "", to: "x" })).status).toBe(409);
+      expect((await replaceAll(deck, { find: "", to: "x" })).status).toBe(409);
     }));
 
   test("母版里的字也换，预览里列成母版；整批撤掉也回去", () =>
     withDeck(async deck => {
-      const dry = await deck.call("POST", "/api/replace", { find: "咖啡  2027", to: "咖啡  2028" });
+      const dry = await deck.call("POST", "/api/find", { find: "咖啡  2027", to: "咖啡  2028" });
       expect(
         dry.body.hits.map((h: Record<string, string>) => [h.file, h.page, h.lang, h.id]),
       ).toEqual([["deck.forge", "母版", "zh", "foot"]]);
-      const done = await deck.call("POST", "/api/replace", {
+      const done = await replaceAll(deck, {
         find: "咖啡  2027",
         to: "咖啡  2028",
-        write: true,
       });
       expect(done.body.files).toEqual(["deck.forge"]);
       expect(block(deck.dir, "deck.forge", "zh", "foot").tbox).toEndWith("  2028 年开店计划");
@@ -871,11 +861,10 @@ describe("forge 版全部替换", () => {
 
   test("整批撤掉：一起回去；后来又改过的那一处留着，说有几处没撤", () =>
     withDeck(async deck => {
-      const done = await deck.call("POST", "/api/replace", {
+      const done = await replaceAll(deck, {
         find: "上海",
         to: "沪",
         langs: ["zh"],
-        write: true,
       });
       await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "又改了" });
       const undone = await deck.call("POST", "/api/undo", { batch: done.body.batch });
@@ -904,10 +893,8 @@ test("单页重画：给页面换掉这一页，带上文件版本和原文；�
     expect((await deck.call("GET", "/api/page?file=pages/09-none.forge")).status).toBe(409);
   }));
 
-test("别的电脑连进来：全部替换也回 403", () =>
+test("别的电脑连进来：查找替换也回 403", () =>
   withDeck(async deck => {
-    expect(
-      (await deck.call("POST", "/api/replace", { find: "上海", to: "沪", write: true })).status,
-    ).toBe(403);
+    expect((await deck.call("POST", "/api/find", { find: "上海", to: "沪" })).status).toBe(403);
     expect((await deck.call("GET", "/api/changes")).body.local).toBe(false);
   }, "192.168.1.20"));
