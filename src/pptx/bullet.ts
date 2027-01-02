@@ -1,20 +1,14 @@
 import type { Element } from "@xmldom/xmldom";
-import { elements, EMU_PER_PT } from "./oxml.ts";
+import { elements, EMU_PER_PT, inverted } from "./oxml.ts";
 import type { Json, JsonObject } from "./schema.ts";
-import { DEFAULT_LIST_INDENT } from "./text.ts";
+import { DEFAULT_LIST_INDENT, NUMBER_BASE } from "./text.ts";
 
 export type Paint = (holder: Element) => string | null;
 export type Indent = Readonly<{ left: number; first: number }>;
 
 const LEVELS = 9;
 const NUMBER = /^(arabic|alphaLc|alphaUc|romanLc|romanUc)(Period|ParenR|ParenBoth|Plain)$/;
-const BASES: Readonly<Record<string, string>> = {
-  arabic: "1",
-  alphaLc: "a",
-  alphaUc: "A",
-  romanLc: "i",
-  romanUc: "I",
-};
+const BASE_NAMES = inverted(NUMBER_BASE);
 const SUFFIXES: Readonly<Record<string, string>> = {
   ParenR: "{})",
   ParenBoth: "({})",
@@ -116,8 +110,8 @@ function numbered(
   if (look.length && base === "arabic" && suffix === "Period")
     return { type: "number", level, marker: { st: look.join(", ") } };
   const head = level ? `ol${level}` : "ol";
-  if (suffix === "Period") return base === "arabic" ? head : `${head}, ${BASES[base]}`;
-  return `${head}, ${BASES[base]}@${SUFFIXES[suffix]}`;
+  if (suffix === "Period") return base === "arabic" ? head : `${head}, ${BASE_NAMES[base]}`;
+  return `${head}, ${BASE_NAMES[base]}@${SUFFIXES[suffix]}`;
 }
 
 function marked(

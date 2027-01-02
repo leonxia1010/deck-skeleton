@@ -69,7 +69,7 @@ const LEGEND_POSITIONS: Readonly<Record<string, string>> = {
   top: "t",
   bottom: "b",
 };
-const LABEL_POSITIONS: Readonly<Record<string, string>> = {
+export const LABEL_POSITIONS: Readonly<Record<string, string>> = {
   outside: "outEnd",
   inside: "inEnd",
   center: "ctr",

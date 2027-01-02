@@ -12,9 +12,11 @@ import {
   is,
   iter,
   remove,
+  setText,
   sub,
   type Tag,
   xmlCompatible,
+  xmlText,
 } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
 import type { Convert } from "./layer.ts";
@@ -51,7 +53,6 @@ const NOTES_PLACEHOLDER_NAMES: Readonly<Record<string, string>> = {
   sldNum: "Slide Number Placeholder",
 };
 const TEXT_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "body", "obj"]);
-const NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 const DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 const SLIDE_XML =
   `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
@@ -61,19 +62,6 @@ function template(name: (typeof DEFAULT_PARTS)[number]): Document {
   const doc = parseXml(textAt(join(DEFAULTS, name)));
   dropBlankText(doc.documentElement!);
   return doc;
-}
-
-function xmlText(value: string): string {
-  if (NOT_XML_CHAR.test(value))
-    throw new ValueError(
-      "All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters",
-    );
-  return value;
-}
-
-function setText(element: Element, value: string): void {
-  while (element.firstChild) element.removeChild(element.firstChild);
-  if (value) element.appendChild(element.ownerDocument!.createTextNode(xmlText(value)));
 }
 
 function fragment(doc: Document, xml: string): Element {
@@ -107,7 +95,7 @@ function setParagraphs(body: Element, text: string): void {
     const paragraph = sub(body, "a:p");
     line.split("\v").forEach((piece, index) => {
       if (index > 0) sub(paragraph, "a:br");
-      if (piece) setText(sub(sub(paragraph, "a:r"), "a:t"), escapeControls(piece));
+      if (piece) setText(sub(sub(paragraph, "a:r"), "a:t"), xmlText(escapeControls(piece)));
     });
   }
 }
@@ -228,7 +216,8 @@ export class Presentation {
       CONTENT_TYPE.coreProperties,
       `<cp:coreProperties xmlns:cp="${NS.cp}" xmlns:dc="${NS.dc}"/>`,
     );
-    setText(sub(this.pkg.xml(part).documentElement!, "dc:title"), title);
+    const node = sub(this.pkg.xml(part).documentElement!, "dc:title");
+    if (title) setText(node, xmlText(title));
     this.pkg.relate("/", REL.coreProperties, part);
   }
 

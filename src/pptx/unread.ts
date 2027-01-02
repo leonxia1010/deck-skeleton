@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { elements, find, findAll, type Tag, walk } from "./oxml.ts";
+import { elements, fillNode, find, findAll, type Tag, walk } from "./oxml.ts";
 import { slotOf } from "./placeholder.ts";
 
 type Nodes = readonly Element[];
@@ -12,14 +12,6 @@ type Rule = Readonly<{
   parts: Readonly<Record<string, Rule>>;
 }>;
 
-export const FILL_NAMES = new Set([
-  "noFill",
-  "solidFill",
-  "gradFill",
-  "blipFill",
-  "pattFill",
-  "grpFill",
-]);
 export const COLOR_CHANGES = [
   "alpha",
   "alphaMod",
@@ -98,10 +90,8 @@ export function unread(
 
 const attribute = (nodes: Nodes, name: string) =>
   nodes.map(node => node.getAttribute(name)).find(Boolean) ?? "";
-const fillIn = (node: Element | undefined) =>
-  node && elements(node).find(kid => FILL_NAMES.has(kid.localName!));
 const inked = (node: Element | undefined) =>
-  ![undefined, "noFill"].includes(fillIn(node)?.localName ?? undefined);
+  ![undefined, "noFill"].includes(fillNode(node)?.localName ?? undefined);
 export const isVisible = (properties: Element | undefined) =>
   inked(properties) || inked(properties && find(properties, "a:ln"));
 const lined = (label: string) => (node: Element) => (inked(node) ? label : null);
@@ -574,7 +564,7 @@ const MARKER = rule("size extLst", {
       node.getAttribute("val") === "picture" ? "用图片做的标记点（画成了圆点）" : null,
     spPr: node => {
       const line = find(node, "a:ln"),
-        fill = fillIn(node);
+        fill = fillNode(node);
       return [
         ...unreadFill(fill),
         ...(["blipFill", "pattFill"].includes(fill?.localName ?? "") ? ["标记点的填充"] : []),
@@ -630,7 +620,7 @@ const SERIES = (line: boolean) =>
   });
 const varied = (plain: boolean) => (node: Element) => {
   const all = findAll(node.parentNode as Element, "c:ser"),
-    bare = all.some(one => !fillIn(find(one, "c:spPr")));
+    bare = all.some(one => !fillNode(find(one, "c:spPr")));
   return flag(node) === plain || (!plain && all.length > 1) || !bare
     ? null
     : plain
@@ -682,7 +672,7 @@ const PLOTS: Readonly<Record<string, Rule>> = {
 const gridded = (node: Element) => {
   const look = find(node, "c:spPr"),
     line = look && find(look, "a:ln");
-  return !(line && !inked(line) && fillIn(line));
+  return !(line && !inked(line) && fillNode(line));
 };
 const GRID: Judges<Element> = {
   majorGridlines: node => {
@@ -690,7 +680,7 @@ const GRID: Judges<Element> = {
     if (node.parentNode!.localName !== "valAx") return "类别轴上的网格线";
     const look = find(node, "c:spPr"),
       line = look && find(look, "a:ln"),
-      fill = fillIn(line);
+      fill = fillNode(line);
     const odd =
       !!line && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line));
     return [
@@ -711,7 +701,7 @@ const SCALING = rule("min max extLst", {
 const axisHidden = (axis: Element) => {
   const look = find(axis, "c:spPr"),
     line = look && find(look, "a:ln");
-  return fillIn(line)?.localName === "noFill";
+  return fillNode(line)?.localName === "noFill";
 };
 const tick = (plain: string, absent: string) => (node: Element) =>
   axisHidden(node.parentNode as Element) ? null : valued(plain, "刻度线的样式", absent)(node);

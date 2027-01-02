@@ -8,14 +8,19 @@ import {
   type ShapeDef,
 } from "./preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
+import { LINE_ENDS } from "./blocks/shapes.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
+import { PATH_KINDS } from "./color.ts";
+import { DEFAULT_SIZE, LINE_FACTOR } from "./defaults.ts";
 import type { MetafileKind } from "./image-file.ts";
-import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
+import { elements, EMU_PER_PT, fillNode, find, findAll, inverted, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
+import { ALIGN, ANCHOR, VERTICAL } from "./text.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
+import { lookup } from "../python.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import {
   colorsIn,
@@ -29,7 +34,6 @@ import {
 import {
   BODY,
   type ColorChange,
-  FILL_NAMES,
   isSolid,
   PARAGRAPH,
   RUN,
@@ -110,8 +114,6 @@ export const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 
 const SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 const FLUSH: Insets = [0, 0, 0, 0];
 const DEFAULT_LINE_EMU = 9525;
-const DEFAULT_SIZE = 18;
-const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
 const DEFAULT_TAB = "914400";
 const COMPLEX_SCRIPT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]/u;
@@ -127,27 +129,19 @@ export const WEB_IMAGES: Readonly<Record<string, string>> = {
 export const IMAGE_DIR = "assets/master";
 const PRESET_SHADES: Readonly<Record<string, string>> = { dk: "dark", lt: "light", med: "medium" };
 const CLEAR: Tone = { name: null, rgb: [1, 1, 1], alpha: 0 };
-const ALIGN: Readonly<Record<string, string>> = {
-  l: "left",
-  ctr: "center",
-  r: "right",
-  just: "justify",
-  dist: "distributed",
+const ALIGN_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(ALIGN),
   justLow: "justify",
   thaiDist: "distributed",
 };
-const ANCHOR: Readonly<Record<string, string>> = {
-  t: "top",
+export const ANCHOR_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(ANCHOR),
   ctr: "center",
-  b: "bottom",
   just: "top",
   dist: "top",
 };
-const VERTICAL: Readonly<Record<string, string>> = {
-  eaVert: "vert",
-  vert: "cw",
-  vert270: "ccw",
-  wordArtVert: "stacked",
+const VERTICAL_NAMES: Readonly<Record<string, string>> = {
+  ...inverted(VERTICAL),
   mongolianVert: "vert",
 };
 const DASH: Readonly<Record<string, string>> = {
@@ -162,15 +156,8 @@ const DASH: Readonly<Record<string, string>> = {
   sysDashDot: "dashed",
   sysDashDotDot: "dashed",
 };
-const ENDS: Readonly<Record<string, string>> = {
-  triangle: "triangle",
-  arrow: "arrow",
-  stealth: "stealth",
-  diamond: "diamond",
-  oval: "oval",
-};
 export const LINES = new Set(["line", "straightConnector1"]);
-const PATH_KIND: Readonly<Record<string, string>> = { circle: "c", rect: "r", shape: "s" };
+const PATH_NAMES = inverted(PATH_KINDS);
 const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/table": "表格",
   "http://schemas.openxmlformats.org/drawingml/2006/chart": "图表",
@@ -677,7 +664,7 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
     style = find(element, "p:style");
   const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
   const border = lineOf(properties, style, reader, where),
-    behind = elements(properties!).find(child => FILL_NAMES.has(child.localName ?? ""));
+    behind = fillNode(properties);
   effectOf(properties, style, reader, where, false);
   if (behind && behind.localName !== "noFill") lose(reader, where, ["图片背后的底色"]);
   return border.stroke === undefined
@@ -801,8 +788,7 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   const xfrm = properties && find(properties, "a:xfrm");
   const at = placed(xfrm, scope.frame);
   effectOf(properties, undefined, reader, label(element, scope), false);
-  const own =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const own = fillNode(properties);
   const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
   const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
   if (!at) return children(element, { ...scope, groupFill: fill }, reader);
@@ -833,6 +819,13 @@ function graphicFrame(element: Element): Block[] {
   throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "嵌入的对象");
 }
 
+function themeFill(reference: Element, reader: Reader): Element | undefined {
+  const index = number(reference, "idx");
+  return index >= 1001
+    ? styleEntry(reader, "a:bgFillStyleLst", index - 1000)
+    : styleEntry(reader, "a:fillStyleLst", index);
+}
+
 type Background = Readonly<{ paint: string } | { image: string }>;
 
 export function background(root: Element, scope: Scope, reader: Reader): Background | null {
@@ -841,16 +834,7 @@ export function background(root: Element, scope: Scope, reader: Reader): Backgro
   if (!bg) return null;
   const properties = find(bg, "p:bgPr");
   const reference = find(bg, "p:bgRef");
-  const fill = properties
-    ? elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""))
-    : reference &&
-      styleEntry(
-        reader,
-        number(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst",
-        number(reference, "idx") >= 1001
-          ? number(reference, "idx") - 1000
-          : number(reference, "idx"),
-      );
+  const fill = properties ? fillNode(properties) : reference && themeFill(reference, reader);
   if (!fill) return reference ? { paint: "#FFFFFF" } : null;
   lose(reader, `${scope.where}底色`, [
     ...unreadFill(fill),
@@ -921,18 +905,9 @@ function fillOf(
   reader: Reader,
   where: string,
 ): JsonObject {
-  const own =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const own = fillNode(properties);
   const reference = style && find(style, "a:fillRef");
-  const index = number(reference, "idx");
-  const entry =
-    own ??
-    (reference &&
-      styleEntry(
-        reader,
-        index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst",
-        index >= 1001 ? index - 1000 : index,
-      ));
+  const entry = own ?? (reference && themeFill(reference, reader));
   if (!entry) return {};
   lose(reader, where, unreadFill(entry));
   const fill = readFill(
@@ -967,9 +942,7 @@ export function unreadStroke(
   known = STROKE,
 ): string[] {
   const nodes = [own, reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"))];
-  const fill = nodes.flatMap(node =>
-    node ? elements(node).filter(child => FILL_NAMES.has(child.localName ?? "")) : [],
-  )[0];
+  const fill = nodes.map(fillNode).find(Boolean);
   if (!fill || fill.localName === "noFill") return [];
   return fill.localName === "pattFill"
     ? ["用图案画的边线"]
@@ -982,9 +955,8 @@ export function strokeOf(
   reader: Reader,
 ): JsonObject {
   const base = reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"));
-  const ownFill = own && elements(own).find(child => FILL_NAMES.has(child.localName ?? ""));
-  const fill =
-    ownFill ?? (base && elements(base).find(child => FILL_NAMES.has(child.localName ?? "")));
+  const ownFill = fillNode(own);
+  const fill = ownFill ?? fillNode(base);
   if (!fill) return {};
   const read = readFill(
     fill,
@@ -1002,9 +974,10 @@ export function strokeOf(
     DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ??
     (pick("a:custDash") ? "dashed" : undefined);
   if (dash) out.dash = dash;
-  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map(
-    end => ENDS[end?.getAttribute("type") ?? ""] ?? "none",
-  );
+  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map(end => {
+    const type = end?.getAttribute("type") ?? "";
+    return lookup(LINE_ENDS, type) ? type : "none";
+  });
   const rounded = attribute("cap") === "rnd";
   if (ends.some(end => end !== "none") || rounded)
     out.line_ends = [...ends, ...(rounded ? ["round"] : [])];
@@ -1110,7 +1083,7 @@ function bodyText(
     ...(!reader.page && number(properties, "numCol", 1) > 1 ? ["分栏"] : []),
   ]);
   const props: Draft = {
-    v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
+    v_alignment: ANCHOR_NAMES[properties?.getAttribute("anchor") ?? "t"] ?? "top",
     margin: [
       number(properties, "lIns", 91440) + inset,
       number(properties, "rIns", 91440),
@@ -1119,7 +1092,7 @@ function bodyText(
     ].map((value, side) => round(value / EMU_PER_PT + insets[side]!)),
   };
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
-  const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
+  const vertical = VERTICAL_NAMES[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
   if (!reader.page) return { content: paragraphs, props };
   if (properties && find(properties, "a:normAutofit")) props.autofit = "text";
@@ -1228,7 +1201,7 @@ function paragraphOf(paragraph: Element, voice: Voice, reader: Reader): Draft {
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
   const out: Draft = { runs, st: end.text };
-  const align = ALIGN[attribute("algn")];
+  const align = ALIGN_NAMES[attribute("algn")];
   if (align) out.alignment = align;
   const first = elements(paragraph).find(part => part.localName === "r");
   const size = first ? runStyle(find(first, "a:rPr")).size : end.size;
@@ -1402,7 +1375,7 @@ function gradient(
   const linear = find(element, "a:lin");
   const focus = path && find(path, "a:fillToRect");
   const spec = path
-    ? `${PATH_KIND[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round(number(focus, "l") / 1000) : 50},${focus ? round(number(focus, "t") / 1000) : 50}`
+    ? `${PATH_NAMES[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round(number(focus, "l") / 1000) : 50},${focus ? round(number(focus, "t") / 1000) : 50}`
     : `${round(number(linear, "ang") / 60000)}`;
   return `${evenly(stops, reader).map(colorText).join(",")}@${spec}`;
 }

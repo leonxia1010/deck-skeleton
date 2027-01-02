@@ -22,6 +22,7 @@ import {
 } from "../../pptx/chart-data.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
+import { DEFAULT_SIZE, LINE_FACTOR } from "../../pptx/defaults.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
 import { num } from "../../num.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
@@ -29,7 +30,7 @@ import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
 import { formatNumber } from "../number-format.ts";
 import { nextId, type Part, placeholder, type Web } from "./blocks.ts";
 import { colorCss, escapeHtml, gradientSvg, px, type Rect } from "./paint.ts";
-import { DEFAULT_SIZE, family } from "./text.ts";
+import { family } from "./text.ts";
 
 type Series = Readonly<{
   name: string;
@@ -76,7 +77,6 @@ const PERCENT = "0%";
 const TICK_ROOM = 1;
 const THIN_MARK = 0.3;
 const NEARLY_WHOLE = -0.999;
-const LINE_HEIGHT = 1.2;
 const LEGEND_PITCH = 1.7;
 const DEFAULT_GAP = 150;
 const LABEL_OFFSET = 3;
@@ -120,7 +120,7 @@ function textWidth(text: string, style: Style): number {
 }
 
 function lineHeight(style: Style): number {
-  return (style.sizePt ?? DEFAULT_SIZE) * LINE_HEIGHT;
+  return (style.sizePt ?? DEFAULT_SIZE) * LINE_FACTOR;
 }
 
 function niceStep(rough: number): number {

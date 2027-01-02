@@ -3,7 +3,7 @@ import { readBuild, readEnter, readStep } from "../../pptx/animation.ts";
 import { PRESETS } from "../../pptx/blocks/presets.ts";
 import { parseSvgPath, type Point, type Segment } from "../../pptx/blocks/geometry.ts";
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
-import { opacityOf } from "../../pptx/blocks/shapes.ts";
+import { LINE_ENDS, opacityOf } from "../../pptx/blocks/shapes.ts";
 import { isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
 import { num } from "../../num.ts";
 import {
@@ -18,6 +18,7 @@ import {
 import {
   decodeUtf8,
   KeyError,
+  lookup,
   mod,
   OSError,
   PythonTypeError,
@@ -71,7 +72,6 @@ const MIME: Readonly<Record<string, string>> = {
   tiff: "image/tiff",
 };
 const DASHES: Readonly<Record<string, readonly number[]>> = { dashed: [4, 3], dotted: [1, 1] };
-const ENDS = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 const SEEN = 1;
 const DEFAULT_LINE_WIDTH = 0.75;
 const MARKER = 3;
@@ -482,7 +482,7 @@ const capOf = (block: Block): string =>
 function headsOf(block: Block): readonly [start: string | null, end: string | null] {
   const [start, end] = [0, 1].map(index => {
     const kind = str(lineEnds(block)[index] ?? "none");
-    return ENDS.has(kind) ? kind : null;
+    return lookup(LINE_ENDS, kind) ? kind : null;
   });
   return [start!, end!];
 }

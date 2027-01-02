@@ -12,6 +12,7 @@ export const FILL_TAGS = [
   "a:pattFill",
   "a:grpFill",
 ] as const;
+export const FILL_NAMES = FILL_TAGS.map(tag => tag.slice(tag.indexOf(":") + 1));
 
 type Prefix = keyof typeof NS;
 export type Tag = `${Prefix}:${string}`;
@@ -19,6 +20,10 @@ type Attrs = Readonly<Record<string, string | number | bigint>>;
 
 const NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 const SURROGATE = /^[\ud800-\udfff]$/;
+
+export function inverted(table: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(table).map(([name, value]) => [value, name]));
+}
 
 export function emu(points: number): number {
   return roundInt(points * EMU_PER_PT);
@@ -43,13 +48,16 @@ export function isXmlText(value: string): boolean {
   return !NOT_XML_CHAR.test(value);
 }
 
-export function xmlCompatible(value: string): string {
-  encodable(value);
+export function xmlText(value: string): string {
   if (!isXmlText(value))
     throw new ValueError(
       "All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters",
     );
   return value;
+}
+
+export function xmlCompatible(value: string): string {
+  return xmlText(encodable(value));
 }
 
 export function xmlValue(value: string | number | bigint): string {
@@ -106,6 +114,10 @@ export function findAll(parent: Element, tag: Tag): Element[] {
 
 export function find(parent: Element, tag: Tag): Element | undefined {
   return elements(parent).find(node => is(node, tag));
+}
+
+export function fillNode(parent: Element | undefined): Element | undefined {
+  return parent && elements(parent).find(child => FILL_NAMES.includes(child.localName ?? ""));
 }
 
 export function* walk(root: Element): Generator<Element> {

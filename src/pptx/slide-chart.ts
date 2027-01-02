@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { ACCENTS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
+import { ACCENTS, LABEL_POSITIONS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
 import {
   type Draft,
   isBlank,
@@ -17,11 +17,11 @@ import {
   unreadStroke,
   warnOnce,
 } from "./layer.ts";
-import { elements, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
+import { elements, fillNode, find, findAll, inverted, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
-import { CHART, FILL_NAMES, isMarked, unread, unreadFill } from "./unread.ts";
+import { CHART, isMarked, unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
 type Cached = Readonly<{ count: number; format: string; values: ReadonlyMap<number, string> }>;
@@ -68,11 +68,7 @@ const AUTO_SYMBOLS: readonly (typeof SYMBOLS)[number][] = [
   "dot",
   "dash",
 ];
-const LABELS: Readonly<Record<string, string>> = {
-  outEnd: "outside",
-  inEnd: "inside",
-  ctr: "center",
-};
+const LABEL_NAMES = inverted(LABEL_POSITIONS);
 const CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
 const DEFAULT_GAP = 150;
 const DEFAULT_SZ = 1000;
@@ -293,7 +289,7 @@ function seriesOf(
   if (percent) warn(sum ? "的标签里带着百分比，百分比没搬" : "的标签写的是百分比，搬成了数字本身");
   if (!sum && !percent) return out;
   const format = find(labels, "c:numFmt");
-  const position = LABELS[value(labels, "c:dLblPos", "")];
+  const position = LABEL_NAMES[value(labels, "c:dLblPos", "")];
   const spec: Draft = {};
   if (position) spec.position = position;
   if (sum && format && ["0", "false"].includes(format.getAttribute("sourceLinked") ?? ""))
@@ -320,7 +316,7 @@ function markerOf(
   const properties = marker && find(marker, "c:spPr"),
     border = properties && find(properties, "a:ln");
   const paint = (holder: Element | undefined) => {
-    const node = holder && elements(holder).find(child => FILL_NAMES.has(child.localName ?? "")),
+    const node = fillNode(holder),
       fill = node && readFill(node, reader, undefined);
     return fill?.kind === "none" ? "none" : fill?.kind === "paint" ? fill.paint : automatic;
   };
@@ -339,7 +335,7 @@ function gridOf(axis: Element, reader: Reader): string | null {
     properties = lines && find(lines, "c:spPr"),
     line = properties && find(properties, "a:ln");
   if (!lines) return null;
-  const node = line && elements(line).find(child => FILL_NAMES.has(child.localName ?? "")),
+  const node = fillNode(line),
     fill = node && readFill(node, reader, undefined);
   if (fill?.kind === "none") return null;
   if (fill?.kind === "paint" && node!.localName === "solidFill") return fill.paint;
@@ -352,7 +348,7 @@ function gridOf(axis: Element, reader: Reader): string | null {
 function paintOf(holder: Element, kind: Kind, reader: Reader, strange: () => void): string | null {
   const properties = find(holder, "c:spPr");
   const from = properties && (kind === "line" ? find(properties, "a:ln") : properties);
-  const node = from && elements(from).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const node = fillNode(from);
   if (!node) return null;
   const fill = readFill(node, reader, undefined);
   if (fill.kind === "paint") return fill.paint;
@@ -471,8 +467,7 @@ function titleOf(
 
 function ground(space: Element, box: readonly number[], reader: Reader, where: string): Block[] {
   const properties = find(space, "c:spPr");
-  const node =
-    properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
+  const node = fillNode(properties);
   const fill = node && readFill(node, reader, undefined),
     line = properties && find(properties, "a:ln");
   lose(reader, where, [
