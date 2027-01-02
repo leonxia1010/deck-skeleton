@@ -277,7 +277,7 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
       /注意，第 2 页 summary（zh）：块 c2-body 的字超出自己的框：比框高 \d+(\.5)? pt\n/,
     );
     expect(done.out).not.toContain("（en）");
-  }, 120_000);
+  });
 
   test("表格的格被字撑高、整张表比框高时报出块 id 和高出多少", () => {
     const dir = template();
@@ -291,7 +291,7 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
       /注意，第 3 页 stores（zh）：块 stores 的表格被字撑高，比框高 \d+(\.5)? pt\n/,
     );
     expect(done.out).not.toContain("（en）");
-  }, 120_000);
+  });
 
   test("预设形状里的字超出形状的文字区域也报出来", () => {
     const dir = template();
@@ -307,7 +307,7 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     const done = cli(dir, "check", dir, "--lang", "zh");
     expect(done.code).toBe(0);
     expect(done.out).toMatch(/块 star 的字超出自己的框：比框高 \d+(\.5)? pt/);
-  }, 120_000);
+  });
 
   test("PDF 一种语言一个文件，每页一张", () => {
     const dir = template();
@@ -316,5 +316,5 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     const pdf = readdirSync(dir).find(f => f.endsWith(".pdf"))!;
     expect(readFileSync(join(dir, pdf), "latin1").match(/\/Type\s*\/Page\b/g)!.length).toBe(5);
     expect(statSync(join(dir, pdf)).size).toBeGreaterThan(10_000);
-  }, 120_000);
+  });
 });

@@ -403,7 +403,7 @@ describe("整份稿子共用的，一样一样收", () => {
       for (const _ of items) expect((await ask("POST", "/api/redo")).status).toBe(200);
     });
     expect(li.sources()).toEqual(all);
-  }, 120_000);
+  });
 
   test("有一页就叫「主题」，还有一页叫 all：清单里写成 页/主题、页/all，光写 主题 是整份稿子的主题；哪一页都能写成 页/页名", () => {
     const [TOPIC, EVERY] = ["pages/06-主题.forge", "pages/07-all.forge"] as const,
@@ -857,5 +857,5 @@ describe("一次收几样，前一样动了后一样", () => {
       expect(li.title(landed)).toBe(title);
       expect({ ...li.sources(), [landed]: "" }).toEqual({ ...all, [landed]: "" });
     });
-  }, 60_000);
+  });
 });

@@ -63,7 +63,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
       blocks = await opened({ pages: 2, blocks: 32 });
     expect(pages).toBeLessThan(small + 20);
     expect(blocks).toBeLessThan(small + 20);
-  }, 120_000);
+  });
 
   test("断行只量每行末尾附近的字，不逐字量", async () => {
     await opened({ pages: 1, blocks: 1, words: 4000 }, async () => {
@@ -77,7 +77,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
       expect(lines).toBeGreaterThan(10);
       expect(reads).toBeLessThan(lines * 6);
     });
-  }, 60_000);
+  });
 
   test("挪一块，页上的块都还是原来的节点，只有这一块换了位置；排版次数和页上有多少东西无关", async () => {
     const nudge = async (shape: Shape): Promise<number> => {
@@ -104,7 +104,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
     const alone = await nudge({ pages: 1, blocks: 4 }),
       crowd = await nudge({ pages: 1, blocks: 80, words: 4000 });
     expect(crowd).toBeLessThan(alone + 20);
-  }, 60_000);
+  });
 
   test("改过的页和重新打开的页一样", async () => {
     await opened({ pages: 2, blocks: 24, words: 600 }, async () => {
@@ -119,7 +119,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
       await tab.key("ArrowDown");
       expect(await look()).toEqual(before);
     });
-  }, 60_000);
+  });
 
   test("框窄到放不下项目符号后面的字，也断得开，后面的字照常断行", async () => {
     await opened(
@@ -146,7 +146,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
         writeFileSync(join(dir, "pages", "001-p1.forge"), JSON.stringify({ zh: side, en: side }));
       },
     );
-  }, 60_000);
+  });
 });
 
 test("页面的样式里没有让浏览器为一次小改动翻遍整页的规则", async () => {

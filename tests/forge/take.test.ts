@@ -754,7 +754,7 @@ describe("不收的时候什么都不写", () => {
       expect(readFileSync(join(outside, "有.svg"), "utf8")).toBe(pic("外面的"));
       expect(li.title(NEXT)).toBe("后来改的");
     }
-  }, 30_000);
+  });
 });
 
 describe("收几页，撤几页", () => {
@@ -946,7 +946,7 @@ describe("收几页，撤几页", () => {
       expect(li.title(SUMMARY)).toBe(title);
       expect({ ...li.sources(), [SUMMARY]: "" }).toEqual({ ...all, [SUMMARY]: "" });
     });
-  }, 60_000);
+  });
 
   test("写错了：用法和一句说明，退出码 2", () => {
     const { li, wang } = team();
@@ -1067,7 +1067,6 @@ describe("收、撤、退回，先后怎么排，清单说的都和稿子一样"
         expect([look(li), row()]).toEqual([his, settled]);
       });
     },
-    60_000,
   );
 
   test("一次收了几样，其中一页单独退回：那一页的一条撤不了，别的照样能撤；没有再收过的，说去撤那次退回", async () => {
@@ -1094,7 +1093,7 @@ describe("收、撤、退回，先后怎么排，清单说的都和稿子一样"
       await undoes(0);
       expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
     });
-  }, 60_000);
+  });
 
   test("退回以后又留了我的：那次退回先不能撤，撤掉留我的再撤", async () => {
     const { li, wang } = team();
@@ -1115,7 +1114,7 @@ describe("收、撤、退回，先后怎么排，清单说的都和稿子一样"
       await undoes(1);
       expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
     });
-  }, 60_000);
+  });
 
   test("他发来第二份，两份里的同一页都收了：先收的那一条先不能撤", async () => {
     const { li, wang } = team();
@@ -1137,36 +1136,32 @@ describe("收、撤、退回，先后怎么排，清单说的都和稿子一样"
       await undoes(0);
       expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
     });
-  }, 60_000);
+  });
 
   test.each([
     ["收了、整份退回、撤掉退回", "restores"],
     ["收了、撤掉、重做", "undoes"],
-  ] as const)(
-    "%s以后，再退到页是我的那一刻：又列出来",
-    async (_, how) => {
-      const { li, wang } = team();
-      li.does("build");
-      const mine = li.title(COVER);
-      wang.writes(COVER, HIS);
-      const parcel = wang.back(li);
-      await served(li.dir, async ask => {
-        const { takes, restores, undoes, redoes, row } = deciding(li, ask, parcel);
-        await takes(["page/cover"]);
-        if (how === "restores") {
-          await restores(0);
-          await undoes(1);
-        } else {
-          await undoes(0);
-          await redoes();
-        }
-        expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
-        await restores(2);
-        expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
-      });
-    },
-    60_000,
-  );
+  ] as const)("%s以后，再退到页是我的那一刻：又列出来", async (_, how) => {
+    const { li, wang } = team();
+    li.does("build");
+    const mine = li.title(COVER);
+    wang.writes(COVER, HIS);
+    const parcel = wang.back(li);
+    await served(li.dir, async ask => {
+      const { takes, restores, undoes, redoes, row } = deciding(li, ask, parcel);
+      await takes(["page/cover"]);
+      if (how === "restores") {
+        await restores(0);
+        await undoes(1);
+      } else {
+        await undoes(0);
+        await redoes();
+      }
+      expect([li.title(COVER), row()]).toEqual([HIS, TAKEN]);
+      await restores(2);
+      expect([li.title(COVER), row()]).toEqual([mine, OPEN]);
+    });
+  });
 });
 
 describe("清单和提示", () => {
@@ -1325,7 +1320,7 @@ describe("清单和提示", () => {
     expect(typed("没有的").err).toContain("页/--theirs、页/--mine、");
     expect(typed("all").out).toContain(`还有 1 样没定：plan。看清单：take ${parcel}`);
     expect(existsSync(join(li.dir, "assets/web/new.js"))).toBe(false);
-  }, 60_000);
+  });
 
   test("改动历史写坏了：看和收都停下，收到的那一份不留下", () => {
     const { li, wang } = team();
@@ -1534,7 +1529,7 @@ describe("命令开始看稿子以后我又改了", () => {
       expect(after.refs, when).toBe(before.refs);
     }
     expect([...said].sort()).toEqual([MOVED, STALE].sort());
-  }, 120_000);
+  });
 
   test("一次收两页，收到一半改了后面那一页：前一页收了，这一页不收，我的改动还在", async () => {
     const { li, wang } = team();
@@ -1564,7 +1559,7 @@ describe("命令开始看稿子以后我又改了", () => {
         `收了 1 页。第 4 页收不了：${MOVED}`,
       ].sort(),
     );
-  }, 120_000);
+  });
 
   const changed = (item: string) => `${item}刚又改过，没收。看一眼现在的，再收一次`,
     stopped = (item: string) => `${item}收不了：${MOVED}`,
@@ -1595,7 +1590,7 @@ describe("命令开始看稿子以后我又改了", () => {
       });
     }
     expect([...said].sort()).toEqual([MOVED, changed("主题")].sort());
-  }, 120_000);
+  });
 
   test("他加的一页，再加分节：自己加的页不算我改了；收到一半我改了节，页在，分节不收，我的节还在", async () => {
     const { li, wang } = handedOut(dir => {
@@ -1632,7 +1627,7 @@ describe("命令开始看稿子以后我又改了", () => {
         `收了 1 项。${stopped("分节")}`,
       ].sort(),
     );
-  }, 120_000);
+  });
 });
 
 describe("起 git 的次数", () => {

@@ -582,7 +582,7 @@ describe("收一页，我的方案换了编号", () => {
       li.takes(parcel, "summary", "--theirs");
       expect(await toldAi(li)).toContain("在哪：第 2 页 summary 的方案 3（pages/summary~3.forge）");
     });
-  }, 60_000);
+  });
 
   test("我的批注文件写坏了：那一页不收，稿子和历史都没动；改好再收，批注跟着走", () => {
     const { li, parcel } = both();
@@ -867,24 +867,20 @@ describe("收一页，我的方案换了编号", () => {
   test.each([
     ["还没收就交给 AI", false],
     ["收下以后交给 AI，没人接就撤掉了", true],
-  ])(
-    "AI 接到的那一句说的方案不在稿子里：不指给它别的方案（%s）",
-    async (_, taken) => {
-      const { li, parcel } = both();
-      li.does("take", parcel);
-      if (taken) li.takes(parcel, "summary", "--theirs");
-      forAi(li, "w");
-      await served(li.dir, async ask => {
-        const { msgs } = marksOf(li, "summary").find(({ id }) => id === "w")!;
-        expect((await ask("POST", "/api/ask", { id: "w", msgs })).status).toBe(200);
-        if (taken) expect((await ask("POST", "/api/undo")).status).toBe(200);
-        const told = await toldAi(li);
-        expect(told).toContain("在哪：第 2 页 summary 的一个方案（这个方案现在不在稿子里），整页");
-        expect(told).not.toMatch(/在哪：.*summary(~\d)?\.forge/);
-      });
-    },
-    60_000,
-  );
+  ])("AI 接到的那一句说的方案不在稿子里：不指给它别的方案（%s）", async (_, taken) => {
+    const { li, parcel } = both();
+    li.does("take", parcel);
+    if (taken) li.takes(parcel, "summary", "--theirs");
+    forAi(li, "w");
+    await served(li.dir, async ask => {
+      const { msgs } = marksOf(li, "summary").find(({ id }) => id === "w")!;
+      expect((await ask("POST", "/api/ask", { id: "w", msgs })).status).toBe(200);
+      if (taken) expect((await ask("POST", "/api/undo")).status).toBe(200);
+      const told = await toldAi(li);
+      expect(told).toContain("在哪：第 2 页 summary 的一个方案（这个方案现在不在稿子里），整页");
+      expect(told).not.toMatch(/在哪：.*summary(~\d)?\.forge/);
+    });
+  });
 
   test("AI 接到的那一句说的是那个方案里的一块：别的方案里有同一块，也不当成是那一块", async () => {
     const { li, wang } = team();
@@ -900,7 +896,7 @@ describe("收一页，我的方案换了编号", () => {
       expect(told).toContain("这一块的原文：原来的字");
       expect(told).not.toContain("这一块的原文：小李的方案 2");
     });
-  }, 60_000);
+  });
 
   const commentsIn = (desk: Desk, parcel: string): Block =>
     unchecked(readFileSync(join(desk.dir, parcel))).manifest.comments as Block;
@@ -1633,7 +1629,7 @@ describe("收进来的批注不会自己交给 AI", () => {
         waiting.kill();
       }
     });
-  }, 60_000);
+  });
 
   test("AI 正在改的那一串，他的回话这时候进来：AI 照常改完回话，这一串在留言里", async () => {
     const { li, wang } = handedOut();
@@ -1665,7 +1661,7 @@ describe("收进来的批注不会自己交给 AI", () => {
       expect(now.replies.m1.map(({ text }: Block) => text)).toEqual(["改短了"]);
       expect(now.ai.asks).toHaveLength(1);
     });
-  }, 60_000);
+  });
 
   test("review.md 跟着重写：还等着 AI 的在，进来的和他回了话的都不在", () => {
     const { li, wang } = talking();

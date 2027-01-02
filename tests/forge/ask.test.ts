@@ -231,26 +231,22 @@ describe("等的命令", () => {
       expect(await askNow(deck, ask.id)).toMatchObject({ state: "taken", by: "Codex" });
     }));
 
-  test(
-    "开着时网页知道谁在等；正常停掉马上没有，被强杀的过一会儿也没有",
-    () =>
-      Service.use(async deck => {
-        const empty = await mtimeRev(deck);
-        const one = await waitFor(deck, "Codex"),
-          two = await waitFor(deck, "Claude Code");
-        expect(await waitingNames(deck)).toEqual(["Codex", "Claude Code"]);
-        expect(await mtimeRev(deck)).not.toBe(empty);
-        one.proc.kill("SIGTERM");
-        await one.proc.exited;
-        expect(await waitingNames(deck)).toEqual(["Claude Code"]);
-        two.proc.kill("SIGKILL");
-        await two.proc.exited;
-        expect(await waitingNames(deck)).toEqual(["Claude Code"]);
-        await until("没人在等", async () => !(await waitingNames(deck)).length);
-        expect(await mtimeRev(deck)).toBe(empty);
-      }),
-    30_000,
-  );
+  test("开着时网页知道谁在等；正常停掉马上没有，被强杀的过一会儿也没有", () =>
+    Service.use(async deck => {
+      const empty = await mtimeRev(deck);
+      const one = await waitFor(deck, "Codex"),
+        two = await waitFor(deck, "Claude Code");
+      expect(await waitingNames(deck)).toEqual(["Codex", "Claude Code"]);
+      expect(await mtimeRev(deck)).not.toBe(empty);
+      one.proc.kill("SIGTERM");
+      await one.proc.exited;
+      expect(await waitingNames(deck)).toEqual(["Claude Code"]);
+      two.proc.kill("SIGKILL");
+      await two.proc.exited;
+      expect(await waitingNames(deck)).toEqual(["Claude Code"]);
+      await until("没人在等", async () => !(await waitingNames(deck)).length);
+      expect(await mtimeRev(deck)).toBe(empty);
+    }));
 
   const program = (deck: Service, line: string) => {
     const proc = Bun.spawn(
@@ -273,52 +269,44 @@ describe("等的命令", () => {
       await until("没人在等", async () => !(await waitingNames(deck)).length, 4);
     }));
 
-  test(
-    "起它的 shell 先走了，AI 的程序还在，照样在等；一开始就找不到是谁开的，不让等",
-    () =>
-      Service.use(async deck => {
-        const one = program(deck, '"$0" "$@" & sleep 2');
-        await until("Codex 在等", async () => (await waitingNames(deck)).length === 1);
-        await Bun.sleep(3000);
-        expect(await waitingNames(deck)).toEqual(["Codex"]);
-        one.kill("SIGKILL");
-        await until("没人在等", async () => !(await waitingNames(deck)).length, 4);
+  test("起它的 shell 先走了，AI 的程序还在，照样在等；一开始就找不到是谁开的，不让等", () =>
+    Service.use(async deck => {
+      const one = program(deck, '"$0" "$@" & sleep 2');
+      await until("Codex 在等", async () => (await waitingNames(deck)).length === 1);
+      await Bun.sleep(3000);
+      expect(await waitingNames(deck)).toEqual(["Codex"]);
+      one.kill("SIGKILL");
+      await until("没人在等", async () => !(await waitingNames(deck)).length, 4);
 
-        const said = join(deck.dir, "said.txt");
-        program(deck, `"$0" "$@" > '${said}' 2>&1 &`);
-        await until(
-          "说了为什么不等",
-          async () => existsSync(said) && readFileSync(said, "utf8").includes("别在命令后面加 &"),
-        );
-        expect(await waitingNames(deck)).toEqual([]);
-      }),
-    20_000,
-  );
+      const said = join(deck.dir, "said.txt");
+      program(deck, `"$0" "$@" > '${said}' 2>&1 &`);
+      await until(
+        "说了为什么不等",
+        async () => existsSync(said) && readFileSync(said, "utf8").includes("别在命令后面加 &"),
+      );
+      expect(await waitingNames(deck)).toEqual([]);
+    }));
 
-  test(
-    "六个同时等，一口气来四句：每句只有一个接到，剩两个接着等",
-    () =>
-      Service.use(async deck => {
-        const all = await Promise.all([1, 2, 3, 4, 5, 6].map(async k => waits(deck, `AI ${k}`)));
-        await until("都在等", async () => (await waitingNames(deck)).length === 6);
-        const msgs = [{ by: "", ts: at(1), text: "改短" }],
-          ids = ["m1", "m2", "m3", "m4"];
-        await note(deck, { summary: ids.map(id => thread(id, msgs)) });
-        const asks = await Promise.all(
-          ids.map(async id => (await deck.post("/api/ask", { id, msgs })).body.ask.id),
-        );
-        await until("四句都接到了", async () =>
-          (await ai(deck)).asks.every((a: { state: string }) => a.state === "taken"),
-        );
-        await until("接到的都退出了", async () => all.filter(w => w.over()).length === 4);
-        await Bun.sleep(1000);
-        expect(all.filter(w => w.over())).toHaveLength(4);
-        const heard = all.flatMap(w => [...w.out().matchAll(/编号 (\S+)/g)].map(m => m[1]!));
-        expect(heard.sort()).toEqual([...asks].sort());
-        expect(await waitingNames(deck)).toHaveLength(2);
-      }),
-    40_000,
-  );
+  test("六个同时等，一口气来四句：每句只有一个接到，剩两个接着等", () =>
+    Service.use(async deck => {
+      const all = await Promise.all([1, 2, 3, 4, 5, 6].map(async k => waits(deck, `AI ${k}`)));
+      await until("都在等", async () => (await waitingNames(deck)).length === 6);
+      const msgs = [{ by: "", ts: at(1), text: "改短" }],
+        ids = ["m1", "m2", "m3", "m4"];
+      await note(deck, { summary: ids.map(id => thread(id, msgs)) });
+      const asks = await Promise.all(
+        ids.map(async id => (await deck.post("/api/ask", { id, msgs })).body.ask.id),
+      );
+      await until("四句都接到了", async () =>
+        (await ai(deck)).asks.every((a: { state: string }) => a.state === "taken"),
+      );
+      await until("接到的都退出了", async () => all.filter(w => w.over()).length === 4);
+      await Bun.sleep(1000);
+      expect(all.filter(w => w.over())).toHaveLength(4);
+      const heard = all.flatMap(w => [...w.out().matchAll(/编号 (\S+)/g)].map(m => m[1]!));
+      expect(heard.sort()).toEqual([...asks].sort());
+      expect(await waitingNames(deck)).toHaveLength(2);
+    }));
 
   test("八个程序掐着同一刻抢同一句，五句都各只有一个抢到", () =>
     Service.use(async deck => {
@@ -338,51 +326,47 @@ describe("等的命令", () => {
       ]);
     }));
 
-  test(
-    "没指定给最后开始等的；指定了就给指定的；指定的不在了，同名的接，别的不接",
-    () =>
-      Service.use(async deck => {
-        const codex = await waitFor(deck, "Codex"),
-          claude = await waitFor(deck, "Claude Code");
-        const { waiting } = await ai(deck);
-        const forCodex = await handOne(deck, "m1", "summary", "改短", "title", {
-          to: waiting[0].id,
-        });
-        await until("Codex 接到", async () => codex.over());
-        expect(codex.out()).toContain(forCodex);
-        const agy = await waitFor(deck, "Antigravity");
-        const free = await handOne(deck, "m2", "summary", "改短", "sub");
-        await until("最后开始等的接到", async () => agy.over());
-        expect(agy.out()).toContain(free);
-        expect(claude.over()).toBe(false);
+  test("没指定给最后开始等的；指定了就给指定的；指定的不在了，同名的接，别的不接", () =>
+    Service.use(async deck => {
+      const codex = await waitFor(deck, "Codex"),
+        claude = await waitFor(deck, "Claude Code");
+      const { waiting } = await ai(deck);
+      const forCodex = await handOne(deck, "m1", "summary", "改短", "title", {
+        to: waiting[0].id,
+      });
+      await until("Codex 接到", async () => codex.over());
+      expect(codex.out()).toContain(forCodex);
+      const agy = await waitFor(deck, "Antigravity");
+      const free = await handOne(deck, "m2", "summary", "改短", "sub");
+      await until("最后开始等的接到", async () => agy.over());
+      expect(agy.out()).toContain(free);
+      expect(claude.over()).toBe(false);
 
-        const again = await waitFor(deck, "Codex"),
-          gone = (await ai(deck)).waiting.find((w: { by: string }) => w.by === "Codex").id;
-        again.proc.kill("SIGSTOP");
-        const late = await handOne(deck, "m3", "summary", "改短", "c1", { to: gone });
-        again.proc.kill("SIGKILL");
-        await until(
-          "被杀掉的不算在等",
-          async () => (await waitingNames(deck)).join() === "Claude Code",
-        );
-        await Bun.sleep(700);
-        expect(claude.over()).toBe(false);
-        const back = waits(deck, "Codex");
-        await until("同名的接到", async () => back.over());
-        expect(back.out()).toContain(late);
-        expect(
-          (
-            await deck.post("/api/ask", {
-              id: "m3",
-              msgs: [{ by: "", ts: at(1), text: "改短" }],
-              to: gone,
-              again: true,
-            })
-          ).status,
-        ).toBe(409);
-      }),
-    60_000,
-  );
+      const again = await waitFor(deck, "Codex"),
+        gone = (await ai(deck)).waiting.find((w: { by: string }) => w.by === "Codex").id;
+      again.proc.kill("SIGSTOP");
+      const late = await handOne(deck, "m3", "summary", "改短", "c1", { to: gone });
+      again.proc.kill("SIGKILL");
+      await until(
+        "被杀掉的不算在等",
+        async () => (await waitingNames(deck)).join() === "Claude Code",
+      );
+      await Bun.sleep(700);
+      expect(claude.over()).toBe(false);
+      const back = waits(deck, "Codex");
+      await until("同名的接到", async () => back.over());
+      expect(back.out()).toContain(late);
+      expect(
+        (
+          await deck.post("/api/ask", {
+            id: "m3",
+            msgs: [{ by: "", ts: at(1), text: "改短" }],
+            to: gone,
+            again: true,
+          })
+        ).status,
+      ).toBe(409);
+    }));
 
   test("还没人接的话，用户在页面上解决了或删了，就不再交出去", () =>
     Service.use(async deck => {
@@ -714,37 +698,33 @@ describe("改了什么、撤销这一处", () => {
       await undoAndBack(deck, ask, before);
     }));
 
-  test(
-    "表格按格说改了哪里；整页都换掉、块的 id 也乱了，还是退得回去",
-    () =>
-      Service.use(async deck => {
-        const before = forge(deck),
-          ask = await taken(deck, "m1", "stores", "上海写成 5 家", "stores");
-        change(deck, STORES, raw => (named(raw.zh.blocks, "stores").table[1].tr[1] = "5"));
-        expect(reply(deck, ask, "改了").code).toBe(0);
-        const { did } = await askNow(deck, ask);
-        expect(did).toHaveLength(1);
-        expect(did[0]).toMatchObject({ what: "改字", block: "stores", cell: [1, 1], new: "5" });
-        await undoAndBack(deck, ask, before);
+  test("表格按格说改了哪里；整页都换掉、块的 id 也乱了，还是退得回去", () =>
+    Service.use(async deck => {
+      const before = forge(deck),
+        ask = await taken(deck, "m1", "stores", "上海写成 5 家", "stores");
+      change(deck, STORES, raw => (named(raw.zh.blocks, "stores").table[1].tr[1] = "5"));
+      expect(reply(deck, ask, "改了").code).toBe(0);
+      const { did } = await askNow(deck, ask);
+      expect(did).toHaveLength(1);
+      expect(did[0]).toMatchObject({ what: "改字", block: "stores", cell: [1, 1], new: "5" });
+      await undoAndBack(deck, ask, before);
 
-        const again = await taken(deck, "m2", "stores", "重写这一页");
-        writeFileSync(
-          join(deck.dir, STORES),
-          JSON.stringify({
-            zh: {
-              blocks: [
-                { id: "x", group: [{ id: "stores", tbox: "一", bbox: [0, 0, 10, 10] }] },
-                { id: "title", tbox: "二", bbox: [0, 0, 10, 10] },
-              ],
-            },
-            en: { blocks: [] },
-          }),
-        );
-        expect(reply(deck, again, "重写了").code).toBe(0);
-        await undoAndBack(deck, again, before);
-      }),
-    20_000,
-  );
+      const again = await taken(deck, "m2", "stores", "重写这一页");
+      writeFileSync(
+        join(deck.dir, STORES),
+        JSON.stringify({
+          zh: {
+            blocks: [
+              { id: "x", group: [{ id: "stores", tbox: "一", bbox: [0, 0, 10, 10] }] },
+              { id: "title", tbox: "二", bbox: [0, 0, 10, 10] },
+            ],
+          },
+          en: { blocks: [] },
+        }),
+      );
+      expect(reply(deck, again, "重写了").code).toBe(0);
+      await undoAndBack(deck, again, before);
+    }));
 
   test("那一块之后又被改过：撤销报撞车，一个字都不写；改过别的块不碍事，别的改动留着", () =>
     Service.use(async deck => {
@@ -1143,7 +1123,7 @@ describe("回话以后服务自己查版面", () => {
         return LINES;
       },
     );
-  }, 20_000);
+  });
 });
 
 test("网页存批注用的版本号只管批注：AI 接到、回话时，正在写的批注不会存不上", () =>

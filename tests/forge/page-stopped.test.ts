@@ -312,7 +312,6 @@ describe.skipIf(!hasChrome())("本地服务停了以后在网页上点一下（�
         await until("又是 AI 改的字", async () => (await hands.words("title")) === THEIRS);
         expect(block(dir, PAGE, "title").tbox).toBe(THEIRS);
       }),
-    60_000,
   );
 
   const onStrip = async (found: string, what: string) => {

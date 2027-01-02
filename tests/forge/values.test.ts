@@ -42,7 +42,7 @@ describe.skipIf(!hasChrome())("稿子里的每个值，写什么都还是那个�
     values = oneOfEach(valuesOf(readAll(dir)));
     chrome = Chrome.open(tempDir("forge-values-chrome-"));
     bench = await Bench.open(chrome);
-  }, 60_000);
+  });
   afterAll(async () => {
     bench?.close();
     await chrome?.close();

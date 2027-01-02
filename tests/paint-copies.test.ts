@@ -62,6 +62,6 @@ describe.skipIf(!hasChrome())(
       expect(await run(`document.querySelector('.pv-next .slide').dataset.page`)).toBe("text");
       await shows(".pv-next [data-paint] rect");
       await run(`window.name = ''`);
-    }, 120_000);
+    });
   },
 );

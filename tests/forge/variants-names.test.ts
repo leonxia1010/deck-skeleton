@@ -68,131 +68,103 @@ async function told(deck: Service, page: string, variant?: number): Promise<stri
 }
 
 describe("stores 有方案 2，另外有一页就叫 stores~2", () => {
-  test(
-    "改方案 2 的字：改动记在方案 2 上，撤销、重做动的也是方案 2，那一页不动",
-    () =>
-      Service.use(async deck => {
-        await act(deck, "variant-add");
-        const page = deck.text(ALIKE);
-        const { change } = await retitle(deck, SECOND, "方案二的标题");
-        const {
-          changes: [, edited],
-          gone,
-        } = await changes(deck);
-        expect([edited!.file, edited!.page, gone]).toEqual([SECOND, "stores 的方案 2", []]);
-        expect(readFileSync(join(deck.dir, "review/changes.md"), "utf8")).toContain(
-          `### stores 的方案 2（${SECOND}）`,
-        );
-        await ok(deck.post("/api/undo", { id: change.id }));
-        expect([titleOf(deck, SECOND), deck.text(ALIKE)]).toEqual([TITLE, page]);
-        await ok(deck.post("/api/redo"));
-        expect([titleOf(deck, SECOND), deck.text(ALIKE)]).toEqual(["方案二的标题", page]);
-      }, besideAlike),
-    60_000,
-  );
-
-  test(
-    "两处改成同一句话，撤方案 2 的那条，那一页的字留着",
-    () =>
-      Service.use(async deck => {
-        await act(deck, "variant-add");
-        const { change } = await retitle(deck, SECOND, "同一句新标题");
-        await retitle(deck, ALIKE, "同一句新标题");
-        expect((await changes(deck)).changes.map(c => c.page)).toEqual([
-          "stores",
-          "stores 的方案 2",
-          "stores~2",
-        ]);
-        await ok(deck.post("/api/undo", { id: change.id }));
-        expect([titleOf(deck, SECOND), titleOf(deck, ALIKE)]).toEqual([TITLE, "同一句新标题"]);
-      }, besideAlike),
-    60_000,
-  );
-
-  test(
-    "一批里两处都换了，整批撤销各回各的",
-    () =>
-      Service.use(async deck => {
-        await act(deck, "variant-add");
-        const before = [SECOND, ALIKE].map(file => deck.text(file)),
-          more = { batch: "b1", what: "全部替换" };
-        await retitle(deck, SECOND, "方案二换过", more);
-        await retitle(deck, ALIKE, "那一页换过", more);
-        expect(await ok(deck.post("/api/undo", { batch: "b1" }))).toMatchObject({
-          undone: 2,
-          left: 0,
-        });
-        expect([SECOND, ALIKE].map(file => deck.text(file))).toEqual(before);
-      }, besideAlike),
-    60_000,
-  );
-
-  test(
-    "AI 两处都改了：回话里各写各的名字，撤销两处都回去",
-    () =>
-      Service.use(async deck => {
-        await act(deck, "variant-add");
-        const before = [SECOND, ALIKE].map(file => deck.text(file)),
-          id = await told(deck, "stores", 2);
-        deck.outside(SECOND, raw => say(raw, "方案二改短"));
-        deck.outside(ALIKE, raw => say(raw, "那页改短"));
-        const { out } = forge(deck.dir, "reply", id, "都改短了", deck.dir);
-        expect(out).toContain(`stores 的方案 2 zh 块 title 改字：「${TITLE}」→「方案二改短」`);
-        expect(out).toContain(`- stores~2 zh 块 title 改字：「${TITLE}」→「那页改短」`);
-        await ok(deck.post("/api/undo", { ask: id }));
-        expect([SECOND, ALIKE].map(file => deck.text(file))).toEqual(before);
-      }, besideAlike),
-    60_000,
-  );
-
-  test(
-    "和存档对比讲稿，比的是那一页自己的，不是方案 2 的",
-    () =>
-      Service.use(
-        async deck => {
-          await act(deck, "variant-add");
-          deck.outside(SECOND, raw => (raw.zh.notes = [{ text: "只在方案二里的讲稿" }]));
-          await deck.post("/api/since", {});
-          const { id } = (await deck.call("GET", "/api/archives")).body.timeline[0];
-          deck.outside(ALIKE, raw => say(raw, "只改了标题"));
-          const { pages, notes } = (await deck.call("GET", `/api/archive/compare?id=${id}`)).body;
-          expect({ pages, notes }).toEqual({ pages: ["stores~2"], notes: {} });
-        },
-        dir => {
-          besideAlike(dir);
-          ownRepo(dir);
-        },
-      ),
-    60_000,
-  );
-});
-
-test(
-  "老稿子里有一页叫 stores~2、没有任何方案：AI 的回话和记录写的都是页名",
-  () =>
-    Service.use(async deck => {
-      const id = await told(deck, "stores~2");
-      deck.outside("pages/03-stores~2.forge", raw => say(raw, "短标题"));
-      const { out } = forge(deck.dir, "reply", id, "改短了", deck.dir);
-      expect(out).toContain(`- stores~2 zh 块 title 改字：「${TITLE}」→「短标题」`);
-      expect(out).not.toContain("方案");
-      const [did] = (await deck.call("GET", "/api/review")).body.ai.asks[0].did;
-      expect([did.page, did.variant]).toEqual(["stores~2", undefined]);
-    }, onlyAlike),
-  60_000,
-);
-
-test(
-  "AI 改过方案 2，后来这个方案删了：撤销 AI 的改动，说的是哪个方案不在了",
-  () =>
+  test("改方案 2 的字：改动记在方案 2 上，撤销、重做动的也是方案 2，那一页不动", () =>
     Service.use(async deck => {
       await act(deck, "variant-add");
-      const id = await told(deck, "stores", 2);
-      deck.outside(SECOND, raw => say(raw, "短标题"));
-      expect(forge(deck.dir, "reply", id, "改短了", deck.dir).code).toBe(0);
-      await act(deck, "variant-del", 2);
-      const { status, body } = await deck.post("/api/undo", { ask: id });
-      expect([status, body.error]).toEqual([409, "stores 的方案 2 已经不在了，撤销不了"]);
-    }),
-  60_000,
-);
+      const page = deck.text(ALIKE);
+      const { change } = await retitle(deck, SECOND, "方案二的标题");
+      const {
+        changes: [, edited],
+        gone,
+      } = await changes(deck);
+      expect([edited!.file, edited!.page, gone]).toEqual([SECOND, "stores 的方案 2", []]);
+      expect(readFileSync(join(deck.dir, "review/changes.md"), "utf8")).toContain(
+        `### stores 的方案 2（${SECOND}）`,
+      );
+      await ok(deck.post("/api/undo", { id: change.id }));
+      expect([titleOf(deck, SECOND), deck.text(ALIKE)]).toEqual([TITLE, page]);
+      await ok(deck.post("/api/redo"));
+      expect([titleOf(deck, SECOND), deck.text(ALIKE)]).toEqual(["方案二的标题", page]);
+    }, besideAlike));
+
+  test("两处改成同一句话，撤方案 2 的那条，那一页的字留着", () =>
+    Service.use(async deck => {
+      await act(deck, "variant-add");
+      const { change } = await retitle(deck, SECOND, "同一句新标题");
+      await retitle(deck, ALIKE, "同一句新标题");
+      expect((await changes(deck)).changes.map(c => c.page)).toEqual([
+        "stores",
+        "stores 的方案 2",
+        "stores~2",
+      ]);
+      await ok(deck.post("/api/undo", { id: change.id }));
+      expect([titleOf(deck, SECOND), titleOf(deck, ALIKE)]).toEqual([TITLE, "同一句新标题"]);
+    }, besideAlike));
+
+  test("一批里两处都换了，整批撤销各回各的", () =>
+    Service.use(async deck => {
+      await act(deck, "variant-add");
+      const before = [SECOND, ALIKE].map(file => deck.text(file)),
+        more = { batch: "b1", what: "全部替换" };
+      await retitle(deck, SECOND, "方案二换过", more);
+      await retitle(deck, ALIKE, "那一页换过", more);
+      expect(await ok(deck.post("/api/undo", { batch: "b1" }))).toMatchObject({
+        undone: 2,
+        left: 0,
+      });
+      expect([SECOND, ALIKE].map(file => deck.text(file))).toEqual(before);
+    }, besideAlike));
+
+  test("AI 两处都改了：回话里各写各的名字，撤销两处都回去", () =>
+    Service.use(async deck => {
+      await act(deck, "variant-add");
+      const before = [SECOND, ALIKE].map(file => deck.text(file)),
+        id = await told(deck, "stores", 2);
+      deck.outside(SECOND, raw => say(raw, "方案二改短"));
+      deck.outside(ALIKE, raw => say(raw, "那页改短"));
+      const { out } = forge(deck.dir, "reply", id, "都改短了", deck.dir);
+      expect(out).toContain(`stores 的方案 2 zh 块 title 改字：「${TITLE}」→「方案二改短」`);
+      expect(out).toContain(`- stores~2 zh 块 title 改字：「${TITLE}」→「那页改短」`);
+      await ok(deck.post("/api/undo", { ask: id }));
+      expect([SECOND, ALIKE].map(file => deck.text(file))).toEqual(before);
+    }, besideAlike));
+
+  test("和存档对比讲稿，比的是那一页自己的，不是方案 2 的", () =>
+    Service.use(
+      async deck => {
+        await act(deck, "variant-add");
+        deck.outside(SECOND, raw => (raw.zh.notes = [{ text: "只在方案二里的讲稿" }]));
+        await deck.post("/api/since", {});
+        const { id } = (await deck.call("GET", "/api/archives")).body.timeline[0];
+        deck.outside(ALIKE, raw => say(raw, "只改了标题"));
+        const { pages, notes } = (await deck.call("GET", `/api/archive/compare?id=${id}`)).body;
+        expect({ pages, notes }).toEqual({ pages: ["stores~2"], notes: {} });
+      },
+      dir => {
+        besideAlike(dir);
+        ownRepo(dir);
+      },
+    ));
+});
+
+test("老稿子里有一页叫 stores~2、没有任何方案：AI 的回话和记录写的都是页名", () =>
+  Service.use(async deck => {
+    const id = await told(deck, "stores~2");
+    deck.outside("pages/03-stores~2.forge", raw => say(raw, "短标题"));
+    const { out } = forge(deck.dir, "reply", id, "改短了", deck.dir);
+    expect(out).toContain(`- stores~2 zh 块 title 改字：「${TITLE}」→「短标题」`);
+    expect(out).not.toContain("方案");
+    const [did] = (await deck.call("GET", "/api/review")).body.ai.asks[0].did;
+    expect([did.page, did.variant]).toEqual(["stores~2", undefined]);
+  }, onlyAlike));
+
+test("AI 改过方案 2，后来这个方案删了：撤销 AI 的改动，说的是哪个方案不在了", () =>
+  Service.use(async deck => {
+    await act(deck, "variant-add");
+    const id = await told(deck, "stores", 2);
+    deck.outside(SECOND, raw => say(raw, "短标题"));
+    expect(forge(deck.dir, "reply", id, "改短了", deck.dir).code).toBe(0);
+    await act(deck, "variant-del", 2);
+    const { status, body } = await deck.post("/api/undo", { ask: id });
+    expect([status, body.error]).toEqual([409, "stores 的方案 2 已经不在了，撤销不了"]);
+  }));

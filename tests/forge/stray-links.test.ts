@@ -68,27 +68,24 @@ describe("assets/ 里有链接指到稿子外面，或者指的文件不在", ()
       },
     ));
 
-  test.skipIf(!hasChrome())(
-    "check 用一行说出是哪几个",
-    () =>
-      Service.use(
-        async deck => {
-          const said = cli(deck.dir, ["check", "--lang", "zh"]);
-          expect(said.code).toBe(0);
-          const [line, ...more] = said.out
-            .split("\n")
-            .filter(text => STRAY.some(path => text.includes(path)));
-          expect(more).toEqual([]);
-          for (const path of STRAY) expect(line).toContain(path);
-          expect(line).toStartWith("注意，");
-          expect(line).not.toContain("assets/in/self");
-          for (const path of ["in/gone.png", "loop.png", "away"])
-            rmSync(join(deck.dir, "assets", path));
-          expect(cli(deck.dir, ["check", "--lang", "zh"]).out).not.toContain("是链接");
-        },
-        dir => strayed(dir, tempDir("forge-outside-")),
-      ),
-    120_000,
+  test.skipIf(!hasChrome())("check 用一行说出是哪几个", () =>
+    Service.use(
+      async deck => {
+        const said = cli(deck.dir, ["check", "--lang", "zh"]);
+        expect(said.code).toBe(0);
+        const [line, ...more] = said.out
+          .split("\n")
+          .filter(text => STRAY.some(path => text.includes(path)));
+        expect(more).toEqual([]);
+        for (const path of STRAY) expect(line).toContain(path);
+        expect(line).toStartWith("注意，");
+        expect(line).not.toContain("assets/in/self");
+        for (const path of ["in/gone.png", "loop.png", "away"])
+          rmSync(join(deck.dir, "assets", path));
+        expect(cli(deck.dir, ["check", "--lang", "zh"]).out).not.toContain("是链接");
+      },
+      dir => strayed(dir, tempDir("forge-outside-")),
+    ),
   );
 });
 

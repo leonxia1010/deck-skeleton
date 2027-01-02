@@ -1151,7 +1151,7 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
         if (!Bun.deepEquals(forge(both.dir), before)) wrong.push(`${name}：撤完`);
       }
       expect(wrong).toEqual([]);
-    }, 60000);
+    });
 
     test(`${style}：以前的版本存下的历史没记原来的排法，照样读；按顺序撤、重做逐字节对得上，单独撤前面一条内容对得上`, () => {
       const from = tempDir("forge-older-"),
@@ -1196,7 +1196,7 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
         if (!Bun.deepEquals(meant(dir), meant(alone))) wrong.push(`${name}：单独撤`);
       }
       expect(wrong).toEqual([]);
-    }, 60000);
+    });
 
     test(`${style}：以前的版本存下的整批替换，前面又改过再整批撤，和只做后面那一处一字不差`, () =>
       Service.use(async deck => {

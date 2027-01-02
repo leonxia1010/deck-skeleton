@@ -417,7 +417,7 @@ describe("坏了或没下完的文件", () => {
       first: undefined,
     });
     expect(bits).toBeGreaterThan(5000);
-  }, 60_000);
+  });
 
   test("整份稿子少带了一个文件", () => {
     const files = demo(),

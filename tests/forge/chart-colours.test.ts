@@ -182,7 +182,7 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
       "红",
       "蓝",
     ]);
-  }, 90_000);
+  });
 
   test("单独上色的点：柱子、饼图的块和环形图的块变色，折线是走到这个点的那一段变色，面积图不变", async () => {
     const lit = { fill: "#00FF00", points: [{ index: 1, fill: "#FF0000" }] },
@@ -204,7 +204,7 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
     ]);
     expect(await painted("pie", RING)).toEqual(["绿", "红", "绿"]);
     expect(await painted("doughnut", RING)).toEqual(["绿", "红", "绿"]);
-  }, 90_000);
+  });
 
   test("查稿每种语言说一次：哪个块、写的是多少、按多少画的；面积图上单独上的颜色也说不管用", () => {
     const dir = deckOf(OUT_OF_RANGE),
@@ -215,7 +215,7 @@ describe.skipIf(!hasChrome())("网页上图表的颜色和 PPTX 里写的一样�
         LANGS.length,
       ]),
     );
-  }, 90_000);
+  });
 });
 
 const OUT_OF_RANGE = [

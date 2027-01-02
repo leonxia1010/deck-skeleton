@@ -327,7 +327,7 @@ describe("几个人各改一份拷贝，在网页上收成一份", () => {
     const { text } = await li.gets("/");
     for (const words of ["小王改的三件事", "小陈改的销售额", "小李自己改的下一步"])
       expect(text).toContain(words);
-  }, 60_000);
+  });
 
   test("两份拷贝改了同一页，收稿时停下让人选，选哪边就是哪边", async () => {
     const { li, wang } = await team();
@@ -370,7 +370,7 @@ describe("几个人各改一份拷贝，在网页上收成一份", () => {
       "小李：收稿　小王的第 2 页",
       "小李：收稿　第 4 页留了我的",
     ]);
-  }, 60_000);
+  });
 
   test("收进来的每一页都记进改动历史，从最近一条撤起，每撤一条都和收它之前逐字节一样", async () => {
     const { li, wang } = await team();
@@ -415,7 +415,7 @@ describe("几个人各改一份拷贝，在网页上收成一份", () => {
       [SALES]: edited.source,
     });
     expect(await li.changes()).toEqual([]);
-  }, 60_000);
+  });
 });
 
 describe("收一个文件", () => {
@@ -513,24 +513,20 @@ describe("收一个文件", () => {
       ),
     ],
     ["四百个网页你引我、我引你", { [BOX]: MESH, ...meshed(400) }],
-  ])(
-    "网页块里%s：照样收，几秒内答；改动历史和稿子也照样答",
-    async (_, web) => {
-      const { li, wang } = await team();
-      wang.writes(SUMMARY, "小王的");
-      const file = await wang.sendsBack(),
-        stuffed = repacked(file, web, raw => {
-          raw.zh.blocks.push({ id: "box", html: BOX, bbox: [0, 0, 9, 9] });
-        });
-      const began = performance.now(),
-        { id, rows } = await li.receives(stuffed);
-      expect(rows.map((row: Block) => row.item)).toEqual([page("summary")]);
-      expect((await li.gets("/api/archives")).received.map((one: Block) => one.id)).toEqual([id]);
-      expect((await li.asks("GET", "/api/edit")).status).toBe(200);
-      expect(performance.now() - began).toBeLessThan(4000);
-    },
-    120_000,
-  );
+  ])("网页块里%s：照样收，几秒内答；改动历史和稿子也照样答", async (_, web) => {
+    const { li, wang } = await team();
+    wang.writes(SUMMARY, "小王的");
+    const file = await wang.sendsBack(),
+      stuffed = repacked(file, web, raw => {
+        raw.zh.blocks.push({ id: "box", html: BOX, bbox: [0, 0, 9, 9] });
+      });
+    const began = performance.now(),
+      { id, rows } = await li.receives(stuffed);
+    expect(rows.map((row: Block) => row.item)).toEqual([page("summary")]);
+    expect((await li.gets("/api/archives")).received.map((one: Block) => one.id)).toEqual([id]);
+    expect((await li.asks("GET", "/api/edit")).status).toBe(200);
+    expect(performance.now() - began).toBeLessThan(4000);
+  });
 
   test("十个网页块各引着同一片你引我、我引你的网页：不收，说为什么，什么都不留", async () => {
     const { li, wang } = await team();
@@ -550,7 +546,7 @@ describe("收一个文件", () => {
       "这个文件里的网页引文件引得太多，没打开。所有网页加起来最多引 100 万处。让对方删掉用不着的网页，再打包一次",
     );
     expect(refs(li.dir, RECEIVED)).toEqual([]);
-  }, 120_000);
+  });
 
   test("他只改了套在最里面的那个网页：引着它的那一页算改了", async () => {
     const inner = "assets/web/deep/2.html",
@@ -640,7 +636,7 @@ describe("看他的一页、他的整份", () => {
       expect(body.secs, name).toEqual(after.secs);
       await li.undoes();
     }
-  }, 60_000);
+  });
 
   test("网页块和样式是他的，记在自己的名下，不和我的同名文件混；程序不带来", async () => {
     const html = (who: string) => `<!doctype html><p>${who}的块</p>`,
@@ -742,7 +738,7 @@ describe("看他的一页、他的整份", () => {
       began = performance.now();
     expect((await li.asks("GET", `/api/received/view?id=${id}`)).status).toBe(200);
     expect(performance.now() - began).toBeLessThan(8000);
-  }, 120_000);
+  });
 
   test("我这边用着 git 不收的网页块、字体和网页图标：看他的一页照样能看，不会说收不了", async () => {
     const { li, wang } = await team();
@@ -828,7 +824,7 @@ describe("收下几样", () => {
     expect([li.title(SALES), await li.changes()]).toEqual(["我刚改的销售额", []]);
     await li.takes(id, [page("summary"), page("sales")], { side: "theirs" });
     expect([li.title(SUMMARY), li.title(SALES)]).toEqual(["小王的三件事", "小王的销售额"]);
-  }, 30_000);
+  });
 
   test("定过的、没有这一样的、没拿到的、带着程序没点头的：都不收，什么都不写", async () => {
     const { li, wang } = await team();
@@ -859,7 +855,7 @@ describe("收下几样", () => {
     expect(existsSync(join(li.dir, JS))).toBe(false);
     await li.takes(id, [page("sales")], { scripts: true });
     expect(li.text(JS)).toBe("document.body.dataset.x = 1;\n");
-  }, 30_000);
+  });
 
   test("收完就拼好、前后各留一份存档；撤掉那一条，这一样又没定了", async () => {
     const { li, wang } = await team();
@@ -958,7 +954,7 @@ describe("收下几样", () => {
         "稿子在这期间改过了，没收。再点一次，就从现在的样子收",
       ].sort(),
     );
-  }, 120_000);
+  });
 });
 
 describe("收到的几份", () => {
@@ -1003,7 +999,7 @@ describe("收到的几份", () => {
     ]);
     for (const body of [null, {}, { id: 3 }])
       await li.refuses("/api/received/drop", body, "请求里的内容不对：要写 id：哪一份", 400);
-  }, 30_000);
+  });
 
   test("有一份读不出来：别的照样列，它单占一行说为什么，拿得掉", async () => {
     const { li, wang, chen } = await team();
@@ -1035,7 +1031,7 @@ describe("收到的几份", () => {
     }
     await li.ok("POST", "/api/received/drop", { id: one.id });
     expect((await li.gets("/api/archives")).received).toEqual(received.slice(0, 1));
-  }, 60_000);
+  });
 
   test("以前留下的一份里两页一个名字：收下一页以后剩下的列不出来，回答照样说收了什么", async () => {
     const { li, wang } = await team();
@@ -1239,7 +1235,7 @@ describe("只有这台电脑上的审稿页能收、能看、能打包", () => {
         await until("打包完", async () => (await li.gets("/api/export")).state !== "running");
     }
     expect(li.title(SUMMARY)).toBe("小王的三件事");
-  }, 60_000);
+  });
 
   test("别的电脑什么都看不到：收到的清单、那一页、那整份、哪几份没定、这份是谁给的；这台电脑上换个主机名来问，同事的稿子也看不到", async () => {
     const { li, wang } = await team();
