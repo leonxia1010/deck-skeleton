@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gitBytes } from "../deck/archive.ts";
 import { inAssets, keepIn, linkedOut, linkLine, outTo, readIn } from "../deck/assets.ts";
-import { outputName } from "../deck/config.ts";
+import { stemOf } from "../deck/config.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { dump, type Json as Loose } from "../deck/json.ts";
@@ -396,7 +396,7 @@ export async function pack(
   if (back && !origin) throw notCopy();
   const comments = commentsOf(root),
     sender = senderIn(by),
-    stem = outputName(root, deck.config, "external").slice(0, -".html".length),
+    stem = stemOf(root, deck.config, "external"),
     own = `${stem}-${back ? `${inName(sender) || NOBODY}改的` : "给同事"}.deck`,
     file = output === undefined ? join(root, own) : resolve(output),
     out = outputOf(output, join(root, own));

@@ -231,13 +231,16 @@ export function versionName(id: string, name: Obj): string {
   return truthy(name.zh) ? asText(name.zh) : id;
 }
 
-export function outputName(root: string, cfg: Config, vid: string): string {
+export function stemOf(root: string, cfg: Config, vid: string): string {
   if (cfg.output && !FILE_NAME.test(cfg.output))
     bad('的 output 要写成文件名，不带文件夹，如 "store-plan"。改好再导出');
   const base = cfg.output || basename(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
-  return stem + (vid === "external" ? "" : "-" + vid) + ".html";
+  return stem + (vid === "external" ? "" : "-" + vid);
 }
+
+export const outputName = (root: string, cfg: Config, vid: string): string =>
+  stemOf(root, cfg, vid) + ".html";
 
 export function exportName(
   root: string,
@@ -247,7 +250,7 @@ export function exportName(
   ext: string,
 ): string {
   return (
-    outputName(root, cfg, "external").slice(0, -5) +
+    stemOf(root, cfg, "external") +
     (lang === cfg.langs[0] ? "" : "-" + lang) +
     (vid === "external" ? "" : "-" + vid) +
     ext
@@ -256,7 +259,7 @@ export function exportName(
 
 export function isBuiltPage(root: string, cfg: Config, file: string): boolean {
   const page = file.normalize(),
-    stem = outputName(root, cfg, "external").slice(0, -5).normalize();
+    stem = stemOf(root, cfg, "external").normalize();
   return (
     page === "index.html" ||
     page === `${stem}.html` ||

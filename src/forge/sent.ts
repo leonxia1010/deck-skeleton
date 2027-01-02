@@ -1,4 +1,4 @@
-import { exportName, outputName } from "../deck/config.ts";
+import { exportName, stemOf } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { snapshot } from "./archive.ts";
 import { type Deck, loadDeck } from "./deck.ts";
@@ -21,7 +21,7 @@ function namesOf(deck: Deck): string[] {
       [false, true].map(withNotes => cutOf(deck, { vid, withNotes }).file),
     );
   return files.flatMap(file => [
-    outputName(home, config, file).slice(0, -".html".length),
+    stemOf(home, config, file),
     ...langs.map(lang => exportName(home, config, file, lang, "")),
   ]);
 }
@@ -39,7 +39,7 @@ function filedApart(deck: Deck, at: Snapshot): Deck {
   const meets = (own: Deck, names: ReadonlySet<string>) =>
     namesOf(own).some(name => names.has(folded(name)));
   const taken = new Set([...namesOf(deck), ...namesNow(deck.home)].map(folded)),
-    stem = outputName(deck.home, deck.config, "external").slice(0, -".html".length),
+    stem = stemOf(deck.home, deck.config, "external"),
     filed = (label: string): Deck => {
       const own = { ...deck, config: { ...deck.config, output: `${stem}-${label}.html` } };
       return meets(own, taken) ? filed(`存档-${label}`) : own;
