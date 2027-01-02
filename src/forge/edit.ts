@@ -2662,7 +2662,7 @@ function writeHistory(root: string, history: History): void {
   keepIn(root, [HISTORY, NOTES]);
   mkdirSync(join(root, "review"), { recursive: true });
   write(join(root, HISTORY), JSON.stringify(history, null, 2) + "\n");
-  write(join(root, NOTES), changesMd(root, history));
+  write(join(root, NOTES), changesMd(root, reckoned(root, history)));
 }
 
 function returned(path: string, was: Buffer | null, now: Buffer | null): boolean {
@@ -4701,15 +4701,25 @@ export function clip(text: string, n = 60): string {
   return one.length > n ? one.slice(0, n) + "…" : one;
 }
 
-function changesMd(root: string, history: History): string {
+function reckoned(root: string, history: History) {
   const langs = langsOf(root),
-    files = forgeFiles(root),
-    layouts = layoutsIn(deckRaw(root)),
     all = allToday(history.applied),
-    seats = seatsNow(root),
-    applied = all.map(x => ({ ...x.change, file: seats.of(x.change) })),
-    lost = lostIds(root, all, langs),
-    seen = new Set(finished(root));
+    seats = seatsNow(root);
+  return {
+    langs,
+    applied: all.map(x => ({ ...x.change, file: seats.of(x.change) })),
+    lost: lostIds(root, all, langs),
+    done: finished(root),
+  };
+}
+
+function changesMd(
+  root: string,
+  { langs, applied, lost, done }: ReturnType<typeof reckoned>,
+): string {
+  const files = forgeFiles(root),
+    layouts = layoutsIn(deckRaw(root)),
+    seen = new Set(done);
   const todo = applied.filter(c => !seen.has(c.id)).map(c => ({ c, l: listed(c, langs, applied) }));
   const sync = todo.filter(x => x.l.sync.length && !lost.has(x.c.id));
   const rest = todo.filter(x => !sync.includes(x)).slice(-20);
@@ -4792,17 +4802,15 @@ export function listing(root: string): {
   gone: string[];
 } {
   const history = readHistory(root),
-    langs = langsOf(root);
+    now = reckoned(root, history),
+    { langs, applied, lost, done } = now;
   if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES))
-    write(join(root, NOTES), changesMd(root, history));
-  const all = allToday(history.applied),
-    seats = seatsNow(root),
-    applied = all.map(x => ({ ...x.change, file: seats.of(x.change) }));
+    write(join(root, NOTES), changesMd(root, now));
   return {
     changes: applied.map(c => listed(c, langs, applied)),
     said: saidIn(applied),
-    done: finished(root),
-    gone: [...lostIds(root, all, langs)],
+    done,
+    gone: [...lost],
   };
 }
 
