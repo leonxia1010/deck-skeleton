@@ -32,6 +32,7 @@ import {
   parseRaw,
   partOf,
   patchIn,
+  put,
   recopied,
   renameIn,
   reseat,
@@ -215,17 +216,6 @@ function patched(book: Book, patch: Patch, trails?: Trails, uses: Uses = () => 1
         bodies: {},
       });
   arranged(book, after);
-}
-
-function put(book: Book, file: string, key: string, text: string): void {
-  book.set(key, {
-    ...book.get("")!,
-    file,
-    key,
-    part: partOf({ file }),
-    text,
-    raw: parseRaw(text, file),
-  });
 }
 
 function addPage(book: Book, file: string, text: string, variants?: Bodies): void {

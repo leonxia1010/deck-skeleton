@@ -3561,20 +3561,23 @@ export function reseat(book: Book, page: string, to: number): void {
   for (const doc of docs) book.set(doc.key, doc);
 }
 
+export function put(book: Book, file: string, key: string, text: string): void {
+  book.set(key, {
+    ...book.get("")!,
+    file,
+    key,
+    part: partOf({ file }),
+    text,
+    raw: parseRaw(text, file),
+  });
+}
+
 export function vary(book: Book, { page, from, to, old, new: made }: Varied, stays: boolean): void {
   const leaving = stays ? undefined : pageIn(book, page);
   if (leaving) book.delete(leaving.key);
   for (const [n, text] of Object.entries(made)) {
-    const key = keyOf(page, Number(n)),
-      file = book.get(key)?.file ?? variantFile(page, Number(n));
-    book.set(key, {
-      ...book.get("")!,
-      file,
-      key,
-      part: partOf({ file }),
-      text,
-      raw: parseRaw(text, file),
-    });
+    const key = keyOf(page, Number(n));
+    put(book, book.get(key)?.file ?? variantFile(page, Number(n)), key, text);
   }
   const seat = pageIn(book, page);
   if (seat && from !== to && variantOf(seat) !== to && book.has(keyOf(page, to)))
