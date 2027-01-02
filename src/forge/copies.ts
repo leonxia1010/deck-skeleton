@@ -2,16 +2,8 @@ import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
 import { blockIn, type Book, bookNow, CLASH, docFor, mergeKey, partOf } from "./book.ts";
-import {
-  addedSince,
-  type Asked,
-  clip,
-  layoutMap,
-  plain,
-  textKeyOf,
-  wholeTouch,
-  wordsOf,
-} from "./edit.ts";
+import { addedSince, type Asked, clip, plain, textKeyOf, wholeTouch, wordsOf } from "./edit.ts";
+import { layoutMap } from "./layouts.ts";
 import { type Frame, frameOf } from "./frame.ts";
 import { bornAt, type Change, type History, readHistory } from "./history.ts";
 import { holds } from "./holds.ts";

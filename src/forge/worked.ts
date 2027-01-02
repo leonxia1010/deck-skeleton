@@ -39,12 +39,8 @@ import {
 } from "./book.ts";
 import {
   addedSince,
-  idsIn,
   lastIn,
-  layoutMap,
   loosened,
-  renameIn,
-  renewed,
   rewindSheet,
   type Seen,
   takeOut,
@@ -52,6 +48,7 @@ import {
   unmarked,
   wholeTouch,
 } from "./edit.ts";
+import { idsIn, layoutMap, renameIn, renewed } from "./layouts.ts";
 import { patchForge } from "./format.ts";
 import {
   bornAt,
