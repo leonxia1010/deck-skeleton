@@ -66,6 +66,14 @@ export type ReviewGiven = {
   lost: (thread: Raw) => boolean;
   everyone?: boolean;
 };
+export type Delivery<State = ReviewState> = {
+  theirs: State;
+  known: readonly State[];
+  by: string;
+  nameOf: (page: string) => string | null;
+  only?: readonly string[];
+  here?: readonly string[];
+};
 export type Joined = {
   state: ReviewState;
   added: number;
@@ -296,12 +304,7 @@ const withNews = (msgs: readonly Json[], news: readonly Json[]): Json[] => {
 
 export function joined(
   mine: ReviewState,
-  theirs: ReviewState,
-  known: readonly ReviewState[],
-  by: string,
-  nameOf: (page: string) => string | null,
-  only?: readonly string[],
-  here?: readonly string[],
+  { theirs, known, by, nameOf, only, here }: Delivery,
 ): Joined {
   const now = new Map(listsIn(mine).map(([page, threads]) => [page, [...threads]])),
     touched = new Set<string>(),

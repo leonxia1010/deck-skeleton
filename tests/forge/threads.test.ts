@@ -67,14 +67,13 @@ function join(
 ) {
   const state = (one: readonly Thread[] | ReviewState) =>
       Array.isArray(one) ? stateOf(one as readonly Thread[]) : (one as ReviewState),
-    { state: next, ...told } = joined(
-      stateOf(mine),
-      state(theirs),
-      known.map(state),
+    { state: next, ...told } = joined(stateOf(mine), {
+      theirs: state(theirs),
+      known: known.map(state),
       by,
       nameOf,
       only,
-    );
+    });
   const now = read(next),
     of = (id: string) => now.find(thread => thread.id === id);
   return { now, ids: now.map(({ id }) => id).sort(), of, ...told };
@@ -338,7 +337,12 @@ test("六万串批注并进六万串里，其中一百串是接着旧的往下�
     more = many("a")
       .slice(0, 100)
       .map(thread => ({ ...thread, msgs: [...thread.msgs, [59, "王", "再补一句"] as Line] })),
-    { state, added, dropped } = joined(mine, stateOf([...many("b"), ...more]), [mine], "王", same);
+    { state, added, dropped } = joined(mine, {
+      theirs: stateOf([...many("b"), ...more]),
+      known: [mine],
+      by: "王",
+      nameOf: same,
+    });
   expect([added, dropped, read(state).length]).toEqual([60_100, 0, 120_000]);
   expect(read(state).filter(({ msgs }) => msgs.length === 2).length).toBe(100);
 });
@@ -353,13 +357,12 @@ test("同一串批注在发来的文件里重复两万遍，每遍多一句：�
 describe("写坏了的、带着怪东西的批注", () => {
   const good = threadOf(d),
     brought = (...marks: unknown[]) => {
-      const { state, dropped, added } = joined(
-        stateOf(base),
-        { v: 2, pages: { p2: { marks } } } as ReviewState,
-        [stateOf(base)],
-        "王",
-        same,
-      );
+      const { state, dropped, added } = joined(stateOf(base), {
+        theirs: { v: 2, pages: { p2: { marks } } } as ReviewState,
+        known: [stateOf(base)],
+        by: "王",
+        nameOf: same,
+      });
       return { dropped, added, state };
     };
 
