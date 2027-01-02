@@ -2,6 +2,7 @@ import {
   ARCHIVE_LINE,
   ArchiveError,
   gitBytes,
+  GitError,
   idLength,
   isWholeId,
   onTheLine,
@@ -148,9 +149,7 @@ function plainly<T>(job: () => T): T {
   try {
     return job();
   } catch (e) {
-    throw e instanceof ArchiveError && e.message.startsWith("git ")
-      ? new ArchiveError(NOT_DONE)
-      : e;
+    throw e instanceof GitError ? new ArchiveError(NOT_DONE) : e;
   }
 }
 
