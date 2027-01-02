@@ -1,8 +1,8 @@
 import { whyUnavailable } from "../deck/archive.ts";
 import { lineOf, newest } from "./archive.ts";
 import { DECK_FILE } from "./deck.ts";
-import type { Change } from "./edit.ts";
 import { allHeld } from "./held.ts";
+import type { Change } from "./history.ts";
 import {
   alike,
   type Counted,

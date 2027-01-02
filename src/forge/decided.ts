@@ -1,6 +1,6 @@
 import { Conflict } from "../deck/error.ts";
 import { lineOf } from "./archive.ts";
-import { readHistory } from "./edit.ts";
+import { readHistory } from "./history.ts";
 import { allHeld } from "./held.ts";
 import { alike, countingIn, earlierOf } from "./standing.ts";
 import { treeSent } from "./take.ts";

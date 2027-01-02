@@ -4,14 +4,8 @@ import { pageName } from "../deck/names.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
-import {
-  allOrNothing,
-  type Change,
-  type History,
-  readHistory,
-  recordTurn,
-  type Shown,
-} from "./edit.ts";
+import { allOrNothing, recordTurn, type Shown } from "./edit.ts";
+import { type Change, type History, numbersIn, readHistory } from "./history.ts";
 import { follow, type Origins, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {
   allHeld,
@@ -28,7 +22,7 @@ import { keepMoment, moment } from "./kept.ts";
 import { type Chain, landingName, type Planned, planned, srcIn, srcNow, usedIn } from "./merge.ts";
 import { sizesApart } from "./fitted.ts";
 import { minute } from "./named.ts";
-import { numbersIn, originAt } from "./numbers.ts";
+import { originAt } from "./numbers.ts";
 import { signed } from "./pack.ts";
 import { type Header, newerThan, type Parcel, readParcel, sourcePath } from "./parcel.ts";
 import { pagesNow } from "./pages.ts";

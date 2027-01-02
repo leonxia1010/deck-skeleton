@@ -4,8 +4,8 @@ import { BrokenFile } from "../deck/error.ts";
 import { textAt } from "../deck/read.ts";
 import { besideOf, keep, type KeptAt, treeNow } from "./archive.ts";
 import { noteKept } from "./asks.ts";
-import { HISTORY, historyIn } from "./edit.ts";
-import { NUMBERS, type Numbers, numbersIn } from "./numbers.ts";
+import { HISTORY, historyIn, numbersIn } from "./history.ts";
+import { NUMBERS, type Numbers } from "./numbers.ts";
 
 export type Moment = { tree: string; history: string | undefined; ts: string };
 

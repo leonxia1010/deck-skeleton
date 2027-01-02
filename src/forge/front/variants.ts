@@ -1,4 +1,4 @@
-import type { Said as Kept } from "../edit.ts";
+import type { Said as Kept } from "../history.ts";
 import type { Group } from "../variants.ts";
 import { bench, pageFile, pageFileOf, pageSecs, slide, variants } from "./address.js";
 import { follow } from "./canvas.js";

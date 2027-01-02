@@ -47,13 +47,10 @@ import {
   bookNow,
   editState,
   findAll,
-  HISTORY,
   listing,
-  groupsShown,
   takesTold,
   pageState,
   preview,
-  readHistory,
   redo,
   seenRaws,
   Shown,
@@ -65,6 +62,7 @@ import {
 } from "./edit.ts";
 import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
+import { groupsShown, HISTORY, readHistory } from "./history.ts";
 import { askedAt, Exporter, orderIn, packingIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { drop, eachHeld, heldIds } from "./held.ts";

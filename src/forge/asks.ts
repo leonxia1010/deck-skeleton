@@ -18,23 +18,9 @@ import { sha1, stamps } from "../deck/stamps.ts";
 import { reviewFile } from "../deck/store.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";
 import { lookNow, type Now, staysOf } from "./copies.ts";
-import type { Json } from "./deck.ts";
-import {
-  type Asked,
-  askStands,
-  cellsOf,
-  CHANGE,
-  type Change,
-  type History,
-  HISTORY,
-  historyIn,
-  parseRaw,
-  plain,
-  readHistory,
-  SEEN,
-  undoneAsks,
-  wordsOf,
-} from "./edit.ts";
+import { type Json, parseRaw } from "./deck.ts";
+import { type Asked, askStands, cellsOf, plain, SEEN, undoneAsks, wordsOf } from "./edit.ts";
+import { CHANGE, type Change, type History, HISTORY, historyIn, readHistory } from "./history.ts";
 import {
   PAGE,
   type Patch,

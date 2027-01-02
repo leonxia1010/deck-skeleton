@@ -1,8 +1,9 @@
 import { textsIn } from "./archive.ts";
-import { allOrNothing, type Change, patchIn, readHistory, type Shown } from "./edit.ts";
+import { allOrNothing, type Shown } from "./edit.ts";
 import { type Held, heldAny, isHeld } from "./held.ts";
+import { type Change, numbersIn, patchIn, readHistory } from "./history.ts";
 import { labelIn, numbersAtSeat } from "./labels.ts";
-import { bringerIn, broughtBy, isOwn, type Numbers, numbersIn, originAt } from "./numbers.ts";
+import { bringerIn, broughtBy, isOwn, type Numbers, originAt } from "./numbers.ts";
 import { originOf as copiedFrom, signed } from "./pack.ts";
 import { reseat, REVIEW_FILES } from "./review.ts";
 import { earlierOf, type Seat, seatOf, seatsOf } from "./standing.ts";

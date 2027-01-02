@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Change } from "../../src/forge/edit.ts";
+import type { Change } from "../../src/forge/history.ts";
 import { brought, landingName, mixed, reordered } from "../../src/forge/merge.ts";
 import type { Shelf } from "../../src/forge/shelf.ts";
 import {

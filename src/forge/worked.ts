@@ -9,28 +9,20 @@ import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
 import { swappedIn, textsIn } from "./archive.ts";
 import { copiedOver, copiesOf, renamed, rootsIn, woven, wroteAt, wroteIn } from "./copies.ts";
-import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
 import {
   addedSince,
   apply,
-  bornAt,
   type Book,
   bookOf,
-  type Change,
   copiedSheet,
   type Doc,
   docFor,
-  type History,
-  historyIn,
-  HISTORY,
-  JOINABLE,
   lastIn,
   loosened,
   onTop,
   pageIn,
-  parseRaw,
   partOf,
-  patchIn,
   put,
   recopied,
   renameIn,
@@ -40,7 +32,6 @@ import {
   sourceFiles,
   takeOut,
   touch,
-  touchesIn,
   type Trails,
   trailsIn,
   unmarked,
@@ -49,6 +40,16 @@ import {
   wholeTouch,
 } from "./edit.ts";
 import { patchForge } from "./format.ts";
+import {
+  bornAt,
+  type Change,
+  type History,
+  HISTORY,
+  historyIn,
+  JOINABLE,
+  patchIn,
+  touchesIn,
+} from "./history.ts";
 import { numberedPages, placed } from "./pages.ts";
 import {
   cutIn,

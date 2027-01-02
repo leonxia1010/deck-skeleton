@@ -6,7 +6,7 @@ import { blobs, filesIn, putBlobs, textsIn, treeFrom } from "./archive.ts";
 import { elsewhere, moved } from "./bring.ts";
 import { versionList } from "./audience.ts";
 import { CONFIG_FILE, configOf, DECK_FILE, isRaw, type Raw } from "./deck.ts";
-import type { Change } from "./edit.ts";
+import type { Change } from "./history.ts";
 import {
   apart,
   fitTo,

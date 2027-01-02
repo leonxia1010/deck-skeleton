@@ -1,7 +1,8 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
-import { edit, orderIn, readHistory, type Said, saidIn, Shown } from "./edit.ts";
+import { edit, Shown } from "./edit.ts";
+import { orderIn, readHistory, type Said, saidIn } from "./history.ts";
 import { inOrder } from "./lineup.ts";
 import { readPages } from "./pages.ts";
 import { type Group, groupOf } from "./variants.ts";

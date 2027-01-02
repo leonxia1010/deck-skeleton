@@ -1,4 +1,3 @@
-import type { Change } from "./edit.ts";
 import { leaf, list, number, object, type Shaped, text } from "./shape.ts";
 import { caseless } from "./shown.ts";
 
@@ -40,14 +39,6 @@ export function bringerIn(origin: string): { id: string; by: string; of: string 
   const [, id, by, of] = /^(\S+) (.+)\/([^/]*)$/.exec(origin) ?? [];
   return id !== undefined && by !== undefined && of !== undefined ? { id, by, of } : null;
 }
-
-export const numbersIn = (applied: readonly Pick<Change, "take" | "restore">[]): Numbers => [
-  ...new Map(
-    applied
-      .flatMap(({ take, restore }) => (take ?? restore)?.numbers ?? [])
-      .map(one => [one.page, one]),
-  ).values(),
-];
 
 export const turnedTo = (then: Numbers, now: Numbers): Numbers =>
   [...new Set([...now, ...then].map(({ page }) => page))]
