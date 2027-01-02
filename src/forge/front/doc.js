@@ -2022,26 +2022,25 @@ function drop(r, first) {
     }, stopped);
   });
 }
+function takeOut(o) {
+  function others(x) {
+    return x !== o;
+  }
+  ops = ops.filter(others);
+  past.concat(future).forEach(function (x) {
+    if (x.ops) x.ops = x.ops.filter(others);
+  });
+  past = past.filter(function (x) {
+    return !x.ops || x.ops.length;
+  });
+  future = future.filter(function (x) {
+    return !x.ops || x.ops.length;
+  });
+}
 function forget(r) {
   if (ops.indexOf(r) >= 0) {
-    ops = ops.filter(function (o) {
-      return o !== r;
-    });
+    takeOut(r);
     refused.delete(r);
-    [past, future].forEach(function (list) {
-      list.forEach(function (x) {
-        if (x.ops)
-          x.ops = x.ops.filter(function (o) {
-            return o !== r;
-          });
-      });
-    });
-    past = past.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
-    future = future.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
   } else {
     delete pend[r.key];
     past = past.filter(function (x) {
@@ -2321,21 +2320,7 @@ export function preview(file, again) {
       });
     if (isRename(bad)) relink(bad, bad.layout);
     aim = null;
-    ops = ops.filter(function (o) {
-      return o !== bad;
-    });
-    past.concat(future).forEach(function (x) {
-      if (x.ops)
-        x.ops = x.ops.filter(function (o) {
-          return o !== bad;
-        });
-    });
-    past = past.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
-    future = future.filter(function (x) {
-      return !x.ops || x.ops.length;
-    });
+    takeOut(bad);
     say(res.body.failed.error);
     layPages();
     emit();
