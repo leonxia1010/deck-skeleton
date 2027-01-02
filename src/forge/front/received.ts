@@ -110,7 +110,12 @@ export const lookReceived = (id: string) =>
   void window.open(`api/received/view?id=${id}`, "_blank");
 
 type Compared = Against & { readonly pick: (row: Row) => void };
-function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = () => {}) {
+function dealing(
+  { id }: Standing,
+  place: Place,
+  passed: () => boolean,
+  undone: (row: Row) => void = () => {},
+) {
   const leave = (item: string | null, said: string): void => {
     place.item = item;
     keepHeld();
@@ -159,12 +164,37 @@ function dealing({ id }: Standing, place: Place, undone: (row: Row) => void = ()
     );
     return [el("span", "fe-verdict", said), back];
   };
-  return { leave, asking, undo, settledActs };
+  const refusal =
+    (row: Row, words = (error: string) => error) =>
+    (error: string): string | null => {
+      if (!error.startsWith(WONT)) return null;
+      place.refused.set(row.item, error);
+      return words(error);
+    };
+  const shared = {
+    id,
+    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
+    refresh: () => refreshed(id, place),
+    left: () => {
+      const was = place.sure;
+      place.sure = false;
+      if (passed()) {
+        place.item = null;
+        keepHeld();
+      }
+      if (was) drawBanner();
+    },
+  };
+  return { leave, asking, undo, settledActs, refusal, shared };
 }
 
 function theirs(now: Standing, place: Place): Compared {
   const { id, by, rows } = now,
-    { leave, asking, undo, settledActs } = dealing(now, place);
+    { leave, asking, undo, settledActs, refusal, shared } = dealing(
+      now,
+      place,
+      () => place.item !== null && place.on !== host.current().name,
+    );
   const here = (): Row | undefined => {
     const { name } = host.current();
     return (
@@ -177,11 +207,7 @@ function theirs(now: Standing, place: Place): Compared {
     if (row.how === "dropped") return `${by}删了这一页`;
     return {
       at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}`,
-      instead: error => {
-        if (!error.startsWith(WONT)) return null;
-        place.refused.set(row.item, error);
-        return error;
-      },
+      instead: refusal(row),
       lands: ({ secs, pages = [] }) => {
         if (row.page !== null) return null;
         const his = (sectionOf(secs[0]!) as HTMLElement).dataset.page!,
@@ -296,9 +322,8 @@ function theirs(now: Standing, place: Place): Compared {
     return [take, leaveIt];
   };
   return {
-    id,
+    ...shared,
     pick,
-    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
     sides: [`${by}的`, "我的"],
     sight: () => sightOf(here()),
     bar: sides => {
@@ -323,16 +348,6 @@ function theirs(now: Standing, place: Place): Compared {
         ...(row ? acts(row) : []),
       ];
     },
-    refresh: () => refreshed(id, place),
-    left: () => {
-      const was = place.sure;
-      place.sure = false;
-      if (place.item !== null && place.on !== host.current().name) {
-        place.item = null;
-        keepHeld();
-      }
-      if (was) drawBanner();
-    },
   };
 }
 
@@ -352,10 +367,15 @@ function another(now: Standing, place: Place): Compared {
   const { id, by, title, rows } = now,
     seat = () => host.current().name ?? "",
     on = (row: Row) => row.page === seat(),
-    { leave, asking, undo, settledActs } = dealing(now, place, row => {
-      const before = host.pages()[host.pages().indexOf(seat()) - 1];
-      if (on(row) && before !== undefined) showPage(before);
-    });
+    { leave, asking, undo, settledActs, refusal, shared } = dealing(
+      now,
+      place,
+      () => rows.some(row => row.item === place.item && !isOpen(row) && !on(row)),
+      row => {
+        const before = host.pages()[host.pages().indexOf(seat()) - 1];
+        if (on(row) && before !== undefined) showPage(before);
+      },
+    );
   const here = (): Row | undefined =>
     rows.find(row => row.item === place.item && (isOpen(row) || on(row))) ??
     rows.find(row => !isOpen(row) && on(row));
@@ -364,11 +384,7 @@ function another(now: Standing, place: Place): Compared {
     const after = isOpen(row) ? `&after=${encodeURIComponent(seat())}` : "";
     return {
       at: `api/received/page?id=${id}&item=${encodeURIComponent(row.item)}${after}`,
-      instead: error => {
-        if (!error.startsWith(WONT)) return null;
-        place.refused.set(row.item, error);
-        return wontSaid(error);
-      },
+      instead: refusal(row, wontSaid),
     };
   };
   const pick = (row: Row): void => {
@@ -439,9 +455,8 @@ function another(now: Standing, place: Place): Compared {
     return take;
   };
   return {
-    id,
+    ...shared,
     pick,
-    held: () => `${HELD_RECEIVED}${id}:${place.item ?? ""}`,
     get sides() {
       return [t("那份的", "Theirs"), t("我的", "Mine")] as const;
     },
@@ -465,16 +480,6 @@ function another(now: Standing, place: Place): Compared {
         sides,
         ...(row && !isOpen(row) ? settledActs(row, t("拿了", "Taken")) : [takeButton(row)]),
       ];
-    },
-    refresh: () => refreshed(id, place),
-    left: () => {
-      const was = place.sure;
-      place.sure = false;
-      if (rows.some(row => row.item === place.item && !isOpen(row) && !on(row))) {
-        place.item = null;
-        keepHeld();
-      }
-      if (was) drawBanner();
     },
   };
 }
