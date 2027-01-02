@@ -1,6 +1,6 @@
 import type { Raw } from "../deck.ts";
 import { LINK } from "../web/link.ts";
-import { LINE_FACTOR } from "../web/text.ts";
+import { LINE_FACTOR } from "../../pptx/defaults.ts";
 import { colorIn, inkOf, rampIn, rampTo, splitTop } from "./color.ts";
 import { type Matrix, type Pose, at } from "./matrix.ts";
 import {

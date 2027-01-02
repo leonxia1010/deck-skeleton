@@ -8,6 +8,7 @@ import {
   OOXML_DEFAULT_MARGIN,
   textDefaults,
 } from "../../pptx/context.ts";
+import { DEFAULT_SIZE, LINE_FACTOR } from "../../pptx/defaults.ts";
 import { lookup, strip, toFloat, truthy } from "../../python.ts";
 import { type Block, isObject, type Json } from "../../pptx/schema.ts";
 import { mergeStyle, type Style } from "../../pptx/style.ts";
@@ -24,8 +25,6 @@ import { colorCss, escapeHtml, gradientCss, px } from "./paint.ts";
 export type Look = Readonly<{ latin: string; ea: string; scheme: SchemeRgb }>;
 export type Rect = readonly [left: number, top: number, width: number, height: number];
 
-export const DEFAULT_SIZE = 18;
-export const LINE_FACTOR = 1.2;
 const SHIFTED = 2 / 3;
 const INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
 

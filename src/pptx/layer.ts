@@ -11,6 +11,7 @@ import { PRESETS } from "./blocks/presets.ts";
 import { LINE_ENDS } from "./blocks/shapes.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import { PATH_KINDS } from "./color.ts";
+import { DEFAULT_SIZE, LINE_FACTOR } from "./defaults.ts";
 import type { MetafileKind } from "./image-file.ts";
 import { elements, EMU_PER_PT, fillNode, find, findAll, inverted, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
@@ -113,8 +114,6 @@ export const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 
 const SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 const FLUSH: Insets = [0, 0, 0, 0];
 const DEFAULT_LINE_EMU = 9525;
-const DEFAULT_SIZE = 18;
-const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
 const DEFAULT_TAB = "914400";
 const COMPLEX_SCRIPT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]/u;

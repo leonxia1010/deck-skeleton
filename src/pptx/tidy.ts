@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { OOXML_DEFAULT_MARGIN } from "./context.ts";
 import type { Json, JsonObject } from "./schema.ts";
 
 const DEFAULTS: JsonObject = {
@@ -6,7 +7,7 @@ const DEFAULTS: JsonObject = {
   space_before: 0,
   space_after: 0,
   v_alignment: "top",
-  margin: [7.2, 7.2, 3.6, 3.6],
+  margin: OOXML_DEFAULT_MARGIN,
 };
 const OF_RUNS = ["st", "char_spacing"] as const;
 const LIFTED = [...OF_RUNS, "alignment", "line_spacing"] as const;

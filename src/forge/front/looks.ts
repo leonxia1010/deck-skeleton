@@ -1,4 +1,5 @@
 import type { Json } from "../deck.ts";
+import { DEFAULT_SIZE } from "../../pptx/defaults.ts";
 import { regionsAt } from "../../pptx/table-style.ts";
 import { cellsOf, refKey, refOf, textKey } from "./address.js";
 import { fills, frame, kindOf, rowsOf } from "./canvas.js";
@@ -24,7 +25,6 @@ type Ref = {
 
 const SIZE = /^\d+(?:\.\d+)?pt$/i,
   FLAGS = ["bold", "italic", "underline", "strike"],
-  PLAIN_SIZE = 18,
   THIN = 0.75;
 const LINES = ["line", "lines", "path"];
 
@@ -114,7 +114,7 @@ export function lookOf(node: Element): Look {
     style: only(styleOf(block, paras)),
     size: drawn.length
       ? only(drawn.map(size => Math.round(size * 100) / 100))
-      : (sizeOf(block.st) ?? sizeOf(deck.st) ?? PLAIN_SIZE),
+      : (sizeOf(block.st) ?? sizeOf(deck.st) ?? DEFAULT_SIZE),
     align: only(
       from(paras, block, "alignment").map(value => (typeof value === "string" ? value : "left")),
     ),
@@ -264,7 +264,7 @@ export function styleMenu(at: Spot, node: Element): void {
         bold = opened(st).some(token => token.toLowerCase() === "bold");
       return pick("text-style-menu", name, name === now, () => setStyle(node, name), {
         key: size === null ? "" : `${size}`,
-        font: `${bold ? 700 : 400} ${Math.min(21, 12 + ((size ?? PLAIN_SIZE) * 2) / 11)}px/1.2 -apple-system,"PingFang SC",sans-serif`,
+        font: `${bold ? 700 : 400} ${Math.min(21, 12 + ((size ?? DEFAULT_SIZE) * 2) / 11)}px/1.2 -apple-system,"PingFang SC",sans-serif`,
       });
     }),
   );
