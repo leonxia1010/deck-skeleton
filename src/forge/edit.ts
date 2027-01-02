@@ -2657,7 +2657,11 @@ function remember(
   );
   if (flaws) change.flaws = flaws;
   if (into) history.applied.pop();
-  if (wanted) history.applied.push(change);
+  record(root, history, wanted ? change : null);
+}
+
+function record(root: string, history: History, change: Change | null): void {
+  if (change) history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
 }
@@ -4025,9 +4029,7 @@ function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): D
   back.touches = turn.touches ?? back.touches;
   settle(change, true, here, { cuts, pages: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
-  history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
+  record(root, history, change);
   return { ...done(change.file, rev, change, history), ...wrote };
 }
 
@@ -4044,9 +4046,7 @@ export function recordTurn(
   const history = readHistory(root);
   refile(history, moves);
   const change = entry(by, op, { file }, { what, ...more });
-  history.applied.push(change);
-  history.undone = [];
-  writeHistory(root, history);
+  record(root, history, change);
   return done(file, "", change, history);
 }
 
