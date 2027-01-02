@@ -1,13 +1,7 @@
-import {
-  DOMParser,
-  XMLSerializer,
-  onErrorStopParsing,
-  type Document,
-  type Element,
-} from "@xmldom/xmldom";
+import { DOMParser, XMLSerializer, onErrorStopParsing, type Document } from "@xmldom/xmldom";
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { posix } from "node:path";
-import { xmlCompatible } from "./oxml.ts";
+import { findAll, xmlCompatible } from "./oxml.ts";
 
 export const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -140,44 +134,7 @@ export function serializeXml(doc: Document): string {
   );
 }
 
-export function children(parent: Element, ns: string, localName: string): Element[] {
-  const found: Element[] = [];
-  for (let node = parent.firstChild; node; node = node.nextSibling) {
-    if (node.nodeType === node.ELEMENT_NODE) {
-      const element = node as Element;
-      if (element.namespaceURI === ns && element.localName === localName) found.push(element);
-    }
-  }
-  return found;
-}
-
-export function child(parent: Element, ns: string, localName: string): Element | undefined {
-  return children(parent, ns, localName)[0];
-}
-
-export function make(
-  doc: Document,
-  ns: string,
-  qualifiedName: string,
-  attrs: Record<string, string | number> = {},
-): Element {
-  const element = doc.createElementNS(ns, qualifiedName);
-  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, String(value));
-  return element;
-}
-
-export function sub(
-  parent: Element,
-  ns: string,
-  qualifiedName: string,
-  attrs: Record<string, string | number> = {},
-): Element {
-  const element = make(parent.ownerDocument!, ns, qualifiedName, attrs);
-  parent.appendChild(element);
-  return element;
-}
-
-export function escapeXml(text: string): string {
+function escapeXml(text: string): string {
   return text.replace(
     /[<>&"\t\n\r]/g,
     ch =>
@@ -225,7 +182,7 @@ function resolve(source: PartName, target: string): PartName {
 
 function parseRels(source: PartName, text: string): Rel[] {
   const root = parseXml(text).documentElement!;
-  return children(root, NS.rels, "Relationship").map(node => {
+  return findAll(root, "rels:Relationship").map(node => {
     const external = node.getAttribute("TargetMode") === "External";
     const target = node.getAttribute("Target") ?? "";
     return {
@@ -276,13 +233,13 @@ export class Package {
     if (!typesEntry) throw new Error(`not an OPC package: ${TYPES_ENTRY} is missing`);
     const types = parseXml(strFromU8(typesEntry)).documentElement!;
     const defaults = new Map(
-      children(types, NS.types, "Default").map(node => [
+      findAll(types, "types:Default").map(node => [
         (node.getAttribute("Extension") ?? "").toLowerCase(),
         node.getAttribute("ContentType") ?? "",
       ]),
     );
     const overrides = new Map(
-      children(types, NS.types, "Override").map(node => [
+      findAll(types, "types:Override").map(node => [
         (node.getAttribute("PartName") ?? "").toLowerCase(),
         node.getAttribute("ContentType") ?? "",
       ]),
