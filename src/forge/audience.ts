@@ -1,5 +1,6 @@
 import type { Json, Raw } from "./deck.ts";
 import { recorded, SAID } from "./recorded.ts";
+import { isRaw } from "./shape.ts";
 
 export type Readers = readonly string[] | null;
 export type Version = {
@@ -16,8 +17,6 @@ export type Held = {
 };
 type Spot = { readonly id: string; readonly within: Readers; readonly own: Readers };
 
-const isRaw = (v: Json | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 export const meet = (a: Readers, b: Readers): Readers =>
   a === null ? b : b === null ? a : a.filter(x => b.includes(x));
 

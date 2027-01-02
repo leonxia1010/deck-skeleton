@@ -24,6 +24,7 @@ import { idsWithin } from "./newblock.ts";
 import { bringerIn, type Numbers, originAt, seatsAt } from "./numbers.ts";
 import { leftOver, namesUsed, numberedPages } from "./pages.ts";
 import { remarked } from "./sections.ts";
+import { rawIn } from "./shape.ts";
 import {
   alike,
   type Decision,
@@ -41,7 +42,6 @@ import {
   onlyIn,
   type Place,
   placesOf,
-  rawIn,
   type Seat,
   seatsOf,
   type Src,

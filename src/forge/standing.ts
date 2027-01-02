@@ -11,6 +11,7 @@ import { shown } from "./parcel.ts";
 import { Recent } from "./recent.ts";
 import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
+import { rawIn } from "./shape.ts";
 import { filesUsed } from "./uses.ts";
 import { inUse, variantIn } from "./variants.ts";
 import { folded, type Shelf } from "./webfile.ts";
@@ -117,16 +118,6 @@ const digest = (node: Json): string =>
   createHash("sha1")
     .update(JSON.stringify(sorted(node)))
     .digest("hex");
-
-export function rawIn(text: string | undefined): Raw | null {
-  try {
-    const data = JSON.parse(text ?? "") as Json;
-    return isRaw(data) ? data : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-    return null;
-  }
-}
 
 function titleOf(raw: Raw | null, langs: readonly string[], name: string): string {
   const titles = langs.flatMap(lang => {

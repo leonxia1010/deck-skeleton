@@ -23,8 +23,9 @@ import {
 } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookNow, HISTORY, pageIn, parsed, wordsOf } from "./edit.ts";
+import { bookNow, HISTORY, pageIn, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
+import { rawIn } from "./shape.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { isWaiting } from "./threads.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
@@ -249,7 +250,7 @@ function brokenLines(root: string, left: readonly string[]): string[] {
     )
     .map(({ file, why }) => {
       const said =
-        isRecord(file) || texts[file] === undefined || parsed(texts[file])
+        isRecord(file) || texts[file] === undefined || rawIn(texts[file])
           ? why
           : `${file} 现在读不出来：要写成合法的 JSON，最外层是 {…}`;
       return `${said}。现在就改好，不用再回话${left.includes(file) ? "。改好以后，撤销还是退不回它" : ""}`;

@@ -3,6 +3,7 @@ import { truthy, ValueError } from "../python.ts";
 import { segmentsPath } from "./web/geometry.ts";
 import type { Json, Raw } from "./deck.ts";
 import { offPage, type Size, turnedBox, turnOf } from "./offpage.ts";
+import { isRaw } from "./shape.ts";
 
 export type Frame = [left: number, top: number, width: number, height: number];
 type Point = [number, number];
@@ -11,8 +12,6 @@ type Map = { at: (p: Point) => Point; sx: number; sy: number; x: Axis; y: Axis }
 
 const SIDES = ["left", "top", "width", "height"] as const;
 const round = (n: number) => Math.round(n * 100) / 100;
-const isRaw = (v: Json | undefined): v is Raw =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export const isFrame = (v: unknown): v is Frame =>

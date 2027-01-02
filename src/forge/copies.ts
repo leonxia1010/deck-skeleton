@@ -24,7 +24,7 @@ import { holds } from "./holds.ts";
 import { pagesNow } from "./pages.ts";
 import { slotsOf } from "./paste.ts";
 import { PAGE, type Patch, type Touch } from "./patch.ts";
-import { raw } from "./shape.ts";
+import { isRaw } from "./shape.ts";
 import { isShared, keyInHistory, keyOf, pageOf, placeOfKey } from "./variants.ts";
 import { walk } from "./walk.ts";
 
@@ -35,7 +35,6 @@ export type Now = { book: Book; pages: readonly string[] };
 
 const PLACED = new Set(["id", "bbox"]);
 
-const isRaw = (v: Json | undefined): v is Raw => raw.fits(v);
 const sameLayer = (a: Layer, b: Layer) => a.page === b.page && a.layout === b.layout;
 const bare = (id: string) => id.replace(/_\d+$/, "");
 
