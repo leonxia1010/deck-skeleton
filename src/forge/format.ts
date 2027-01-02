@@ -238,10 +238,18 @@ function emit(
 }
 
 export function patchForge(text: string, raw: Raw, like: Like = () => undefined): string {
-  const root = scan(text);
-  return (
-    text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw, like) + text.slice(root.end)
-  );
+  const was: Json = JSON.parse(text),
+    root = scan(text);
+  return text.slice(0, root.start) + emit(text, root, was, raw, like) + text.slice(root.end);
+}
+
+function valueIn(text: string): Json | undefined {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (e instanceof SyntaxError) return undefined;
+    throw e;
+  }
 }
 
 export function likeIn(texts: readonly string[]): Like {
@@ -258,7 +266,10 @@ export function likeIn(texts: readonly string[]): Like {
         keep(text, item, v[name]!);
       });
   };
-  for (const text of texts) keep(text, scan(text), JSON.parse(text));
+  for (const text of texts) {
+    const value = valueIn(text);
+    if (value !== undefined) keep(text, scan(text), value);
+  }
   return v => found.get(JSON.stringify(v));
 }
 
