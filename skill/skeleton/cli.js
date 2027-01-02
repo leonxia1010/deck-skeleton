@@ -20967,7 +20967,7 @@ function report(root, name, out, cfg, info, say) {
     say("\u7248\u672C\uFF1A" + [...groups.values()].map((g) => g.map((v) => versionName(v.id, v.name)).join("\u3001") + ` ${g[0].count} \u9875` + (g[0].notes ? "" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F")).join("\uFF1B") + (groups.size < listing.length ? "\u3002\u540D\u5B57\u5199\u5728\u4E00\u8D77\u7684\u51E0\u79CD\u73B0\u5728\u62FC\u51FA\u6765\u4E00\u6A21\u4E00\u6837" : ""));
   } else {
     const self2 = listing.find((v) => v.id === info.vid);
-    say(`\u7248\u672C\uFF1A${self2 ? versionName(self2.id, self2.name) : "\uFF08\u8F6C pptx \u7528\uFF09"}` + (info.view.notes ? "\uFF0C\u5E26\u8BB2\u7A3F" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F") + (info.leftOut.length ? "\u3002\u522B\u7684\u7248\u672C\u624D\u6709\u7684\u9875\u6CA1\u8FDB\u6765\uFF1A" + info.leftOut.join("  ") : ""));
+    say(`\u7248\u672C\uFF1A${versionName(self2.id, self2.name)}` + (info.view.notes ? "\uFF0C\u5E26\u8BB2\u7A3F" : "\uFF0C\u4E0D\u5E26\u8BB2\u7A3F") + (info.leftOut.length ? "\u3002\u522B\u7684\u7248\u672C\u624D\u6709\u7684\u9875\u6CA1\u8FDB\u6765\uFF1A" + info.leftOut.join("  ") : ""));
   }
   const known = new Set([
     ...listing.map((v) => v.audience),
@@ -22163,7 +22163,6 @@ var textIn = (v) => typeof v === "string" ? v : "";
 var attr = (n, name) => n.attrs.findLast(([k]) => k === name)?.[1] ?? null;
 var hasAttr = (n, name) => n.attrs.some(([k]) => k === name);
 var kidNodes = (n) => n.children.filter(isElement);
-var langsOf = (cfg) => cfg.langs;
 var escapeRegExp = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 function rfindNewline(text, before) {
   return before > 0 ? text.lastIndexOf(`
@@ -22379,12 +22378,11 @@ function reviewFile(root, name) {
     throw new BrokenFile(`review/${name} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210${shape}\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
   return data;
 }
-function load2(root) {
+function records(root) {
   return reviewFile(root, "changes.json");
 }
-var records = load2;
 function isPageRecord(root, id) {
-  return load2(root).some((c) => c.id === id && isPageKind(c.kind));
+  return records(root).some((c) => c.id === id && isPageKind(c.kind));
 }
 function done(root) {
   return reviewFile(root, "done.json");
@@ -22405,7 +22403,7 @@ function gone(root, changes, cfg) {
       continue;
     }
     try {
-      const [a, b] = sectionSpan(found[1], c.lang, langsOf(cfg), found[0]);
+      const [a, b] = sectionSpan(found[1], c.lang, cfg.langs, found[0]);
       if (where(found[1], a, b, c) === null)
         out.add(id);
     } catch (e) {
@@ -22417,7 +22415,7 @@ function gone(root, changes, cfg) {
   return out;
 }
 function changesMd(root, changes, cfg) {
-  const doneIds = new Set(done(root)), langs = langsOf(cfg), lost = gone(root, changes, cfg);
+  const doneIds = new Set(done(root)), langs = cfg.langs, lost = gone(root, changes, cfg);
   const title = cfg.title.get(langs[0]);
   const order = pageFiles(root).map(([name]) => pageName(name));
   const todo = changes.filter((c) => !doneIds.has(c.id));
@@ -22467,10 +22465,10 @@ function save2(root, changes, cfg) {
 }
 function opened(root) {
   keepIn(root, ["review/changes.json", "review/changes.md"]);
-  return load2(root);
+  return records(root);
 }
 function listing(root, cfg) {
-  const changes = load2(root);
+  const changes = records(root);
   if (changes.length && !linkedOut(root, "review/changes.md"))
     save2(root, changes, cfg);
   return { changes, done: done(root), gone: [...gone(root, changes, cfg)].sort(byCodePoint) };
@@ -22517,7 +22515,7 @@ function entry(ctx, kind, what, lang, old, now, at, batch) {
     old,
     new: now,
     batch,
-    sync: langsOf(ctx.cfg).filter((l) => l !== lang)
+    sync: ctx.cfg.langs.filter((l) => l !== lang)
   };
 }
 function record(ctx, e, src, a, b, pos) {
@@ -22552,7 +22550,7 @@ function dropsMarks(old, now) {
   return marksIn(old) > marksIn(now);
 }
 function textPlan(ctx, src, lang, at, newHtml) {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
   const node = sec.els[k];
@@ -22621,7 +22619,7 @@ function newKid(src, a, like, spec, colors) {
   return [[head, inner, `</${like.tag}>`], noun, plain(inner)];
 }
 function kidsPlan(ctx, src, lang, at, kids) {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const parent = sec.els[locate(sec, at)];
   const children = kidNodes(parent);
@@ -22778,7 +22776,7 @@ function writePlans(ctx, src, plans) {
       continue;
     }
     if (!secs.has(p.lang)) {
-      const [a2, b2] = sectionSpan(out, p.lang, langsOf(ctx.cfg), ctx.file);
+      const [a2, b2] = sectionSpan(out, p.lang, ctx.cfg.langs, ctx.file);
       secs.set(p.lang, [a2, new Section(out.slice(a2, b2))]);
     }
     const [a2, after] = secs.get(p.lang);
@@ -22862,7 +22860,7 @@ function boxValue(root, prop, value) {
   return m[4] !== undefined && m[4] !== "1" ? v : "#" + channels.map((c) => c.toString(16).padStart(2, "0")).join("");
 }
 function retag(ctx, src, lang, at, kind, what, rewrite, synced = [], batch = null) {
-  const langs = langsOf(ctx.cfg);
+  const langs = ctx.cfg.langs;
   const [a, b] = sectionSpan(src, lang, langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
@@ -23013,7 +23011,7 @@ function splitBlock(ctx, src, lang, at, keep, synced, moved, batch) {
   if (typeof keep !== "string" || !kinds.includes(keep))
     throw new Conflict("\u4E0D\u8BA4\u8BC6\u8FD9\u4E00\u7C7B\u4EBA\uFF0C\u6309\u94AE\u6309 deck.json \u91CC\u7684\u7248\u672C\u751F\u6210");
   const other = kinds.find((a) => a !== keep);
-  const langs = langsOf(ctx.cfg);
+  const langs = ctx.cfg.langs;
   const [a, b] = sectionSpan(src, lang, langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
@@ -23092,7 +23090,7 @@ function notesSpan(src, a, b) {
   ];
 }
 function notesChange(ctx, src, lang, text, newHtml) {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const span = notesSpan(src, a, b);
   const oldInner = span ? src.slice(span[2], span[3]) : "";
   if (plain(oldInner) !== norm(textIn(text)))
@@ -23232,7 +23230,7 @@ function undoOne(root, cfg, c, back = null) {
   const path = pageFile(root, c.page);
   keepIn(root, [path]);
   const src = readText(path);
-  const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename8(path));
+  const [a, b] = sectionSpan(src, c.lang, cfg.langs, basename8(path));
   const pos = where(src, a, b, c);
   if (pos === null)
     throw new Conflict(GONE2);
@@ -23241,7 +23239,7 @@ function undoOne(root, cfg, c, back = null) {
 function stillThere(root, cfg, c) {
   const path = pageFile(root, c.page);
   const src = readText(path);
-  const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename8(path));
+  const [a, b] = sectionSpan(src, c.lang, cfg.langs, basename8(path));
   return where(src, a, b, c) !== null;
 }
 function undoTied(root, cfg, changes, c) {
@@ -23365,11 +23363,11 @@ function replaceAll(root, cfg, find, to, wanted, by, dry) {
   const findSrc = esc(find), toSrc = esc(to);
   if (to && !norm(to))
     throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
-  const all = langsOf(cfg);
+  const all = cfg.langs;
   const langs = all.filter((l) => ((wanted?.length) ? wanted : all).includes(l));
   const batch = "b" + Date.now().toString(16);
   const hits = [], skipped = [], entries = [];
-  const changes = dry ? load2(root) : opened(root), finished = new Set(done(root));
+  const changes = dry ? records(root) : opened(root), finished = new Set(done(root));
   if (!dry)
     keepIn(root, filesNow(root).map((name) => `pages/${name}`));
   for (const [fileName, src] of pageFiles(root)) {
@@ -23449,7 +23447,7 @@ function resolveMarks(root, cfg, state) {
         try {
           const path = pageFile(root, page);
           const src = readText(path);
-          const [a, b] = sectionSpan(src, m.lang, langsOf(cfg), basename8(path));
+          const [a, b] = sectionSpan(src, m.lang, cfg.langs, basename8(path));
           cache.set(key, new Section(src.slice(a, b)));
         } catch (e) {
           if (!(e instanceof Conflict))
@@ -28348,7 +28346,7 @@ function renderImage(shapes, block, ctx) {
   }
   let loaded;
   try {
-    loaded = load3(path, bbox, solidHex(paint(ctx, "stroke"), ctx), solidHex(paint(ctx, "fill"), ctx));
+    loaded = load2(path, bbox, solidHex(paint(ctx, "stroke"), ctx), solidHex(paint(ctx, "fill"), ctx));
   } catch (error) {
     if (!(error instanceof OSError || error instanceof ValueError))
       throw error;
@@ -28489,10 +28487,10 @@ function convert(path) {
   return webpToPng(bytes);
 }
 function imageBytes(path, bbox) {
-  const loaded = load3(path, bbox, null, null);
+  const loaded = load2(path, bbox, null, null);
   return loaded.blob ?? readBytes(loaded.path);
 }
-function load3(path, bbox, stroke, fill) {
+function load2(path, bbox, stroke, fill) {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind))
     return { path, blob: null };
@@ -29880,13 +29878,14 @@ function placeOf({ slide, path, id }) {
   const where = slide ? `\u7B2C ${slide} \u9875` : layer ? `\u7248\u5F0F\u300C${layer[1]}\u300D` : "\u6BCD\u7248";
   return `${where}\u7684${id === null ? `\u4E00\u5757\uFF08${path}\uFF09` : `\u5757 ${id} `}`;
 }
-function checkBounds(placed, width, height, tolerance = 0.5) {
+var TOLERANCE = 0.5;
+function checkBounds(placed, width, height) {
   const warnings = [];
   for (const item of placed) {
     if (!item.hasText)
       continue;
     const [left, top, itemWidth, itemHeight] = item.bbox;
-    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
+    const outside = left < -TOLERANCE || top < -TOLERANCE || left + itemWidth > width + TOLERANCE || top + itemHeight > height + TOLERANCE;
     if (outside)
       warnings.push(`${placeOf(item)}\u8D85\u51FA\u753B\u5E03\uFF1A\u4F4D\u7F6E\u548C\u5927\u5C0F [${item.bbox.map(formatG).join(", ")}]\uFF0C\u753B\u5E03 ${formatG(width)}\xD7${formatG(height)}\uFF0C\u5355\u4F4D pt\u3002\u4F38\u5230\u5916\u9762\u7684\u90E8\u5206\u653E\u6620\u65F6\u770B\u4E0D\u5230`);
   }

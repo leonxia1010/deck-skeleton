@@ -21046,7 +21046,6 @@ var IMAGE_TYPES = new Map([
   ["image/svg+xml", [".svg"]]
 ]);
 var textIn = (v) => typeof v === "string" ? v : "";
-var langsOf = (cfg) => cfg.langs;
 function posixParts(path) {
   return path.split("/").filter((p) => p && p !== ".");
 }
@@ -21197,7 +21196,7 @@ function resolveMarks(root, cfg, state) {
         try {
           const path = pageFile(root, page);
           const src = readText(path);
-          const [a, b] = sectionSpan(src, m.lang, langsOf(cfg), basename7(path));
+          const [a, b] = sectionSpan(src, m.lang, cfg.langs, basename7(path));
           cache.set(key, new Section(src.slice(a, b)));
         } catch (e) {
           if (!(e instanceof Conflict))
@@ -29236,13 +29235,14 @@ function placeOf({ slide, path, id }) {
   const where = slide ? `\u7B2C ${slide} \u9875` : layer ? `\u7248\u5F0F\u300C${layer[1]}\u300D` : "\u6BCD\u7248";
   return `${where}\u7684${id === null ? `\u4E00\u5757\uFF08${path}\uFF09` : `\u5757 ${id} `}`;
 }
-function checkBounds(placed, width, height, tolerance = 0.5) {
+var TOLERANCE = 0.5;
+function checkBounds(placed, width, height) {
   const warnings = [];
   for (const item of placed) {
     if (!item.hasText)
       continue;
     const [left, top, itemWidth, itemHeight] = item.bbox;
-    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
+    const outside = left < -TOLERANCE || top < -TOLERANCE || left + itemWidth > width + TOLERANCE || top + itemHeight > height + TOLERANCE;
     if (outside)
       warnings.push(`${placeOf(item)}\u8D85\u51FA\u753B\u5E03\uFF1A\u4F4D\u7F6E\u548C\u5927\u5C0F [${item.bbox.map(formatG).join(", ")}]\uFF0C\u753B\u5E03 ${formatG(width)}\xD7${formatG(height)}\uFF0C\u5355\u4F4D pt\u3002\u4F38\u5230\u5916\u9762\u7684\u90E8\u5206\u653E\u6620\u65F6\u770B\u4E0D\u5230`);
   }
@@ -29948,104 +29948,11 @@ function motionProblems(deck) {
   return out;
 }
 
-// src/forge/web/paint.ts
-var SCALE = 2;
-var GRADIENT_STEPS = 16;
+// src/num.ts
 function num(value) {
   return String(Math.round(value * 1000) / 1000);
 }
-function px(pt) {
-  return `${num(pt * SCALE)}px`;
-}
-function escapeHtml(text) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-var fileMark = (key, path) => `data-${key}="${escapeHtml(path)}"`;
-function colorCss(color, opacity = 1) {
-  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
-  if (isScheme(color))
-    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
-  if (alpha >= 1)
-    return `#${color.rgb}`;
-  const [r, g, b] = channels(color.rgb);
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function gradientCss(gradient, scheme, opacity = 1) {
-  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
-  if (gradient.kind === "linear")
-    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
-  const [cx, cy] = gradient.center;
-  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
-  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
-}
-function gradientSvg(id, gradient, [x, y, width, height], scheme, opacity = 1) {
-  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`).join("");
-  if (gradient.kind === "linear") {
-    const angle = gradient.angle * Math.PI / 180;
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
-    const [cx, cy] = [x + width / 2, y + height / 2];
-    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`;
-  }
-  const [left, top] = [gradient.center[0] / 100 * width, gradient.center[1] / 100 * height];
-  const radius = Math.max(Math.hypot(left, top), Math.hypot(width - left, top), Math.hypot(left, height - top), Math.hypot(width - left, height - top));
-  return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(x + left)}" cy="${num(y + top)}" r="${num(radius)}">${stops}</radialGradient>`;
-}
-function rgba(hex, alpha) {
-  const [r, g, b] = channels(hex.slice(1));
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function paintCss(paint, scheme, opacity = 1) {
-  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
-}
-function channels(rgb) {
-  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
-}
-function hsv([r, g, b]) {
-  const [red, green, blue] = [r / 255, g / 255, b / 255];
-  const high = Math.max(red, green, blue);
-  const spread = high - Math.min(red, green, blue);
-  if (spread === 0)
-    return [Number.NaN, 0, high];
-  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
-  return [mod(hue * 60, 360), spread / high, high];
-}
-function rgb([hue, saturation, value]) {
-  const chroma = value * saturation;
-  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
-  const second = chroma * (1 - Math.abs(sector % 2 - 1));
-  const table = [
-    [chroma, second, 0],
-    [second, chroma, 0],
-    [0, chroma, second],
-    [0, second, chroma],
-    [second, 0, chroma],
-    [chroma, 0, second]
-  ];
-  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
-  const offset = value - chroma;
-  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-function mix(a, b, t) {
-  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
-  const turn = mod(to - from + 180, 360) - 180;
-  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-function gradientStops(gradient, scheme, opacity = 1) {
-  const stops = gradient.stops.map((stop) => ({
-    hsv: hsv(channels(rgbOf(stop, scheme))),
-    alpha: stop.alpha * opacity
-  }));
-  const last = stops.length - 1;
-  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
-    const at = index / GRADIENT_STEPS;
-    const from = Math.min(Math.floor(at), last - 1);
-    const t = at - from;
-    const [a, b] = [stops[from], stops[from + 1]];
-    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
-  });
-}
-// src/forge/web/preset-geometry.json
+// src/pptx/preset-geometry.json
 var preset_geometry_default = {
   accentBorderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
   accentBorderCallout2: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 18750", "adj4 val -16667", "adj5 val 112500", "adj6 val -46667"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000", "y3 */ h adj5 100000", "x3 */ w adj6 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2 L x3 y3" }] },
@@ -30226,7 +30133,7 @@ var preset_geometry_default = {
   wedgeRoundRectCallout: { av: ["adj1 val -20833", "adj2 val 62500", "adj3 val 16667"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b", "u1 */ ss adj3 100000", "u2 +- r 0 u1", "v2 +- b 0 u1", "il */ u1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l u1 A u1 u1 cd2 cd4 L x1 t L xt yt L x2 t L u2 t A u1 u1 3cd4 cd4 L r y1 L xr yr L r y2 L r v2 A u1 u1 0 cd4 L x2 b L xb yb L x1 b L u1 b A u1 u1 cd4 cd4 L l y2 L xl yl L l y1 Z" }] }
 };
 
-// src/forge/web/preset-geometry.ts
+// src/pptx/preset-geometry.ts
 var DEFINITIONS = preset_geometry_default;
 var DEGREE = 60000;
 var TURN = 2 * Math.PI;
@@ -30957,6 +30864,101 @@ function forgeGuest() {
 var LIVE_SCRIPT = `(${forgeLive.toString()})();`;
 var OPEN_SHADOWS_SCRIPT = `<script>(${forgeOpenShadows.toString()})();</script>`;
 var GUEST_SCRIPT = `<script>(${forgeGuest.toString()})();</script>`;
+
+// src/forge/web/paint.ts
+var SCALE = 2;
+var GRADIENT_STEPS = 16;
+function px(pt) {
+  return `${num(pt * SCALE)}px`;
+}
+function escapeHtml(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+var fileMark = (key, path) => `data-${key}="${escapeHtml(path)}"`;
+function colorCss(color, opacity = 1) {
+  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
+  if (isScheme(color))
+    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
+  if (alpha >= 1)
+    return `#${color.rgb}`;
+  const [r, g, b] = channels(color.rgb);
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function gradientCss(gradient, scheme, opacity = 1) {
+  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
+  if (gradient.kind === "linear")
+    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
+  const [cx, cy] = gradient.center;
+  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
+  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
+}
+function gradientSvg(id, gradient, [x, y, width, height], scheme, opacity = 1) {
+  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `<stop offset="${num(offset)}" stop-color="${color}"${alpha < 1 ? ` stop-opacity="${num(alpha)}"` : ""}/>`).join("");
+  if (gradient.kind === "linear") {
+    const angle = gradient.angle * Math.PI / 180;
+    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+    const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
+    const [cx, cy] = [x + width / 2, y + height / 2];
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx * half)}" y1="${num(cy - dy * half)}" x2="${num(cx + dx * half)}" y2="${num(cy + dy * half)}">${stops}</linearGradient>`;
+  }
+  const [left, top] = [gradient.center[0] / 100 * width, gradient.center[1] / 100 * height];
+  const radius = Math.max(Math.hypot(left, top), Math.hypot(width - left, top), Math.hypot(left, height - top), Math.hypot(width - left, height - top));
+  return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${num(x + left)}" cy="${num(y + top)}" r="${num(radius)}">${stops}</radialGradient>`;
+}
+function rgba(hex, alpha) {
+  const [r, g, b] = channels(hex.slice(1));
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function paintCss(paint, scheme, opacity = 1) {
+  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
+}
+function channels(rgb) {
+  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
+}
+function hsv([r, g, b]) {
+  const [red, green, blue] = [r / 255, g / 255, b / 255];
+  const high = Math.max(red, green, blue);
+  const spread = high - Math.min(red, green, blue);
+  if (spread === 0)
+    return [Number.NaN, 0, high];
+  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  return [mod(hue * 60, 360), spread / high, high];
+}
+function rgb([hue, saturation, value]) {
+  const chroma = value * saturation;
+  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
+  const second = chroma * (1 - Math.abs(sector % 2 - 1));
+  const table = [
+    [chroma, second, 0],
+    [second, chroma, 0],
+    [0, chroma, second],
+    [0, second, chroma],
+    [second, 0, chroma],
+    [chroma, 0, second]
+  ];
+  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
+  const offset = value - chroma;
+  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function mix(a, b, t) {
+  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
+  const turn = mod(to - from + 180, 360) - 180;
+  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+function gradientStops(gradient, scheme, opacity = 1) {
+  const stops = gradient.stops.map((stop) => ({
+    hsv: hsv(channels(rgbOf(stop, scheme))),
+    alpha: stop.alpha * opacity
+  }));
+  const last = stops.length - 1;
+  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
+    const at = index / GRADIENT_STEPS;
+    const from = Math.min(Math.floor(at), last - 1);
+    const t = at - from;
+    const [a, b] = [stops[from], stops[from + 1]];
+    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
+  });
+}
 
 // src/forge/uses.ts
 var HOLDS = new Set(["html", "css", "js"]);
@@ -34725,7 +34727,7 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
   }
   keepIn(root, [
     ...all.flatMap((piece) => [...piece.images.keys()]),
-    "deck.json",
+    CONFIG_FILE,
     DECK_FILE,
     ...[...pages.keys()].map((file) => `pages/${file}`)
   ]);
@@ -34764,7 +34766,7 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
       moved.push(page);
     }
   }
-  const json = JSON.parse(textAt(join18(root, "deck.json")));
+  const json = JSON.parse(textAt(join18(root, CONFIG_FILE)));
   const before = JSON.stringify(json);
   const px = isRaw5(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
@@ -34774,7 +34776,7 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
   px.template = shell;
   json.pptx = px;
   if (JSON.stringify(json) !== before)
-    writeFileSync15(join18(root, "deck.json"), formatForge(json));
+    writeFileSync15(join18(root, CONFIG_FILE), formatForge(json));
   save2(deck, [DECK_FILE, ...moved.map((p) => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing.map((p) => `${called(p)}\uFF08${pages.get(p.file)}\uFF09`), hadLayouts, say);
   for (const line of [...turning, ...dropped, ...textDefaults2(presentation)])
@@ -35644,7 +35646,7 @@ function touched(root, steps) {
       else if (m.path === DECK_FILE)
         known.get(key(m)).forEach((part) => other.add(part));
       else
-        other.add(m.path.startsWith("assets/") ? "\u56FE" : m.path === "deck.json" ? "\u8BBE\u7F6E" : m.path);
+        other.add(m.path.startsWith("assets/") ? "\u56FE" : m.path === CONFIG_FILE ? "\u8BBE\u7F6E" : m.path);
     }
     return {
       pages: [...pages],
@@ -38579,213 +38581,6 @@ function group4(block, ctx, web) {
   };
 }
 
-// src/forge/web/linebreak.ts
-function breakLines(...roots) {
-  const CJK = /[\u2E80-\u9FFF\u8C48-\uFAFF\uFF00-\uFFEF\u3000-\u303F\uAC00-\uD7AF]/;
-  const NO_START = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019\u300B\u3009\u3011\u3015\u2026%,.;:!?)\]}]/;
-  const NO_END = /[\uFF08\u300C\u300E\u201C\u2018\u300A\u3008\u3010\u3014(\[{]/;
-  const HANG = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019,.]/;
-  const SPACE = /[  \t]/;
-  const LEFTWARD = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/, TIGHT = /letter-spacing: ?-/;
-  const EPS = 0.01;
-  const host = globalThis;
-  const sources = host.forgeLineSource ??= new WeakMap;
-  const range = document.createRange(), wholes = new Intl.Segmenter("zh", { granularity: "grapheme" });
-  function collect(paragraph) {
-    const out = [];
-    const walk = (node) => {
-      for (const child of Array.from(node.childNodes)) {
-        if (child.nodeType === 3) {
-          const text = child, { data } = text;
-          for (let index = 0;index < data.length; index++)
-            out.push({ node: text, index, char: data[index], atomic: false });
-        } else if (child.nodeType === 1) {
-          const element = child;
-          if (element.tagName === "BR")
-            out.push({ hardBreak: true });
-          else if (element.classList.contains("bu"))
-            out.push({ node: element, index: 0, char: "", atomic: true });
-          else
-            walk(element);
-        }
-      }
-    };
-    walk(paragraph);
-    return out;
-  }
-  function wayOf(element) {
-    const { writingMode } = getComputedStyle(element);
-    return writingMode === "horizontal-tb" ? "across" : writingMode === "sideways-lr" ? "up" : "down";
-  }
-  function along({ left, right, top, bottom }, way) {
-    if (way === "across")
-      return { start: left, end: right };
-    return way === "down" ? { start: top, end: bottom } : { start: -bottom, end: -top };
-  }
-  function edgesOf(glyph, way) {
-    if (glyph.edges)
-      return glyph.edges;
-    if (glyph.atomic)
-      return glyph.edges = along(glyph.node.getBoundingClientRect(), way);
-    range.setStart(glyph.node, glyph.index);
-    range.setEnd(glyph.node, glyph.index + 1);
-    return glyph.edges = along(range.getBoundingClientRect(), way);
-  }
-  function canBreakAfter(a, b) {
-    if (!b)
-      return true;
-    if (a.atomic || b.atomic)
-      return false;
-    if (NO_START.test(b.char) || NO_END.test(a.char))
-      return false;
-    if (SPACE.test(a.char))
-      return !SPACE.test(b.char);
-    return CJK.test(a.char) || CJK.test(b.char);
-  }
-  function endsOf(glyphs) {
-    const text = glyphs.map(({ atomic, char }) => atomic ? `
-` : char).join("");
-    return new Set(Array.from(wholes.segment(text), ({ index, segment }) => index + segment.length - 1));
-  }
-  function columnsOf(paragraph) {
-    const holder = paragraph.parentElement;
-    return holder.style.columnCount ? holder : null;
-  }
-  function roomIn(paragraph) {
-    const source = sources.get(paragraph);
-    if (LEFTWARD.test(source))
-      return null;
-    const style = getComputedStyle(paragraph), way = wayOf(paragraph), holder = columnsOf(paragraph), whole = holder ?? paragraph;
-    const box = holder ? paragraph.getClientRects()[0] : paragraph.getBoundingClientRect();
-    if (!box || box.width <= 0 || whole.offsetWidth <= 0)
-      return null;
-    const scale = whole.getBoundingClientRect().width / whole.offsetWidth, { start, end } = along(box, way);
-    return {
-      paragraph,
-      way,
-      length: end - start - (parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd)) * scale,
-      indent: parseFloat(style.textIndent) * scale || 0,
-      even: !TIGHT.test(source)
-    };
-  }
-  function breaksIn({ paragraph, way, length, indent, even }) {
-    const breaks = [];
-    let line = 0, reach = even ? 32 : 0;
-    let segment = [];
-    const edgeAt = (start, index) => {
-      let end = index;
-      while (end > start && SPACE.test(segment[end].char))
-        end--;
-      return edgesOf(segment[HANG.test(segment[end].char) && end > start ? end - 1 : end], way).end;
-    };
-    const endOfLine = (start) => {
-      const room = length - (line === 0 ? indent : 0), origin = edgesOf(segment[start], way).start;
-      const fits = (index) => !(edgeAt(start, index) - origin > room + EPS);
-      let last = start - 1, over = segment.length, probe = Math.min(start + reach, over - 1), step = 1;
-      while (over - last > 1) {
-        const fit = fits(probe), next = fit ? probe + step : probe - step;
-        if (fit)
-          last = probe;
-        else
-          over = probe;
-        probe = next > last && next < over ? next : last + over >> 1;
-        if (even)
-          step *= 2;
-      }
-      if (even)
-        reach = over - start;
-      return over;
-    };
-    const flush = () => {
-      const ends = endsOf(segment);
-      let start = 0;
-      while (start < segment.length) {
-        const index = endOfLine(start);
-        if (index >= segment.length)
-          break;
-        let best = index - 1;
-        while (best >= start && !(ends.has(best) && canBreakAfter(segment[best], segment[best + 1])))
-          best--;
-        if (best < start) {
-          best = Math.max(start, index - 1);
-          while (best > start && !ends.has(best))
-            best--;
-          while (!ends.has(best))
-            best++;
-        }
-        if (best === segment.length - 1)
-          break;
-        breaks.push(segment[best]);
-        start = best + 1;
-        line++;
-      }
-      segment = [];
-      line++;
-    };
-    for (const item of collect(paragraph)) {
-      if ("hardBreak" in item)
-        flush();
-      else
-        segment.push(item);
-    }
-    flush();
-    return breaks;
-  }
-  function breakAfter(glyph) {
-    if (glyph.atomic) {
-      glyph.node.parentNode.insertBefore(document.createElement("br"), glyph.node.nextSibling);
-      return;
-    }
-    const text = glyph.node;
-    const tail = text.splitText(Math.min(glyph.index + 1, text.length));
-    text.parentNode.insertBefore(document.createElement("br"), tail);
-    let keep = glyph.index;
-    while (keep >= 0 && SPACE.test(text.data[keep]))
-      keep--;
-    text.data = text.data.slice(0, keep + 1);
-  }
-  function restore(paragraph) {
-    const saved = sources.get(paragraph);
-    if (saved === undefined)
-      sources.set(paragraph, paragraph.innerHTML);
-    else
-      paragraph.innerHTML = saved;
-    paragraph.style.whiteSpace = "";
-  }
-  function spills(holder) {
-    const way = wayOf(holder), { end } = along(holder.getBoundingClientRect(), way);
-    return Array.from(holder.children).some((paragraph) => Array.from(paragraph.getClientRects()).some((rect) => along(rect, way).start > end - 1));
-  }
-  const paragraphs = roots.flatMap((root) => Array.from(root.querySelectorAll(".p"))).filter((paragraph) => !paragraph.classList.contains("nw"));
-  const turned = new Map;
-  for (const paragraph of paragraphs) {
-    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
-      if (node.style.transform && !turned.has(node))
-        turned.set(node, node.getAttribute("style"));
-    }
-  }
-  turned.forEach((_, node) => node.style.transform = "none");
-  const holders = [...new Set(paragraphs.map(columnsOf))].filter((holder) => holder !== null);
-  for (const holder of holders.filter(({ style }) => style.columnFill === "balance"))
-    Object.assign(holder.style, { columnFill: "auto", maxBlockSize: "100%" });
-  paragraphs.forEach(restore);
-  const rooms = paragraphs.map(roomIn).filter((room) => room !== null);
-  for (const { paragraph } of rooms)
-    paragraph.style.whiteSpace = "pre";
-  for (const breaks of rooms.map(breaksIn))
-    breaks.reverse().forEach(breakAfter);
-  for (const holder of holders.filter(spills))
-    Object.assign(holder.style, { columnFill: "balance", maxBlockSize: "none" });
-  turned.forEach((style, node) => node.setAttribute("style", style));
-}
-var LINEBREAK = `globalThis.forgeBreakLines = ${breakLines.toString()};`;
-var LINEBREAK_SCRIPT = `(() => {
-${LINEBREAK}
-const run = () => globalThis.forgeBreakLines(document);
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
-if (document.fonts) document.fonts.ready.then(run);
-})();`;
-
 // src/forge/web/render.ts
 var DEFAULT_EAST_ASIAN = "Microsoft YaHei";
 function deckLook(document2) {
@@ -38902,7 +38697,7 @@ function renderDeckHtml(document2, options) {
   const look = deckLook(document2);
   const warnings = [];
   const sections = document2.panels.map((_, index) => section2(document2, index, look, options, warnings));
-  return { sections, css: css2(document2, look), script: LINEBREAK_SCRIPT, warnings };
+  return { sections, css: css2(document2, look), warnings };
 }
 function renderPanelHtml(document2, index, options) {
   const warnings = [];
@@ -41040,7 +40835,7 @@ function parseRaw(text, file) {
 function deckRaw(root) {
   return parseRaw(textAt(join25(root, DECK_FILE)), DECK_FILE);
 }
-function langsOf2(root) {
+function langsOf(root) {
   const langs = deckRaw(root).langs;
   return Array.isArray(langs) ? langs.filter((l) => typeof l === "string") : [];
 }
@@ -41083,7 +40878,7 @@ function load4(root, at, shown) {
     rev: shown.keep(at.file, text),
     text,
     raw: parseRaw(text, at.file),
-    langs: langsOf2(root)
+    langs: langsOf(root)
   };
 }
 function recut(doc, cut, forward, alike = same5) {
@@ -41940,7 +41735,7 @@ function mark(doc, section) {
 }
 var unmarked = ({ section: _, ...raw }) => raw;
 function listEdit(root, e, was, history, shown) {
-  const before = pagesSeen(root, e.pages), langs = langsOf2(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some((c) => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
+  const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some((c) => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
   if (unkept)
     throw new Conflict(unkept);
   const list = turned5(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
@@ -43938,11 +43733,11 @@ function finished(root) {
   }
 }
 function deckTitle(root) {
-  const path = join25(root, "deck.json");
+  const path = join25(root, CONFIG_FILE);
   if (!existsSync26(path))
     return "";
   try {
-    const title = parseRaw(textAt(path), "deck.json").title;
+    const title = parseRaw(textAt(path), CONFIG_FILE).title;
     if (typeof title === "string")
       return title;
     if (isRaw9(title))
@@ -43970,7 +43765,7 @@ function clip(text, n = 60) {
   return one.length > n ? one.slice(0, n) + "\u2026" : one;
 }
 function changesMd(root, history) {
-  const langs = langsOf2(root), files = forgeFiles(root), layouts = layoutsIn(deckRaw(root)), all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) })), lost = lostIds(root, all, langs), seen = new Set(finished(root));
+  const langs = langsOf(root), files = forgeFiles(root), layouts = layoutsIn(deckRaw(root)), all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) })), lost = lostIds(root, all, langs), seen = new Set(finished(root));
   const todo = applied.filter((c) => !seen.has(c.id)).map((c) => ({ c, l: listed7(c, langs, applied) }));
   const sync = todo.filter((x) => x.l.sync.length && !lost.has(x.c.id));
   const rest = todo.filter((x) => !sync.includes(x)).slice(-20);
@@ -44026,7 +43821,7 @@ function changesMd(root, history) {
 `;
 }
 function listing2(root) {
-  const history = readHistory(root), langs = langsOf2(root);
+  const history = readHistory(root), langs = langsOf(root);
   if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES2))
     write(join25(root, NOTES2), changesMd(root, history));
   const all = allToday(history.applied), seats = seatsNow(root), applied = all.map((x) => ({ ...x.change, file: seats.of(x.change) }));
@@ -44124,7 +43919,7 @@ function asked4(root, body) {
     throw new BadRequest("to \u8981\u5199\u6210\u6587\u5B57");
   if (to && !to.trim())
     throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
-  const all = langsOf2(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
+  const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
   return {
     find,
     to,
@@ -45400,6 +45195,207 @@ var pageOnly = {
     });
   }
 };
+
+// src/forge/web/linebreak.ts
+function breakLines(...roots) {
+  const CJK = /[\u2E80-\u9FFF\u8C48-\uFAFF\uFF00-\uFFEF\u3000-\u303F\uAC00-\uD7AF]/;
+  const NO_START = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019\u300B\u3009\u3011\u3015\u2026%,.;:!?)\]}]/;
+  const NO_END = /[\uFF08\u300C\u300E\u201C\u2018\u300A\u3008\u3010\u3014(\[{]/;
+  const HANG = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019,.]/;
+  const SPACE = /[  \t]/;
+  const LEFTWARD = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/, TIGHT = /letter-spacing: ?-/;
+  const EPS = 0.01;
+  const host = globalThis;
+  const sources = host.forgeLineSource ??= new WeakMap;
+  const range = document.createRange(), wholes = new Intl.Segmenter("zh", { granularity: "grapheme" });
+  function collect(paragraph) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of Array.from(node.childNodes)) {
+        if (child.nodeType === 3) {
+          const text = child, { data } = text;
+          for (let index = 0;index < data.length; index++)
+            out.push({ node: text, index, char: data[index], atomic: false });
+        } else if (child.nodeType === 1) {
+          const element = child;
+          if (element.tagName === "BR")
+            out.push({ hardBreak: true });
+          else if (element.classList.contains("bu"))
+            out.push({ node: element, index: 0, char: "", atomic: true });
+          else
+            walk(element);
+        }
+      }
+    };
+    walk(paragraph);
+    return out;
+  }
+  function wayOf(element) {
+    const { writingMode } = getComputedStyle(element);
+    return writingMode === "horizontal-tb" ? "across" : writingMode === "sideways-lr" ? "up" : "down";
+  }
+  function along({ left, right, top, bottom }, way) {
+    if (way === "across")
+      return { start: left, end: right };
+    return way === "down" ? { start: top, end: bottom } : { start: -bottom, end: -top };
+  }
+  function edgesOf(glyph, way) {
+    if (glyph.edges)
+      return glyph.edges;
+    if (glyph.atomic)
+      return glyph.edges = along(glyph.node.getBoundingClientRect(), way);
+    range.setStart(glyph.node, glyph.index);
+    range.setEnd(glyph.node, glyph.index + 1);
+    return glyph.edges = along(range.getBoundingClientRect(), way);
+  }
+  function canBreakAfter(a, b) {
+    if (!b)
+      return true;
+    if (a.atomic || b.atomic)
+      return false;
+    if (NO_START.test(b.char) || NO_END.test(a.char))
+      return false;
+    if (SPACE.test(a.char))
+      return !SPACE.test(b.char);
+    return CJK.test(a.char) || CJK.test(b.char);
+  }
+  function endsOf(glyphs) {
+    const text = glyphs.map(({ atomic, char }) => atomic ? `
+` : char).join("");
+    return new Set(Array.from(wholes.segment(text), ({ index, segment }) => index + segment.length - 1));
+  }
+  function columnsOf(paragraph) {
+    const holder = paragraph.parentElement;
+    return holder.style.columnCount ? holder : null;
+  }
+  function roomIn(paragraph) {
+    const source = sources.get(paragraph);
+    if (LEFTWARD.test(source))
+      return null;
+    const style = getComputedStyle(paragraph), way = wayOf(paragraph), holder = columnsOf(paragraph), whole = holder ?? paragraph;
+    const box = holder ? paragraph.getClientRects()[0] : paragraph.getBoundingClientRect();
+    if (!box || box.width <= 0 || whole.offsetWidth <= 0)
+      return null;
+    const scale = whole.getBoundingClientRect().width / whole.offsetWidth, { start, end } = along(box, way);
+    return {
+      paragraph,
+      way,
+      length: end - start - (parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd)) * scale,
+      indent: parseFloat(style.textIndent) * scale || 0,
+      even: !TIGHT.test(source)
+    };
+  }
+  function breaksIn({ paragraph, way, length, indent, even }) {
+    const breaks = [];
+    let line = 0, reach = even ? 32 : 0;
+    let segment = [];
+    const edgeAt = (start, index) => {
+      let end = index;
+      while (end > start && SPACE.test(segment[end].char))
+        end--;
+      return edgesOf(segment[HANG.test(segment[end].char) && end > start ? end - 1 : end], way).end;
+    };
+    const endOfLine = (start) => {
+      const room = length - (line === 0 ? indent : 0), origin = edgesOf(segment[start], way).start;
+      const fits = (index) => !(edgeAt(start, index) - origin > room + EPS);
+      let last = start - 1, over = segment.length, probe = Math.min(start + reach, over - 1), step = 1;
+      while (over - last > 1) {
+        const fit = fits(probe), next = fit ? probe + step : probe - step;
+        if (fit)
+          last = probe;
+        else
+          over = probe;
+        probe = next > last && next < over ? next : last + over >> 1;
+        if (even)
+          step *= 2;
+      }
+      if (even)
+        reach = over - start;
+      return over;
+    };
+    const flush = () => {
+      const ends = endsOf(segment);
+      let start = 0;
+      while (start < segment.length) {
+        const index = endOfLine(start);
+        if (index >= segment.length)
+          break;
+        let best = index - 1;
+        while (best >= start && !(ends.has(best) && canBreakAfter(segment[best], segment[best + 1])))
+          best--;
+        if (best < start) {
+          best = Math.max(start, index - 1);
+          while (best > start && !ends.has(best))
+            best--;
+          while (!ends.has(best))
+            best++;
+        }
+        if (best === segment.length - 1)
+          break;
+        breaks.push(segment[best]);
+        start = best + 1;
+        line++;
+      }
+      segment = [];
+      line++;
+    };
+    for (const item of collect(paragraph)) {
+      if ("hardBreak" in item)
+        flush();
+      else
+        segment.push(item);
+    }
+    flush();
+    return breaks;
+  }
+  function breakAfter(glyph) {
+    if (glyph.atomic) {
+      glyph.node.parentNode.insertBefore(document.createElement("br"), glyph.node.nextSibling);
+      return;
+    }
+    const text = glyph.node;
+    const tail = text.splitText(Math.min(glyph.index + 1, text.length));
+    text.parentNode.insertBefore(document.createElement("br"), tail);
+    let keep = glyph.index;
+    while (keep >= 0 && SPACE.test(text.data[keep]))
+      keep--;
+    text.data = text.data.slice(0, keep + 1);
+  }
+  function restore(paragraph) {
+    const saved = sources.get(paragraph);
+    if (saved === undefined)
+      sources.set(paragraph, paragraph.innerHTML);
+    else
+      paragraph.innerHTML = saved;
+    paragraph.style.whiteSpace = "";
+  }
+  function spills(holder) {
+    const way = wayOf(holder), { end } = along(holder.getBoundingClientRect(), way);
+    return Array.from(holder.children).some((paragraph) => Array.from(paragraph.getClientRects()).some((rect) => along(rect, way).start > end - 1));
+  }
+  const paragraphs = roots.flatMap((root) => Array.from(root.querySelectorAll(".p"))).filter((paragraph) => !paragraph.classList.contains("nw"));
+  const turned = new Map;
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node))
+        turned.set(node, node.getAttribute("style"));
+    }
+  }
+  turned.forEach((_, node) => node.style.transform = "none");
+  const holders = [...new Set(paragraphs.map(columnsOf))].filter((holder) => holder !== null);
+  for (const holder of holders.filter(({ style }) => style.columnFill === "balance"))
+    Object.assign(holder.style, { columnFill: "auto", maxBlockSize: "100%" });
+  paragraphs.forEach(restore);
+  const rooms = paragraphs.map(roomIn).filter((room) => room !== null);
+  for (const { paragraph } of rooms)
+    paragraph.style.whiteSpace = "pre";
+  for (const breaks of rooms.map(breaksIn))
+    breaks.reverse().forEach(breakAfter);
+  for (const holder of holders.filter(spills))
+    Object.assign(holder.style, { columnFill: "balance", maxBlockSize: "none" });
+  turned.forEach((style, node) => node.setAttribute("style", style));
+}
+var LINEBREAK = `globalThis.forgeBreakLines = ${breakLines.toString()};`;
 
 // src/forge/web/shelf.ts
 var EMBEDDED = /(data:[\w.+-]+\/[\w.+-]+(?:;[\w=-]+)*;base64,)([A-Za-z\d+/]{64,}={0,2})/g;
@@ -47315,7 +47311,10 @@ function byName3({ pages, added, dropped, whole, written }) {
   return newsLine(changed.length ? ` ${changed.join("\u3001")}` : "", added.join("\u3001"), dropped.join("\u3001"), written);
 }
 var unsent = (idle) => `${idle.map(pathShown).join("\u3001")} \u6CA1\u6709\u54EA\u4E00\u9875\u5728\u7528\uFF0C\u4E0D\u4F1A\u53D1\u56DE\u53BB\uFF1B\u8981\u53D1\u5C31\u5148\u628A\u5B83\u7528\u5230\u9875\u91CC`;
-function changedSince(root, origin) {
+function changedHere(root) {
+  const origin = originOf(root);
+  if (!origin)
+    throw notCopy();
   const { pages, added, dropped, whole, idle, written } = newsSince(root, origin, listing4(root, treeNow(root)), commentsOf(root)), numbers = pages.length ? `\u7B2C ${pages.map(({ number }) => number).join("\u3001")} \u9875` : "", count = (names) => names.length ? `${names.length} \u9875` : "";
   return {
     told: newsLine([numbers, whole.join("\u3001")].filter(Boolean).join("\u548C"), count(added), count(dropped), written),
@@ -47323,12 +47322,6 @@ function changedSince(root, origin) {
   };
 }
 var notCopy = () => new DeckError("\u8FD9\u4EFD\u7A3F\u5B50\u4E0D\u662F\u522B\u4EBA\u6253\u5305\u8FC7\u6765\u7684\uFF0C\u6CA1\u6709\u300C\u6539\u52A8\u300D\u53EF\u53D1\u3002\u8981\u53D1\u5C31\u53D1\u6574\u4EFD\uFF1Apack");
-function changedHere(root) {
-  const origin = originOf(root);
-  if (!origin)
-    throw notCopy();
-  return changedSince(root, origin);
-}
 function toSendBack(root, origin, files, comments) {
   const news = newsSince(root, origin, files, comments), told = byName3(news), { idle } = news;
   if (told)
@@ -49306,8 +49299,8 @@ function layoutsOnPages({ presentation, slides }) {
   const used = new Set(slides.map((slide) => slide.layout));
   return new Set(listed3(presentation).flatMap(([layout, from]) => used.has(layout.part) ? [refKey(from)] : []));
 }
-function importSlides(root, { presentation, slides }, changedLayers, print = (line) => console.log(line)) {
-  const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
+function importSlides(root, { presentation, slides }, changedLayers) {
+  const say = (line) => console.log(line.replace(/\s*\n\s*/g, " "));
   const deck = JSON.parse(textAt(join37(root, DECK_FILE)));
   const lang = deck.langs[0];
   const named = new Map(Object.entries(isRaw3(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [
@@ -52865,10 +52858,10 @@ function leftInDeck({ root, cfg, sheets }, keep) {
 }
 
 // src/forge/old/compare.ts
-var TOLERANCE = 16;
+var TOLERANCE2 = 16;
 var OWN2 = 1;
 var EITHER = 2;
-var near = (a, i, b, j) => Math.abs(a[i] - b[j]) <= TOLERANCE && Math.abs(a[i + 1] - b[j + 1]) <= TOLERANCE && Math.abs(a[i + 2] - b[j + 2]) <= TOLERANCE;
+var near = (a, i, b, j) => Math.abs(a[i] - b[j]) <= TOLERANCE2 && Math.abs(a[i + 1] - b[j + 1]) <= TOLERANCE2 && Math.abs(a[i + 2] - b[j + 2]) <= TOLERANCE2;
 function differing(old, now) {
   const { width, height, rgb: a } = old, b = now.rgb, mask = new Uint8Array(width * height);
   const spanned = (from, at, to, x, y) => {
@@ -52889,7 +52882,7 @@ function differing(old, now) {
             high = value;
         }
       const own = from[at + c];
-      if (own < low - TOLERANCE || own > high + TOLERANCE)
+      if (own < low - TOLERANCE2 || own > high + TOLERANCE2)
         return false;
     }
     return true;
@@ -56418,7 +56411,7 @@ async function create(skill, argv) {
     copySkeleton(skill, deck);
     if (langs !== null)
       keepLangs(deck, langs);
-    const cfgPath = join43(deck, "deck.json");
+    const cfgPath = join43(deck, CONFIG_FILE);
     writeFileSync29(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title }, null, 2) + `
 `);
     await started(skill, deck, "\u5E26\u793A\u8303\u9875");
@@ -56509,7 +56502,7 @@ async function importDeck(skill, deck, title, lang, source, given, read, picture
   mkdirSync22(join43(deck, SHELL_DIR), { recursive: true });
   copyFileSync6(source, shell);
   copySkeleton(skill, deck);
-  writeFileSync29(join43(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
+  writeFileSync29(join43(deck, CONFIG_FILE), JSON.stringify({ title }, null, 2) + `
 `);
   writeFileSync29(join43(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
   const template = await importTemplate(deck, shell, false, pictures, (line) => console.log(line.replaceAll(`${deck}/`, "")), true).catch((cause) => {
@@ -57288,7 +57281,7 @@ var JUST_AFTER = 0.5;
 var NOTHING2 = { lent: [], taken: [] };
 var quiet2 = () => "";
 var textNow = (root, file) => textAt(join46(root, file));
-var besidePages = (root) => [HISTORY, "deck.json"].filter((file) => existsSync40(join46(root, file)));
+var besidePages = (root) => [HISTORY, CONFIG_FILE].filter((file) => existsSync40(join46(root, file)));
 var filesNow2 = (root) => [
   ...sourceFiles(root),
   ...recordFiles(root),
@@ -57974,7 +57967,7 @@ function worked(root, before, now, since, finished, busy, by, kept = { of: () =>
       ...taken.map(asTouch).filter(mine),
       ...copiesOf(wrote, making).filter((t) => !touches.some((other) => other.copy && meets2(other, t)))
     ],
-    left: [...old["deck.json"] === made["deck.json"] ? [] : ["deck.json"], ...strays]
+    left: [...old[CONFIG_FILE] === made[CONFIG_FILE] ? [] : [CONFIG_FILE], ...strays]
   };
 }
 function echoesIn(was, is, lent) {
@@ -58863,42 +58856,23 @@ var refusal2 = (e) => ({
   ...e instanceof UnreadableArchive && { git: e.git }
 });
 var PAUSE = 300;
-var WRITES = [
-  "/api/edit",
-  "/api/undo",
-  "/api/redo",
-  "/api/find",
-  "/api/preview",
-  "/api/asset",
-  "/api/bring",
-  "/api/ask",
-  "/api/archive/restore",
-  "/api/archive/name",
-  "/api/receive",
-  "/api/take",
-  "/api/received/drop"
-];
-var EXPORTS = ["/api/export", "/api/export/reveal", "/api/export/changes"];
-var ARCHIVED = [
-  "/api/archives",
-  "/api/archive/view",
-  "/api/archive/page",
-  "/api/archive/compare",
-  "/api/archive/cuts"
-];
-var RECEIVED = [
-  "/api/received",
-  "/api/received/page",
-  "/api/received/view",
-  "/api/received/decision"
-];
-var NOT_NEAR = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
+var REFUSALS = {
+  here: () => "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B",
+  "here to change": (local) => local ? "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" : "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1",
+  "here to export": () => "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u65F6\u5BFC\u51FA",
+  "here to lend": () => "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u62FF"
+};
+var nothingThere = () => reply(404, "not found", "text/plain");
+var UNKNOWN = { who: "anyone", run: nothingThere };
+var inQuery = (url, key) => url.searchParams.get(key) ?? "";
+var inJson = (e) => json(409, refusal2(e));
+var inWords = (e) => reply(409, e.message, "text/plain; charset=utf-8");
 function sources(root) {
   const folder = join49(root, "pages");
   const pages = existsSync42(folder) ? readdirSync25(folder).filter((f) => f.endsWith(".forge")).map((f) => join49(folder, f)) : [];
   pages.push(...recordFiles(root).map((f) => join49(root, f)));
   const assets = assetsIn(root).files.map((path) => join49(root, path));
-  return stamps([join49(root, "deck.json"), join49(root, DECK_FILE), ...pages, ...assets]);
+  return stamps([join49(root, CONFIG_FILE), join49(root, DECK_FILE), ...pages, ...assets]);
 }
 function besideNow(root) {
   const groups = groupsShown(root), files = variantFiles(root);
@@ -59222,45 +59196,50 @@ class ForgeService {
     await this.rebuildNow(keptAt);
     return { ...done, reload: true };
   }
-  async archived(url) {
-    const id = url.searchParams.get("id") ?? "", path = url.pathname, page = url.searchParams.get("name") ?? "";
-    let rev = {};
+  async archived(job, failed = inJson) {
     try {
       await this.rested();
-      return await this.serial(async () => {
-        if (path === "/api/archive/view")
-          return sealed(reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8"));
-        if (path === "/api/archive/page")
-          return json(200, await this.past.apart(snapshot(this.root, id), page));
-        if (path === "/api/archive/compare") {
-          const tree = snapshot(this.root, id), found = differs(this.root, tree);
-          return json(200, {
-            id,
-            ts: keptOn(this.root, id),
-            ...found,
-            notes: noteDiff(this.root, tree, found.pages)
-          });
-        }
-        if (path === "/api/archive/cuts") {
-          const at = snapshotOf(this.root, id), { config, langs } = await this.past.deck(snapshot(this.root, at.id));
-          return json(200, { at, versions: versionList(config.versions), langs });
-        }
-        rev = { listed: this.listRev() };
-        const kept = await legibly(() => {
-          const unavailable = whyNoArchive(this.root);
-          return {
-            unavailable,
-            timeline: unavailable ? [] : listed8(this.root),
-            received: unavailable ? [] : this.waiting()
-          };
-        });
-        return json(200, { ...rev, ...kept });
-      });
+      return await this.serial(job);
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
-      return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json(409, { ...refusal2(e), ...rev });
+      return failed(e);
     }
+  }
+  archives() {
+    let rev = {};
+    return this.archived(async () => {
+      rev = { listed: this.listRev() };
+      const kept = await legibly(() => {
+        const unavailable = whyNoArchive(this.root);
+        return {
+          unavailable,
+          timeline: unavailable ? [] : listed8(this.root),
+          received: unavailable ? [] : this.waiting()
+        };
+      });
+      return json(200, { ...rev, ...kept });
+    }, (e) => json(409, { ...refusal2(e), ...rev }));
+  }
+  archiveView(id) {
+    return this.archived(async () => sealed(reply(200, await this.past.view(snapshot(this.root, id)), "text/html; charset=utf-8")), inWords);
+  }
+  archiveCompare(id) {
+    return this.archived(async () => {
+      const tree = snapshot(this.root, id), found = differs(this.root, tree);
+      return json(200, {
+        id,
+        ts: keptOn(this.root, id),
+        ...found,
+        notes: noteDiff(this.root, tree, found.pages)
+      });
+    });
+  }
+  archiveCuts(id) {
+    return this.archived(async () => {
+      const at = snapshotOf(this.root, id), { config, langs } = await this.past.deck(snapshot(this.root, at.id));
+      return json(200, { at, versions: versionList(config.versions), langs });
+    });
   }
   waiting() {
     const { held: all, unread } = eachHeld(this.root, "received");
@@ -59300,23 +59279,20 @@ class ForgeService {
       await this.rebuildNow(KEPT_AFTER_TAKE);
     return { ...took, reload: true };
   }
-  async received(url) {
-    const id = url.searchParams.get("id") ?? "", item = url.searchParams.get("item") ?? "", after = url.searchParams.get("after") ?? undefined;
-    if (url.pathname === "/api/received")
-      return this.told(() => this.serial(() => standingOf(this.root, id)));
-    if (url.pathname === "/api/received/page")
-      return sealed(await this.told(() => this.serial(async () => ({
-        ...await preview2(this.root, this.joined, id, item, after),
-        pages: this.joined.names()
-      }))));
-    if (url.pathname === "/api/received/decision")
-      return this.told(() => this.serial(() => ({ id: decisionOn(this.root, id, item) })));
+  async receivedPage(url) {
+    const after = url.searchParams.get("after") ?? undefined;
+    return sealed(await this.told(() => this.serial(async () => ({
+      ...await preview2(this.root, this.joined, inQuery(url, "id"), inQuery(url, "item"), after),
+      pages: this.joined.names()
+    }))));
+  }
+  async receivedView(id) {
     try {
       return sealed(reply(200, await this.serial(() => this.theirs.view(treeSent(this.root, id))), "text/html; charset=utf-8"));
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
-      return reply(409, e.message, "text/plain; charset=utf-8");
+      return inWords(e);
     }
   }
   async called(body) {
@@ -59419,6 +59395,230 @@ class ForgeService {
     const blocks = piecesFrom(deckRaw(this.root), component);
     return { blocks, size: frameOf(Object.values(blocks)[0][0]).slice(2) };
   }
+  edits(body) {
+    const done = edit(this.root, body, this.shown);
+    if (done.change?.op === "page-copy")
+      Object.assign(done.revs, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map((file) => [
+        file,
+        pageState(this.root, file, this.shown).rev
+      ])));
+    return {
+      ...done.change === null ? done : this.written(done),
+      raws: seenRaws(this.shown, done)
+    };
+  }
+  previews(body) {
+    const { given, pages, spare, webs, ...seen } = preview(this.root, body, this.shown);
+    const drawn = seen.failed ? {} : fileHtml(this.root, seen.file, given, pages.map((f) => basename29(f)), spare);
+    const web = Object.fromEntries([...webs].map(([path, html]) => [path, webSourceOf(this.root, path, html)]));
+    return { ...drawn, ...seen, raws: Object.fromEntries(given), web };
+  }
+  stores(body) {
+    if (isObj(body) && Array.isArray(body.drop))
+      return this.takeBack(body.drop.filter((src) => typeof src === "string"));
+    const from = Date.now(), { src } = storeAsset(this.root, body);
+    this.lent.hold(statSync23(join49(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
+    this.wrote([src]);
+    return { src };
+  }
+  async brings(body) {
+    const haul = await gather3(this.root, body);
+    return this.serial(() => {
+      const { blocks, made, used } = unload(this.root, haul);
+      if (made.length)
+        this.wrote(made);
+      return { blocks, files: this.lent.hold(made, used) };
+    });
+  }
+  front() {
+    return reply(200, Buffer.concat([
+      readFileSync32(this.index),
+      Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
+`)
+    ]), "text/html; charset=utf-8");
+  }
+  async webs(url) {
+    const files = htmlIn(this.root), file = url.searchParams.get("file");
+    if (file === null)
+      return json(200, { files });
+    if (!files.includes(file))
+      return json(404, { error: `\u627E\u4E0D\u5230 ${file}` });
+    return this.told(() => {
+      if (!url.searchParams.has("raw"))
+        return { source: webSource(this.root, file) };
+      const html = htmlAt(this.root, file);
+      return { ...webState(file, html), html };
+    });
+  }
+  async mtime(url, near) {
+    await this.fresh();
+    this.lookOver();
+    const mtime = this.indexMtime();
+    return json(200, {
+      mtime,
+      error: this.error,
+      fonts: sha1(this.fonts),
+      review: this.reviewRev(),
+      ...near && url.searchParams.has("listed") && { listed: this.listRev() }
+    });
+  }
+  functions = {
+    "GET /": { who: "anyone", run: () => this.front() },
+    "GET /index.html": { who: "anyone", run: () => this.front() },
+    "GET /api/fonts": {
+      who: "anyone",
+      run: () => reply(200, this.fonts, "text/css; charset=utf-8")
+    },
+    "GET /api/mtime": { who: "anyone", run: (_, url, near) => this.mtime(url, near) },
+    "GET /api/review": { who: "anyone", run: () => this.reviewState() },
+    "PUT /api/review": { who: "anyone", run: (req) => this.putReview(req) },
+    "POST /api/since": {
+      who: "anyone",
+      run: async (req) => {
+        await this.fresh();
+        return this.changeSource(req, (body) => this.since(body));
+      }
+    },
+    "GET /api/page": {
+      who: "anyone",
+      run: (req, url) => this.onceRebuilt(req, () => this.page(inQuery(url, "file")))
+    },
+    "GET /api/kit": {
+      who: "anyone",
+      run: (req, url) => this.answer(req, () => this.kit(url.searchParams.get("component")))
+    },
+    "GET /api/takes": {
+      who: "anyone",
+      run: (req) => this.changeSource(req, () => takesTold(this.root))
+    },
+    "GET /api/changes": {
+      who: "anyone",
+      run: (req, _, near) => this.changeSource(req, () => ({ ...listing2(this.root), local: near }))
+    },
+    "GET /api/edit": {
+      who: "anyone",
+      run: (req, _, near) => this.changeSource(req, () => legibly(() => ({
+        ...editState(this.root, this.shown),
+        local: near,
+        mustKeep: near ? whyNotDelete(this.root) : "",
+        copy: near ? this.copyOf() : null
+      })))
+    },
+    "POST /api/edit": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => this.edits(body))
+    },
+    "POST /api/undo": {
+      who: "here to change",
+      run: (req) => this.onceRebuilt(req, (body) => this.rewound(undone(this.root, this.shown, body)))
+    },
+    "POST /api/redo": {
+      who: "here to change",
+      run: (req) => this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown)))
+    },
+    "POST /api/find": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => findAll2(this.root, body, this.shown))
+    },
+    "POST /api/preview": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => this.previews(body))
+    },
+    "POST /api/asset": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => this.stores(body))
+    },
+    "POST /api/bring": {
+      who: "here to change",
+      run: (req) => this.answer(req, (body) => this.brings(body))
+    },
+    "POST /api/ask": {
+      who: "here to change",
+      run: (req) => this.onceRebuilt(req, (body) => ({
+        ask: hand(this.root, body),
+        ...overview(this.root)
+      }))
+    },
+    "POST /api/archive/restore": {
+      who: "here to change",
+      run: (req) => this.onceRebuilt(req, async (body) => this.rewound(await restore2(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE))
+    },
+    "POST /api/archive/name": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => this.called(body))
+    },
+    "POST /api/receive": {
+      who: "here to change",
+      run: async (req) => {
+        const file = new Uint8Array(await req.arrayBuffer());
+        return this.told(() => this.serial(() => receive(this.root, file)));
+      }
+    },
+    "POST /api/take": {
+      who: "here to change",
+      run: (req) => this.onceRebuilt(req, (body) => this.takes(body))
+    },
+    "POST /api/received/drop": {
+      who: "here to change",
+      run: (req) => this.changeSource(req, (body) => this.drops(body))
+    },
+    "GET /api/export": {
+      who: "here to export",
+      run: () => json(200, this.exporter.now())
+    },
+    "POST /api/export": {
+      who: "here to export",
+      run: (req) => this.answer(req, (body) => this.export(body))
+    },
+    "ANY /api/export": { who: "here to export", run: nothingThere },
+    "POST /api/export/reveal": {
+      who: "here to export",
+      run: (req) => this.answer(req, () => this.exporter.reveal())
+    },
+    "ANY /api/export/reveal": { who: "here to export", run: nothingThere },
+    "GET /api/export/changes": {
+      who: "here to export",
+      run: () => this.told(() => this.serial(() => changedHere(this.root)))
+    },
+    "ANY /api/export/changes": { who: "here to export", run: nothingThere },
+    "GET /api/lend": {
+      who: "here to lend",
+      run: (req, url) => this.answer(req, () => lend2(this.root, inQuery(url, "file")))
+    },
+    "GET /api/webs": { who: "here", run: (_, url) => this.webs(url) },
+    "GET /api/archives": { who: "here", run: () => this.archives() },
+    "GET /api/archive/view": {
+      who: "here",
+      run: (_, url) => this.archiveView(inQuery(url, "id"))
+    },
+    "GET /api/archive/page": {
+      who: "here",
+      run: (_, url) => this.archived(async () => json(200, await this.past.apart(snapshot(this.root, inQuery(url, "id")), inQuery(url, "name"))))
+    },
+    "GET /api/archive/compare": {
+      who: "here",
+      run: (_, url) => this.archiveCompare(inQuery(url, "id"))
+    },
+    "GET /api/archive/cuts": {
+      who: "here",
+      run: (_, url) => this.archiveCuts(inQuery(url, "id"))
+    },
+    "GET /api/received": {
+      who: "here",
+      run: (_, url) => this.told(() => this.serial(() => standingOf(this.root, inQuery(url, "id"))))
+    },
+    "GET /api/received/page": { who: "here", run: (_, url) => this.receivedPage(url) },
+    "GET /api/received/view": {
+      who: "here",
+      run: (_, url) => this.receivedView(inQuery(url, "id"))
+    },
+    "GET /api/received/decision": {
+      who: "here",
+      run: (_, url) => this.told(() => this.serial(() => ({
+        id: decisionOn(this.root, inQuery(url, "id"), inQuery(url, "item"))
+      })))
+    }
+  };
   async handle(req, ip, lan = false) {
     if (!URL.canParse(req.url))
       return json(400, { error: WRONG_ADDRESS });
@@ -59428,151 +59628,10 @@ class ForgeService {
     const local = LOCAL.has(ip), near = local && asked === "loopback";
     if (req.method !== "GET" && foreign(req))
       return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
-    if (req.method === "PUT" && path === "/api/review")
-      return this.putReview(req);
-    if (req.method === "POST" && !local && WRITES.includes(path))
-      return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
-    if (req.method === "POST" && WRITES.includes(path) && !near)
-      return json(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
-    if (EXPORTS.includes(path) && !near)
-      return json(403, {
-        error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u65F6\u5BFC\u51FA"
-      });
-    if (req.method === "POST" && path === "/api/export")
-      return this.answer(req, (body) => this.export(body));
-    if (req.method === "POST" && path === "/api/export/reveal")
-      return this.answer(req, () => this.exporter.reveal());
-    if (req.method === "POST" && path === "/api/edit")
-      return this.changeSource(req, (body) => {
-        const done = edit(this.root, body, this.shown);
-        if (done.change?.op === "page-copy")
-          Object.assign(done.revs, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map((file) => [
-            file,
-            pageState(this.root, file, this.shown).rev
-          ])));
-        return {
-          ...done.change === null ? done : this.written(done),
-          raws: seenRaws(this.shown, done)
-        };
-      });
-    if (req.method === "POST" && path === "/api/preview")
-      return this.changeSource(req, (body) => {
-        const { given, pages, spare, webs, ...seen } = preview(this.root, body, this.shown);
-        const drawn = seen.failed ? {} : fileHtml(this.root, seen.file, given, pages.map((f) => basename29(f)), spare);
-        const web = Object.fromEntries([...webs].map(([path, html]) => [path, webSourceOf(this.root, path, html)]));
-        return { ...drawn, ...seen, raws: Object.fromEntries(given), web };
-      });
-    if (req.method === "POST" && path === "/api/asset")
-      return this.changeSource(req, (body) => {
-        if (isObj(body) && Array.isArray(body.drop))
-          return this.takeBack(body.drop.filter((src) => typeof src === "string"));
-        const from = Date.now(), { src } = storeAsset(this.root, body);
-        this.lent.hold(statSync23(join49(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
-        this.wrote([src]);
-        return { src };
-      });
-    if (req.method === "POST" && path === "/api/bring")
-      return this.answer(req, async (body) => {
-        const haul = await gather3(this.root, body);
-        return this.serial(() => {
-          const { blocks, made, used } = unload(this.root, haul);
-          if (made.length)
-            this.wrote(made);
-          return { blocks, files: this.lent.hold(made, used) };
-        });
-      });
-    if (req.method === "POST" && path === "/api/ask")
-      return this.onceRebuilt(req, (body) => ({
-        ask: hand(this.root, body),
-        ...overview(this.root)
-      }));
-    if (req.method === "POST" && path === "/api/undo")
-      return this.onceRebuilt(req, (body) => this.rewound(undone(this.root, this.shown, body)));
-    if (req.method === "POST" && path === "/api/redo")
-      return this.onceRebuilt(req, () => this.rewound(redone(this.root, this.shown)));
-    if (req.method === "POST" && path === "/api/archive/restore")
-      return this.onceRebuilt(req, async (body) => this.rewound(await restore2(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
-    if (req.method === "POST" && path === "/api/receive") {
-      const file = new Uint8Array(await req.arrayBuffer());
-      return this.told(() => this.serial(() => receive(this.root, file)));
-    }
-    if (req.method === "POST" && path === "/api/take")
-      return this.onceRebuilt(req, (body) => this.takes(body));
-    if (req.method === "POST" && path === "/api/received/drop")
-      return this.changeSource(req, (body) => this.drops(body));
-    if (req.method === "POST" && path === "/api/archive/name")
-      return this.changeSource(req, (body) => this.called(body));
-    if (req.method === "POST" && path === "/api/find")
-      return this.changeSource(req, (body) => findAll2(this.root, body, this.shown));
-    if (req.method === "POST" && path === "/api/since") {
-      await this.fresh();
-      return this.changeSource(req, (body) => this.since(body));
-    }
-    if (req.method !== "GET")
-      return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html")
-      return reply(200, Buffer.concat([
-        readFileSync32(this.index),
-        Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>
-`)
-      ]), "text/html; charset=utf-8");
-    if (path === "/api/review")
-      return this.reviewState();
-    if (path === "/api/edit")
-      return this.changeSource(req, () => legibly(() => ({
-        ...editState(this.root, this.shown),
-        local: near,
-        mustKeep: near ? whyNotDelete(this.root) : "",
-        copy: near ? this.copyOf() : null
-      })));
-    if (path === "/api/webs") {
-      if (!near)
-        return json(403, NOT_NEAR);
-      const files = htmlIn(this.root), file = url.searchParams.get("file");
-      if (file === null)
-        return json(200, { files });
-      if (!files.includes(file))
-        return json(404, { error: `\u627E\u4E0D\u5230 ${file}` });
-      return this.told(() => {
-        if (!url.searchParams.has("raw"))
-          return { source: webSource(this.root, file) };
-        const html = htmlAt(this.root, file);
-        return { ...webState(file, html), html };
-      });
-    }
-    if (path === "/api/export")
-      return json(200, this.exporter.now());
-    if (path === "/api/export/changes")
-      return this.told(() => this.serial(() => changedHere(this.root)));
-    if (path === "/api/kit")
-      return this.answer(req, () => this.kit(url.searchParams.get("component")));
-    if (path === "/api/lend")
-      return near ? this.answer(req, () => lend2(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u62FF" });
-    if (path === "/api/changes")
-      return this.changeSource(req, () => ({ ...listing2(this.root), local: near }));
-    if (path === "/api/takes")
-      return this.changeSource(req, () => takesTold(this.root));
-    if (ARCHIVED.includes(path))
-      return near ? this.archived(url) : json(403, NOT_NEAR);
-    if (RECEIVED.includes(path))
-      return near ? this.received(url) : json(403, NOT_NEAR);
-    if (path === "/api/page")
-      return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
-    if (path === "/api/fonts")
-      return reply(200, this.fonts, "text/css; charset=utf-8");
-    if (path === "/api/mtime") {
-      await this.fresh();
-      this.lookOver();
-      const mtime = this.indexMtime();
-      return json(200, {
-        mtime,
-        error: this.error,
-        fonts: sha1(this.fonts),
-        review: this.reviewRev(),
-        ...near && url.searchParams.has("listed") && { listed: this.listRev() }
-      });
-    }
-    return reply(404, "not found", "text/plain");
+    const { who = "here", run } = this.functions[`${req.method} ${path}`] ?? this.functions[`ANY ${path}`] ?? UNKNOWN;
+    if (who !== "anyone" && !near)
+      return json(403, { error: REFUSALS[who](local) });
+    return run(req, url, near);
   }
 }
 async function serve(root, port, lan) {
@@ -60236,7 +60295,7 @@ async function exporting(positionals, { at, version, lang }, make) {
     past.close();
   }
 }
-function langsOf3(deck, lang, output) {
+function langsOf2(deck, lang, output) {
   const langs = lang ? [lang] : deck.langs;
   if (output !== undefined && langs.length > 1)
     throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
@@ -60376,7 +60435,7 @@ async function run2(command, rest) {
       "asset-dir": { type: "string", multiple: true, default: [] }
     });
     const version = values.version || "external";
-    await exporting(positionals, { at: values.at, version, lang: values.lang }, (deck) => pptx(deck, cutOf(deck, { vid: version, withNotes: values["with-notes"] }), langsOf3(deck, values.lang, values.output), print, values.output, values["asset-dir"]));
+    await exporting(positionals, { at: values.at, version, lang: values.lang }, (deck) => pptx(deck, cutOf(deck, { vid: version, withNotes: values["with-notes"] }), langsOf2(deck, values.lang, values.output), print, values.output, values["asset-dir"]));
   } else if (command === "pdf") {
     const { values, positionals } = args(rest, {
       version: { type: "string" },
@@ -60386,7 +60445,7 @@ async function run2(command, rest) {
       keep: { type: "boolean", default: false }
     });
     const version = values.version || "external";
-    await exporting(positionals, { at: values.at, version, lang: values.lang }, (deck) => pdf(deck, cutOf(deck, { vid: version }), langsOf3(deck, values.lang, values.output), print, values.output, values.keep));
+    await exporting(positionals, { at: values.at, version, lang: values.lang }, (deck) => pdf(deck, cutOf(deck, { vid: version }), langsOf2(deck, values.lang, values.output), print, values.output, values.keep));
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check2(deckRoot(positionals), values.lang ?? null);
