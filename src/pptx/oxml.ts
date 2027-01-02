@@ -44,13 +44,16 @@ export function isXmlText(value: string): boolean {
   return !NOT_XML_CHAR.test(value);
 }
 
-export function xmlCompatible(value: string): string {
-  encodable(value);
+export function xmlText(value: string): string {
   if (!isXmlText(value))
     throw new ValueError(
       "All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters",
     );
   return value;
+}
+
+export function xmlCompatible(value: string): string {
+  return xmlText(encodable(value));
 }
 
 export function xmlValue(value: string | number | bigint): string {
