@@ -811,9 +811,9 @@ function report(
         (groups.size < listing.length ? "。名字写在一起的几种现在拼出来一模一样" : ""),
     );
   } else {
-    const self = listing.find(v => v.id === info.vid);
+    const self = listing.find(v => v.id === info.vid)!;
     say(
-      `版本：${self ? versionName(self.id, self.name) : "（转 pptx 用）"}` +
+      `版本：${versionName(self.id, self.name)}` +
         (info.view.notes ? "，带讲稿" : "，不带讲稿") +
         (info.leftOut.length ? "。别的版本才有的页没进来：" + info.leftOut.join("  ") : ""),
     );
