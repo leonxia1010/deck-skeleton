@@ -7,9 +7,6 @@ import { duplicates } from "../deck/pages.ts";
 import {
   between,
   filesIn,
-  isAside,
-  isPage,
-  isText,
   keptOn,
   newest,
   noLinks,
@@ -36,6 +33,7 @@ import {
 } from "./pages.ts";
 import { drawable, type Past, UNREADABLE } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
+import { isAside, isPage, isText, type Texts } from "./paths.ts";
 import { recorded, SAID } from "./recorded.ts";
 import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
@@ -44,7 +42,7 @@ import { faultsIn, filesUsed } from "./uses.ts";
 import { asideOf, inUse, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
-import { type Texts, worked } from "./worked.ts";
+import { worked } from "./worked.ts";
 
 export type Ready = { files: Files; land: () => Landed };
 type PageReady = Ready & { back?: readonly number[]; stays?: readonly number[] };

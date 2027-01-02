@@ -3,7 +3,6 @@ import { join, relative } from "node:path";
 import { BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { running } from "../deck/output.ts";
-import { isPage } from "./archive.ts";
 import {
   around,
   type Ask,
@@ -25,6 +24,7 @@ import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
 import { bookNow, HISTORY, pageIn, wordsOf } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
+import { isPage } from "./paths.ts";
 import { rawIn } from "./shape.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { isWaiting } from "./threads.ts";

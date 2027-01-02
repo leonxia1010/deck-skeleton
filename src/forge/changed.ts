@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from "node:util";
 import { ArchiveError } from "../deck/archive.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
-import { blobs, isPage, isText } from "./archive.ts";
+import { blobs } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
+import { isPage, isText } from "./paths.ts";
 import {
   idsIn,
   type Item,

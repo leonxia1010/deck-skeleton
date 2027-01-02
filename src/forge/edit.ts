@@ -31,7 +31,7 @@ import {
   versionList,
   whyNotFor,
 } from "./audience.ts";
-import { isPage, movedOn, swapFiles, whyNoArchive } from "./archive.ts";
+import { movedOn, swapFiles, whyNoArchive } from "./archive.ts";
 import {
   chartAfter,
   type ChartEdit,
@@ -100,6 +100,7 @@ import {
   turned as turnedCut,
   type Varied,
 } from "./patch.ts";
+import { isPage } from "./paths.ts";
 import {
   isLines,
   rowIn,

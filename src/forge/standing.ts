@@ -3,10 +3,10 @@ import { isDeepStrictEqual } from "node:util";
 import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
-import { isPage } from "./archive.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Change } from "./edit.ts";
 import { needsOf } from "./fitted.ts";
+import { isPage, type Texts } from "./paths.ts";
 import { Recent } from "./recent.ts";
 import { PARTS as SAID, recorded } from "./recorded.ts";
 import { type Marked, sectionName } from "./sections.ts";
@@ -15,7 +15,6 @@ import { shown } from "./shown.ts";
 import { filesUsed } from "./uses.ts";
 import { inUse, variantIn } from "./variants.ts";
 import { folded, type Shelf } from "./webfile.ts";
-import type { Texts } from "./worked.ts";
 
 export type Src = {
   texts: Texts;

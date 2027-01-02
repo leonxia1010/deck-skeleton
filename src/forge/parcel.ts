@@ -21,6 +21,7 @@ import {
   tooDeep,
 } from "./limits.ts";
 import { NUMBERS, type Numbers, ORIGINS } from "./numbers.ts";
+import { staysInside, type Texts, underPages } from "./paths.ts";
 import { json, leaf, list, maybe, object, oneOf, rule, text } from "./shape.ts";
 import { pathShown, shown } from "./shown.ts";
 import { type Fault, named } from "./uses.ts";
@@ -28,7 +29,6 @@ import { inUse, isRecord, pageOf, recordOf, variantIn } from "./variants.ts";
 import { walk } from "./walk.ts";
 import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
-import type { Texts } from "./worked.ts";
 
 export type Header = {
   v: 1 | 2;
@@ -125,16 +125,12 @@ const sizesOf = (bytes: Parcel["bytes"]): Sizes =>
 export const described = (tree: Manifest["tree"], sizes: Sizes): Sized =>
   Object.entries(tree).map(([path, blob]) => [path, sizes.get(blob) ?? 0]);
 
-const underPages = (path: string) => path.startsWith("pages/");
 const isSource = (path: string) =>
   path === DECK_FILE ||
   path === CONFIG_FILE ||
   path.startsWith("assets/") ||
   /^pages\/[^/]+\.forge$/.test(path) ||
   (underPages(path) && isRecord(path));
-
-export const staysInside = (path: string): boolean =>
-  path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
 
 export function newerThan(skeleton: string, here: string): boolean {
   const [made, mine] = [skeleton, here].map(said => /^v(\d+)\.(\d+)\./.exec(said)?.slice(1));
