@@ -41,21 +41,8 @@ import {
 } from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import { bookNow, deckRaw, Shown } from "./book.ts";
-import {
-  type Done,
-  edit,
-  editState,
-  findAll,
-  pageState,
-  preview,
-  redo,
-  seenRaws,
-  storeAsset,
-  undo,
-  undoAsk,
-  type Undone,
-  whyNotDelete,
-} from "./edit.ts";
+import { edit, findAll, preview, redo, storeAsset, undo, undoAsk, whyNotDelete } from "./edit.ts";
+import { type Done, editState, pageState, seenRaws, type Undone } from "./store.ts";
 import { listing, takesTold } from "./listing.ts";
 import { decisionOn } from "./decided.ts";
 import { followed } from "./follow.ts";
