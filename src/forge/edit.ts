@@ -31,7 +31,7 @@ import {
   versionList,
   whyNotFor,
 } from "./audience.ts";
-import { isPage, movedOn, swapFiles, whyNoArchive } from "./archive.ts";
+import { movedOn, swapFiles, whyNoArchive } from "./archive.ts";
 import {
   chartAfter,
   type ChartEdit,
@@ -100,6 +100,7 @@ import {
   turned as turnedCut,
   type Varied,
 } from "./patch.ts";
+import { isPage } from "./paths.ts";
 import {
   isLines,
   rowIn,
@@ -145,6 +146,7 @@ import {
   TAKEN as TOOK,
 } from "./recorded.ts";
 import { barTo, countAgain, revivedBy } from "./recount.ts";
+import { HTML, onDisk, withPage, wrongFile } from "./shelf.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import {
   absent,
@@ -172,7 +174,6 @@ import {
   writeUse,
 } from "./variants.ts";
 import { walk } from "./walk.ts";
-import { HTML, onDisk, withPage, wrongFile } from "./webfile.ts";
 import {
   flipped,
   htmlAt,

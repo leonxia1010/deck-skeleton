@@ -1,28 +1,13 @@
 import { type CSSToken, tokenizer, TokenType } from "@csstools/css-tokenizer";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, posix, resolve } from "node:path";
-import { assetsIn, inAssets, strays } from "../deck/assets.ts";
-import { byCodePoint } from "../deck/chars.ts";
+import { inAssets } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { unescape } from "../deck/html.ts";
-import mimeTypes from "../deck/mime.json";
-import { sha1 } from "../deck/stamps.ts";
-import { MOST_REFERRED, tangled } from "./limits.ts";
+import { tangled } from "./limits.ts";
 import { Recent } from "./recent.ts";
-import { caseless } from "./shown.ts";
+import { folded, MIME, type Shelf, STRAYS, textOf } from "./shelf.ts";
 
-export type Walked = { left: number; from: Map<string, string[]> };
-export type Shelf = {
-  root: string;
-  has: (path: string) => boolean;
-  read: (path: string) => Uint8Array;
-  stamp: (path: string) => string;
-  strays: (path: string) => boolean;
-  walked?: Walked;
-};
-export const walked = (): Walked => ({ left: MOST_REFERRED, from: new Map() });
-export type Swaps = ReadonlyMap<string, { id: string; bytes: Uint8Array } | null>;
 export type Packed = {
   text: string;
   files: string[];
@@ -48,17 +33,13 @@ const MOST_KEPT = 2 ** 28,
   MOST_NESTED = 32,
   MOST_LOADED = 1000,
   MOST_PARTS = 10_000_000,
-  ELEMENT = 5,
-  MOST_FOLDED = 50_000,
-  LONGEST_FOLDED = 1000;
-const MIME: Readonly<Record<string, string>> = mimeTypes;
+  ELEMENT = 5;
 const REMOTE = {
   test: (ref: string): boolean =>
     /^(https?:)?\/\//i.test(ref) && URL.parse(ref, "file:///")?.host !== "",
 };
 const INSIDE = /^(#|(data|blob|about|javascript):)/i;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
-export const HTML = /\.html?$/i;
 const LOCAL = /^(?:file|[a-z]):/i;
 const CLICKED = new Set(["a", "area"]);
 const LINKING = new Set(["link", "image", "use", "feimage"]);
@@ -84,85 +65,12 @@ const ENCODED = /^(data:[^,]*);base64,(.*)$/is;
 const GAPS = /[\s,]*/y,
   WORD = /\S+/y,
   SIZE = /(?:\([^)]*\)?|[^,(])*/y;
-const STRAYS = "是个链接，指到稿子目录外面。把文件本身放进 assets/，存档和拷贝稿子才带得上它";
 const LONG = "里的东西太多，浏览器放不动。删掉用不着的，或者换成一张图";
 const DEEP = `套得太深了，一个网页里最多套 ${MOST_NESTED} 层。去掉几层`,
   CROWDED = (page: string) =>
     `${page} 引的文件太多，一个网页最多引 ${MOST_LOADED} 个。少引几个，或者把小图拼成一张`,
   HEAVY = (page: string) =>
     `${page} 连同它引的文件装成一个网页，超过 512 MB，浏览器放不出来。把大的图或视频压小，或者少引几次`;
-
-const plain = new Map<string, string>();
-export function folded(path: string): string {
-  const known = plain.get(path);
-  if (known !== undefined) return known;
-  const now = caseless(posix.normalize(path));
-  if (plain.size >= MOST_FOLDED) plain.clear();
-  if (path.length <= LONGEST_FOLDED) plain.set(path, now);
-  return now;
-}
-export const isPicture = (path: string) =>
-  (MIME[extname(path).toLowerCase()] ?? "").startsWith("image/");
-export const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
-
-export function onDisk(root: string): Shelf {
-  const at = (path: string) => resolve(root, path);
-  return {
-    root,
-    has: path => existsSync(at(path)) && statSync(at(path)).isFile(),
-    read: path => readFileSync(at(path)),
-    stamp: path => {
-      if (!existsSync(at(path))) return "";
-      const { size, mtimeNs } = statSync(at(path), { bigint: true });
-      return `${size} ${mtimeNs}`;
-    },
-    strays: path => strays(root, path),
-  };
-}
-
-export function htmlIn(root: string): string[] {
-  return assetsIn(root)
-    .files.filter(path => HTML.test(path))
-    .sort(byCodePoint);
-}
-
-export function swappedOn(shelf: Shelf, swaps: Swaps): Shelf {
-  const ask = <T>(
-    path: string,
-    swapped: (file: { id: string; bytes: Uint8Array }) => T,
-    gone: T,
-    kept: (path: string) => T,
-  ): T => {
-    const swap = swaps.get(folded(path));
-    return swap === undefined ? kept(path) : swap === null ? gone : swapped(swap);
-  };
-  return {
-    root: shelf.root,
-    has: path => ask(path, () => true, false, shelf.has),
-    read: path => ask(path, file => file.bytes, new Uint8Array(), shelf.read),
-    stamp: path => ask(path, file => file.id, "", shelf.stamp),
-    strays: path => ask(path, () => false, false, shelf.strays),
-  };
-}
-
-export const withPage = (shelf: Shelf, path: string, html: string): Shelf =>
-  swappedOn(shelf, new Map([[folded(path), { id: sha1(html), bytes: Buffer.from(html) }]]));
-
-export function wrongFile(
-  shelf: Shelf,
-  value: unknown,
-  key: string,
-  example: string,
-  kind: RegExp,
-  what: string,
-): string | null {
-  if (typeof value !== "string" || !value) return `${key} 要写${what}的路径，如 "${example}"`;
-  if (!inAssets(value))
-    return `${key} 写的 ${value} 不在 assets/ 里。挪到 assets/ 下面，存档和拷贝稿子才带得上它`;
-  if (!kind.test(value)) return `${key} 写的 ${value} 不是${what}`;
-  if (!shelf.has(value)) return `找不到 ${key} 写的 ${value}`;
-  return shelf.strays(value) ? `${key} 写的 ${value} ${STRAYS}` : null;
-}
 
 function fileNamed(ref: string): string {
   const end = ref.search(/[?#]/),

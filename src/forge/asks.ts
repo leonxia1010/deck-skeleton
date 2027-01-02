@@ -45,6 +45,7 @@ import {
   type Turned,
   type Varied,
 } from "./patch.ts";
+import type { Texts } from "./paths.ts";
 import {
   list,
   maybe,
@@ -59,7 +60,7 @@ import {
 } from "./shape.ts";
 import { SAID, THREAD, threadsOf } from "./threads.ts";
 import { keyInHistory, placeOfKey } from "./variants.ts";
-import type { Finished, Kept, Records, Texts } from "./worked.ts";
+import type { Finished, Kept, Records } from "./worked.ts";
 
 const AI = join("review", "ai");
 const COMMENTS = join("review", "comments.json");

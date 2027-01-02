@@ -2,18 +2,10 @@ import { inAssets } from "../deck/assets.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, type Raw } from "./deck.ts";
 import { effectFaults } from "./effects.ts";
 import { frameOf } from "./frame.ts";
+import { folded, HTML, type Shelf, wrongFile } from "./shelf.ts";
 import { walk } from "./walk.ts";
 import { SCALE } from "./web/paint.ts";
-import {
-  filesFrom,
-  folded,
-  HTML,
-  MOST_PACKED,
-  pack,
-  type Packed,
-  type Shelf,
-  wrongFile,
-} from "./webfile.ts";
+import { filesFrom, MOST_PACKED, pack, type Packed } from "./webfile.ts";
 
 export type Fault = { page: string; where: string; why: string };
 type Placed = { page: string; lang: string; where: string; block: Raw };
@@ -31,6 +23,14 @@ export function named(node: Json | undefined): [key: string, path: string][] {
       : key === ORIGINAL && isRaw(v) && typeof v.file === "string" && v.file
         ? [[ORIGINAL, v.file]]
         : named(v),
+  );
+}
+
+export function linksIn(node: Json): string[] {
+  if (Array.isArray(node)) return node.flatMap(linksIn);
+  if (!isRaw(node)) return [];
+  return Object.entries(node).flatMap(([key, v]) =>
+    key === "href" && typeof v === "string" && v ? [v] : linksIn(v),
   );
 }
 

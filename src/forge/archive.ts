@@ -25,13 +25,13 @@ import { linkedOut, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Raw } from "./deck.ts";
-import { shown, staysInside } from "./parcel.ts";
 import type { Files } from "./patch.ts";
+import { isAside, isPage, isText, staysInside } from "./paths.ts";
 import { Recent } from "./recent.ts";
 import { rawIn } from "./shape.ts";
+import { folded, onDisk } from "./shelf.ts";
+import { shown } from "./shown.ts";
 import { filesUsed } from "./uses.ts";
-import { isRecord, variantIn } from "./variants.ts";
-import { folded, onDisk } from "./webfile.ts";
 
 const TRIES = 8;
 export const GONE = "这份稿子的 git 里少了东西，这一份存档用不了";
@@ -62,12 +62,6 @@ type Move = { was: string; path: string; old: string | null; new: string | null 
 const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) =>
   gitBytes(root, args, how)?.toString().trim() ?? null;
 const parts = (bytes: string) => bytes.split("\0").filter(Boolean);
-export const isText = (path: string) =>
-  path === DECK_FILE || path === CONFIG_FILE || isPage(path) || isAside(path);
-const isForge = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
-export const isPage = (path: string) => isForge(path) && variantIn(path) === null;
-export const isAside = (path: string) =>
-  (isForge(path) && !isPage(path)) || (path.startsWith("pages/") && isRecord(path));
 
 export class UnreadableArchive extends ArchiveError {
   readonly git: string;

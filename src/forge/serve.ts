@@ -81,6 +81,7 @@ import { fontsIn, nothing, Past } from "./past.ts";
 import { restore } from "./restore.ts";
 import { blocksAt } from "./review.ts";
 import { sentFrom } from "./sent.ts";
+import { htmlIn } from "./shelf.ts";
 import {
   isOpen,
   preview as previewTheirs,
@@ -94,7 +95,6 @@ import { threadsOf } from "./threads.ts";
 import { recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { readyStills, stillsHeld, stillsWaiting } from "./stills.ts";
 import { checkWeb, readyWeb, webSource, webSourceOf } from "./webblock.ts";
-import { htmlIn } from "./webfile.ts";
 import { htmlAt, webState } from "./webtext.ts";
 
 type Stamp = Map<string, string>;

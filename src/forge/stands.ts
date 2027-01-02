@@ -8,7 +8,7 @@ import { checkLeft } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
-import { isPage, isText, swappedIn } from "./archive.ts";
+import { swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
 import { chartIn, faultTags, whyUndrawn, whyWrong } from "./chart-edit.ts";
 import {
@@ -25,12 +25,13 @@ import {
 import { type Cut, flatten, inVersion } from "./flatten.ts";
 import { NEVER_TURNED } from "./offpage.ts";
 import type { Files } from "./patch.ts";
+import { isPage, isText } from "./paths.ts";
 import { sectionsOf } from "./sections.ts";
 import { rawIn } from "./shape.ts";
+import { folded, onDisk, type Shelf, swappedOn } from "./shelf.ts";
 import { chartBlocks, type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { pageless, unclearUse, variantFiles, variantIn } from "./variants.ts";
 import { renderDeckHtml } from "./web/render.ts";
-import { folded, onDisk, type Shelf, swappedOn } from "./webfile.ts";
 
 export type State = {
   root: string;

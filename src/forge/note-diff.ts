@@ -3,9 +3,9 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gitBytes } from "../deck/archive.ts";
 import { pageName } from "../deck/names.ts";
-import { isPage } from "./archive.ts";
 import { isRaw, type Raw } from "./deck.ts";
 import { pagesNow } from "./pages.ts";
+import { isPage } from "./paths.ts";
 import { rawIn } from "./shape.ts";
 
 export type NoteDiff = Record<string, "only" | "also">;

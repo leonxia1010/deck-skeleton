@@ -1,6 +1,7 @@
 import { tokenizer, TokenType } from "@csstools/css-tokenizer";
 import { type Deck, isRaw, type Json, type Page } from "./deck.ts";
-import { pack, type Shelf, textOf, wrongFile } from "./webfile.ts";
+import { type Shelf, textOf, wrongFile } from "./shelf.ts";
+import { pack } from "./webfile.ts";
 import { EFFECT_GIVEN } from "./web/effects.ts";
 
 const KINDS = {

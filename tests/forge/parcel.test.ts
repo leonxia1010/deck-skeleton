@@ -4,13 +4,8 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DeckError } from "../../src/deck/error.ts";
-import {
-  type Header,
-  type Manifest,
-  readParcel,
-  unfit,
-  writeParcel,
-} from "../../src/forge/parcel.ts";
+import { type Header, type Manifest, readParcel, writeParcel } from "../../src/forge/parcel.ts";
+import { unfit } from "../../src/forge/travel.ts";
 import { cleanUp, REPO, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);

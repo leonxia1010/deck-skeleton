@@ -11,7 +11,7 @@ import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { textAt } from "../deck/read.ts";
 import { reviewFile, write } from "../deck/store.ts";
 import { ForgeError } from "../pptx/schema.ts";
-import { blobs, filesIn, isText, textsIn, treeNow } from "./archive.ts";
+import { blobs, filesIn, textsIn, treeNow } from "./archive.ts";
 import { repliesNow } from "./asks.ts";
 import { assemble, skeletonVersion, stampIds } from "./build.ts";
 import { type Changed, changedBetween } from "./changed.ts";
@@ -31,24 +31,21 @@ import {
   isDotted,
   LISTED_FILES,
   type Manifest,
-  pagesIn,
   type Parcel,
-  placeIn,
   readParcel,
   sha1,
-  shown,
   strange,
-  unfit,
   writeParcel,
 } from "./parcel.ts";
+import { isText, type Texts } from "./paths.ts";
 import { json, leaf, list, object, rawIn, type Shaped, text } from "./shape.ts";
-import { everyLine, inName, pathShown } from "./shown.ts";
+import { folded, onDisk } from "./shelf.ts";
+import { everyLine, inName, pathShown, shown } from "./shown.ts";
 import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
+import { pagesIn, placeIn, unfit } from "./travel.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
-import { folded, onDisk } from "./webfile.ts";
-import type { Texts } from "./worked.ts";
 
 const FROM = "review/from.json",
   COMMENTS = "review/comments.json",

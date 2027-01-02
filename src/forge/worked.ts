@@ -7,7 +7,7 @@ import { byCodePoint } from "../deck/chars.ts";
 import { BrokenFile, Conflict, reasonOf } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { textAt } from "../deck/read.ts";
-import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
+import { swappedIn, textsIn } from "./archive.ts";
 import { copiedOver, copiesOf, renamed, rootsIn, woven, wroteAt, wroteIn } from "./copies.ts";
 import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
 import {
@@ -62,6 +62,7 @@ import {
   type Varied,
   wholeKeys,
 } from "./patch.ts";
+import { isPage, isText, type Texts } from "./paths.ts";
 import {
   asideOf,
   type Bodies,
@@ -81,7 +82,6 @@ import {
 } from "./variants.ts";
 import { walk } from "./walk.ts";
 
-export type Texts = Record<string, string>;
 export type Unread = { file: string; why: string };
 export type Finished = { ts: string; patch: Patch; own?: readonly string[]; seen?: Seen };
 export type Kept = { ts: string; applied: Change[] };

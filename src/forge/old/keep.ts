@@ -13,16 +13,8 @@ import { assetsIn, inAssets, strays } from "../../deck/assets.ts";
 import { asUri } from "../../deck/chrome.ts";
 import type { Font } from "../../deck/config.ts";
 import { fontFaces } from "../../deck/fonts.ts";
-import {
-  aimedAt,
-  filesFrom,
-  HTML,
-  type Kind,
-  kindOf,
-  onDisk,
-  relinked,
-  textOf,
-} from "../webfile.ts";
+import { HTML, onDisk, textOf } from "../shelf.ts";
+import { aimedAt, filesFrom, type Kind, kindOf, relinked } from "../webfile.ts";
 import type { Cut } from "./inpage.ts";
 
 const TYPES: Readonly<Record<string, string>> = {

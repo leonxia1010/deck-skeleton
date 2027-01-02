@@ -14,8 +14,9 @@ import { expandTree, isRaw, type Json, type Raw } from "./deck.ts";
 import { deckRaw } from "./edit.ts";
 import { PIECES } from "./paste.ts";
 import { maybe, object, raw, text } from "./shape.ts";
+import { folded, HTML, isPicture, onDisk, type Shelf } from "./shelf.ts";
 import { FILE_KEYS, filesUsed, named, ORIGINAL } from "./uses.ts";
-import { folded, HTML, isPicture, onDisk, packNow, type Shelf } from "./webfile.ts";
+import { packNow } from "./webfile.ts";
 
 type Files = ReadonlyMap<string, Buffer>;
 type Load = readonly [file: string, files: Files];

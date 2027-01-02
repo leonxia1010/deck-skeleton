@@ -5,9 +5,9 @@ import { DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { type Frame, frameOf, isFrame, reframe } from "./frame.ts";
 import { still } from "./motion.ts";
 import { leaf, maybe, number, object, raw, rule, type Shaped, text } from "./shape.ts";
+import { onDisk } from "./shelf.ts";
 import { cantDraw } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
-import { onDisk } from "./webfile.ts";
 
 type Lists<T> = Record<string, (T | null)[]>;
 type Dest = {

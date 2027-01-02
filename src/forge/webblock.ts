@@ -3,10 +3,11 @@ import type { Deck, Page, Raw } from "./deck.ts";
 import { GUEST_SCRIPT, OPEN_SHADOWS_SCRIPT } from "./web/live.ts";
 import { fileMark } from "./web/paint.ts";
 import { effectFaults, effectFiles, effectsOf } from "./effects.ts";
+import { onDisk, type Shelf, withPage } from "./shelf.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { faultsIn, webBlocks } from "./uses.ts";
 import { readyStills, stillLost, stillOf } from "./stills.ts";
-import { onDisk, pack, type Shelf, withPage } from "./webfile.ts";
+import { pack } from "./webfile.ts";
 
 const GAP: Raw = {
   fill: "#F2F2F2",

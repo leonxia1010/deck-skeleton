@@ -20,13 +20,12 @@ import {
   type Header,
   type Kept,
   keptOf,
-  mustSeat,
   type Parcel,
-  shown,
   type Sizes,
   strange,
-  unfit,
 } from "./parcel.ts";
+import { shown } from "./shown.ts";
+import { mustSeat, unfit } from "./travel.ts";
 
 export type Pile = "given" | "received";
 export type Held = {

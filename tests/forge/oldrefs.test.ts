@@ -13,7 +13,8 @@ import { dirname, join } from "node:path";
 import { configFor, leftInDeck, leftOnPage } from "../../src/forge/old/carried.ts";
 import { Keep, NOWHERE } from "../../src/forge/old/keep.ts";
 import { openOld, shownTo, type Source } from "../../src/forge/old/source.ts";
-import { onDisk, packNow } from "../../src/forge/webfile.ts";
+import { onDisk } from "../../src/forge/shelf.ts";
+import { packNow } from "../../src/forge/webfile.ts";
 import { cleanUp, type Deck, type Done, EN, newDeck, spawn, tempDir, ZH } from "../harness.ts";
 import { FORGE_CLI } from "../roundtrip.ts";
 
