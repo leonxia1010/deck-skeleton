@@ -4,8 +4,16 @@ import { isRaw, type Json, type Raw } from "./deck.ts";
 import { idsWithin } from "./newblock.ts";
 import { recorded, TOLD } from "./recorded.ts";
 import { shown } from "./shown.ts";
-import type { Item } from "./standing.ts";
 
+export type Item =
+  | `page/${string}`
+  | "order"
+  | "theme"
+  | "master"
+  | "guides"
+  | `layout/${string}`
+  | `style/${string}`
+  | "settings";
 export type Fitted = { pages: Raw[]; layouts: Raw; styles: Raw; came: Item[]; told: string[] };
 type Beside = { near?: readonly string[]; stay?: ReadonlySet<string> };
 

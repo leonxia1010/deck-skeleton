@@ -4,7 +4,7 @@ import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
-import { needsOf } from "./fitted.ts";
+import { type Item, needsOf } from "./fitted.ts";
 import type { Change } from "./history.ts";
 import { isPage, type Texts } from "./paths.ts";
 import { Recent } from "./recent.ts";
@@ -29,15 +29,6 @@ export type Compared = {
   mine: Side;
   counting: readonly Decision[];
 };
-export type Item =
-  | `page/${string}`
-  | "order"
-  | "theme"
-  | "master"
-  | "guides"
-  | `layout/${string}`
-  | `style/${string}`
-  | "settings";
 export type Marks = ReadonlyMap<Item, string>;
 export type Taken = NonNullable<Change["take"]>;
 export type Decision = Taken & { file: string; alone: boolean };

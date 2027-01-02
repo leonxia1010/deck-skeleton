@@ -5,6 +5,7 @@ import { pageName } from "../deck/names.ts";
 import { workerNow } from "./asks.ts";
 import { mustBeDeck } from "./deck.ts";
 import { Shown } from "./edit.ts";
+import type { Item } from "./fitted.ts";
 import type { Change } from "./history.ts";
 import { drop } from "./held.ts";
 import { keepMoment, moment } from "./kept.ts";
@@ -13,7 +14,7 @@ import { packOf, writtenIn } from "./pack.ts";
 import { pagesNow } from "./pages.ts";
 import { readParcel } from "./parcel.ts";
 import { Past } from "./past.ts";
-import { isPageItem, type Item, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
+import { isPageItem, nameIn, nameOf, type Row, type Taken, wordOf } from "./standing.ts";
 import {
   arrive,
   BY_COMMAND,
