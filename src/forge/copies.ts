@@ -2,7 +2,6 @@ import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { DECK_FILE, type Json, parseRaw, type Raw } from "./deck.ts";
 import { blockIn, type Book, bookNow, CLASH, docFor, mergeKey, partOf } from "./book.ts";
-import type { Asked } from "./edit.ts";
 import { clip, plain, textKeyOf, wordsOf } from "./listing.ts";
 import { layoutMap } from "./layouts.ts";
 import { type Frame, frameOf } from "./frame.ts";
@@ -12,6 +11,7 @@ import { pagesNow } from "./pages.ts";
 import { type Origin, piecesFor, slotsOf } from "./paste.ts";
 import { PAGE, type Patch, type Step, type Touch, wholeTouch } from "./patch.ts";
 import { isRaw, same } from "./shape.ts";
+import type { Asked } from "./undo.ts";
 import { isShared, keyInHistory, keyOf, pageOf, placeOfKey } from "./variants.ts";
 import { walk } from "./walk.ts";
 

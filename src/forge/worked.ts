@@ -37,7 +37,6 @@ import {
   variantOf,
   vary,
 } from "./book.ts";
-import { loosened } from "./edit.ts";
 import { rewindSheet, takeOut, touch } from "./turn.ts";
 import { idsIn, layoutMap, renameIn, renewed } from "./layouts.ts";
 import { patchForge } from "./format.ts";
@@ -74,6 +73,7 @@ import {
 import { isPage, isText, type Texts } from "./paths.ts";
 import { unmarked } from "./sections.ts";
 import { isRaw } from "./shape.ts";
+import { loosened } from "./undo.ts";
 import {
   asideOf,
   type Bodies,

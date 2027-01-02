@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { Conflict } from "../../src/deck/error.ts";
 import { pageName } from "../../src/deck/names.ts";
 import { Shown } from "../../src/forge/book.ts";
-import { edit, redo, undo } from "../../src/forge/edit.ts";
+import { edit } from "../../src/forge/edit.ts";
 import { editState } from "../../src/forge/store.ts";
 import { listing } from "../../src/forge/listing.ts";
 import { cleanUp, copyDemo, spawn, tempDir } from "../harness.ts";
 import { patchForge } from "../../src/forge/format.ts";
+import { redo, undo } from "../../src/forge/undo.ts";
 import { replaceAll } from "./replacing.ts";
 import { type Block, DECK, named, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
 

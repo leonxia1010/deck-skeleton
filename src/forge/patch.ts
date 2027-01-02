@@ -96,16 +96,16 @@ export type Touch = Shaped<typeof TOUCH>;
 export type Turned = Shaped<typeof TURNED>;
 export type Varied = Shaped<typeof VARIED>;
 export type Files = Shaped<typeof FILES>;
+export type Patch = Shaped<typeof PATCH>;
+export type Spot = { page?: string; layout?: string };
+type Side = { spot: Spot; lang: string; blocks: Raw[] };
+type Found = { keys: Touch[]; outs: Touch[]; ins: Touch[] };
 
 export const wholeTouch = (at: Pick<Touch, "page" | "layout">, body: Raw): Touch => ({
   ...at,
   block: PAGE,
   step: { lang: "", new: body },
 });
-export type Patch = Shaped<typeof PATCH>;
-export type Spot = { page?: string; layout?: string };
-type Side = { spot: Spot; lang: string; blocks: Raw[] };
-type Found = { keys: Touch[]; outs: Touch[]; ins: Touch[] };
 
 export function narrowed(before: string, after: string): Cut {
   const top = Math.min(before.length, after.length);
