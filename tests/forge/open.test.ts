@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { changedSince, originOf } from "../../src/forge/pack.ts";
+import { changedHere } from "../../src/forge/pack.ts";
 import { type Manifest, type Parcel, readParcel, writeParcel } from "../../src/forge/parcel.ts";
 import { cleanUp, type Done, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import {
@@ -756,7 +756,7 @@ describe("只把改动发回去", () => {
   test("给网页上那个对话框的一句：页用第几页说，加的删的说几页", () => {
     const parcel = gives(at => put(at, COMMENTS, JSON.stringify(ASKED))),
       dir = opened(parcel),
-      line = () => changedSince(dir, originOf(dir)!).told;
+      line = () => changedHere(dir).told;
     expect(line()).toBe("");
     rmSync(join(dir, NEXT));
     retitled(dir, SUMMARY, "改了");
