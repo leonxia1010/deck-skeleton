@@ -32,7 +32,8 @@ import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { isWaiting } from "./threads.ts";
 import { type Group, groupsNow, isRecord, keyOf } from "./variants.ts";
 import { walk } from "./walk.ts";
-import { readable, snapshot, turnedFiles, unreadFolder, unreadIn, worked } from "./worked.ts";
+import { readable, snapshot, turnedFiles, unreadFolder, unreadIn } from "./worked-disk.ts";
+import { worked } from "./worked.ts";
 
 const POLL_MS = 300;
 
