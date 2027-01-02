@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, tempDir } from "../harness.ts";
+import { replaceAll } from "./replacing.ts";
 
 afterAll(cleanUp);
 
@@ -246,14 +247,13 @@ describe("forge 版按层改 deck.forge", () => {
   test("全部替换也找版式里的字，列成「版式 内页」，整批撤掉回去", () =>
     withDeck(async deck => {
       const before = text(deck.dir, "deck.forge");
-      const dry = await deck.call("POST", "/api/replace", { find: "角标", to: "标记" });
+      const dry = await deck.call("POST", "/api/find", { find: "角标", to: "标记" });
       expect(
         dry.body.hits.map((h: Record<string, string>) => [h.file, h.layout, h.page, h.lang, h.id]),
       ).toEqual([["deck.forge", "内页", "版式 内页", "zh", "tag"]]);
-      const done = await deck.call("POST", "/api/replace", {
+      const done = await replaceAll(deck, {
         find: "角标",
         to: "标记",
-        write: true,
       });
       expect(inLayout(deck.dir, "内页", "zh", "tag").tbox).toBe("内页标记");
       expect((await deck.call("POST", "/api/undo", { batch: done.body.batch })).status).toBe(200);

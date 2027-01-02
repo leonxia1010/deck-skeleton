@@ -2,56 +2,19 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp } from "../harness.ts";
+import { type Found, type Hit, type Note, replaceAll, saveHits } from "./replacing.ts";
 import { type Block, DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
-type Hit = {
-  file: string;
-  layout?: string;
-  page: string;
-  lang: string;
-  id: string;
-  cell: [number, number] | null;
-  note: number | null;
-  old: string;
-  new: string;
-  value: unknown;
-};
-type Note = { text: string; for?: string[] };
 const pageOf = (deck: Service, file: string): Record<string, any> => JSON.parse(deck.text(file));
-type Found = { hits: Hit[]; batch: string; what: string };
 
 const find = async (deck: Service, body: Record<string, unknown>): Promise<Found> =>
   (await deck.post("/api/find", body)).body as Found;
 const brief = (hits: Hit[]) => hits.map(h => [h.page, h.lang, h.id, h.cell, h.old, h.new]);
 
-async function save(deck: Service, { hits, batch, what }: Found): Promise<number[]> {
-  const out: number[] = [];
-  for (const { file, layout, lang, id, cell, note, value } of hits) {
-    if (note !== null) {
-      const list = (pageOf(deck, file)[lang].notes as Note[]).map((old, k) =>
-        k === note ? (value as Note) : old,
-      );
-      out.push((await deck.change(file, "notes", { lang, value: list, batch, what })).status);
-      continue;
-    }
-    out.push(
-      (
-        await deck.change(file, "text", {
-          lang,
-          id,
-          value,
-          batch,
-          what,
-          ...(layout === undefined ? {} : { layout }),
-          ...(cell ? { cell } : {}),
-        })
-      ).status,
-    );
-  }
-  return out;
-}
+const save = async (deck: Service, found: Found): Promise<number[]> =>
+  (await saveHits(deck, found)).map(reply => reply.status);
 
 describe("查找替换先算成没保存的改动", () => {
   test("每一处带回换完的值，能直接当改字存；文件不动，也不记历史", () =>
@@ -198,7 +161,7 @@ describe("查找替换先算成没保存的改动", () => {
 });
 
 describe("一批改字存成一批", () => {
-  test("照查到的值一处处存，写出来的文件和直接全部替换的一样；历史里是一批，整批撤一个字节不差", async () => {
+  test("照查到的值一处处存，写出来的文件只换了那几个字；历史里是一批，整批撤一个字节不差", async () => {
     const all = (deck: Service) =>
       [
         DECK,
@@ -206,17 +169,12 @@ describe("一批改字存成一批", () => {
           .sort()
           .map(f => `pages/${f}`),
       ].map(f => deck.text(f));
-    let direct: string[] = [];
-    await Service.use(async deck => {
-      await deck.post("/api/replace", { find: "华东", to: "东部", write: true });
-      direct = all(deck);
-    });
     await Service.use(async deck => {
       const before = all(deck),
         found = await find(deck, { find: "华东", to: "东部" });
       expect(found.hits.length).toBeGreaterThan(1);
       expect(new Set(await save(deck, found))).toEqual(new Set([200]));
-      expect(all(deck)).toEqual(direct);
+      expect(all(deck)).toEqual(before.map(text => text.replaceAll("华东", "东部")));
       const { changes } = (await deck.call("GET", "/api/changes")).body;
       expect(changes.map((c: { batch: string; what: string }) => [c.batch, c.what])).toEqual(
         found.hits.map(() => [found.batch, "全部替换：华东 → 东部"]),
@@ -357,17 +315,16 @@ describe("讲稿也查得到、换得掉", () => {
       ]);
     }));
 
-  test("直接全部替换：页面上的字和讲稿一批换，改动记录里说是讲稿，整批撤一个字节不差", () =>
+  test("全部替换：页面上的字和讲稿一批换，改动记录里说是讲稿，整批撤一个字节不差", () =>
     Service.use(async deck => {
       const before = [STORES, NEXT].map(f => deck.text(f));
-      const dry = (await deck.post("/api/replace", { find: "上海", to: "沪" })).body.hits as Hit[];
+      const dry = (await find(deck, { find: "上海", to: "沪" })).hits;
       expect(dry.filter(h => h.note !== null).map(h => [h.page, h.note])).toEqual([
         ["stores", 0],
         ["next", 1],
       ]);
       expect([STORES, NEXT].map(f => deck.text(f))).toEqual(before);
-      const { batch } = (await deck.post("/api/replace", { find: "上海", to: "沪", write: true }))
-        .body;
+      const { batch } = (await replaceAll(deck, { find: "上海", to: "沪" })).body;
       expect([notes(deck, STORES), notes(deck, NEXT)[1]]).toEqual([
         [{ text: "重点讲沪四家，三月第一家开业。" }],
         { text: "如果预算定不下，退一步先批沪四家。", for: ["internal"] },
@@ -402,16 +359,14 @@ describe("讲稿也查得到、换得掉", () => {
 
   test("整条都换没了的讲稿删掉这一条；一条都不剩，讲稿这一栏也不留", () =>
     Service.use(async deck => {
-      await deck.post("/api/replace", {
+      await replaceAll(deck, {
         find: "如果预算定不下，退一步先批上海四家。",
         to: "",
-        write: true,
       });
       expect(notes(deck, NEXT)).toEqual([{ text: "最后请大家今天就定下预算。" }]);
-      await deck.post("/api/replace", {
+      await replaceAll(deck, {
         find: "重点讲上海四家，三月第一家开业。",
         to: "",
-        write: true,
       });
       expect("notes" in pageOf(deck, STORES).zh).toBe(false);
     }));

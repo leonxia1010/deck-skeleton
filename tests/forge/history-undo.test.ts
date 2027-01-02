@@ -6,6 +6,7 @@ import { Conflict } from "../../src/deck/pages.ts";
 import { edit, editState, listing, redo, Shown, undo } from "../../src/forge/edit.ts";
 import { cleanUp, copyDemo, spawn, tempDir } from "../harness.ts";
 import { patchForge } from "../../src/forge/format.ts";
+import { replaceAll } from "./replacing.ts";
 import { type Block, DECK, named, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -738,7 +739,19 @@ describe("存一次要么全存上，要么一点没动", () => {
         ["/api/undo", { id: first }],
         ["/api/undo", {}],
         ["/api/redo", {}],
-        ["/api/replace", { find: "上海", to: "沪", write: true }],
+        [
+          "/api/edit",
+          {
+            file: SUMMARY,
+            rev: revs[SUMMARY],
+            lang: "zh",
+            id: "c1-body",
+            op: "text",
+            value: "华东 8 家，华南 4 家。上半年先开沪和深圳。",
+            batch: "b-1",
+            what: "全部替换：上海 → 沪",
+          },
+        ],
       ];
       for (const [path, body] of asks) {
         chmodSync(review, 0o555);
@@ -1194,7 +1207,7 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
         const alone = forge(dir);
         await undone(deck);
         expect(forge(dir)).toEqual(before);
-        const all = await deck.post("/api/replace", { find: "甲", to: "很长的一句", write: true });
+        const all = await replaceAll(deck, { find: "甲", to: "很长的一句" });
         expect([all.status, all.body.hits.length]).toEqual([200, 2]);
         await change();
         const history = join(dir, "review", "changes.json");
@@ -1225,7 +1238,7 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
         const filled = forge(deck.dir);
         await backAndForth(deck, [before, filled]);
         await undone(deck);
-        const all = await deck.post("/api/replace", { find: "甲", to: "很长的一句", write: true });
+        const all = await replaceAll(deck, { find: "甲", to: "很长的一句" });
         expect([all.status, all.body.hits.length]).toEqual([200, 2]);
         const swapped = forge(deck.dir);
         await undone(deck, { batch: all.body.batch });

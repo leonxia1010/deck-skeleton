@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { cleanUp, copyDemo, REPO, spawn, tempDir, until } from "../harness.ts";
+import { replaceAll } from "./replacing.ts";
 import { DECK, ownRepo, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -296,7 +297,7 @@ describe("方案不算页", () => {
         deck.outside(SECOND, raw => say(raw, "只在方案二里的字"));
         expect(await pagesIn(deck)).toEqual(pages);
         expect(
-          (await deck.post("/api/replace", { find: "只在方案二里的字", to: "x" })).body.hits,
+          (await deck.post("/api/find", { find: "只在方案二里的字", to: "x" })).body.hits,
         ).toEqual([]);
         expect(forge(deck.dir, "build").code).toBe(0);
         expect(readFileSync(join(deck.dir, "index.html"), "utf8")).not.toContain(
@@ -356,9 +357,7 @@ describe("改方案里的东西", () => {
       Service.use(async deck => {
         await act(deck, "variant-add");
         const before = deck.text(STORES),
-          { batch } = await ok(
-            deck.post("/api/replace", { find: "上半年", to: "前六个月", write: true }),
-          );
+          { batch } = await ok(replaceAll(deck, { find: "上半年", to: "前六个月" }));
         await act(deck, "variant-use", 2);
         await undo(deck, { batch });
         expect(deck.text(FIRST)).toBe(before);
