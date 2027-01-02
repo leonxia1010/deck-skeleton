@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Element } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   box,
   children,
@@ -396,6 +396,100 @@ describe("转 PPT 的图表", () => {
       expect(findAll(chart, ".//c:axId").every(node => Number(node.getAttribute("val")) > 0)).toBe(
         true,
       );
+  });
+
+  test("带图片和图表的文件里，每个部件都登记了自己的类型", () => {
+    const { files } = render(
+      [
+        { image: "photo.png", bbox: [0, 0, 80, 40] },
+        {
+          chart: {
+            type: "bar",
+            data: {
+              table: [
+                ["k", "A"],
+                ["x", 3],
+              ],
+            },
+          },
+          bbox: [0, 60, 300, 200],
+        },
+      ],
+      {},
+      { "photo.png": PHOTO },
+    );
+    const types = new Map(
+      children(parse(files["[Content_Types].xml"]!)).map(node => [
+        node.getAttribute("PartName") ?? `*.${node.getAttribute("Extension")}`,
+        node.getAttribute("ContentType"),
+      ]),
+    );
+    const typeOf = (part: string) =>
+      types.get(`/${part}`) ?? types.get(`*${part.slice(part.lastIndexOf("."))}`);
+    expect(
+      Object.keys(files).filter(
+        part =>
+          part !== "[Content_Types].xml" && [undefined, "application/xml"].includes(typeOf(part)!),
+      ),
+    ).toEqual([]);
+    const office = "application/vnd.openxmlformats-officedocument";
+    expect(
+      [
+        "ppt/slides/slide1.xml",
+        "ppt/charts/chart1.xml",
+        "ppt/embeddings/Microsoft_Excel_Sheet1.xlsx",
+        "ppt/media/image1.png",
+      ].map(typeOf),
+    ).toEqual([
+      `${office}.presentationml.slide+xml`,
+      `${office}.drawingml.chart+xml`,
+      `${office}.spreadsheetml.sheet`,
+      "image/png",
+    ]);
+  });
+
+  test("图表写的每个单元格范围，在内嵌的 Excel 里都是图上的那些字和数", () => {
+    const rendered = renderFixture("chart.forge");
+    const links = shapes(rendered.slides[0]!).flatMap(frame =>
+      findAll(frame, "a:graphic/a:graphicData/c:chart"),
+    );
+    expect(links).toHaveLength(4);
+    for (const link of links) {
+      const part = related(rendered, rId(link));
+      const space = parse(rendered.files[part]!);
+      const workbook = children(
+        parse(rendered.files[`ppt/charts/_rels/${basename(part)}.rels`]!),
+      ).find(rel => rel.getAttribute("Id") === rId(find(space, "c:externalData")))!;
+      const book = unzipSync(rendered.files[join("ppt/charts", workbook.getAttribute("Target")!)]!);
+      const strings = children(parse(book["xl/sharedStrings.xml"]!)).map(item => item.textContent);
+      const cells = new Map(
+        Array.from(
+          parse(book["xl/worksheets/sheet1.xml"]!).getElementsByTagNameNS("*", "c"),
+          cell => [
+            cell.getAttribute("r"),
+            cell.getAttribute("t") === "s" ? strings[Number(cell.textContent)] : cell.textContent,
+          ],
+        ),
+      );
+      const ranges = [
+        ...findAll(space, ".//c:strRef").map(ref => [ref, "c:strCache", String] as const),
+        ...findAll(space, ".//c:numRef").map(ref => [ref, "c:numCache", Number] as const),
+      ];
+      expect(ranges).toHaveLength(findAll(plot(space), "c:ser").length * 3);
+      for (const [ref, cache, read] of ranges) {
+        const range = find(ref, "c:f")!.textContent!;
+        const [, column, first, last = first] = /^Sheet1!\$([A-Z]+)\$(\d+)(?::\$\1\$(\d+))?$/.exec(
+          range,
+        )!;
+        const named = Array.from({ length: Number(last) - Number(first) + 1 }, (_, k) =>
+          read(cells.get(`${column}${Number(first) + k}`)),
+        );
+        expect([range, named]).toEqual([
+          range,
+          findAll(ref, `${cache}/c:pt/c:v`).map(value => read(value.textContent)),
+        ]);
+      }
+    }
   });
 
   test("堆叠和横条图：方向、摆法、两条轴的位置、标签不写堆叠图不认的位置", () => {
