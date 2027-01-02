@@ -40,7 +40,7 @@ import {
   twinOf,
   whyNotChart,
 } from "./chart-edit.ts";
-import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
+import { CONFIG_FILE, configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, likeIn, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.ts";
 import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
@@ -4754,10 +4754,10 @@ function finished(root: string): string[] {
 }
 
 function deckTitle(root: string): string {
-  const path = join(root, "deck.json");
+  const path = join(root, CONFIG_FILE);
   if (!existsSync(path)) return "";
   try {
-    const title = parseRaw(textAt(path), "deck.json").title;
+    const title = parseRaw(textAt(path), CONFIG_FILE).title;
     if (typeof title === "string") return title;
     if (isRaw(title))
       return Object.values(title).find((t): t is string => typeof t === "string") ?? "";

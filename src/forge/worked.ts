@@ -10,7 +10,7 @@ import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { copiedOver, copiesOf, renamed, rootsIn, woven, wroteAt, wroteIn } from "./copies.ts";
-import { DECK_FILE, type Json, type Raw } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, type Json, type Raw } from "./deck.ts";
 import {
   addedSince,
   apply,
@@ -117,7 +117,7 @@ const quiet = () => "";
 
 const textNow = (root: string, file: string) => textAt(join(root, file));
 const besidePages = (root: string): string[] =>
-  [HISTORY, "deck.json"].filter(file => existsSync(join(root, file)));
+  [HISTORY, CONFIG_FILE].filter(file => existsSync(join(root, file)));
 const filesNow = (root: string): string[] => [
   ...sourceFiles(root),
   ...recordFiles(root),
@@ -1205,7 +1205,7 @@ export function worked(
       ...taken.map(asTouch).filter(mine),
       ...copiesOf(wrote, making).filter(t => !touches.some(other => other.copy && meets(other, t))),
     ],
-    left: [...(old["deck.json"] === made["deck.json"] ? [] : ["deck.json"]), ...strays],
+    left: [...(old[CONFIG_FILE] === made[CONFIG_FILE] ? [] : [CONFIG_FILE]), ...strays],
   };
 }
 

@@ -5,7 +5,6 @@ import type { Block, Json } from "./schema.ts";
 
 export const ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 } as const;
 export const SIDES = { top: 1, right: 2, bottom: 4, left: 8 } as const;
-export const BUILDS = ["paragraph"] as const;
 export const EFFECT_MS = 500;
 
 export type EnterKind = keyof typeof ENTERS;

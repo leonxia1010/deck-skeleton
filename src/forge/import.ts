@@ -48,6 +48,7 @@ import {
   spoken,
 } from "./compare.ts";
 import {
+  CONFIG_FILE,
   DECK_FILE,
   type Deck,
   type From,
@@ -662,7 +663,7 @@ export async function importTemplate(
   }
   keepIn(root, [
     ...all.flatMap(piece => [...piece.images.keys()]),
-    "deck.json",
+    CONFIG_FILE,
     DECK_FILE,
     ...[...pages.keys()].map(file => `pages/${file}`),
   ]);
@@ -698,7 +699,7 @@ export async function importTemplate(
       moved.push(page);
     }
   }
-  const json = JSON.parse(textAt(join(root, "deck.json"))) as Raw;
+  const json = JSON.parse(textAt(join(root, CONFIG_FILE))) as Raw;
   const before = JSON.stringify(json);
   const px: Raw = isRaw(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
@@ -707,7 +708,7 @@ export async function importTemplate(
   const shell = relative(root, path).split(sep).join("/");
   px.template = shell;
   json.pptx = px;
-  if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
+  if (JSON.stringify(json) !== before) writeFileSync(join(root, CONFIG_FILE), formatForge(json));
   save(deck, [DECK_FILE, ...moved.map(p => `pages/${p.file}`)]);
   report(
     given,

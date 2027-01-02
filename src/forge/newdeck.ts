@@ -30,7 +30,7 @@ import { textAt } from "../deck/read.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { layOut } from "./archive.ts";
 import { build } from "./build.ts";
-import { DECK_FILE, type Deck, isRaw, type Page, type Raw } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, type Deck, isRaw, type Page, type Raw } from "./deck.ts";
 import { effectsOf } from "./effects.ts";
 import { formatForge } from "./format.ts";
 import { hasGit, hold } from "./held.ts";
@@ -192,7 +192,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
     });
     copySkeleton(skill, deck);
     if (langs !== null) keepLangs(deck, langs);
-    const cfgPath = join(deck, "deck.json");
+    const cfgPath = join(deck, CONFIG_FILE);
     writeFileSync(cfgPath, JSON.stringify({ ...readJson(cfgPath), title }, null, 2) + "\n");
     await started(skill, deck, "带示范页");
   });
@@ -334,7 +334,7 @@ async function importDeck(
   mkdirSync(join(deck, SHELL_DIR), { recursive: true });
   copyFileSync(source, shell);
   copySkeleton(skill, deck);
-  writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
+  writeFileSync(join(deck, CONFIG_FILE), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(
     join(deck, DECK_FILE),
     formatForge({ schema: "deck.v1", width, height, langs: [lang] }),

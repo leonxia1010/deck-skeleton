@@ -33,7 +33,14 @@ import { build, drawer, fileHtml } from "./build.ts";
 import { versionList } from "./audience.ts";
 import { check } from "./check.ts";
 import { staysOf } from "./copies.ts";
-import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
+import {
+  CONFIG_FILE,
+  DECK_FILE,
+  loadDeck,
+  type Deck,
+  type Json as ForgeJson,
+  type Raw,
+} from "./deck.ts";
 import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import {
   deckRaw,
@@ -142,7 +149,7 @@ function sources(root: string): Stamp {
     : [];
   pages.push(...recordFiles(root).map(f => join(root, f)));
   const assets = assetsIn(root).files.map(path => join(root, path));
-  return stamps([join(root, "deck.json"), join(root, DECK_FILE), ...pages, ...assets]);
+  return stamps([join(root, CONFIG_FILE), join(root, DECK_FILE), ...pages, ...assets]);
 }
 
 function besideNow(root: string): Beside {

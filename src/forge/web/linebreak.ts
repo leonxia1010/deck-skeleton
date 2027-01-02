@@ -230,9 +230,3 @@ function breakLines(...roots: ParentNode[]): void {
 }
 
 export const LINEBREAK = `globalThis.forgeBreakLines = ${breakLines.toString()};`;
-export const LINEBREAK_SCRIPT = `(() => {
-${LINEBREAK}
-const run = () => globalThis.forgeBreakLines(document);
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
-if (document.fonts) document.fonts.ready.then(run);
-})();`;

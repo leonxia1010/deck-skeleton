@@ -159,7 +159,6 @@ const textIn = (v: Json | undefined) => (typeof v === "string" ? v : "");
 const attr = (n: Element, name: string) => n.attrs.findLast(([k]) => k === name)?.[1] ?? null;
 const hasAttr = (n: Element, name: string) => n.attrs.some(([k]) => k === name);
 const kidNodes = (n: Element) => n.children.filter(isElement);
-const langsOf = (cfg: Config) => cfg.langs;
 const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 function rfindNewline(text: string, before: number): number {
@@ -414,14 +413,12 @@ export function reviewFile(root: string, name: keyof typeof REVIEW_FILES): Json 
   return data;
 }
 
-function load(root: string): Obj[] {
+export function records(root: string): Obj[] {
   return reviewFile(root, "changes.json") as Obj[];
 }
 
-export const records = load;
-
 export function isPageRecord(root: string, id: Json): boolean {
-  return load(root).some(c => c.id === id && isPageKind(c.kind));
+  return records(root).some(c => c.id === id && isPageKind(c.kind));
 }
 
 function done(root: string): Json[] {
@@ -445,7 +442,7 @@ function gone(root: string, changes: Obj[], cfg: Config): Set<string> {
       continue;
     }
     try {
-      const [a, b] = sectionSpan(found[1], c.lang, langsOf(cfg), found[0]);
+      const [a, b] = sectionSpan(found[1], c.lang, cfg.langs, found[0]);
       if (where(found[1], a, b, c) === null) out.add(id);
     } catch (e) {
       if (!(e instanceof Conflict)) throw e;
@@ -457,7 +454,7 @@ function gone(root: string, changes: Obj[], cfg: Config): Set<string> {
 
 function changesMd(root: string, changes: Obj[], cfg: Config): string {
   const doneIds = new Set(done(root)),
-    langs = langsOf(cfg),
+    langs = cfg.langs,
     lost = gone(root, changes, cfg);
   const title = cfg.title.get(langs[0]!)!;
   const order = pageFiles(root).map(([name]) => pageName(name));
@@ -537,14 +534,14 @@ function save(root: string, changes: Obj[], cfg: Config): void {
 
 function opened(root: string): Obj[] {
   keepIn(root, ["review/changes.json", "review/changes.md"]);
-  return load(root);
+  return records(root);
 }
 
 export function listing(
   root: string,
   cfg: Config,
 ): { changes: Obj[]; done: Json[]; gone: string[] } {
-  const changes = load(root);
+  const changes = records(root);
   if (changes.length && !linkedOut(root, "review/changes.md")) save(root, changes, cfg);
   return { changes, done: done(root), gone: [...gone(root, changes, cfg)].sort(byCodePoint) };
 }
@@ -603,7 +600,7 @@ function entry(
     old,
     new: now,
     batch,
-    sync: langsOf(ctx.cfg).filter(l => l !== lang),
+    sync: ctx.cfg.langs.filter(l => l !== lang),
   };
 }
 
@@ -649,7 +646,7 @@ function dropsMarks(old: string, now: string): boolean {
 }
 
 function textPlan(ctx: Ctx, src: string, lang: string, at: Obj, newHtml: string): TextPlan | null {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
   const node = sec.els[k]!;
@@ -746,7 +743,7 @@ function kidsPlan(
   at: Obj,
   kids: Json | undefined,
 ): KidsPlan | null {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const parent = sec.els[locate(sec, at)]!;
   const children = kidNodes(parent);
@@ -943,7 +940,7 @@ function writePlans(ctx: Ctx, src: string, plans: Plan[]): [string, (Obj | null 
       continue;
     }
     if (!secs.has(p.lang)) {
-      const [a2, b2] = sectionSpan(out, p.lang, langsOf(ctx.cfg), ctx.file);
+      const [a2, b2] = sectionSpan(out, p.lang, ctx.cfg.langs, ctx.file);
       secs.set(p.lang, [a2, new Section(out.slice(a2, b2))]);
     }
     const [a2, after] = secs.get(p.lang)!;
@@ -1067,7 +1064,7 @@ function retag(
   synced: Json[] = [],
   batch: string | null = null,
 ): string {
-  const langs = langsOf(ctx.cfg);
+  const langs = ctx.cfg.langs;
   const [a, b] = sectionSpan(src, lang, langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
@@ -1274,7 +1271,7 @@ function splitBlock(
   if (typeof keep !== "string" || !kinds.includes(keep))
     throw new Conflict("不认识这一类人，按钮按 deck.json 里的版本生成");
   const other = kinds.find(a => a !== keep)!;
-  const langs = langsOf(ctx.cfg);
+  const langs = ctx.cfg.langs;
   const [a, b] = sectionSpan(src, lang, langs, ctx.file);
   const sec = new Section(src.slice(a, b));
   const k = locate(sec, at);
@@ -1377,7 +1374,7 @@ function notesChange(
   text: Json | undefined,
   newHtml: string,
 ): [string, Obj | null] {
-  const [a, b] = sectionSpan(src, lang, langsOf(ctx.cfg), ctx.file);
+  const [a, b] = sectionSpan(src, lang, ctx.cfg.langs, ctx.file);
   const span = notesSpan(src, a, b);
   const oldInner = span ? src.slice(span[2], span[3]) : "";
   if (plain(oldInner) !== norm(textIn(text)))
@@ -1543,7 +1540,7 @@ function undoOne(root: string, cfg: Config, c: Obj, back: string | null = null):
   const path = pageFile(root, c.page as string);
   keepIn(root, [path]);
   const src = readText(path);
-  const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename(path));
+  const [a, b] = sectionSpan(src, c.lang, cfg.langs, basename(path));
   const pos = where(src, a, b, c);
   if (pos === null) throw new Conflict(GONE);
   write(
@@ -1555,7 +1552,7 @@ function undoOne(root: string, cfg: Config, c: Obj, back: string | null = null):
 function stillThere(root: string, cfg: Config, c: Obj): boolean {
   const path = pageFile(root, c.page as string);
   const src = readText(path);
-  const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename(path));
+  const [a, b] = sectionSpan(src, c.lang, cfg.langs, basename(path));
   return where(src, a, b, c) !== null;
 }
 
@@ -1710,13 +1707,13 @@ export function replaceAll(
   const findSrc = esc(find),
     toSrc = esc(to);
   if (to && !norm(to)) throw new Conflict("替换成的字里只有空白");
-  const all = langsOf(cfg);
+  const all = cfg.langs;
   const langs = all.filter(l => (wanted?.length ? wanted : all).includes(l));
   const batch = "b" + Date.now().toString(16);
   const hits: Obj[] = [],
     skipped: Obj[] = [],
     entries: Obj[] = [];
-  const changes = dry ? load(root) : opened(root),
+  const changes = dry ? records(root) : opened(root),
     finished = new Set(done(root));
   if (!dry)
     keepIn(
@@ -1817,7 +1814,7 @@ export function resolveMarks(root: string, cfg: Config, state: Obj): Map<string,
         try {
           const path = pageFile(root, page);
           const src = readText(path);
-          const [a, b] = sectionSpan(src, m.lang, langsOf(cfg), basename(path));
+          const [a, b] = sectionSpan(src, m.lang, cfg.langs, basename(path));
           cache.set(key, new Section(src.slice(a, b)));
         } catch (e) {
           if (!(e instanceof Conflict)) throw e;

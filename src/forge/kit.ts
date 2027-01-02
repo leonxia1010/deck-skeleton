@@ -1,3 +1,4 @@
+import type { SchemeColor } from "../pptx/theme.ts";
 import type { Json, Raw } from "./deck.ts";
 import { TITLES } from "./recorded.ts";
 
@@ -8,24 +9,14 @@ type Named = { name: string; title: Words };
 type Ground = { master?: false; bg_color: string };
 export type Wording = { say: Say; blank: Blank };
 type Asked = Wording & { ground: boolean; photo: string };
-type Theme =
-  | "tx1"
-  | "bg1"
-  | "tx2"
-  | "bg2"
-  | "accent1"
-  | "accent2"
-  | "accent3"
-  | "accent4"
-  | "accent5"
-  | "accent6"
-  | "hlink"
-  | "folHlink";
 export type Text = "title" | "subtitle" | "body" | "label" | "figure" | "small";
 
 export type Sample = Named & { ground?: Ground; photo?: true; blocks: (asked: Asked) => Raw[] };
 export type Component = Named & { block: (wording: Wording) => Raw };
-export type Look = Named & { colors: Record<Theme, string>; styles: Record<Text, Theme> };
+export type Look = Named & {
+  colors: Record<SchemeColor, string>;
+  styles: Record<Text, SchemeColor>;
+};
 
 export const [WIDTH, HEIGHT] = [960, 540];
 export const TEXTS: Record<Text, string> = {
@@ -512,7 +503,7 @@ export const COMPONENTS: readonly Component[] = [
   },
 ];
 
-const inked = (accent: Theme): Look["styles"] => ({
+const inked = (accent: SchemeColor): Look["styles"] => ({
   title: "tx1",
   subtitle: "tx2",
   body: "tx1",

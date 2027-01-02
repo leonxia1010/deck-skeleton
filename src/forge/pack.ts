@@ -247,7 +247,9 @@ function byName({ pages, added, dropped, whole, written }: News): string {
 const unsent = (idle: readonly string[]): string =>
   `${idle.map(pathShown).join("、")} 没有哪一页在用，不会发回去；要发就先把它用到页里`;
 
-export function changedSince(root: string, origin: Origin): Sending {
+export function changedHere(root: string): Sending {
+  const origin = originOf(root);
+  if (!origin) throw notCopy();
   const { pages, added, dropped, whole, idle, written } = newsSince(
       root,
       origin,
@@ -269,12 +271,6 @@ export function changedSince(root: string, origin: Origin): Sending {
 
 const notCopy = () =>
   new DeckError("这份稿子不是别人打包过来的，没有「改动」可发。要发就发整份：pack");
-
-export function changedHere(root: string): Sending {
-  const origin = originOf(root);
-  if (!origin) throw notCopy();
-  return changedSince(root, origin);
-}
 
 function toSendBack(
   root: string,
