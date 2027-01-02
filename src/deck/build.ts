@@ -38,13 +38,14 @@ import {
   type Element,
   type Mark,
 } from "./html.ts";
-import { asText, dump, type Obj } from "./json.ts";
+import { asText, dump } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
 import { checkOutput, outputOf, writeOutput } from "./output.ts";
 import { textAt } from "./read.ts";
 import { norm } from "./text.ts";
 import { tokensText } from "./tokens.ts";
+import { type Listing, listVersions } from "./versions.ts";
 
 export type Page = {
   name: string;
@@ -55,15 +56,6 @@ export type Page = {
   secs: Map<string, string>;
   notes: Map<string, string>;
   used: Set<string>;
-};
-export type Listing = {
-  id: string;
-  name: Obj;
-  audience: string;
-  notes: string | false;
-  count: bigint;
-  body: string;
-  same: string;
 };
 export type Info = {
   shown: string[];
@@ -438,33 +430,20 @@ function compareVersions(
   langs: string[],
 ): Listing[] {
   const canonical = (x: Parameters<typeof dump>[0]) => dump(x, { sortKeys: true });
-  const out: Listing[] = [],
-    seenBody = new Map<string, string>(),
-    seenAll = new Map<string, string>();
-  const first = (seen: Map<string, string>, key: string, vid: string) => {
-    if (!seen.has(key)) seen.set(key, vid);
-    return seen.get(key)!;
-  };
-  for (const [vid, v] of versions) {
+  return listVersions(versions, v => {
     const sel = select(pages, v);
-    if (!sel.length)
-      throw new DeckError(`版本 ${vid} 里一页都没有：所有页面都隐藏了，或标成了只给别的版本看`);
-    const body = canonical([
-      ...sel.map(p => [p.name, p.secs]),
-      ...langs.map(l => onlyFor(master.get(l) ?? "", v.audience, "master.html")),
-    ]);
-    const whole = canonical([body, sel.filter(p => p.notes.size).map(p => [p.name, p.notes])]);
-    out.push({
-      id: vid,
-      name: v.name,
-      audience: v.audience,
-      notes: v.notes,
-      count: BigInt(sel.length),
-      body: first(seenBody, body, vid),
-      same: first(seenAll, whole, vid),
-    });
-  }
-  return out;
+    return {
+      count: sel.length,
+      keys: () => {
+        const body = canonical([
+          ...sel.map(p => [p.name, p.secs]),
+          ...langs.map(l => onlyFor(master.get(l) ?? "", v.audience, "master.html")),
+        ]);
+        const whole = canonical([body, sel.filter(p => p.notes.size).map(p => [p.name, p.notes])]);
+        return { body, whole };
+      },
+    };
+  });
 }
 
 function oldPages(
@@ -709,7 +688,7 @@ export async function assemble(
   if (withNotes) config.notes = notes;
   if (work) {
     config.files = pages.map(p => p.file);
-    config.versions = listing.map(v => ({ ...v }));
+    config.versions = listing.map(v => ({ ...v, count: BigInt(v.count) }));
     config.colors = themeColors(root);
   }
   const configJson = dump(config).replaceAll("</", "<\\/");

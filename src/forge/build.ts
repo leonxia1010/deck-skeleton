@@ -5,13 +5,14 @@ import { inAssets } from "../deck/assets.ts";
 import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
-import { outputName, versionName, type Version, type View } from "../deck/config.ts";
+import { outputName, versionName, type View } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { pageName } from "../deck/names.ts";
 import { checkOutput, outputOf, writeOutput } from "../deck/output.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
+import { type Listing, listVersions } from "../deck/versions.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import type { KeptAt } from "./archive.ts";
@@ -58,15 +59,6 @@ import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 import { forWeb } from "./stills.ts";
 import { type Effects, effectsBeside, readyWeb, webSources } from "./webblock.ts";
 
-export type Listing = {
-  id: string;
-  name: Version["name"];
-  audience: string;
-  notes: string | false;
-  count: number;
-  body: string;
-  same: string;
-};
 export type Info = {
   view: Cut | null;
   pages: Page[];
@@ -161,35 +153,22 @@ function notesOf(
 }
 
 function listing(deck: Deck): Listing[] {
-  const out: Listing[] = [],
-    seenBody = new Map<string, string>(),
-    seenAll = new Map<string, string>();
-  const first = (seen: Map<string, string>, key: string, vid: string) => {
-    if (!seen.has(key)) seen.set(key, vid);
-    return seen.get(key)!;
-  };
-  for (const [vid, v] of deck.config.versions) {
+  return listVersions(deck.config.versions, v => {
     const flats = deck.langs.map(l => flatten(deck, l, v));
-    if (!flats[0]!.pages.length)
-      throw new DeckError(`版本 ${vid} 里一页都没有：所有页面都隐藏了，或标成了只给别的版本看`);
-    const panels = flats.map(f => f.doc.panels as Raw[]);
-    const body = JSON.stringify([
-      flats[0]!.pages.map(p => p.name),
-      panels.map(list => list.map(({ memo: _, ...p }) => p)),
-      flats.map(f => [f.doc.master, f.doc.layouts]),
-    ]);
-    const whole = JSON.stringify([body, panels.map(list => list.map(p => p.memo ?? null))]);
-    out.push({
-      id: vid,
-      name: v.name,
-      audience: v.audience,
-      notes: v.notes,
+    return {
       count: flats[0]!.pages.length,
-      body: first(seenBody, body, vid),
-      same: first(seenAll, whole, vid),
-    });
-  }
-  return out;
+      keys: () => {
+        const panels = flats.map(f => f.doc.panels as Raw[]);
+        const body = JSON.stringify([
+          flats[0]!.pages.map(p => p.name),
+          panels.map(list => list.map(({ memo: _, ...p }) => p)),
+          flats.map(f => [f.doc.master, f.doc.layouts]),
+        ]);
+        const whole = JSON.stringify([body, panels.map(list => list.map(p => p.memo ?? null))]);
+        return { body, whole };
+      },
+    };
+  });
 }
 
 function assetUrl(root: string, light = true): (path: string) => string {
