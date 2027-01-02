@@ -32,7 +32,7 @@ import {
   writePages,
 } from "./pages.ts";
 import { drawable, type Past, UNREADABLE } from "./past.ts";
-import { cutOf, type Files, type Patch } from "./patch.ts";
+import { cutIn, type Files, type Patch } from "./patch.ts";
 import { isAside, isPage, isText, type Texts } from "./paths.ts";
 import { recorded, SAID } from "./recorded.ts";
 import { object, maybe, text } from "./shape.ts";
@@ -72,9 +72,7 @@ function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
   const was = named(before);
   return [...named(after)].flatMap(([page, body]) => {
     const old = was.get(page);
-    return old === undefined || old === body
-      ? []
-      : [{ ...(page ? { page } : {}), cut: cutOf(old, body) }];
+    return old === undefined || old === body ? [] : [cutIn(page, old, body)];
   });
 }
 

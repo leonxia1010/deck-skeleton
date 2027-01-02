@@ -37,6 +37,8 @@ export function placeOfKey(key: string): { page: string; n: number } {
 
 export const absent = (page: string, n?: number): string =>
   n === undefined ? `${page} 这一页已经不在了` : `${page} 的方案 ${n} 已经不在了`;
+export const changedSince = (what: string, verb: string, it = "它"): string =>
+  `${what}在这之后又改过了，${verb}不了。先把${it}改回去，或者不${verb}这一条`;
 
 export function variantIn(file: string): { page: string; n: number } | null {
   const found = NAMED.exec(file);

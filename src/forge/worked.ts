@@ -31,6 +31,7 @@ import {
   parseRaw,
   partOf,
   patchIn,
+  put,
   recopied,
   renameIn,
   reseat,
@@ -50,7 +51,7 @@ import {
 import { patchForge } from "./format.ts";
 import { numberedPages, placed } from "./pages.ts";
 import {
-  cutOf,
+  cutIn,
   type Files,
   inverse,
   PAGE,
@@ -214,17 +215,6 @@ function patched(book: Book, patch: Patch, trails?: Trails, uses: Uses = () => 1
         bodies: {},
       });
   arranged(book, after);
-}
-
-function put(book: Book, file: string, key: string, text: string): void {
-  book.set(key, {
-    ...book.get("")!,
-    file,
-    key,
-    part: partOf({ file }),
-    text,
-    raw: parseRaw(text, file),
-  });
 }
 
 function addPage(book: Book, file: string, text: string, variants?: Bodies): void {
@@ -1190,9 +1180,9 @@ export function worked(
   };
   const touches: Touch[] = [...found.filter(t => !t.copy || mine(t)), ...reseated],
     names = new Set(touches.flatMap(t => (inWork(t) ? [] : [t.page])));
-  const cuts = [...names].flatMap(page => {
-    const [a, b] = [first.get(page ?? ""), last.get(page ?? "")];
-    return a && b ? [{ ...(page === undefined ? {} : { page }), cut: cutOf(a.text, b.text) }] : [];
+  const cuts = [...names].flatMap((page = "") => {
+    const [a, b] = [first.get(page), last.get(page)];
+    return a && b ? [cutIn(page, a.text, b.text)] : [];
   });
   const patch: Patch = { ...beside, touches, cuts };
   return {
