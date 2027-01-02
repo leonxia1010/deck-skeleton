@@ -15,6 +15,7 @@ import {
 import {
   addr,
   bench,
+  blockNodeIn,
   cellsOf,
   DECK_FILE,
   findBlock,
@@ -23,7 +24,6 @@ import {
   isLayer,
   layersIn,
   listOf,
-  MASTER,
   nodeAt,
   nodeOf,
   numberOf,
@@ -2436,10 +2436,7 @@ function drawnBox(secs, r) {
   secs.forEach(function (html) {
     var sec = sectionOf(html);
     if (sec.getAttribute("lang") !== r.lang || !sameWhere(whereOf(sec), r)) return;
-    found =
-      [].filter.call(sec.querySelectorAll(".b[data-id]"), function (n) {
-        return n.getAttribute("data-id") === r.id && !n.closest(MASTER);
-      })[0] || found;
+    found = blockNodeIn(sec, r.id) || found;
   });
   return found && found.querySelector(":scope > .tb");
 }
