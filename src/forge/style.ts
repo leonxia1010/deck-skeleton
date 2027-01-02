@@ -1,4 +1,4 @@
-import { Conflict } from "../deck/pages.ts";
+import { Conflict } from "../deck/error.ts";
 import { parsePaint } from "../pptx/color.ts";
 import { type BlockType, blockType } from "../pptx/schema.ts";
 import { SHAPES } from "../pptx/shape-kinds.ts";

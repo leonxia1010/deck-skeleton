@@ -24,17 +24,9 @@ import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
 import { exportName, GRID_KEYS, outputName, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
-import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage, UsageError } from "./error.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
-import {
-  bringBack,
-  Conflict,
-  deletedIn,
-  namesTaken,
-  type From,
-  type PageOps,
-  type Want,
-} from "./pages.ts";
+import { bringBack, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 import { textAt } from "./read.ts";
 import { admit, json, listen, reply } from "./service.ts";
 

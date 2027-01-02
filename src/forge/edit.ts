@@ -11,13 +11,12 @@ import {
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileless, inOrder, placed } from "./lineup.ts";
-import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage } from "../deck/error.ts";
 import { keepIn, linkedOut, strays } from "../deck/assets.ts";
 import { changesText } from "../deck/changes.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
-import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";

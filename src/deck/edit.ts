@@ -6,7 +6,7 @@ import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "
 import { changesText } from "./changes.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
-import { BrokenFile } from "./error.ts";
+import { BrokenFile, Conflict } from "./error.ts";
 import {
   CELLS,
   classes,
@@ -26,7 +26,6 @@ import {
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
 import {
-  Conflict,
   filesNow,
   forOf,
   isPageKind,

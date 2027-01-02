@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Conflict } from "../deck/error.ts";
 import { unescape } from "../deck/html.ts";
-import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { type Cut, CUT, spliced, turned } from "./patch.ts";
 import { object, type Shaped, text } from "./shape.ts";

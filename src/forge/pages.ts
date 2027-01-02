@@ -3,11 +3,11 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, strays } from "../deck/assets.ts";
 import { storedImage } from "../deck/edit.ts";
+import { Conflict } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import {
   checkLeft,
   commentNames,
-  Conflict,
   duplicates,
   listChanged,
   renumber,

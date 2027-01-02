@@ -1,4 +1,4 @@
-import { Conflict } from "../deck/pages.ts";
+import { Conflict } from "../deck/error.ts";
 import { lineOf } from "./archive.ts";
 import { readHistory } from "./edit.ts";
 import { allHeld } from "./held.ts";

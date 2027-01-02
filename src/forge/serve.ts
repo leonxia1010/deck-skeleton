@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError, plainMessage } from "../deck/error.ts";
 import {
   KEPT_AFTER_RESTORE,
   KEPT_AFTER_TAKE,
@@ -12,7 +12,6 @@ import { reviewFile, write } from "../deck/edit.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
-import { Conflict } from "../deck/pages.ts";
 import { textAt } from "../deck/read.ts";
 import { sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { admit, json, listen, reply } from "../deck/service.ts";

@@ -1,9 +1,9 @@
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, KEPT_BEFORE_RESTORE } from "../deck/archive.ts";
-import { BadRequest, BrokenFile, DeckError } from "../deck/error.ts";
+import { BadRequest, BrokenFile, Conflict, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
-import { Conflict, duplicates } from "../deck/pages.ts";
+import { duplicates } from "../deck/pages.ts";
 import {
   between,
   filesIn,
