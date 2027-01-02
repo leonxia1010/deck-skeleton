@@ -8,7 +8,7 @@ import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { openMenu } from "./menu.ts";
 import { modalOpen } from "./modal.ts";
-import { draw, part, redrawing, section, undoneFrom, wired } from "./props.ts";
+import { draw, part, redrawing, section, symbol, undoneFrom, wired } from "./props.ts";
 import { readerChoices, words } from "./readers.ts";
 
 type Note = { readonly text: string; readonly for?: string[] };
@@ -124,7 +124,7 @@ function card(place: Place, note: Note | undefined, at: number): HTMLElement {
       "div",
       "fe-note-foot",
       readers,
-      keep(action(icon("bin"), () => drop(place, at), "删掉这一条", "fe-square")),
+      symbol("bin", "删掉这一条", () => drop(place, at)),
     ),
   );
 }
@@ -136,6 +136,6 @@ export function notesSection(): HTMLElement {
   return section(
     "讲稿",
     [part("div", "fe-note-list", ...[...list, ...drafts].map((note, at) => card(place, note, at)))],
-    keep(action(icon("plus"), () => add(place), "加一条", "fe-square")),
+    symbol("plus", "加一条", () => add(place)),
   );
 }

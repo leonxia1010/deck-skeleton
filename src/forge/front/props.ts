@@ -201,6 +201,8 @@ export function choice(
   button.onclick = () => void (on || run());
   return button;
 }
+export const symbol = (name: IconName, title: string, run: () => void) =>
+  keep(action(icon(name), run, title, "fe-square"));
 
 const isBlock = (node: Element): node is Block =>
   node.matches(".b[data-id]") && node.getClientRects().length > 0;
@@ -602,39 +604,19 @@ function listing({ name, unit, items, add, step }: Listing): HTMLElement {
       part(
         "span",
         "fe-steps",
-        keep(
-          action(
-            icon("up"),
-            () => (at ? step("move", at, { to: at - 1 }) : say("已经在最上面了")),
-            "上移",
-            "fe-square",
-          ),
+        symbol("up", "上移", () => (at ? step("move", at, { to: at - 1 }) : say("已经在最上面了"))),
+        symbol("down", "下移", () =>
+          at < items.length - 1 ? step("move", at, { to: at + 1 }) : say("已经在最下面了"),
         ),
-        keep(
-          action(
-            icon("down"),
-            () =>
-              at < items.length - 1 ? step("move", at, { to: at + 1 }) : say("已经在最下面了"),
-            "下移",
-            "fe-square",
-          ),
-        ),
-        keep(
-          action(
-            icon("copy"),
-            () => step("add", at + 1, { value }),
-            `在下面复制一${unit}`,
-            "fe-square",
-          ),
-        ),
-        keep(action(icon("bin"), () => step("del", at), `删掉这一${unit}`, "fe-square")),
+        symbol("copy", `在下面复制一${unit}`, () => step("add", at + 1, { value })),
+        symbol("bin", `删掉这一${unit}`, () => step("del", at)),
       ),
     ),
   );
   return section(
     name,
     [part("div", "fe-items", ...lines)],
-    keep(action(icon("plus"), () => step("add", add), `加一${unit}`, "fe-square")),
+    symbol("plus", `加一${unit}`, () => step("add", add)),
   );
 }
 function running(node: Block): HTMLElement {
