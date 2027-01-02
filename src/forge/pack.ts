@@ -31,13 +31,10 @@ import {
   isDotted,
   LISTED_FILES,
   type Manifest,
-  pagesIn,
   type Parcel,
-  placeIn,
   readParcel,
   sha1,
   strange,
-  unfit,
   writeParcel,
 } from "./parcel.ts";
 import { isText, type Texts } from "./paths.ts";
@@ -45,6 +42,7 @@ import { json, leaf, list, object, rawIn, type Shaped, text } from "./shape.ts";
 import { folded, onDisk } from "./shelf.ts";
 import { everyLine, inName, pathShown, shown } from "./shown.ts";
 import { arrived, carried, isOld, placed, writtenSince } from "./threads.ts";
+import { pagesIn, placeIn, unfit } from "./travel.ts";
 import { filesUsed } from "./uses.ts";
 import { variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
