@@ -4,7 +4,7 @@
     stage = document.getElementById("stage"),
     bar = document.getElementById("bar");
   var KEY = "deck-review:" + location.pathname;
-  var ANCHOR = D.anchor || "data-e",
+  var ANCHOR = "data-e",
     ANCHORED = "[" + ANCHOR + "]";
   var state = { v: 2, deck: "", pages: {}, all: [], choices: {} },
     doneIds = [],
@@ -405,7 +405,9 @@
     if (th.kind !== "el") return "整页";
     return th.at
       ? (th.chart ? "图表 " : "") +
-          (D.anchor ? "块 " + th.at.e : "<" + th.at.tag + ">") +
+          "<" +
+          th.at.tag +
+          ">" +
           (th.at.text.trim() ? "「" + short(th.at.text) + "」" : "") +
           (lost(th) ? "（现在的稿子里找不到这个位置了）" : "")
       : th.selector || "整页";
@@ -769,11 +771,6 @@
   function openCard(id) {
     var hit = byId(id);
     if (!hit) return;
-    if (shut()) {
-      D.noComment();
-      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      return;
-    }
     keepTyped();
     draft = null;
     openId = id;
@@ -789,11 +786,7 @@
     var box = card.querySelector("textarea");
     if (box) box.focus();
   }
-  function shut() {
-    return !!(D.noComment && D.noComment(true));
-  }
   function refused() {
-    if (D.noComment && D.noComment()) return true;
     if (!D.ed || !D.ed.pages || !D.ed.pages.fresh(D.current().name)) return false;
     D.toast(
       t(
@@ -1072,15 +1065,7 @@
     var c = D.current();
     panel.innerHTML = "";
     var head = el("div", "rv-head");
-    head.appendChild(
-      el(
-        "b",
-        "",
-        shut()
-          ? t("母版视图", "Master view")
-          : t("第 " + (c.index + 1) + " 页", "Slide " + (c.index + 1)),
-      ),
-    );
+    head.appendChild(el("b", "", t("第 " + (c.index + 1) + " 页", "Slide " + (c.index + 1))));
     var close = el("button", "rv-x", "×");
     close.title = t("收起右栏", "Close the panel");
     close.onclick = toggle;
@@ -1176,7 +1161,6 @@
     add.onclick = function () {
       newComment();
     };
-    add.disabled = shut();
     panel.appendChild(add);
     var whole = field(
       t("对整份稿子说一句，回车发出", "Say something about the whole deck, Enter to send"),
@@ -1195,7 +1179,6 @@
       },
     );
     whole.className = "rv-whole";
-    whole.disabled = shut();
     panel.appendChild(whole);
 
     var rows = [];
