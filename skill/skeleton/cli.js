@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/cli.ts
-import { existsSync as existsSync16, realpathSync as realpathSync9 } from "fs";
-import { basename as basename10, dirname as dirname8, join as join19 } from "path";
+import { existsSync as existsSync17, realpathSync as realpathSync9 } from "fs";
+import { basename as basename10, dirname as dirname9, join as join20 } from "path";
 import { isMainThread } from "worker_threads";
 
 // src/deck/build.ts
@@ -21584,8 +21584,7 @@ import {
   statSync as statSync8,
   writeFileSync as writeFileSync10
 } from "fs";
-import { isIP } from "net";
-import { hostname, tmpdir as tmpdir4 } from "os";
+import { tmpdir as tmpdir4 } from "os";
 import { basename as basename9, dirname as dirname6, join as join13, relative as relative2 } from "path";
 
 // src/deck/edit.ts
@@ -23481,32 +23480,14 @@ function resolveMarks(root, cfg, state) {
   return out;
 }
 
-// src/deck/serve.ts
-class BuildFailed extends DeckError {
-}
-
-class ExportRefused extends DeckError {
-}
+// src/deck/service.ts
+import { isIP } from "net";
+import { hostname } from "os";
 var WRONG_ADDRESS = "\u6253\u5F00\u7684\u5730\u5740\u4E0D\u5BF9\u3002\u7528\u542F\u52A8\u65F6\u7ED9\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00\uFF0C\u5982 http://127.0.0.1:8765/";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 var PLAIN = ["/api/fonts", "/api/archive/view", "/api/grid", "/api/master"];
 var ELSEWHERE = "\u7528\u8FD9\u4E2A\u5730\u5740\u6253\u4E0D\u5F00\u8FD9\u4EFD\u7A3F\u5B50\u3002\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\uFF1B\u522B\u7684\u8BBE\u5907\u7528 serve --lan \u6253\u5370\u7684\u90A3\u4E2A\u5730\u5740\u6253\u5F00";
-var NEAR_ONLY = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
-var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
-var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
-var BOX_KEYS = ["x", "y", "w", "h"];
-var KEEP_BUILDS = 50;
-var FORMATS = ["html", "pptx", "pdf"];
-var quiet = () => {};
-var HELP5 = `usage: serve [-h] [--port PORT] [--lan]
-
-\u5BA1\u7A3F\u7528\u7684\u672C\u5730\u5C0F\u670D\u52A1
-
-options:
-  -h, --help   show this help message and exit
-  --port PORT
-  --lan        \u8BA9\u540C\u4E00\u4E2A\u7F51\u7EDC\u91CC\u7684\u5176\u4ED6\u8BBE\u5907\u4E5F\u80FD\u770B`;
 function headers(kind) {
   return { "Content-Type": kind, "Cache-Control": "no-store" };
 }
@@ -23527,6 +23508,77 @@ function askedAs(req, lan) {
 function elsewhere(path) {
   return path.startsWith("/api/") && !PLAIN.includes(path) ? json(403, { error: ELSEWHERE }) : reply(403, ELSEWHERE, "text/plain; charset=utf-8");
 }
+function foreign(req) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none")
+    return true;
+  const origin = req.headers.get("origin");
+  return origin !== null && origin !== new URL(req.url).origin;
+}
+function admit(req, ip, lan) {
+  if (!URL.canParse(req.url))
+    return json(400, { error: WRONG_ADDRESS });
+  const url = new URL(req.url), asked = askedAs(req, lan);
+  if (asked === "elsewhere")
+    return elsewhere(url.pathname);
+  if (req.method !== "GET" && foreign(req))
+    return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
+  const local = LOCAL.has(ip);
+  return { url, local, near: local && asked === "loopback" };
+}
+async function lanIp() {
+  const s = await Bun.udpSocket({ connect: { hostname: "10.255.255.255", port: 1 } });
+  try {
+    return s.address.address;
+  } finally {
+    s.close();
+  }
+}
+async function listen(service, port, lan) {
+  try {
+    Bun.serve({
+      hostname: lan ? "0.0.0.0" : "127.0.0.1",
+      port,
+      idleTimeout: 0,
+      development: false,
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
+      error: (e) => {
+        const said = plainMessage(e);
+        console.error(said ?? e);
+        return reply(500, said ?? "\u51FA\u9519\u4E86", "text/plain; charset=utf-8");
+      }
+    });
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
+      throw new DeckError(`\u7AEF\u53E3 ${port} \u5DF2\u7ECF\u6709\u7A0B\u5E8F\u5728\u7528\uFF0C\u6362\u4E00\u4E2A\uFF1A--port 9000`);
+    throw e;
+  }
+  console.log(`\u5BA1\u7A3F\u5730\u5740\uFF1Ahttp://127.0.0.1:${port}/`);
+  if (lan)
+    console.log(`\u540C\u4E00\u4E2A\u7F51\u7EDC\u91CC\u7684\u5176\u4ED6\u8BBE\u5907\uFF1Ahttp://${await lanIp()}:${port}/`);
+}
+
+// src/deck/serve.ts
+class BuildFailed extends DeckError {
+}
+
+class ExportRefused extends DeckError {
+}
+var NEAR_ONLY = { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3001\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u770B" };
+var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
+var BOX_KEYS = ["x", "y", "w", "h"];
+var KEEP_BUILDS = 50;
+var FORMATS = ["html", "pptx", "pdf"];
+var quiet = () => {};
+var HELP5 = `usage: serve [-h] [--port PORT] [--lan]
+
+\u5BA1\u7A3F\u7528\u7684\u672C\u5730\u5C0F\u670D\u52A1
+
+options:
+  -h, --help   show this help message and exit
+  --port PORT
+  --lan        \u8BA9\u540C\u4E00\u4E2A\u7F51\u7EDC\u91CC\u7684\u5176\u4ED6\u8BBE\u5907\u4E5F\u80FD\u770B`;
 function failed(e) {
   if (e instanceof Conflict)
     return json(409, { error: e.message, current: e.current });
@@ -23572,13 +23624,6 @@ function isNumber(v) {
 }
 function roundToInt(v) {
   return typeof v === "bigint" ? v : BigInt(roundInt(v));
-}
-function foreign(req) {
-  const site = req.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin" && site !== "none")
-    return true;
-  const origin = req.headers.get("origin");
-  return origin !== null && origin !== new URL(req.url).origin;
 }
 function broken(e) {
   if (e instanceof BrokenFile)
@@ -24229,31 +24274,19 @@ class Service {
     });
   }
   handle(req, ip, lan = false) {
-    if (!URL.canParse(req.url))
-      return json(400, { error: WRONG_ADDRESS });
-    const url = new URL(req.url), asked = askedAs(req, lan);
-    if (asked === "elsewhere")
-      return elsewhere(url.pathname);
-    const local = LOCAL.has(ip) && asked === "loopback";
+    const caller = admit(req, ip, lan);
+    if (caller instanceof Response)
+      return caller;
+    const { url, near: local } = caller;
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
-    if (foreign(req))
-      return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
     if (req.method === "POST")
       return this.post(req, url.pathname, local);
     if (req.method === "PUT")
       return this.put(req, url.pathname, local);
     return reply(501, `Unsupported method (${JSON.stringify(req.method)})`, "text/plain");
-  }
-}
-async function lanIp() {
-  const s = await Bun.udpSocket({ connect: { hostname: "10.255.255.255", port: 1 } });
-  try {
-    return s.address.address;
-  } finally {
-    s.close();
   }
 }
 async function serve(root, argv) {
@@ -24269,27 +24302,7 @@ async function serve(root, argv) {
   if (!existsSync13(join13(root, "index.html")))
     throw new DeckError("\u8FD8\u6CA1\u6709 index.html\uFF0C\u5148\u8DD1 bun skeleton/cli.js build");
   const service = new Service(root);
-  try {
-    Bun.serve({
-      hostname: lan ? "0.0.0.0" : "127.0.0.1",
-      port,
-      idleTimeout: 0,
-      development: false,
-      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? "", lan),
-      error: (e) => {
-        const said = plainMessage(e);
-        console.error(said ?? e);
-        return reply(500, said ?? "\u51FA\u9519\u4E86", "text/plain; charset=utf-8");
-      }
-    });
-  } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE")
-      throw new DeckError(`\u7AEF\u53E3 ${port} \u5DF2\u7ECF\u6709\u7A0B\u5E8F\u5728\u7528\uFF0C\u6362\u4E00\u4E2A\uFF1A--port 9000`);
-    throw e;
-  }
-  console.log(`\u5BA1\u7A3F\u5730\u5740\uFF1Ahttp://127.0.0.1:${port}/`);
-  if (lan)
-    console.log(`\u540C\u4E00\u4E2A\u7F51\u7EDC\u91CC\u7684\u5176\u4ED6\u8BBE\u5907\uFF1Ahttp://${await lanIp()}:${port}/`);
+  await listen(service, port, lan);
   console.log("\u610F\u89C1\u5B58\u5728 review/ \u91CC\uFF1B\u9875\u9762\u4E0A\u6539\u7684\u5B57\u76F4\u63A5\u5199\u8FDB pages/\u3002\u6309 Ctrl+C \u505C\u3002");
   process.on("SIGINT", () => process.exit(0));
 }
@@ -24330,13 +24343,8 @@ function osError(error, path) {
   return translated;
 }
 
-// src/pptx/schema.ts
-var SCHEMA_VERSION = "forge.v1";
-var SCHEMA_VERSIONS = [SCHEMA_VERSION, "krl.v1.4"];
-var BLOCK_TYPES = [
-  "tbox",
-  "image",
-  "table",
+// src/pptx/shape-kinds.ts
+var SHAPES = [
   "rect",
   "circle",
   "ellipse",
@@ -24346,7 +24354,17 @@ var BLOCK_TYPES = [
   "arrow",
   "arc",
   "barc",
-  "pie",
+  "pie"
+];
+
+// src/pptx/schema.ts
+var SCHEMA_VERSION = "forge.v1";
+var SCHEMA_VERSIONS = [SCHEMA_VERSION, "krl.v1.4"];
+var BLOCK_TYPES = [
+  "tbox",
+  "image",
+  "table",
+  ...SHAPES,
   "preset",
   "line",
   "lines",
@@ -24818,10 +24836,10 @@ function animate(slide, blocks, drawn, warn) {
     if (!motion)
       return;
     const { step, enter } = motion;
-    const shapes = drawn[index].filter((shape) => shapeId(shape) !== null);
+    const shapes = drawn[index].filter((shape) => spidOf(shape) !== null);
     const text = motion.paragraphs ? shapes.find((shape) => is(shape, "p:sp") && filledParagraphs(shape).length) : undefined;
     for (const shape of shapes) {
-      const spid = shapeId(shape);
+      const spid = spidOf(shape);
       if (shape === text) {
         const bg = hasBackground(shape);
         if (bg)
@@ -24852,7 +24870,7 @@ function readEnter(value) {
   const [kind, from] = value.split("-");
   return { kind, from: from ?? (DIRECTED.has(kind) ? "bottom" : null) };
 }
-function shapeId(shape) {
+function spidOf(shape) {
   const properties = elements(shape)[0];
   const named = properties && elements(properties)[0];
   return named?.getAttribute("id") ?? null;
@@ -25212,6 +25230,67 @@ function record2(ctx, bbox, hasText, id) {
 
 // src/pptx/presentation.ts
 import { join as join14 } from "path";
+
+// src/pptx/shape-tree.ts
+var SHAPES2 = new Set([
+  "sp",
+  "grpSp",
+  "graphicFrame",
+  "cxnSp",
+  "pic",
+  "contentPart",
+  "AlternateContent"
+]);
+function shapeTree(root) {
+  return find(find(root, "p:cSld"), "p:spTree");
+}
+function findShapeTree(root) {
+  const data = find(root, "p:cSld");
+  return data && find(data, "p:spTree");
+}
+function shapesIn(parent) {
+  return elements(parent).filter((shape) => SHAPES2.has(shape.localName ?? ""));
+}
+function core(shape) {
+  if (shape.localName !== "AlternateContent")
+    return shape;
+  const choice = elements(shape)[0];
+  return (choice && elements(choice)[0]) ?? shape;
+}
+function holderOf(plain) {
+  const info = elements(plain)[0];
+  const visual = info && find(info, "p:nvPr");
+  return visual && find(visual, "p:ph");
+}
+function nonVisual(shape) {
+  const plain = core(shape);
+  const info = elements(plain)[0];
+  const properties = info && find(info, "p:cNvPr");
+  return {
+    id: Number(properties?.getAttribute("id")),
+    name: properties?.getAttribute("name") ?? "",
+    placeholder: !!holderOf(plain),
+    hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "")
+  };
+}
+function shapeId(shape) {
+  return nonVisual(shape).id;
+}
+function topShapes(root) {
+  const tree = findShapeTree(root);
+  return tree ? shapesIn(tree).filter((shape) => !nonVisual(shape).placeholder) : [];
+}
+function hiddenShapes(root) {
+  const within = (parent) => shapesIn(parent).flatMap((shape) => {
+    if (nonVisual(shape).hidden)
+      return [shape];
+    return shape.localName === "AlternateContent" ? elements(shape).flatMap(within) : within(shape);
+  });
+  const tree = findShapeTree(root);
+  return tree ? within(tree) : [];
+}
+
+// src/pptx/presentation.ts
 var DEFAULTS = join14(import.meta.dir, "pptx-defaults");
 var DEFAULT_TEMPLATE = join14(DEFAULTS, "default.pptx");
 var DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"];
@@ -25255,11 +25334,6 @@ function rId(element) {
 }
 function escapeControls(text) {
   return text.replace(/[\x00-\x08\x0b-\x1f]/g, (char) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
-}
-function placeholder(shape) {
-  const first = elements(shape)[0];
-  const properties = first && find(first, "p:nvPr");
-  return properties && find(properties, "p:ph");
 }
 function setParagraphs(body, text) {
   findAll(body, "a:p").forEach(remove);
@@ -25357,8 +25431,8 @@ class Presentation {
   }
   setNotes(slide, text) {
     const notes = this.notes(slide) ?? this.addNotes(slide);
-    const tree = find(find(notes, "p:cSld"), "p:spTree");
-    const body = elements(tree).find((shape) => isShape(shape) && placeholder(shape)?.getAttribute("type") === "body");
+    const tree = shapeTree(notes);
+    const body = elements(tree).find((shape) => isShape(shape) && holderOf(shape)?.getAttribute("type") === "body");
     if (!body)
       throw new PythonTypeError("'NoneType' object has no attribute 'text'");
     const txBody = find(body, "p:txBody") ?? insertBefore(body, fragment(notes.ownerDocument, `<p:txBody ${DECLARE}><a:bodyPr/><a:p/></p:txBody>`), ["p:extLst"]);
@@ -25399,15 +25473,20 @@ class Presentation {
     this.pkg.relate(part, REL.notesMaster, master);
     this.pkg.relate(part, REL.slide, slide.part);
     const notes = this.pkg.xml(part).documentElement;
-    const masterTree = find(find(this.pkg.xml(master).documentElement, "p:cSld"), "p:spTree");
+    const masterTree = shapeTree(this.pkg.xml(master).documentElement);
     for (const shape of elements(masterTree)) {
-      const ph = isShape(shape) ? placeholder(shape) : undefined;
+      const ph = isShape(shape) ? holderOf(shape) : undefined;
       if (ph && Object.hasOwn(NOTES_PLACEHOLDER_NAMES, ph.getAttribute("type") ?? "obj"))
         clonePlaceholder(notes, ph);
     }
     this.pkg.relate(slide.part, REL.notesSlide, part);
     return notes;
   }
+}
+function firstMaster(presentation) {
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  const entry = list && find(list, "p:sldMasterId");
+  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "").target;
 }
 var COORDINATE = [-27273042329600n, 27273042316900n];
 var POSITIVE_COORDINATE = [0n, 27273042316900n];
@@ -25574,7 +25653,7 @@ function clonePlaceholder(notes, ph) {
       added.setAttribute(name, value);
   if (TEXT_PLACEHOLDERS.has(type))
     append(shape, fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
-  insertBefore(find(find(notes, "p:cSld"), "p:spTree"), shape, ["p:extLst"]);
+  insertBefore(shapeTree(notes), shape, ["p:extLst"]);
 }
 function allIds(root) {
   return [...iter(root, ["p:cNvPr"])].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
@@ -28933,19 +29012,6 @@ function writeCell(tc, cell, borders) {
 }
 
 // src/pptx/blocks/index.ts
-var AUTO_SHAPES = [
-  "rect",
-  "circle",
-  "ellipse",
-  "trapezoid",
-  "chevron",
-  "home_plate",
-  "arrow",
-  "arc",
-  "barc",
-  "pie",
-  "preset"
-];
 var RENDERERS = {
   tbox: (shapes, block, ctx) => renderShape(shapes, block, "tbox", ctx),
   table: renderTable,
@@ -28956,7 +29022,7 @@ var RENDERERS = {
   path: renderPath,
   group: renderGroup,
   keep: renderKeep,
-  ...Object.fromEntries(AUTO_SHAPES.map((kind) => [
+  ...Object.fromEntries([...SHAPES, "preset"].map((kind) => [
     kind,
     (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)
   ]))
@@ -29516,15 +29582,6 @@ function blankLayout(presentation) {
 }
 
 // src/pptx/masters.ts
-var SHAPES = new Set([
-  "sp",
-  "grpSp",
-  "graphicFrame",
-  "cxnSp",
-  "pic",
-  "contentPart",
-  "AlternateContent"
-]);
 var BARE = {
   from: null,
   color_map: null,
@@ -29535,46 +29592,6 @@ var BARE = {
   blocks: []
 };
 var PAGE_MARK = "\u2039#\u203A";
-function core(shape) {
-  if (shape.localName !== "AlternateContent")
-    return shape;
-  const choice = elements(shape)[0];
-  return (choice && elements(choice)[0]) ?? shape;
-}
-function nonVisual(shape) {
-  const info = elements(core(shape))[0];
-  const properties = info && find(info, "p:cNvPr");
-  const visual = info && find(info, "p:nvPr");
-  return {
-    id: Number(properties?.getAttribute("id")),
-    placeholder: !!(visual && find(visual, "p:ph")),
-    hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "")
-  };
-}
-function shapeId2(shape) {
-  return nonVisual(shape).id;
-}
-function topShapes(root) {
-  const data = find(root, "p:cSld");
-  const tree = data && find(data, "p:spTree");
-  return tree ? elements(tree).filter((shape) => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder) : [];
-}
-function hiddenShapes(root) {
-  const within = (parent) => elements(parent).flatMap((shape) => {
-    if (!SHAPES.has(shape.localName ?? ""))
-      return [];
-    if (nonVisual(shape).hidden)
-      return [shape];
-    return shape.localName === "AlternateContent" ? elements(shape).flatMap(within) : within(shape);
-  });
-  const data = find(root, "p:cSld"), tree = data && find(data, "p:spTree");
-  return tree ? within(tree) : [];
-}
-function firstMaster(presentation) {
-  const list = find(presentation.root, "p:sldMasterIdLst");
-  const entry = list && find(list, "p:sldMasterId");
-  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "").target;
-}
 function drawLayers(presentation, document2, base) {
   const master = firstMaster(presentation);
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
@@ -29675,7 +29692,7 @@ function moves(blocks, drawn) {
     if (id !== null)
       from.set(id, [...from.get(id) ?? [], ...drawn[k]]);
   });
-  return new Map([...from].flatMap(([id, shapes]) => shapes.length === 1 ? [[id, shapeId2(shapes[0])]] : []));
+  return new Map([...from].flatMap(([id, shapes]) => shapes.length === 1 ? [[id, shapeId(shapes[0])]] : []));
 }
 function shellLayout(presentation, from) {
   const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
@@ -29683,10 +29700,10 @@ function shellLayout(presentation, from) {
 }
 function paint2(presentation, part, layer, ctx, master) {
   const root = presentation.pkg.xml(part).documentElement;
-  const tree = find(find(root, "p:cSld"), "p:spTree");
+  const tree = shapeTree(root);
   const kept = new Map;
   for (const shape of topShapes(root)) {
-    kept.set(shapeId2(shape), [...kept.get(shapeId2(shape)) ?? [], shape]);
+    kept.set(shapeId(shape), [...kept.get(shapeId(shape)) ?? [], shape]);
     remove(shape);
   }
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
@@ -30065,7 +30082,7 @@ function renderPanel(presentation, slide, panel, base) {
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(presentation, slide.part, slide.root, panel, ctx);
-  const tree = find(find(slide.root, "p:cSld"), "p:spTree");
+  const tree = shapeTree(slide.root);
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo)
@@ -30873,27 +30890,37 @@ ${args}`);
   return 0;
 }
 
-// src/cli.ts
+// src/program.ts
+import { existsSync as existsSync16 } from "fs";
+import { dirname as dirname8, join as join19 } from "path";
 var MIN_BUN = "1.4.5";
-function version() {
-  for (const dir of [import.meta.dir, dirname8(import.meta.dir)]) {
+function version(home) {
+  for (const dir of [home, dirname8(home)]) {
     const file = join19(dir, "VERSION");
     if (existsSync16(file))
       return textAt(file).trim();
   }
   return "dev";
 }
+function requireBun() {
+  if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
+    console.error(`Bun \u7248\u672C\u592A\u65E7\uFF1A\u73B0\u5728\u662F ${Bun.version}\uFF0C\u8981 ${MIN_BUN} \u6216\u66F4\u65B0\u3002\u5347\u7EA7\uFF1Abrew upgrade bun`);
+    process.exit(1);
+  }
+}
+
+// src/cli.ts
 function skillRoot() {
-  const skill = basename10(import.meta.dir) === "skeleton" ? dirname8(import.meta.dir) : join19(dirname8(import.meta.dir), "skill");
-  if (!existsSync16(join19(skill, "template")))
+  const skill = basename10(import.meta.dir) === "skeleton" ? dirname9(import.meta.dir) : join20(dirname9(import.meta.dir), "skill");
+  if (!existsSync17(join20(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new \u6216 upgrade\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
 function deckRoot(command) {
   if (basename10(import.meta.dir) !== "skeleton")
     return realpathSync9(process.cwd());
-  const deck = dirname8(import.meta.dir);
-  if (existsSync16(join19(deck, "template")))
+  const deck = dirname9(import.meta.dir);
+  if (existsSync17(join20(deck, "template")))
     throw new DeckError(`\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002${command} \u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js ${command}`);
   return realpathSync9(deck);
 }
@@ -30901,14 +30928,11 @@ if (!isMainThread)
   answerSubsets();
 else {
   subsetInHelper(import.meta.path);
-  if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
-    console.error(`Bun \u7248\u672C\u592A\u65E7\uFF1A\u73B0\u5728\u662F ${Bun.version}\uFF0C\u8981 ${MIN_BUN} \u6216\u66F4\u65B0\u3002\u5347\u7EA7\uFF1Abrew upgrade bun`);
-    process.exit(1);
-  }
+  requireBun();
   const [command, ...args] = process.argv.slice(2);
   try {
     if (command === "--version")
-      console.log(version());
+      console.log(version(import.meta.dir));
     else if (command === "build")
       await main2(deckRoot(command), args);
     else if (command === "serve")
