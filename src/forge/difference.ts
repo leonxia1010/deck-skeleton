@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
-import { copied, pagesOn, quiet, tried } from "./worked-book.ts";
+import { type Carried, copied, type Deck, pagesOn, quiet, tried } from "./worked-book.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages } from "./pages.ts";
-import { PAGE, type Patch, type Touch, touchesOf, wholeKeys } from "./patch.ts";
-import { isShared, pageOf, variantIn } from "./variants.ts";
-import { type Book, type Doc, pageIn } from "./book.ts";
+import { PAGE, type Patch, type Touch, touchesOf, type Varied, wholeKeys } from "./patch.ts";
+import { isShared, keyOf, pageOf, usesIn, variantIn } from "./variants.ts";
+import { type Book, type Doc, pageIn, variantOf } from "./book.ts";
 import { touch } from "./turn.ts";
 
 export function changedIn(was: Doc, now: Doc): Touch[] {
@@ -61,4 +61,77 @@ export function differenceOf(
     ...(pages ? { pages } : {}),
     touches: shared.flatMap(([old, doc]) => changedIn(old, doc)),
   };
+}
+
+export function resettled(was: Doc, now: Doc): Touch[] {
+  if (variantOf(was) === variantOf(now)) return [];
+  const settings = ({ raw }: Doc) =>
+    Object.fromEntries(Object.entries(raw).filter(([key]) => isShared(key)));
+  return wholeKeys(keyOf(pageName(now.file), 1), settings(was), settings(now));
+}
+
+type Side = Omit<Deck, keyof Carried> & { disk: Book };
+
+export function variedIn(
+  was: Side,
+  now: Side,
+  busy: ReadonlySet<string>,
+): { variants: Varied[]; strays: string[] } {
+  const pages = new Set(
+    [was, now].flatMap(side => pagesOn(side.book).map(doc => pageName(doc.file))),
+  );
+  const files = new Set([was, now].flatMap(side => Object.keys(side.texts))),
+    hidden = ({ disk, texts }: Side, file: string) =>
+      file in texts && ![...disk.values()].some(doc => doc.file === file);
+  const unread = new Set(
+    [...files].filter(
+      file =>
+        variantIn(file) &&
+        was.texts[file] !== now.texts[file] &&
+        (hidden(was, file) || hidden(now, file)),
+    ),
+  );
+  const loose = [was, now].flatMap((side, k) =>
+    [...side.book.values()]
+      .filter(
+        doc =>
+          variantIn(doc.file) &&
+          !pages.has(pageOf(doc.file)) &&
+          ![was, now][1 - k]!.book.has(doc.key),
+      )
+      .map(doc => doc.file),
+  );
+  const variants = [...pages].flatMap((page): Varied[] => {
+    if (busy.has(page)) return [];
+    const [a, b] = [pageIn(was.book, page), pageIn(now.book, page)];
+    const held = ({ book }: Side) =>
+      new Map(
+        [...book.values()]
+          .filter(
+            doc =>
+              doc.key &&
+              pageOf(doc.file) === page &&
+              ((a && b) || variantIn(doc.file)) &&
+              !unread.has(doc.file),
+          )
+          .map(doc => [variantOf(doc), doc]),
+      );
+    const [had, has] = [held(was), held(now)],
+      bodies = (one: Map<number, Doc>, other: Map<number, Doc>) =>
+        Object.fromEntries(
+          [...one].flatMap(([n, doc]) =>
+            other.has(n) ? [] : [[String(n), patchForge(doc.text, doc.raw)]],
+          ),
+        );
+    const use = (seat: Doc | undefined, { disk, texts }: Side) =>
+      seat ? variantOf(seat) : pageIn(disk, page) ? 1 : usesIn(texts)(page);
+    const [from, to, old, made] = [use(a, was), use(b, now), bodies(had, has), bodies(has, had)];
+    return from !== to ||
+      (!(a && b) && to !== 1) ||
+      Object.keys(old).length ||
+      Object.keys(made).length
+      ? [{ page, from, to, old, new: made }]
+      : [];
+  });
+  return { variants, strays: [...new Set([...unread, ...loose])] };
 }
