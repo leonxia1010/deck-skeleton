@@ -716,6 +716,15 @@ export function blockIn(doc: Doc, lang: string, id: string): Raw | undefined {
   return spot?.list[spot.k];
 }
 
+const ownFirst = (doc: Doc, lang: string): string[] => [lang, ...doc.langs.filter(l => l !== lang)];
+
+function blockPerLang(doc: Doc, { lang: own, id }: Edit): { lang: string; block: Raw }[] {
+  return ownFirst(doc, own).flatMap(lang => {
+    const block = blockIn(doc, lang, id);
+    return block ? [{ lang, block }] : [];
+  });
+}
+
 type Stray = (now: Json[], from: Json[], to: Json[]) => boolean;
 const anywhere: Stray = () => false;
 
@@ -962,13 +971,9 @@ function turnStep(lang: string, node: Raw, key: string, value: Json | undefined)
 }
 
 function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Step[] {
-  const twins = doc.langs
-    .filter(l => l !== edit.lang)
-    .flatMap(l => {
-      const twin = blockIn(doc, l, edit.id);
-      return twin && same(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
-    });
-  return [keyStep(edit.lang, block, key, value), ...twins];
+  return blockPerLang(doc, edit)
+    .filter(twin => same(twin.block[key], block[key]))
+    .map(twin => keyStep(twin.lang, twin.block, key, value));
 }
 
 function pictureSteps(doc: Doc, edit: Edit, block: Raw, src: string): Step[] {
@@ -992,9 +997,8 @@ function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
     throw new Conflict("线不能没有颜色。要去掉整条线，用 delete");
   const styles = isRaw(deck.styles) ? deck.styles : {},
     now = read(block, styles);
-  return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
-    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
-    if (!twin || blockType(twin) !== kind || read(twin, styles) !== now) return [];
+  return blockPerLang(doc, edit).flatMap(({ lang, block: twin }) => {
+    if (blockType(twin) !== kind || read(twin, styles) !== now) return [];
     return Object.entries(write(twin, value, styles)).map(([key, to]) =>
       keyStep(lang, twin, key, to),
     );
@@ -1004,9 +1008,8 @@ function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
 function frameSteps(doc: Doc, edit: Edit, block: Raw, to: Frame): Step[] {
   const from = frameOf(block);
   if (!from) throw new Conflict(`块 ${edit.id} 没有能算出来的位置，挪不了`);
-  return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
-    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
-    if (!twin || (twin !== block && !same(frameOf(twin), from))) return [];
+  return blockPerLang(doc, edit).flatMap(({ lang, block: twin }) => {
+    if (!same(frameOf(twin), from)) return [];
     return Object.entries(reframe(twin, from, to)).map(([key, value]) =>
       keyStep(lang, twin, key, value),
     );
@@ -1138,11 +1141,10 @@ function rowMove(edit: Edit, lang: string, block: Raw, at: number, to: number): 
 }
 
 function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
-  const tables = [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
-    const block = blockIn(doc, lang, edit.id);
-    if (block && !Array.isArray(block.table))
+  const tables = blockPerLang(doc, edit).map(({ lang, block }) => {
+    if (!Array.isArray(block.table))
       throw new Conflict(`${label(doc.part, lang, edit.id)} 不是表格`);
-    return block ? [{ lang, block, size: (block.table as Json[]).length }] : [];
+    return { lang, block, size: block.table.length };
   });
   const size = tables[0]!.size;
   if (tables.some(t => t.size !== size))
@@ -1163,22 +1165,19 @@ function chartSteps(doc: Doc, edit: Edit, block: Raw): Step[] {
     mine = chartIn(block);
   if (!("chart" in block)) throw new Conflict(`块 ${edit.id} 不是图表`);
   refuse([whyNotChart(mine, change)].filter(why => why !== null));
-  const twins = doc.langs
-    .filter(l => l !== edit.lang)
-    .flatMap(l => {
-      const twin = blockIn(doc, l, edit.id),
-        other = chartIn(twin),
-        how = twin ? twinOf(change, mine!, other) : "apart";
-      if (how === "torn")
-        throw new Conflict(
-          `块 ${edit.id} 的图表在 ${edit.lang} 和 ${l} 里，类别或几组数不一样多，没改。先让 AI 把两边改成一样多`,
-        );
-      if (how === "apart") return [];
-      refuse([whyNotChart(other, change)].flatMap(why => (why === null ? [] : [`${l}：${why}`])));
-      return [[l, twin!, other!] as const];
-    });
-  return [[edit.lang, block, mine!] as const, ...twins].map(([lang, b, chart]) =>
-    keyStep(lang, b, "chart", chartAfter(chart, change, lang)),
+  const charts = blockPerLang(doc, edit).flatMap(({ lang, block: twin }) => {
+    const chart = chartIn(twin),
+      how = twin === block ? "follows" : twinOf(change, mine!, chart);
+    if (how === "torn")
+      throw new Conflict(
+        `块 ${edit.id} 的图表在 ${edit.lang} 和 ${lang} 里，类别或几组数不一样多，没改。先让 AI 把两边改成一样多`,
+      );
+    if (how === "apart") return [];
+    refuse([whyNotChart(chart, change)].flatMap(why => (why === null ? [] : [`${lang}：${why}`])));
+    return [{ lang, twin, chart: chart! }];
+  });
+  return charts.map(({ lang, twin, chart }) =>
+    keyStep(lang, twin, "chart", chartAfter(chart, change, lang)),
   );
 }
 
@@ -1250,21 +1249,14 @@ function refuse(faults: readonly string[]): void {
 function posterSteps(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
   const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
   refuse([posterFault(onDisk(root), poster)].filter(why => why !== null));
-  const twins = doc.langs
-    .filter(l => l !== edit.lang)
-    .flatMap(l => {
-      const twin = blockIn(doc, l, edit.id);
-      return twin && same(twin.html, block.html) && same(twin.poster, block.poster)
-        ? [[l, twin] as const]
-        : [];
-    });
-  return [[edit.lang, block] as const, ...twins].flatMap(([lang, b]) =>
-    same(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)],
-  );
+  if (same(block.poster, poster)) return [];
+  return blockPerLang(doc, edit)
+    .filter(twin => same(twin.block.html, block.html) && same(twin.block.poster, block.poster))
+    .map(twin => turnStep(twin.lang, twin.block, "poster", poster));
 }
 
 function listsFor(doc: Doc, here: string): { lang: string; list: Raw[] }[] {
-  const lists = [here, ...doc.langs.filter(lang => lang !== here)].map(lang => ({
+  const lists = ownFirst(doc, here).map(lang => ({
     lang,
     list: blocksOf(doc.raw, doc.part, lang),
   }));
@@ -1475,19 +1467,15 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
       )
         throw new BadRequest("value 要写线的两头 [x1, y1, x2, y2]，单位 pt");
       if (typeof block.line !== "string") throw new Conflict(`块 ${edit.id} 不是线`);
-      const twins = doc.langs
-        .filter(l => l !== edit.lang)
-        .flatMap(l => {
-          const twin = blockIn(doc, l, edit.id);
-          return twin && same(twin.line, block.line) && same(frameOf(twin), frameOf(block))
-            ? [[l, twin] as const]
-            : [];
-        });
-      return [[edit.lang, block] as const, ...twins].flatMap(([lang, b]) =>
-        Object.entries(lineTo(b, v as number[])).map(([key, value]) =>
-          keyStep(lang, b, key, value),
-        ),
-      );
+      return blockPerLang(doc, edit)
+        .filter(
+          twin => same(twin.block.line, block.line) && same(frameOf(twin.block), frameOf(block)),
+        )
+        .flatMap(twin =>
+          Object.entries(lineTo(twin.block, v as number[])).map(([key, value]) =>
+            keyStep(twin.lang, twin.block, key, value),
+          ),
+        );
     }
     case "fill":
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value))
@@ -1501,7 +1489,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
       return pictureSteps(doc, edit, block, imageSrc(root, edit, block.image));
     case "delete":
-      return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
+      return ownFirst(doc, edit.lang).flatMap(lang => {
         const spot = find(blocksOf(doc.raw, doc.part, lang), edit.id);
         if (!spot) return [];
         return [
@@ -1643,10 +1631,7 @@ function markSteps(root: string, doc: Doc, e: Edit): Step[] {
   });
   if (why) throw new Conflict(why);
   if (e.op === "page-for") return forStep("", doc.raw, who);
-  return [e.lang, ...doc.langs.filter(l => l !== e.lang)].flatMap(lang => {
-    const block = blockIn(doc, lang, e.id);
-    return block ? forStep(lang, block, who) : [];
-  });
+  return blockPerLang(doc, e).flatMap(({ lang, block }) => forStep(lang, block, who));
 }
 
 const notesIn = (raw: Raw, lang: string): Raw[] =>
