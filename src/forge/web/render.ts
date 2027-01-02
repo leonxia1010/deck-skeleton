@@ -18,7 +18,6 @@ import { readTheme, SCHEME_COLORS, seenThrough } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
 import { TRANSITIONS } from "../motion.ts";
 import { dataUri, renderBlocks, warnTiff, type Web } from "./blocks.ts";
-import { LINEBREAK_SCRIPT } from "./linebreak.ts";
 import { escapeHtml, paintCss, px } from "./paint.ts";
 import type { Look } from "./text.ts";
 
@@ -36,7 +35,6 @@ export type WebPanel = Readonly<{ html: string; warnings: readonly string[] }>;
 export type WebDeck = Readonly<{
   sections: readonly string[];
   css: string;
-  script: string;
   warnings: readonly string[];
 }>;
 
@@ -194,7 +192,7 @@ export function renderDeckHtml(document: Document, options: WebOptions): WebDeck
   const sections = document.panels.map((_, index) =>
     section(document, index, look, options, warnings),
   );
-  return { sections, css: css(document, look), script: LINEBREAK_SCRIPT, warnings };
+  return { sections, css: css(document, look), warnings };
 }
 
 export function renderPanelHtml(document: Document, index: number, options: WebOptions): WebPanel {
