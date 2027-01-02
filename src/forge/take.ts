@@ -5,7 +5,14 @@ import { Conflict } from "../deck/pages.ts";
 import { lineOf, newest, textsIn, treeNow } from "./archive.ts";
 import { assemble, skeletonVersion } from "./build.ts";
 import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
-import { allOrNothing, type Change, readHistory, recordTurn, type Shown } from "./edit.ts";
+import {
+  allOrNothing,
+  type Change,
+  type History,
+  readHistory,
+  recordTurn,
+  type Shown,
+} from "./edit.ts";
 import { follow, type Origins, originsIn, REVIEWED, startOf } from "./follow.ts";
 import {
   allHeld,
@@ -41,17 +48,15 @@ import { type Came, gather, type Gathered, NOTHING, unheardIn } from "./review.t
 import { list, maybe, object, oneOf, text, textOrNull } from "./shape.ts";
 import {
   alike,
+  type Compared,
   countingIn,
-  type Decision,
   earlierOf,
   isPageItem,
   type Item,
   lastTaken,
   isGone,
-  type Marks,
   listsIn,
   mapped,
-  marksIn,
   nameIn,
   nameOf,
   onlyIn,
@@ -62,7 +67,7 @@ import {
   rowsOf,
   seatOf,
   seatsOf,
-  type Src,
+  type Side,
   type Taken,
   twinsOf,
   wordOf,
@@ -108,16 +113,12 @@ export type Preview = {
   fonts: string;
   web: Record<string, string>;
 };
-type Case = {
+type Opened = Pick<Compared, "base" | "theirs"> & {
   held: Held;
   start: Held | null;
-  base: Src | null;
-  theirs: Src;
-  chain: Chain;
-  counting: Decision[];
-  mine: Src;
-  rows: Row[];
+  chain: Omit<Chain, "numbers">;
 };
+type Case = Opened & Compared & { chain: Chain; rows: Row[] };
 
 const ASKED = object({
   id: text,
@@ -192,10 +193,9 @@ const voiceFor = (voice: Voice, { start }: Pick<Case, "start">): Voice =>
 const chainOf = (held: Held, start: Held | null, all: readonly Held[]) =>
   start ? [...earlierOf(held, all), held.id] : [held.id];
 
-function asOther(rows: readonly Row[], theirs: Src): Row[] {
-  const his = seatsOf(theirs);
+function asOther(rows: readonly Row[], { seats }: Side): Row[] {
   return rows.map(row => {
-    const { number, title } = among(his, nameIn(row.item))!;
+    const { number, title } = among(seats, nameIn(row.item))!;
     return {
       ...row,
       number,
@@ -205,47 +205,44 @@ function asOther(rows: readonly Row[], theirs: Src): Row[] {
   });
 }
 
-function caseOf(
+function seenNow(
   root: string,
-  held: Held,
-  tree: string,
-  known?: Pick<Case, "start" | "base" | "theirs" | "chain">,
-  start = known ? known.start : startOf(root, held),
-  all?: readonly Held[],
+  opened: Opened,
+  mine: Side,
+  { applied }: Pick<History, "applied"> = readHistory(root),
 ): Case {
-  const read = new Map<string, Uint8Array>(),
-    { base, theirs } = known ?? {
-      base: start && srcIn(root, start.tree, read),
-      theirs: srcIn(root, held.tree, read),
-    };
-  const { applied, undone } = readHistory(root),
-    works = known ? [] : (all ?? worksReceived(root)),
-    ids = known?.chain.ids ?? chainOf(held, start, works),
-    counting = countingIn(applied, lineOf(root), ids),
-    mine = srcNow(root, tree),
-    rows = rowsOf(base, theirs, mine, counting, signed(held.header.by)),
+  const { held, start, theirs, chain } = opened,
+    compared = { ...opened, mine, counting: countingIn(applied, lineOf(root), chain.ids) },
+    rows = rowsOf(compared, signed(held.header.by)),
     wont = sizesApart(rawIn(theirs.texts[DECK_FILE]) ?? {}, rawIn(mine.texts[DECK_FILE]) ?? {});
   return {
-    held,
-    start,
-    base,
-    theirs,
-    chain: {
-      ...(known?.chain ?? {
-        ids,
-        told: [...applied, ...undone],
-        ...originsIn(root, held, start, works),
-      }),
-      numbers: numbersIn(applied),
-    },
-    counting,
-    mine,
+    ...compared,
+    chain: { ...chain, numbers: numbersIn(applied) },
     rows: (start ? rows : asOther(rows, theirs)).map(row =>
       isPageItem(row.item) && (isOpen(row) || isGone(row)) && row.how !== "dropped"
         ? { ...row, wont }
         : row,
     ),
   };
+}
+
+function openCase(
+  root: string,
+  held: Held,
+  tree: string,
+  all: readonly Held[] = worksReceived(root),
+  start = startOf(root, held),
+): Case {
+  const read = new Map<string, Uint8Array>(),
+    base = start && srcIn(root, start.tree, read),
+    theirs = srcIn(root, held.tree, read),
+    history = readHistory(root),
+    chain = {
+      ids: chainOf(held, start, all),
+      told: [...history.applied, ...history.undone],
+      ...originsIn(root, held, start, all),
+    };
+  return seenNow(root, { held, start, base, theirs, chain }, srcNow(root, tree), history);
 }
 
 const isWork = ({ header }: Held): boolean => header.kind !== "comments";
@@ -281,9 +278,7 @@ function standing(
   root: string,
   held: Held,
   all: readonly Held[],
-  now = replacedBy(held.id, all)
-    ? null
-    : caseOf(root, held, treeNow(root), undefined, undefined, all),
+  now = replacedBy(held.id, all) ? null : openCase(root, held, treeNow(root), all),
 ): Standing {
   const { id, header } = held;
   return {
@@ -324,7 +319,7 @@ export function waiting(root: string): Waiting[] {
   });
   const rowFor = (one: Held): Waiting => {
     try {
-      const now = caseOf(root, one, tree, undefined, startIn(one), all);
+      const now = openCase(root, one, tree, all, startIn(one));
       return { ...standing(root, one, all, now), stuck: null };
     } catch (e) {
       return stuck(one.id, e, one.header);
@@ -348,14 +343,15 @@ export const laterSaid = (
     ? null
     : `${by}后来又发过一份（${minute(received(root, newer).header.ts)}），这一份里有的那一份都有`;
 
-function namesHere({ base, theirs, mine, counting }: Case): {
+function namesHere(now: Case): {
   seated: (page: string) => string | undefined;
   twins: ReadonlyMap<string, string>;
   nameOf: (page: string) => string | null;
 } {
-  const [was, his, own] = [base ? seatsOf(base) : [], seatsOf(theirs), seatsOf(mine)],
+  const { base, theirs, mine, counting } = now,
+    [was, his, own] = [base?.seats ?? [], theirs.seats, mine.seats],
     at = mapped(was, own, counting),
-    twins = twinsOf(base, theirs, mine, counting),
+    twins = twinsOf(now),
     seated = (page: string) => {
       const landed = lastTaken(pageItem(page), counting);
       return at(page)?.name ?? (landed ? pageName(landed.file) : among(was, page)?.name);
@@ -441,7 +437,7 @@ function heard(root: string, now: Case, all: readonly Held[], fresh: boolean): G
 
 export function newWords(root: string, id: string, theirs: Json): number {
   if (theirs === null) return 0;
-  const now = caseOf(root, received(root, id), treeNow(root)),
+  const now = openCase(root, received(root, id), treeNow(root)),
     { known, by } = talkOf(now, toldBefore(root, now, worksReceived(root)));
   return unheardIn(root, { theirs, by, known, nameOf: page => page });
 }
@@ -557,9 +553,7 @@ export function arrive(
     { id } = held;
   try {
     const all = worksReceived(root),
-      now = replacedBy(id, all)
-        ? null
-        : caseOf(root, held, treeNow(root), undefined, undefined, all),
+      now = replacedBy(id, all) ? null : openCase(root, held, treeNow(root), all),
       { came, back } = now ? heard(root, now, all, fresh) : NOTHING;
     return {
       received: { ...standing(root, held, all, now), fresh, comments: came },
@@ -592,7 +586,7 @@ function placeFor(
 ): void {
   if (after === undefined) return;
   if (start) throw new Conflict(voice.seated(by));
-  if (!among(seatsOf(mine), after))
+  if (!among(mine.seats, after))
     throw new Conflict(`没有 ${plain(after)} 这一页了，不知道放在哪儿。重新看一眼现在的页再拿`);
 }
 
@@ -606,15 +600,14 @@ export async function preview(
   ownRepo(root, "收稿", false);
   if (!isPageItem(item)) throw new Conflict(`${wordOf(item)}不是一页，没有可看的`);
   const held = currentOf(root, id),
-    now = legible(() => caseOf(root, held, treeNow(root))),
-    { rows, base, theirs, mine, counting, chain } = now,
-    row = rows.find(one => one.item === item);
+    now = legible(() => openCase(root, held, treeNow(root))),
+    row = now.rows.find(one => one.item === item);
   if (!row) throw new Conflict(SAME);
   if (row.how === "dropped") throw new Conflict(`${signed(held.header.by)}删了这一页，没有可看的`);
   if (row.wont !== null) throw new Conflict(`${WONT}：${row.wont}`);
   placeFor(now, after, signed(held.header.by), ON_PAGE);
   const { tree, file } = await drawable(WONT, () =>
-      planned(root, base, theirs, mine, row.item, counting, chain, { after }),
+      planned(root, now, row.item, now.chain, { after }),
     ),
     name = pageName(file),
     deck = await past.deck(tree, WONT);
@@ -656,12 +649,12 @@ const decided = ({ held, start, theirs }: Case, row: Row) => ({
   ...(row.number === null ? {} : { number: row.number }),
   ...(row.title === null ? {} : { title: row.title }),
   ...(start ? {} : { deck: plain(held.header.title) }),
-  theirs: marksIn(theirs).get(row.item) ?? null,
+  theirs: theirs.marks.get(row.item) ?? null,
 });
 const EMPTY = { touches: [], cuts: [] };
 
-function orderKept({ base, theirs, mine, counting }: Case): Pick<Taken, "order"> {
-  const lists = listsIn(base, theirs, mine, counting);
+function orderKept(now: Case): Pick<Taken, "order"> {
+  const lists = listsIn(now);
   return { order: { theirs: onlyIn(lists.theirs, lists.mine) } };
 }
 
@@ -720,10 +713,10 @@ function besides(
 function tookOther(
   { held }: Case,
   { number }: Row,
-  tree: Pick<Src, "texts">,
+  { seats }: Side,
   { file, came, fitted }: Pick<Planned, "file" | "came" | "fitted">,
 ): string {
-  const at = among(seatsOf(tree), pageName(file))!.number,
+  const at = among(seats, pageName(file))!.number,
     beside = came.map(item => {
       const [kind, name] = wordOf(item).split(/\/(.*)/s);
       return `${kind}「${name}」`;
@@ -751,7 +744,7 @@ export async function take(
   ownRepo(root, "收稿", false);
   const { id, side, by = "" } = asked,
     held = currentOf(root, id);
-  let now = legible(() => caseOf(root, held, treeNow(root))),
+  let now = legible(() => openCase(root, held, treeNow(root))),
     { after } = asked;
   const giver = signed(held.header.by),
     said = voiceFor(voice, now);
@@ -777,23 +770,21 @@ export async function take(
     stopped: Stopped | null = null;
   const due = new Map(rows.map(row => [row.item, row.seen])),
     came = new Set<string>();
-  const landed = (tree: string, rest: readonly Row[]): void => {
-    const then = rest.length ? caseOf(root, held, tree, now).rows : [];
+  const landed = (mine: Side, rest: readonly Row[]): void => {
+    const then = rest.length ? seenNow(root, now, mine).rows : [];
     for (const { item } of rest)
       if (rowOf(item)?.seen === due.get(item))
         due.set(item, then.find(row => row.item === item)?.seen ?? null);
   };
   const land = async (first: Row, rest: readonly Row[]): Promise<Change> => {
     const seen = moment(root);
-    now = caseOf(root, held, seen.tree, now);
+    now = seenNow(root, now, srcNow(root, seen.tree));
     const fresh = rowOf(first.item);
     if (fresh && fresh.seen !== due.get(first.item)) throw new Conflict(said.stale(fresh));
     const row = checked(fresh, asked, giver, said);
     if (side === "mine") return keepMine(root, now, row, shown, by);
     placeFor(now, after, giver, voice);
-    const plan = planned(root, now.base, now.theirs, now.mine, row.item, now.counting, now.chain, {
-        after,
-      }),
+    const plan = planned(root, now, row.item, now.chain, { after }),
       ready = await landTree(root, past, seen.tree, plan.tree, "收");
     still(treeNow(root) === seen.tree, "收", voice.again);
     kept ??= keepMoment(root, seen, KEPT_BEFORE_TAKE) ?? newest(root);
@@ -805,7 +796,7 @@ export async function take(
       files = [...ready.files, ...(waits || plan.more.numbers ? REVIEWED : [])];
     const change = allOrNothing(root, shown, files, () => {
       const { moves, patch } = ready.land(),
-        [there, here] = [now.theirs, landing].map(src => marksIn(src)) as [Marks, Marks];
+        [there, here] = [now.theirs.marks, landing.marks];
       const { change: made } = recordTurn(
         root,
         shown,
@@ -860,7 +851,7 @@ export async function take(
       after = pageName(plan.file);
     }
     for (const item of plan.came) came.add(item);
-    landed(plan.tree, rest);
+    landed(landing, rest);
     return change;
   };
   for (const [k, row] of rows.entries()) {

@@ -6,10 +6,10 @@ import {
   type Decision,
   type Item,
   landsIn,
-  marksIn,
   type Place,
   replacedBy,
   rowsOf,
+  sideOf,
   type Src,
 } from "../../src/forge/standing.ts";
 import type { Shelf } from "../../src/forge/webfile.ts";
@@ -62,7 +62,7 @@ const layers = (held: Held) =>
   );
 const itemOf = (kind: Kind): Item => (kind === "theme" ? "theme" : `${kind}/same`);
 const markOf = (kind: Kind, said: string | null) =>
-  said === null ? null : (marksIn(deckOf(kind, { same: said })).get(itemOf(kind)) ?? null);
+  said === null ? null : (sideOf(deckOf(kind, { same: said })).marks.get(itemOf(kind)) ?? null);
 
 class Story {
   private place = 0;
@@ -154,10 +154,12 @@ class Story {
     const own = (said: string | null): Held => (said === null ? {} : { same: said }),
       line = new Map(Array.from({ length: this.place }, (_, k) => [`s${k + 1}`, k + 1]));
     const found = rowsOf(
-      deckOf(this.kind, own(b)),
-      deckOf(this.kind, own(t), this.used),
-      deckOf(this.kind, typeof m === "object" && m !== null ? m : own(m)),
-      countingIn(this.told, line, chain),
+      {
+        base: sideOf(deckOf(this.kind, own(b))),
+        theirs: sideOf(deckOf(this.kind, own(t), this.used)),
+        mine: sideOf(deckOf(this.kind, typeof m === "object" && m !== null ? m : own(m))),
+        counting: countingIn(this.told, line, chain),
+      },
       "小王",
     ).find(row => row.item === itemOf(this.kind));
     return found ? `${found.state}, ${found.side ?? found.how}` : "none";
@@ -652,9 +654,15 @@ describe("顺序和分节", () => {
     ];
   };
   const row = (base: string, his: string, mine: string, decisions: readonly Decision[] = []) => {
-    const found = rowsOf(deck(base), deck(his), deck(mine), decisions, "小王").find(
-      ({ item }) => item === "order",
-    );
+    const found = rowsOf(
+      {
+        base: sideOf(deck(base)),
+        theirs: sideOf(deck(his)),
+        mine: sideOf(deck(mine)),
+        counting: decisions,
+      },
+      "小王",
+    ).find(({ item }) => item === "order");
     return found ? `${found.state}, ${found.side ?? found.how}` : "none";
   };
   const B = "A/S1 B/S1 C/S1",
